@@ -169,6 +169,31 @@ class QuestStorage {
       return result;
     });
   }
+  recoveryState() {
+    return this.#exclusive(async () => {
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const pending = Object.values(state.value.results)
+        .filter(result => result.result_finalized && !result.reward_receipt_acknowledged)
+        .sort((a, b) => a.quest_run_id - b.quest_run_id);
+      if (pending.length) return ok({kind: "reward", result: pending[0]});
+      let text;
+      try {
+        const directory = await opfsDirectory([".cache"]);
+        text = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+      } catch (error) {
+        if (error.name === "NotFoundError") return ok({kind: "home"});
+        return fail(error.message);
+      }
+      const parsed = await boundary(() => JSON.parse(text));
+      if (!parsed.ok || !validCount(parsed.value?.quest_run_id))
+        return {...fail("再開データが破損しています。保存データを保持しました。"), kind: "corrupt"};
+      const result = state.value.results[parsed.value.quest_run_id];
+      if (result?.result_finalized) return ok({kind: "completed", result});
+      // The caller must validate the full Snapshot and all three fingerprints before resuming.
+      return ok({kind: "resume_confirmation", checkpoint: text});
+    });
+  }
   saveCheckpoint(text, validate) {
     return this.#exclusive(async () => {
       const validated = validate(text);
