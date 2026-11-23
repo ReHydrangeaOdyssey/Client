@@ -55,8 +55,7 @@ export class SceneInput {
     const model = view.current.models.get(pointer.ref);
     const activationId = ++view.sequence;
     if (model.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
-    const action = model.kind === "toggle button"
-      ? view.toggle(pointer.ref) : view.activate?.(pointer.ref, activationId);
+    const action = view.activate?.(pointer.ref, activationId);
     Promise.resolve(action)
       .then(result => { if (result && !result.ok) view.onError(result.error); })
       .catch(error => view.onError(error.message));

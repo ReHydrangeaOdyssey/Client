@@ -200,7 +200,7 @@ export class SceneView {
       if(this.current!==state||state.disposed)return fail("Stale toggle activation");
       if(model.data.group){for(const other of state.models.values())if(other.data.group===model.data.group)other.on=other===model;}
       else model.on=!model.on;
-      this.cancelPointer();this.refresh();return ok(null);
+      this.cancelPointer();this.refresh();return ok(model.on);
     }finally{this.toggleBusy=false;}
   }
   scroll(group,x,y) {

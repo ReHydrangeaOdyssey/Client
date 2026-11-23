@@ -1,4 +1,5 @@
 import {boundary, digest, fail, fetchBytes, ok} from "./io.js";
+import {resolveBindings} from "./scene-bindings.js";
 
 const NAME = /^[a-z][a-z0-9_]*$/;
 export class SceneRuntime {
@@ -12,6 +13,8 @@ export class SceneRuntime {
   #lastActivation = 0;
   #bindings = new Map();
   #conditions = new Map();
+  #jsonOwnsTransition = false;
+  #activationTransitionIssued = false;
   constructor(wasm, adapters) { this.#wasm = wasm; this.#adapters = adapters; }
   get loading() { return this.#pending !== null; }
   get active() { return this.#active; }
@@ -39,7 +42,16 @@ export class SceneRuntime {
     if (!scene.assets.ui.button[reference.replace(/^ui\.button\./, "")]
         || !reference.startsWith("ui.button.") || typeof handler !== "function")
       return fail("実Sceneに存在するButtonだけを登録できます");
-    this.#bindings.set(scene.scene + "/" + reference, handler);
+    const id = this.#index.get(scene.scene);
+    if (id === undefined) return fail("SceneIDが未登録です");
+    this.#bindings.set(id + "/" + reference, handler);
+    return ok(null);
+  }
+  setBindings(registry, scenes, handlers) {
+    if (this.loading || this.#activating) return fail("Scene処理中です");
+    const resolved = resolveBindings(registry, scenes, this.#index, handlers);
+    if (!resolved.ok) return resolved;
+    this.#bindings = resolved.value;
     return ok(null);
   }
   setButtonEnabled(scene, reference, enabled) {
@@ -55,11 +67,14 @@ export class SceneRuntime {
     return ok(null);
   }
   async transition(name, version, generation) {
+    if (this.#jsonOwnsTransition) return fail("この入力の遷移先はScene JSONで指定されています");
+    if (this.#activating && this.#activationTransitionIssued) return fail("同じ入力から複数の画面遷移はできません");
     if (this.loading) return fail("画面の読み込み中です");
     if (!this.#index.has(name)) return fail("遷移先のSceneが登録されていません");
     if (!Number.isSafeInteger(generation) || generation < 0 || !Number.isSafeInteger(this.#serial + 1))
       return fail("invalid Scene generation");
     const ticket = {request: ++this.#serial, version, generation, name};
+    if (this.#activating) this.#activationTransitionIssued = true;
     this.#pending = ticket;
     this.#adapters.setLoading(true);
     const prepared = await boundary(() => this.#prepare(ticket));
@@ -99,6 +114,7 @@ export class SceneRuntime {
         || context.activationId <= this.#lastActivation) return fail("重複したScene操作です");
     this.#lastActivation = context.activationId;
     this.#activating = true;
+    this.#activationTransitionIssued = false;
     try {
       const result = await boundary(() => this.#activate(reference, context));
       return result.ok ? result.value : result;
@@ -107,15 +123,20 @@ export class SceneRuntime {
   async #activate(reference, context) {
     if (this.loading || !this.#active) return fail("Scene入力を受け付けられません");
     const scene = this.#active;
+    if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
     const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
     const button = scene.assets.ui.button[name];
     if (!button) return fail("unknown Scene button");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;
-    const binding = this.#bindings.get(scene.scene + "/" + reference);
+    const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
     if (binding) {
-      const action = await boundary(() => binding(context));
+      this.#jsonOwnsTransition = Boolean(button.transition);
+      let action;
+      try { action = await boundary(() => binding({...context, sceneOwnsTransition: this.#jsonOwnsTransition})); }
+      finally { this.#jsonOwnsTransition = false; }
       if (!action.ok) return action;
+      if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
       if (!action.value.ok) return action.value;
       if (button.transition && action.value.allowTransition !== true)
         return fail("Controllerが画面遷移を許可していません");
@@ -133,5 +154,14 @@ export class SceneRuntime {
     const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(button.transition), JSON.stringify(values)));
     if (!destination.ok || destination.value === null) return destination;
     return this.transition(destination.value, context.version, context.generation);
+  }
+  async #activateToggle(scene, reference, context) {
+    // The view also owns validated event-created toggles; only fixed UI has Registry bindings.
+    const changed = await this.#adapters.toggle(reference);
+    if (!changed.ok) return changed;
+    const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
+    if (!binding) return changed;
+    const result = await binding({...context, toggleOn: changed.value, sceneOwnsTransition: false});
+    return typeof result?.ok === "boolean" ? result : fail("Controllerの処理結果が不正です");
   }
 }
