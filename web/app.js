@@ -7,6 +7,7 @@ import {WebGLRenderer} from "./webgl-renderer.js";
 import {validateStaticSources} from "./data-validation.js";
 import {boundary, fetchBytes, fail, ok} from "./io.js";
 import {prepareDistribution} from "./distribution.js";
+import {GameAssets} from "./game-assets.js";
 
 const message = document.querySelector("#message");
 const retry = document.querySelector("#retry");
@@ -67,6 +68,21 @@ async function start(networkOnly) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view);
+  runtime.gameAssets = new GameAssets(wasm, config.game_assets);
+  const dataRetry = document.querySelector("#game-data-retry");
+  const showDataStatus = result => {
+    if (activeRuntime !== runtime) return;
+    const status = document.querySelector("#game-data-status");
+    status.textContent = result.ok ? "" : result.error;
+    status.hidden = result.ok;
+    dataRetry.hidden = result.ok || !config.game_assets;
+  };
+  const prepareGameData = async redownload => {
+    dataRetry.disabled = true;
+    try { showDataStatus(await runtime.gameAssets.prepare({redownload})); }
+    finally { if (activeRuntime === runtime) dataRetry.disabled = false; }
+  };
+  dataRetry.onclick = () => prepareGameData(true);
   view.activate = (reference, activationId) => runtime.activate(reference, {
     activationId, version: distribution.value.version, generation: 0,
   });
@@ -77,6 +93,8 @@ async function start(networkOnly) {
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   document.querySelector("#startup").hidden = true;
+  // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
+  void prepareGameData(false);
   return ok(runtime);
 
 }

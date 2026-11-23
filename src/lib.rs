@@ -9,6 +9,9 @@ pub mod scene;
 pub mod checkpoint;
 pub mod quest_runtime;
 
+pub mod character_source;
+pub mod csv;
+pub mod game_assets;
 pub mod master_source;
 pub mod skill_code;
 

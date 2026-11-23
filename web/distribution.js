@@ -14,7 +14,7 @@ export async function prepareDistribution({networkOnly = false, validateCandidat
     if (!entry || !localPath(entry.path) || !/^[a-f0-9]{64}$/.test(entry.sha256) || paths.has(entry.path)
         || !Number.isSafeInteger(entry.size_bytes) || entry.size_bytes < 0)
       return corruptData("manifest", "distribution.json", "invalid_reference_or_size");
-    if (entry.path.startsWith("assets/") && !["scene", "master_data", "quest", "fallback_assets"]
+    if (entry.path.startsWith("assets/") && !["scene", "master_data", "fallback_assets"]
         .some(kind => entry.path.startsWith("assets/" + kind + "/")))
       return corruptData("manifest", entry.path, "unmanaged_asset_path");
     paths.add(entry.path);

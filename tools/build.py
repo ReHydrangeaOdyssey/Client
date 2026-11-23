@@ -89,6 +89,23 @@ def runtime_configuration(entry, path):
     return result
 
 
+def game_assets_configuration(path):
+    settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(settings, dict) or set(settings) != {"base_url", "ref"}:
+        raise ValueError("GameAssets configuration requires base_url and ref")
+    if not isinstance(settings["ref"], str) or not settings["ref"]:
+        raise ValueError("GameAssets ref must identify one fixed distribution")
+    if not isinstance(settings["base_url"], str):
+        raise ValueError("GameAssets base_url must be an HTTPS directory URL")
+    parsed = urllib.parse.urlsplit(settings["base_url"])
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or not parsed.path.endswith("/")
+            or parsed.query or parsed.fragment):
+        raise ValueError("GameAssets base_url must be an HTTPS directory URL")
+    parsed.port
+    return settings
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenes", type=pathlib.Path, default=ROOT / "assets" / "scene",
@@ -96,9 +113,13 @@ def main():
     parser.add_argument("--entry", default="title", help="Initial Scene name (default: title)")
     parser.add_argument("--api-config", type=pathlib.Path,
                         help="Deployment API origins and request/stream budgets (optional)")
+    parser.add_argument("--game-assets-config", type=pathlib.Path,
+                        help="GameAssets HTTPS base_url pinned to a fixed ref (optional)")
     args = parser.parse_args()
     try:
         configuration = runtime_configuration(args.entry, args.api_config)
+        if args.game_assets_config is not None:
+            configuration["game_assets"] = game_assets_configuration(args.game_assets_config)
         scenes(args.scenes, args.entry, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)

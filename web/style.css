@@ -9,6 +9,7 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #loading { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); display: grid; align-content: center; justify-items: center; }
 #loading img { width: 80px; height: 80px; }
 #error { position: absolute; bottom: 20px; left: 20px; right: 20px; padding: 16px; background: #351f2b; }
+#game-data-panel { position: absolute; top: 12px; left: 12px; max-width: min(480px, calc(100% - 24px)); background: #151b28; }
 
 #scene {
   --safe-top: env(safe-area-inset-top, 0px);

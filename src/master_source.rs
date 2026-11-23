@@ -6,6 +6,55 @@ use crate::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
 
 const MAX_PROBABILITY_LEVEL: u8 = 4;
 
+pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
+    let header = [
+        "ID",
+        "Name",
+        "Description",
+        "MainEffect",
+        "SubEffect",
+        "MainEffectLevel",
+        "SubEffectLevel",
+        "ProbabilityLevel",
+    ];
+    let mut records = Vec::new();
+    for row in crate::csv::records(text, header)? {
+        let [
+            id,
+            name,
+            description,
+            main_effect,
+            sub_effect,
+            main,
+            sub,
+            probability,
+        ] = row;
+        if !name.is_empty() || !description.is_empty() {
+            return Err("invalid_csv: published Name/Description must be empty".into());
+        }
+        records.push(SkillSource {
+            id: crate::csv::integer(&id)?,
+            name,
+            description,
+            main_effect,
+            sub_effects: if sub_effect.is_empty() {
+                Vec::new()
+            } else {
+                sub_effect.split('+').map(str::to_owned).collect()
+            },
+            main_effect_level: crate::csv::optional_level(&main)?,
+            sub_effect_level: crate::csv::optional_level(&sub)?,
+            probability_level: crate::csv::optional_level(&probability)?,
+        });
+    }
+    validate_skills(&records)?;
+    if records.is_empty() {
+        return Err("invalid_csv: empty Skill master".into());
+    }
+    records.sort_by_key(|record| record.id);
+    Ok(records)
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillSource {
