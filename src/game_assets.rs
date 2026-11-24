@@ -56,7 +56,8 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_size_or_hash".into());
         }
         match entry.kind.as_str() {
-            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "formation_csv" => {
+            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "formation_csv"
+            | "offline_item_csv" => {
                 if !path.starts_with("data/")
                     || !path.ends_with(".csv")
                     || !masters.insert(&entry.kind)
@@ -65,10 +66,13 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                     return Err("invalid_master_path_or_duplicate_kind".into());
                 }
             }
+            "gacha_json" => {
+                crate::gacha_source::identity(&entry.path)?;
+            }
             "quest_json" => {
                 quest_id(&entry.path)?;
             }
-            "enemy_json" | "quest_rewards_json" | "offline_item_json" => {
+            "enemy_json" | "quest_rewards_json" => {
                 if !path.ends_with(".json")
                     || ["scene/", "master_data/", "fallback_assets/"]
                         .iter()
@@ -93,6 +97,8 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 
 #[derive(Default, Serialize)]
 pub struct Sources {
+    pub gacha_tables: BTreeMap<String, crate::gacha_source::Table>,
+    pub gacha_blockers: BTreeMap<String, BTreeSet<String>>,
     pub formations: BTreeMap<u32, crate::formation_source::Formation>,
     pub formation_fingerprint_sha256: Option<String>,
     pub characters: BTreeMap<u32, crate::character_source::CharacterSource>,
@@ -124,7 +130,7 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
         "quest_json",
         "enemy_json",
         "quest_rewards_json",
-        "offline_item_json",
+        "offline_item_csv",
     ] {
         if !kinds.contains(required) {
             result.blockers.insert(format!("missing_{required}"));
@@ -140,6 +146,11 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
+        "gacha_json" => {
+            result
+                .gacha_tables
+                .insert(entry.path.clone(), crate::json::parse(text)?);
+        }
         "formation_csv" => {
             result.formations = crate::formation_source::parse(text)?;
             result.formation_fingerprint_sha256 = Some(entry.sha256.clone());
@@ -162,10 +173,8 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
             let catalog: crate::quest_data::EnemyCatalog = crate::json::parse(text)?;
             extend_unique(&mut result.enemies, catalog.enemies)?;
         }
-        "offline_item_json" => {
-            let catalog: crate::quest_data::OfflineItemCatalog = crate::json::parse(text)?;
-            catalog.validate()?;
-            extend_unique(&mut result.items, catalog.items)?;
+        "offline_item_csv" => {
+            result.items = crate::offline_item_source::parse(text)?;
         }
         "quest_rewards_json" => {
             let catalog: crate::quest_data::RewardCatalog = crate::json::parse(text)?;
@@ -198,6 +207,14 @@ fn validate_references(
     result: &mut Sources,
     files: &BTreeMap<String, String>,
 ) -> Result<(), String> {
+    let character_ids = result.characters.keys().copied().collect();
+    for (path, table) in &result.gacha_tables {
+        let mut blockers = table.validate(&character_ids)?;
+        if crate::gacha_source::identity(path)?.1 != 0 {
+            blockers.insert("blocked_spec:gacha_nonpermanent_operation".into());
+        }
+        result.gacha_blockers.insert(path.clone(), blockers);
+    }
     for character in result.characters.values() {
         if character
             .loadout

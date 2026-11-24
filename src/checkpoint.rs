@@ -172,7 +172,8 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
             }
         }
         for drop in &self.drop_results {
-            if drop.count == 0
+            if drop.item_id == 0
+                || drop.count == 0
                 || !evaluated.contains(&EvaluatedEnemy {
                     wave_index: drop.wave_index,
                     enemy_position: drop.enemy_position,

@@ -212,17 +212,9 @@ pub struct Reward {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct OfflineItemCatalog {
-    pub items: BTreeMap<String, OfflineItem>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct OfflineItem {
-    #[serde(rename = "type")]
-    pub kind: String,
-    pub display_name: String,
-    pub icon: String,
+    pub name: String,
+    pub description: String,
 }
 
 impl RewardCatalog {
@@ -232,32 +224,11 @@ impl RewardCatalog {
                 return Err("unknown QuestID in rewards".into());
             }
             for reward in rewards {
-                if reward.count == 0 || !items.contains(&reward.item_id) {
+                if reward.item_id == 0 || reward.count == 0 || !items.contains(&reward.item_id) {
                     return Err("invalid offline reward".into());
                 }
             }
         }
-        Ok(())
-    }
-}
-impl OfflineItemCatalog {
-    pub fn validate(&self) -> Result<(), String> {
-        for (key, item) in &self.items {
-            crate::json::canonical_u32(key)?;
-            let path = item
-                .icon
-                .strip_prefix("./assets/")
-                .ok_or("unsafe item icon path")?;
-            if path.is_empty()
-                || path.contains(['\\', ':', '?', '#', '%'])
-                || path
-                    .split('/')
-                    .any(|part| part.is_empty() || part == "." || part == "..")
-            {
-                return Err("unsafe item icon path".into());
-            }
-        }
-        // Item type values and consumption semantics are intentionally not inferred.
         Ok(())
     }
 }

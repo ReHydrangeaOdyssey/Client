@@ -5,6 +5,7 @@ const STORE = "quest";
 const ROOT_KEY = "state";
 const U32_MAX = 4294967295;
 const validId = value => Number.isInteger(value) && value >= 0 && value <= U32_MAX;
+const validItemId = value => validId(value) && value !== 0;
 const validCount = value => Number.isSafeInteger(value) && value > 0;
 
 function openDatabase() {
@@ -118,7 +119,7 @@ class QuestStorage {
       }
       if (![fixedRewards, drops].every(Array.isArray) || drops.length > 4)
         return fail("不正な報酬明細です");
-      if ([...fixedRewards, ...drops].some(item => !validId(item.item_id) || !validCount(item.count)))
+      if ([...fixedRewards, ...drops].some(item => !validItemId(item.item_id) || !validCount(item.count)))
         return fail("不正な報酬明細です");
       const result = {
         quest_run_id: runId, quest_id: questId,
@@ -136,7 +137,7 @@ class QuestStorage {
       if (result.reward_applied) return ok(structuredClone(result));
       for (const item of [...result.fixed_rewards, ...result.drops]) {
         const before = state.balances[item.item_id] ?? 0;
-        if (!Number.isSafeInteger(before) || before < 0 || !validCount(item.count) || !validId(item.item_id))
+        if (!Number.isSafeInteger(before) || before < 0 || !validCount(item.count) || !validItemId(item.item_id))
           return fail("所持数または報酬データが不正です");
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
         const balance = before + item.count;

@@ -47,6 +47,9 @@ impl Drops {
         if wave == 0 || wave > final_wave {
             return Err(Error::InvalidValue("drop wave"));
         }
+        if enemy.enemy.drop.contains_key(&0) {
+            return Err(Error::InvalidValue("zero OfflineItemID"));
+        }
         for drop in enemy.enemy.drop.values() {
             super::rate(drop.probability)?;
             if drop.count == 0 {

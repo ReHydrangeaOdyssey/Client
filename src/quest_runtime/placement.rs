@@ -89,6 +89,9 @@ impl Placement {
 }
 
 fn validate_enemy(enemy: &Enemy) -> Result<(), Error> {
+    if enemy.drop.contains_key(&0) {
+        return Err(Error::InvalidValue("zero OfflineItemID"));
+    }
     for item in enemy.drop.values() {
         super::rate(item.probability)?;
         if item.count == 0 {

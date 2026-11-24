@@ -53,7 +53,7 @@ fn enemy(
     let mut result = BTreeMap::new();
     for (key, drop) in drops {
         let id = crate::json::canonical_u32(&key)?;
-        if !items.contains(&id) {
+        if id == 0 || !items.contains(&id) {
             return Err(format!("unknown OfflineItemID {id}"));
         }
         result.insert(
