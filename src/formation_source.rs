@@ -20,6 +20,7 @@ const HEADER: [&str; 13] = [
 const MAX_LEVEL: u8 = 10;
 const STAT_STEP: f32 = 0.0125;
 const SKILL_STEP: f32 = 0.05;
+const MAX_SKILL_POWER: f32 = MAX_LEVEL as f32 * SKILL_STEP;
 const MAX_SPEED_RANK: i16 = 32;
 const MAX_ATTRIBUTE: u8 = 3;
 
@@ -57,6 +58,30 @@ pub struct Effect {
 pub struct Formation {
     // None is an occupied NONE cell, not an absent position.
     pub positions: BTreeMap<u8, Option<Effect>>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct QuestCorrection {
+    pub formation: game_logic::formation::Correction,
+    pub skill_power: f32,
+}
+
+impl QuestCorrection {
+    pub fn skill_effect_value(&self, value: f32) -> Result<f32, String> {
+        if !value.is_finite()
+            || !self.skill_power.is_finite()
+            || !(-MAX_SKILL_POWER..=MAX_SKILL_POWER).contains(&self.skill_power)
+        {
+            return Err("invalid_formation: SkillPower value".into());
+        }
+        // Apply after level conversion, before effect execution, ability additions and final clamps.
+        // adjusted effect = signed effect value * (1 + signed Formation level * .05).
+        let adjusted = value * (1.0 + self.skill_power);
+        if !adjusted.is_finite() {
+            return Err("invalid_formation: SkillPower overflow".into());
+        }
+        Ok(adjusted)
+    }
 }
 
 pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
@@ -155,10 +180,7 @@ fn parse_item(token: &str) -> Result<Item, String> {
         return Err("invalid_formation: direction".into());
     };
     let level: u8 = crate::csv::integer(amount)?;
-    if level > MAX_LEVEL
-        || amount != level.to_string()
-        || (!up && matches!(stat, Stat::SkillRate | Stat::SkillPower))
-    {
+    if level > MAX_LEVEL || amount != level.to_string() {
         return Err("invalid_formation: level or unsupported direction".into());
     }
     Ok(Item { stat, up, level })
@@ -179,11 +201,7 @@ impl Formation {
         Ok(())
     }
 
-    pub fn quest_correction(
-        &self,
-        grid: u8,
-        attribute: u8,
-    ) -> Result<game_logic::formation::Correction, String> {
+    pub fn quest_correction(&self, grid: u8, attribute: u8) -> Result<QuestCorrection, String> {
         if attribute > MAX_ATTRIBUTE {
             return Err("invalid_formation: character attribute".into());
         }
@@ -191,7 +209,7 @@ impl Formation {
             .positions
             .get(&grid)
             .ok_or("invalid_formation: unoccupied grid")?;
-        let mut result = game_logic::formation::Correction::default();
+        let mut result = QuestCorrection::default();
         let Some(effect) = effect else {
             return Ok(result);
         };
@@ -205,13 +223,11 @@ impl Formation {
             // SpeedRank 0 is fastest, so UP contributes -level and DOWN +level.
             let signed = f32::from(item.level) * if item.up { 1.0 } else { -1.0 };
             match item.stat {
-                Stat::Attack => result.attack = signed * STAT_STEP,
-                Stat::Defense => result.defense = signed * STAT_STEP,
-                Stat::Speed => result.speed = -signed,
-                Stat::SkillRate => result.skill_activation_rate = signed * SKILL_STEP,
-                Stat::SkillPower => {
-                    return Err("blocked_spec: formation SkillPower damage stage".into());
-                }
+                Stat::Attack => result.formation.attack = signed * STAT_STEP,
+                Stat::Defense => result.formation.defense = signed * STAT_STEP,
+                Stat::Speed => result.formation.speed = -signed,
+                Stat::SkillRate => result.formation.skill_activation_rate = signed * SKILL_STEP,
+                Stat::SkillPower => result.skill_power = signed * SKILL_STEP,
             }
         }
         Ok(result)
