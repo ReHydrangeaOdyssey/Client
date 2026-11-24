@@ -1,3 +1,6 @@
 [submodule "GameLogic"]
 	path = GameLogic
 	url = https://github.com/ReHydrangeaOdyssey/GameLogic.git
+[submodule "vgmstream"]
+	path = third_party/vgmstream
+	url = https://github.com/vgmstream/vgmstream.git

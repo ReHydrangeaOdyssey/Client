@@ -1,4 +1,4 @@
-// Non-encrypted ADX; recurrence and filter derivation follow pinned vgmstream (see source-lock.json).
+// Non-encrypted ADX; recurrence and filter derivation follow the pinned third_party/vgmstream submodule.
 export class AdxStream {
   constructor(bytes) {
     this.bytes=new Uint8Array(bytes);this.view=new DataView(bytes);const v=this.view,b=this.bytes;

@@ -1,4 +1,4 @@
-// Candidate order from pinned vgmstream; see third_party/vgmstream/source-lock.json and COPYING.
+// Candidate order follows the pinned third_party/vgmstream submodule; see its COPYING for licensing.
 pub const KEYS: &[u64] = &[
     9621963164387704,
     14723751768204501419,
