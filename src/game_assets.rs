@@ -56,7 +56,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_size_or_hash".into());
         }
         match entry.kind.as_str() {
-            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" => {
+            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "formation_csv" => {
                 if !path.starts_with("data/")
                     || !path.ends_with(".csv")
                     || !masters.insert(&entry.kind)
@@ -93,6 +93,8 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 
 #[derive(Default, Serialize)]
 pub struct Sources {
+    pub formations: BTreeMap<u32, crate::formation_source::Formation>,
+    pub formation_fingerprint_sha256: Option<String>,
     pub characters: BTreeMap<u32, crate::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::master_source::SkillSource>,
     pub enemies: BTreeMap<String, crate::quest_data::EnemyData>,
@@ -118,6 +120,7 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
         "skill_csv",
         "ability_csv",
         "tactics_csv",
+        "formation_csv",
         "quest_json",
         "enemy_json",
         "quest_rewards_json",
@@ -137,6 +140,10 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
+        "formation_csv" => {
+            result.formations = crate::formation_source::parse(text)?;
+            result.formation_fingerprint_sha256 = Some(entry.sha256.clone());
+        }
         "character_csv" => result.characters = crate::character_source::parse(text)?,
         "skill_csv" => {
             result.skills = crate::master_source::parse_published_csv(text)?

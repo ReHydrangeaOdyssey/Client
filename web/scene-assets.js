@@ -6,7 +6,7 @@ const HASH=/^[a-f0-9]{64}$/;
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
 function safeAsset(path) {
   return localPath(path)&&!/[\x00-\x1f\x7f]/.test(path)&&!path.startsWith("assets/")
-    && !["scene","master_data","fallback_assets",".scene_generated"].includes(path.split("/")[0]);
+    && !["scene","data","master_data","fallback_assets",".scene_generated"].includes(path.split("/")[0]);
 }
 export function dictionaryPaths(data, extension) {
   if(!data||typeof data!=="object"||Array.isArray(data)||!Object.keys(data).length)throw new Error("Invalid or empty AssetDictionary");

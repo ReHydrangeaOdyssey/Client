@@ -4,6 +4,8 @@ import {corruptData} from "./data-validation.js";
 const MANIFEST = "game_assets_manifest.json";
 const MANIFEST_LIMIT = 8_000_000;
 const DECODER = new TextDecoder("utf-8", {fatal: true});
+// Preserve BOM bytes as text so the Formation parser consumes exactly one BOM.
+const FORMATION_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 
 async function download(url, limit) {
   const response = await fetch(url, {credentials: "omit", redirect: "error", cache: "no-store"});
@@ -92,7 +94,7 @@ export class GameAssets {
       await writeFile(stage, entry.sha256, checked.value);
       const saved = await checkedBytes(entry, await readFile(stage, entry.sha256));
       if (!saved.ok) return saved;
-      files[entry.path] = DECODER.decode(saved.value);
+      files[entry.path] = (entry.kind === "formation_csv" ? FORMATION_DECODER : DECODER).decode(saved.value);
     }
     const result = this.#validate(text, files);
     if (result.kind === "corrupt") return result;
@@ -126,7 +128,7 @@ export class GameAssets {
     for (const entry of parsed.value.files) {
       const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
       if (!checked.ok) return checked;
-      files[entry.path] = DECODER.decode(checked.value);
+      files[entry.path] = (entry.kind === "formation_csv" ? FORMATION_DECODER : DECODER).decode(checked.value);
     }
     return this.#validate(text, files);
   }

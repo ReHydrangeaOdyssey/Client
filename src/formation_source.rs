@@ -1,0 +1,234 @@
+//! Published Formation CSV; levels are kept separate from battle corrections.
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+const HEADER: [&str; 13] = [
+    "ID",
+    "Name",
+    "Description",
+    "GridID1",
+    "Effect",
+    "GridID2",
+    "Effect",
+    "GridID3",
+    "Effect",
+    "GridID4",
+    "Effect",
+    "GridID5",
+    "Effect",
+];
+const MAX_LEVEL: u8 = 10;
+const STAT_STEP: f32 = 0.0125;
+const SKILL_STEP: f32 = 0.05;
+const MAX_SPEED_RANK: i16 = 32;
+const MAX_ATTRIBUTE: u8 = 3;
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq)]
+pub enum Scope {
+    Battle,
+    CastleBreak,
+    Both,
+}
+
+#[derive(Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stat {
+    Attack,
+    Defense,
+    Speed,
+    SkillRate,
+    SkillPower,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Item {
+    pub stat: Stat,
+    pub up: bool,
+    pub level: u8,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Effect {
+    pub scope: Scope,
+    pub condition_id: u8,
+    pub items: Vec<Item>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Formation {
+    // None is an occupied NONE cell, not an absent position.
+    pub positions: BTreeMap<u8, Option<Effect>>,
+}
+
+pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
+    let mut result = BTreeMap::new();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for row in crate::csv::records(text, HEADER)? {
+        if !row[1].is_empty() || !row[2].is_empty() {
+            return Err("invalid_formation: published text must be empty".into());
+        }
+        let id: u32 = crate::csv::integer(&row[0])?;
+        let mut positions = BTreeMap::new();
+        let mut unused = false;
+        let mut previous = 0;
+        for pair in row[3..].chunks_exact(2) {
+            if pair[0].is_empty() && pair[1].is_empty() {
+                unused = true;
+                continue;
+            }
+            let grid: u8 = crate::csv::integer(&pair[0])?;
+            if unused
+                || !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(&grid)
+                || grid <= previous
+            {
+                return Err("invalid_formation: grid order or range".into());
+            }
+            positions.insert(grid, parse_effect(&pair[1])?);
+            previous = grid;
+        }
+        if positions.is_empty() || result.insert(id, Formation { positions }).is_some() {
+            return Err("invalid_formation: empty layout or duplicate ID".into());
+        }
+    }
+    if result.is_empty() {
+        return Err("invalid_formation: empty CSV".into());
+    }
+    Ok(result)
+}
+
+fn parse_effect(code: &str) -> Result<Option<Effect>, String> {
+    if code == "NONE" {
+        return Ok(None);
+    }
+    let fields: Vec<_> = code.split('_').collect();
+    let [scope, attribute, list] = fields.as_slice() else {
+        return Err("invalid_formation: effect sections".into());
+    };
+    let scope = match *scope {
+        "BATTLE" => Scope::Battle,
+        "CB" => Scope::CastleBreak,
+        "BOTH" => Scope::Both,
+        _ => return Err("invalid_formation: scope".into()),
+    };
+    let condition_id = match *attribute {
+        "ALL" => 0,
+        "SLASH" => 1,
+        "PIERCE" => 2,
+        "STRIKE" => 3,
+        "RANGED" => 4,
+        _ => return Err("invalid_formation: attribute".into()),
+    };
+    let mut seen = BTreeSet::new();
+    let mut items = Vec::new();
+    for token in list.split('|') {
+        let item = parse_item(token)?;
+        if !seen.insert(item.stat) {
+            return Err("invalid_formation: duplicate stat".into());
+        }
+        if item.level != 0 {
+            items.push(item);
+        }
+    }
+    items.sort_by_key(|item| item.stat);
+    Ok((!items.is_empty()).then_some(Effect {
+        scope,
+        condition_id,
+        items,
+    }))
+}
+
+fn parse_item(token: &str) -> Result<Item, String> {
+    let (stat, tail) = [
+        ("ATK", Stat::Attack),
+        ("DEF", Stat::Defense),
+        ("SPD", Stat::Speed),
+        ("SKILLRATE", Stat::SkillRate),
+        ("SKILLPOWER", Stat::SkillPower),
+    ]
+    .into_iter()
+    .find_map(|(prefix, stat)| token.strip_prefix(prefix).map(|tail| (stat, tail)))
+    .ok_or("invalid_formation: stat")?;
+    let (up, amount) = if let Some(amount) = tail.strip_prefix("UP") {
+        (true, amount)
+    } else if let Some(amount) = tail.strip_prefix("DOWN") {
+        (false, amount)
+    } else {
+        return Err("invalid_formation: direction".into());
+    };
+    let level: u8 = crate::csv::integer(amount)?;
+    if level > MAX_LEVEL
+        || amount != level.to_string()
+        || (!up && matches!(stat, Stat::SkillRate | Stat::SkillPower))
+    {
+        return Err("invalid_formation: level or unsupported direction".into());
+    }
+    Ok(Item { stat, up, level })
+}
+
+impl Formation {
+    pub fn validate_positions(&self, positions: &[u8]) -> Result<(), String> {
+        let unique: BTreeSet<_> = positions.iter().copied().collect();
+        if positions.is_empty()
+            || positions.len() > game_logic::formation::MAX_PARTY_SIZE
+            || unique.len() != positions.len()
+            || positions
+                .iter()
+                .any(|grid| !self.positions.contains_key(grid))
+        {
+            return Err("invalid_formation: party positions".into());
+        }
+        Ok(())
+    }
+
+    pub fn quest_correction(
+        &self,
+        grid: u8,
+        attribute: u8,
+    ) -> Result<game_logic::formation::Correction, String> {
+        if attribute > MAX_ATTRIBUTE {
+            return Err("invalid_formation: character attribute".into());
+        }
+        let effect = self
+            .positions
+            .get(&grid)
+            .ok_or("invalid_formation: unoccupied grid")?;
+        let mut result = game_logic::formation::Correction::default();
+        let Some(effect) = effect else {
+            return Ok(result);
+        };
+        if effect.scope == Scope::CastleBreak
+            || (effect.condition_id != 0 && effect.condition_id != attribute + 1)
+        {
+            return Ok(result);
+        }
+        for item in &effect.items {
+            // ATK/DEF = signed level * .0125; automatic Skill rate = level * .05.
+            // SpeedRank 0 is fastest, so UP contributes -level and DOWN +level.
+            let signed = f32::from(item.level) * if item.up { 1.0 } else { -1.0 };
+            match item.stat {
+                Stat::Attack => result.attack = signed * STAT_STEP,
+                Stat::Defense => result.defense = signed * STAT_STEP,
+                Stat::Speed => result.speed = -signed,
+                Stat::SkillRate => result.skill_activation_rate = signed * SKILL_STEP,
+                Stat::SkillPower => {
+                    return Err("blocked_spec: formation SkillPower damage stage".into());
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+pub fn corrected_speed(
+    base: u8,
+    correction: &game_logic::formation::Correction,
+) -> Result<u8, String> {
+    if i16::from(base) > MAX_SPEED_RANK
+        || !correction.speed.is_finite()
+        || correction.speed.fract() != 0.0
+        || correction.speed.abs() > f32::from(MAX_LEVEL)
+    {
+        return Err("invalid_formation: speed".into());
+    }
+    // Final SpeedRank = clamp(base + signed rank delta, 0, 32).
+    Ok((i16::from(base) + correction.speed as i16).clamp(0, MAX_SPEED_RANK) as u8)
+}
