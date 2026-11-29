@@ -1,4 +1,4 @@
-//! Table validation only; seed and cross-store ownership commits are not defined yet.
+//! Validated draw tables; persistence adapters must commit the whole operation atomically.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -76,11 +76,11 @@ impl Table {
                 }
                 // Input duplicates are not authorization to invent weighted or cross-rarity rules.
                 if !seen.insert(*id) {
-                    blockers.insert("blocked_spec:gacha_duplicate_candidates".into());
+                    return Err("invalid_gacha: duplicate CharacterID".into());
                 }
             }
         }
-        blockers.insert("blocked_spec:gacha_seed_and_ownership_commit".into());
+        blockers.insert("gacha_ownership_commit_unavailable".into());
         Ok(blockers)
     }
 }

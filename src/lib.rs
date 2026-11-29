@@ -9,6 +9,7 @@ pub mod scene;
 pub mod checkpoint;
 pub mod quest_runtime;
 
+pub mod ability_source;
 pub mod character_source;
 pub mod csv;
 pub mod formation_source;

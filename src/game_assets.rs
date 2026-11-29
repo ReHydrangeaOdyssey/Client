@@ -56,8 +56,13 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_size_or_hash".into());
         }
         match entry.kind.as_str() {
-            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "formation_csv"
-            | "offline_item_csv" => {
+            "formation_csv" => {
+                if entry.path != "./assets/formation/formation.csv" || !masters.insert(&entry.kind)
+                {
+                    return Err("invalid_formation_path_or_duplicate".into());
+                }
+            }
+            "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "offline_item_csv" => {
                 if !path.starts_with("data/")
                     || !path.ends_with(".csv")
                     || !masters.insert(&entry.kind)
@@ -97,6 +102,7 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 
 #[derive(Default, Serialize)]
 pub struct Sources {
+    pub abilities: BTreeMap<u32, crate::ability_source::AbilitySource>,
     pub gacha_tables: BTreeMap<String, crate::gacha_source::Table>,
     pub gacha_blockers: BTreeMap<String, BTreeSet<String>>,
     pub formations: BTreeMap<u32, crate::formation_source::Formation>,
@@ -162,7 +168,10 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 .map(|record| (record.id, record))
                 .collect();
         }
-        "ability_csv" | "tactics_csv" => {
+        "ability_csv" => {
+            result.abilities = crate::ability_source::parse(text)?;
+        }
+        "tactics_csv" => {
             // Candidate headers are not a production schema or a source of usable IDs.
             crate::csv::rows(text)?;
             result
@@ -240,8 +249,17 @@ fn validate_references(
         {
             return Err("invalid_reference_or_value: Enemy".into());
         }
+        if enemy
+            .ability_ids
+            .iter()
+            .any(|id| !result.abilities.contains_key(id))
+        {
+            return Err("invalid_reference: Enemy Ability".into());
+        }
         if !enemy.ability_ids.is_empty() {
-            result.blockers.insert("unresolved_ability_schema".into());
+            result
+                .blockers
+                .insert("ability_runtime_conversion_unavailable".into());
         }
     }
     let enemy_ids = result
