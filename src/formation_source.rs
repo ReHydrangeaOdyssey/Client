@@ -74,7 +74,7 @@ impl QuestCorrection {
         {
             return Err("invalid_formation: SkillPower value".into());
         }
-        // Apply after level conversion, before effect execution, ability additions and final clamps.
+        // Apply after level conversion, before effect execution, ability multipliers and final clamps.
         // adjusted effect = signed effect value * (1 + signed Formation level * .05).
         let adjusted = value * (1.0 + self.skill_power);
         if !adjusted.is_finite() {
