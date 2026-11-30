@@ -93,6 +93,10 @@ export class PublicApi {
       return apiFailure(kind, {sent: true});
     }
     if (!this.session.isCurrent(snapshot)) return apiFailure("stale_response", {sent: true});
+    const encoding = response.headers.get("Content-Encoding");
+    if (method === "GuildBattleSortie" && encoding !== null && encoding !== "identity") {
+      return apiFailure("invalid_response_format", {sent: true, status: response.status});
+    }
     if (response.status === HTTP_UNAUTHORIZED) {
       this.session.disconnect();
       return apiFailure("unauthenticated", {sent: true, status: response.status});
