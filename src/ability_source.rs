@@ -86,6 +86,9 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         crate::csv::records(text, header)?
     {
         let id = crate::csv::integer(&id)?;
+        if id == 0 || id == u32::MAX {
+            return Err("invalid_ability: reserved ID".into());
+        }
         let effect_level = crate::csv::integer(&level)?;
         if !name.is_empty() || !description.is_empty() {
             return Err("invalid_ability: published names must be empty".into());
