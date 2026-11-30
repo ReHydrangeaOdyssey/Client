@@ -3,7 +3,7 @@
 use crate::quest_data::U64Decimal;
 use serde::{Deserialize, Serialize};
 
-const SCHEMA_VERSION: u32 = 2;
+const SCHEMA_VERSION: u32 = 4;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_DROP_SLOTS: usize = 4;
 
@@ -19,6 +19,8 @@ pub struct Checkpoint<State, WavePlan> {
     pub formation_fingerprint_sha256: String,
     pub wave_definition_fingerprint_sha256: String,
     pub quest_definition_fingerprint_sha256: String,
+    pub party_snapshot: crate::quest_party::Snapshot,
+    pub party_revision: u64,
     pub ally_states: Vec<Combatant<State>>,
     pub enemy_states: Vec<Combatant<State>>,
     pub wave_plans: Vec<WavePlan>,
@@ -88,6 +90,22 @@ pub struct EvaluatedEnemy {
 
 impl<State, WavePlan> Checkpoint<State, WavePlan> {
     pub fn validate_envelope(&self) -> Result<(), String> {
+        self.party_snapshot.validate_structure()?;
+        if !(1..=crate::quest_party::MAX_REVISION).contains(&self.party_revision)
+            || self.party_snapshot.members.len() != self.ally_states.len()
+            || self.party_snapshot.members.iter().any(|member| {
+                self.ally_states
+                    .iter()
+                    .filter(|actor| {
+                        actor.character_id == member.character_id
+                            && actor.formation_slot_id == member.position_no
+                    })
+                    .count()
+                    != 1
+            })
+        {
+            return Err("checkpoint party/state mismatch".into());
+        }
         if self.schema_version != SCHEMA_VERSION
             || !(1..=MAX_SAFE_INTEGER).contains(&self.quest_run_id)
             || self.resume_wave_index == 0
@@ -149,6 +167,31 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
                 {
                     return Err("invalid checkpoint occupancy".into());
                 }
+            }
+        }
+        Ok(())
+    }
+    pub fn validate_party(
+        &self,
+        sources: &crate::game_assets::Sources,
+        ability_ids: impl Fn(&State) -> Vec<u32>,
+    ) -> Result<(), String> {
+        self.validate_envelope()?;
+        self.party_snapshot.validate(sources)?;
+        for member in &self.party_snapshot.members {
+            let actor = self
+                .ally_states
+                .iter()
+                .find(|actor| actor.character_id == member.character_id)
+                .ok_or("missing party combatant")?;
+            let expected: Vec<_> = member
+                .ability_ids
+                .iter()
+                .copied()
+                .filter(|id| *id != 0)
+                .collect();
+            if ability_ids(&actor.state) != expected {
+                return Err("checkpoint Ability state/slot order mismatch".into());
             }
         }
         Ok(())

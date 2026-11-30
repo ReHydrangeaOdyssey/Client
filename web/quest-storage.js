@@ -216,6 +216,8 @@ class QuestStorage {
         if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
         // createWritable keeps the prior committed file until close succeeds.
         await writeFile(directory, "quest.json", saved);
+        const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+        if (committed !== saved || !validate(committed).ok) return fail("再開データの読戻し検証に失敗しました");
         return ok(null);
       });
       return result.ok ? result.value : result;
