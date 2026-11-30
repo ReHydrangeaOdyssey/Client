@@ -75,13 +75,14 @@ export class ServerController {
   async read(key, method, input = {}) {
     const contract = this.#contract(method, false);
     if (!contract.ok) return contract;
+    const requestInput = structuredClone(input);
     const principal = this.session.state;
     const request = new AbortController();
     const epoch = ++this.#serial;
     this.#reads.get(key)?.abort();
     this.#reads.set(key, request);
     try {
-      const result = await this.api.call(method, input, {signal: request.signal});
+      const result = await this.api.call(method, requestInput, {signal: request.signal});
       if (!this.session.isCurrent(principal) || this.#reads.get(key) !== request) {
         return apiFailure("stale_response", {sent: result.sent ?? result.ok});
       }
@@ -91,7 +92,7 @@ export class ServerController {
         player_id: principal.player_id,
         request_epoch: epoch,
         method,
-        input: structuredClone(input),
+        input: requestInput,
         value: structuredClone(result.value),
       });
       this.#notify();
