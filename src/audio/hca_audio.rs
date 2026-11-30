@@ -104,7 +104,7 @@ fn find_key(bytes: &[u8], info: &HcaInfo, cached: &str, subkey: u16) -> Result<u
         return Ok(key);
     }
     let (mut start, mut best_score, mut best_key) = (0, 0, 0);
-    for &key in crate::hca_keys::KEYS {
+    for &key in crate::audio::hca_keys::KEYS {
         let value = score(&mut handle, bytes, info, key, subkey, &mut start);
         if value >= 0 && (best_score <= 0 || (value < best_score && value > 0)) {
             best_score = value;

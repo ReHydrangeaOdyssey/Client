@@ -1,17 +1,15 @@
 #![forbid(unsafe_code)]
 pub mod assets;
 #[cfg(target_arch = "wasm32")]
-mod browser;
+mod platform;
 pub mod quest;
-pub mod scene;
 pub mod serialization;
+pub mod ui;
 
 #[cfg(target_arch = "wasm32")]
-mod hca_audio;
-#[cfg(target_arch = "wasm32")]
-mod hca_keys;
+mod audio;
 
-pub mod public_api_codec;
+pub mod api;
 
 #[cfg(all(feature = "contract-tests", target_arch = "wasm32"))]
 #[path = "../GameLogic/tests/fixtures/quest_contract.rs"]

@@ -2,9 +2,9 @@ use std::{env, error::Error, fs, path::PathBuf};
 
 fn configure_uint64(config: &mut prost_build::Config, path: &str, optional: bool) {
     let adapter = if optional {
-        "crate::public_api_codec::optional_uint64"
+        "crate::api::public_api_codec::optional_uint64"
     } else {
-        "crate::public_api_codec::uint64"
+        "crate::api::public_api_codec::uint64"
     };
     config.field_attribute(path, format!("#[serde(with = \"{adapter}\")]"));
 }

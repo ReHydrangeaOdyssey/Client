@@ -12,7 +12,7 @@ fn response(result: Result<Value, String>) -> String {
 #[wasm_bindgen]
 pub fn validate_scene(text: &str, name: &str) -> String {
     response(
-        crate::scene::Scene::parse(text, name)
+        crate::ui::scene::Scene::parse(text, name)
             .and_then(|scene| serde_json::to_value(scene).map_err(|e| e.to_string())),
     )
 }
@@ -20,7 +20,7 @@ pub fn validate_scene(text: &str, name: &str) -> String {
 #[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
     response((|| {
-        let transition: crate::scene::Transition = crate::serialization::json::parse(text)?;
+        let transition: crate::ui::scene::Transition = crate::serialization::json::parse(text)?;
         let conditions: BTreeMap<String, bool> =
             crate::serialization::json::parse(condition_values)?;
         Ok(json!(transition.resolve(&conditions)?))
@@ -89,7 +89,7 @@ pub fn validate_quest_party(
 #[wasm_bindgen]
 pub fn encode_public_request(name: &str, input: &str) -> String {
     response(
-        crate::public_api_codec::encode(name, input)
+        crate::api::public_api_codec::encode(name, input)
             .map(|bytes| json!(bytes))
             .map_err(|_| "invalid_api_request".to_string()),
     )
@@ -97,7 +97,7 @@ pub fn encode_public_request(name: &str, input: &str) -> String {
 
 #[wasm_bindgen]
 pub fn decode_public_response(name: &str, bytes: &[u8]) -> String {
-    response(crate::public_api_codec::decode(name, bytes))
+    response(crate::api::public_api_codec::decode(name, bytes))
 }
 
 #[wasm_bindgen]
