@@ -20,7 +20,32 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust WASM target
-        run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+
+      - name: Check native Client and shared core
+        run: |
+          cargo +stable fmt --all --check
+          cargo +stable test --locked --all-targets --all-features
+          cargo +stable clippy --locked --all-targets --all-features -- -D warnings
+          cargo +stable test --locked --manifest-path GameLogic/Cargo.toml
+
+      - name: Check WASM Client
+        run: cargo +stable clippy --locked --target wasm32-unknown-unknown --all-features -- -D warnings
+
+      - name: Check Client asynchronous ownership contracts
+        run: node --test tests/server-controller.test.mjs
+
+      - name: Check dependency direction
+        run: |
+          cargo +stable metadata --locked --offline --no-deps --all-features --format-version 1 > metadata.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path('metadata.json').read_text())
+          root = next(p for p in data['packages'] if Path(p['manifest_path']).resolve() == Path('Cargo.toml').resolve())
+          assert all(d['name'] not in {'game-server', 'public-api', 'private-api', 'guild-battle-coordinator'} for d in root['dependencies'])
+          assert all(not d.get('path') or d['name'] == 'GameLogic' for d in root['dependencies'])
+          PY
 
       - name: Build release WASM
         run: cargo +stable build --locked --release --target wasm32-unknown-unknown
@@ -35,6 +60,13 @@ jobs:
         run: |
           wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
             target/wasm32-unknown-unknown/release/reorsg_client.wasm
+
+      - name: Execute shared core fixtures on WASM
+        run: |
+          cargo +stable build --locked --target wasm32-unknown-unknown --features contract-tests
+          wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
+          printf '{"type":"commonjs"}' > target/contract-wasm/package.json
+          node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
 
       - name: Enforce 25 MB uncompressed WASM limit
         shell: python
