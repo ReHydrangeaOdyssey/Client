@@ -87,11 +87,11 @@ impl QuestCorrection {
 pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
     let mut result = BTreeMap::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    for row in crate::csv::records(text, HEADER)? {
+    for row in crate::serialization::csv::records(text, HEADER)? {
         if !row[1].is_empty() || !row[2].is_empty() {
             return Err("invalid_formation: published text must be empty".into());
         }
-        let id: u32 = crate::csv::integer(&row[0])?;
+        let id: u32 = crate::serialization::csv::integer(&row[0])?;
         let mut positions = BTreeMap::new();
         let mut unused = false;
         let mut previous = 0;
@@ -100,7 +100,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
                 unused = true;
                 continue;
             }
-            let grid: u8 = crate::csv::integer(&pair[0])?;
+            let grid: u8 = crate::serialization::csv::integer(&pair[0])?;
             if unused
                 || !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(&grid)
                 || grid <= previous
@@ -179,7 +179,7 @@ fn parse_item(token: &str) -> Result<Item, String> {
     } else {
         return Err("invalid_formation: direction".into());
     };
-    let level: u8 = crate::csv::integer(amount)?;
+    let level: u8 = crate::serialization::csv::integer(amount)?;
     if level > MAX_LEVEL || amount != level.to_string() {
         return Err("invalid_formation: level or unsupported direction".into());
     }

@@ -26,7 +26,7 @@ pub struct Entry {
 }
 
 pub fn manifest(text: &str) -> Result<Manifest, String> {
-    let manifest: Manifest = crate::json::parse(text)?;
+    let manifest: Manifest = crate::serialization::json::parse(text)?;
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION || manifest.files.is_empty() {
         return Err("invalid_manifest".into());
     }
@@ -97,7 +97,7 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
         .strip_prefix("./assets/quest/")
         .and_then(|path| path.strip_suffix(".json"))
         .ok_or("invalid_quest_path")?;
-    crate::json::canonical_u32(id)
+    crate::serialization::json::canonical_u32(id)
 }
 
 #[derive(Default, Serialize)]
@@ -155,7 +155,7 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         "gacha_json" => {
             result
                 .gacha_tables
-                .insert(entry.path.clone(), crate::json::parse(text)?);
+                .insert(entry.path.clone(), crate::serialization::json::parse(text)?);
         }
         "formation_csv" => {
             result.formations = crate::formation_source::parse(text)?;
@@ -173,20 +173,21 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         }
         "tactics_csv" => {
             // Candidate headers are not a production schema or a source of usable IDs.
-            crate::csv::rows(text)?;
+            crate::serialization::csv::rows(text)?;
             result
                 .blockers
                 .insert(format!("unconfirmed_schema:{}", entry.kind));
         }
         "enemy_json" => {
-            let catalog: crate::quest_data::EnemyCatalog = crate::json::parse(text)?;
+            let catalog: crate::quest_data::EnemyCatalog = crate::serialization::json::parse(text)?;
             extend_unique(&mut result.enemies, catalog.enemies)?;
         }
         "offline_item_csv" => {
             result.items = crate::offline_item_source::parse(text)?;
         }
         "quest_rewards_json" => {
-            let catalog: crate::quest_data::RewardCatalog = crate::json::parse(text)?;
+            let catalog: crate::quest_data::RewardCatalog =
+                crate::serialization::json::parse(text)?;
             extend_unique(&mut result.rewards, catalog.quest_rewards)?;
         }
         "quest_json" => {
@@ -204,7 +205,7 @@ fn extend_unique<T>(
     source: BTreeMap<String, T>,
 ) -> Result<(), String> {
     for (id, value) in source {
-        crate::json::canonical_u32(&id)?;
+        crate::serialization::json::canonical_u32(&id)?;
         if target.insert(id, value).is_some() {
             return Err("duplicate_catalog_id".into());
         }
@@ -265,12 +266,12 @@ fn validate_references(
     let enemy_ids = result
         .enemies
         .keys()
-        .map(|id| crate::json::canonical_u32(id))
+        .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
     let item_ids = result
         .items
         .keys()
-        .map(|id| crate::json::canonical_u32(id))
+        .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
     for (id, path) in &result.quest_paths {
         crate::quest::definition(

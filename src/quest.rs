@@ -52,7 +52,7 @@ fn enemy(
     }
     let mut result = BTreeMap::new();
     for (key, drop) in drops {
-        let id = crate::json::canonical_u32(&key)?;
+        let id = crate::serialization::json::canonical_u32(&key)?;
         if id == 0 || !items.contains(&id) {
             return Err(format!("unknown OfflineItemID {id}"));
         }
@@ -72,14 +72,14 @@ pub fn definition(
     enemies: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Vec<Placement>, String> {
-    let wire: BTreeMap<String, Wave> = crate::json::parse(text)?;
+    let wire: BTreeMap<String, Wave> = crate::serialization::json::parse(text)?;
     if wire.is_empty() {
         return Err("quest has no waves".into());
     }
     let mut ordered = BTreeMap::new();
     for (key, wave) in wire {
         let suffix = key.strip_prefix("wave").ok_or("invalid wave key")?;
-        let number = crate::json::canonical_u32(suffix)?;
+        let number = crate::serialization::json::canonical_u32(suffix)?;
         if number == 0 {
             return Err("wave numbers start at 1".into());
         }
@@ -96,7 +96,7 @@ pub fn definition(
             PlacementWire::Fixed { slots } => {
                 let mut fixed = Vec::new();
                 for (key, entry) in slots {
-                    let slot = u8::try_from(crate::json::canonical_u32(&key)?)
+                    let slot = u8::try_from(crate::serialization::json::canonical_u32(&key)?)
                         .map_err(|_| "invalid formation slot")?;
                     fixed.push(FixedEnemy {
                         enemy: enemy(entry.id, entry.drop, enemies, items)?,

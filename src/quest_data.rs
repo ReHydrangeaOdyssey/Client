@@ -31,7 +31,7 @@ impl EnemyCatalog {
         ability_ids: &BTreeSet<u32>,
     ) -> Result<(), String> {
         for (id, data) in &self.enemies {
-            crate::json::canonical_u32(id)?;
+            crate::serialization::json::canonical_u32(id)?;
             if data.hp == 0
                 || data.attribute > MAX_ATTRIBUTE_ID
                 || data.speed > MAX_SPEED_RANK
@@ -220,7 +220,7 @@ pub struct OfflineItem {
 impl RewardCatalog {
     pub fn validate(&self, quests: &BTreeSet<u32>, items: &BTreeSet<u32>) -> Result<(), String> {
         for (key, rewards) in &self.quest_rewards {
-            if !quests.contains(&crate::json::canonical_u32(key)?) {
+            if !quests.contains(&crate::serialization::json::canonical_u32(key)?) {
                 return Err("unknown QuestID in rewards".into());
             }
             for reward in rewards {

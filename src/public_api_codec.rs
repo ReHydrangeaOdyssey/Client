@@ -9,7 +9,7 @@ fn encode_message<T: Message + DeserializeOwned>(
     input: &str,
     validate: impl FnOnce(&T) -> Result<(), String>,
 ) -> Result<Vec<u8>, String> {
-    let value: T = crate::json::parse(input)?;
+    let value: T = crate::serialization::json::parse(input)?;
     validate(&value)?;
     Ok(value.encode_to_vec())
 }

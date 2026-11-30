@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-use crate::{csv, quest_data::CharacterLoadout};
+use crate::{quest_data::CharacterLoadout, serialization::csv};
 
 const MAX_ATTRIBUTE: u8 = 3;
 const MAX_SPEED: u8 = 32;

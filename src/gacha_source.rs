@@ -54,7 +54,7 @@ pub fn identity(path: &str) -> Result<(Currency, u32), String> {
     } else {
         return Err("invalid_gacha_path".into());
     };
-    Ok((currency, crate::json::canonical_u32(id)?))
+    Ok((currency, crate::serialization::json::canonical_u32(id)?))
 }
 
 impl Table {

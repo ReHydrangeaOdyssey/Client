@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 pub fn parse(text: &str) -> Result<BTreeMap<String, OfflineItem>, String> {
     let mut result = BTreeMap::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    for [id, name, description] in crate::csv::records(text, ["ID", "Name", "Description"])? {
-        let value = crate::json::canonical_u32(&id)?;
+    for [id, name, description] in
+        crate::serialization::csv::records(text, ["ID", "Name", "Description"])?
+    {
+        let value = crate::serialization::json::canonical_u32(&id)?;
         if value == 0 {
             return Err("invalid_offline_item: zero ID".into());
         }

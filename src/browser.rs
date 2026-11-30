@@ -20,8 +20,9 @@ pub fn validate_scene(text: &str, name: &str) -> String {
 #[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
     response((|| {
-        let transition: crate::scene::Transition = crate::json::parse(text)?;
-        let conditions: BTreeMap<String, bool> = crate::json::parse(condition_values)?;
+        let transition: crate::scene::Transition = crate::serialization::json::parse(text)?;
+        let conditions: BTreeMap<String, bool> =
+            crate::serialization::json::parse(condition_values)?;
         Ok(json!(transition.resolve(&conditions)?))
     })())
 }
@@ -29,8 +30,8 @@ pub fn resolve_transition(text: &str, condition_values: &str) -> String {
 #[wasm_bindgen]
 pub fn validate_quest(text: &str, enemy_ids: &str, item_ids: &str) -> String {
     response((|| {
-        let enemies: BTreeSet<u32> = crate::json::parse(enemy_ids)?;
-        let items: BTreeSet<u32> = crate::json::parse(item_ids)?;
+        let enemies: BTreeSet<u32> = crate::serialization::json::parse(enemy_ids)?;
+        let items: BTreeSet<u32> = crate::serialization::json::parse(item_ids)?;
         let waves = crate::quest::definition(text, &enemies, &items)?;
         Ok(json!({"wave_count": waves.len()}))
     })())
@@ -39,7 +40,8 @@ pub fn validate_quest(text: &str, enemy_ids: &str, item_ids: &str) -> String {
 #[wasm_bindgen]
 pub fn validate_skill_sources(text: &str) -> String {
     response((|| {
-        let records: Vec<crate::master_source::SkillSource> = crate::json::parse(text)?;
+        let records: Vec<crate::master_source::SkillSource> =
+            crate::serialization::json::parse(text)?;
         crate::master_source::validate_skills(&records)?;
         Ok(json!({"record_count": records.len()}))
     })())
@@ -78,7 +80,7 @@ pub fn validate_quest_party(
             formations: crate::formation_source::parse(formations)?,
             ..Default::default()
         };
-        let party: crate::quest_party::QuestPartyData = crate::json::parse(text)?;
+        let party: crate::quest_party::QuestPartyData = crate::serialization::json::parse(text)?;
         party.validate(&sources)?;
         serde_json::to_value(party).map_err(|e| e.to_string())
     })())

@@ -18,7 +18,7 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
         "ProbabilityLevel",
     ];
     let mut records = Vec::new();
-    for row in crate::csv::records(text, header)? {
+    for row in crate::serialization::csv::records(text, header)? {
         let [
             id,
             name,
@@ -33,7 +33,7 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             return Err("invalid_csv: published Name/Description must be empty".into());
         }
         records.push(SkillSource {
-            id: crate::csv::integer(&id)?,
+            id: crate::serialization::csv::integer(&id)?,
             name,
             description,
             main_effect,
@@ -42,9 +42,9 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             } else {
                 sub_effect.split('+').map(str::to_owned).collect()
             },
-            main_effect_level: crate::csv::optional_level(&main)?,
-            sub_effect_level: crate::csv::optional_level(&sub)?,
-            probability_level: crate::csv::optional_level(&probability)?,
+            main_effect_level: crate::serialization::csv::optional_level(&main)?,
+            sub_effect_level: crate::serialization::csv::optional_level(&sub)?,
+            probability_level: crate::serialization::csv::optional_level(&probability)?,
         });
     }
     validate_skills(&records)?;
