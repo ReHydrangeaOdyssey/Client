@@ -54,11 +54,17 @@ export class GameAssets {
   #wasm;
   #source;
   #candidate = null;
+  #partyMasters = null;
   #status = {...fail("ゲームデータが未取得です。"), kind: "missing"};
   constructor(wasm, source) { this.#wasm = wasm; this.#source = source; }
   get status() { return structuredClone(this.#status); }
   get characterIds() { return this.#candidate ? Object.keys(this.#candidate.characters).map(Number).sort((a,b) => a-b) : []; }
   get questIds() { return this.#candidate ? Object.keys(this.#candidate.quest_paths).map(Number).sort((a,b) => a-b) : []; }
+  validateQuestParty(text) {
+    if (!this.#partyMasters) return fail("編成を検証するMasterが未取得です。");
+    const {character_csv, ability_csv, formation_csv} = this.#partyMasters;
+    return JSON.parse(this.#wasm.validate_quest_party(text, character_csv, ability_csv, formation_csv));
+  }
   questReady(id) {
     if (!Number.isInteger(id) || !this.questIds.includes(id)) return fail("指定されたQuestデータがありません。");
     return this.status;
@@ -136,6 +142,10 @@ export class GameAssets {
     const parsed = JSON.parse(this.#wasm.validate_game_assets_sources(manifest, JSON.stringify(files)));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     this.#candidate = parsed.value;
+    const entries = JSON.parse(manifest).files;
+    const kinds = ["character_csv", "ability_csv", "formation_csv"];
+    this.#partyMasters = kinds.every(kind => entries.some(entry => entry.kind === kind))
+      ? Object.fromEntries(kinds.map(kind => [kind, files[entries.find(entry => entry.kind === kind).path]])) : null;
     return {...fail("このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。"), kind: "unsupported",
       blockers: parsed.value.blockers};
   }

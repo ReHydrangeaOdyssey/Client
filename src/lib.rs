@@ -4,6 +4,7 @@ mod browser;
 pub mod json;
 pub mod quest;
 pub mod quest_data;
+pub mod quest_party;
 pub mod scene;
 
 pub mod checkpoint;

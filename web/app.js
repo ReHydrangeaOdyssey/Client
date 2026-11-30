@@ -8,6 +8,7 @@ import {validateStaticSources} from "./data-validation.js";
 import {boundary, fetchBytes, fail, ok} from "./io.js";
 import {prepareDistribution} from "./distribution.js";
 import {GameAssets} from "./game-assets.js";
+import {QuestPartyStorage} from "./quest-party-storage.js";
 
 const message = document.querySelector("#message");
 const retry = document.querySelector("#retry");
@@ -69,6 +70,7 @@ async function start(networkOnly) {
   activeView = view;
   const runtime = new SceneRuntime(wasm, view);
   runtime.gameAssets = new GameAssets(wasm, config.game_assets);
+  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
@@ -79,7 +81,11 @@ async function start(networkOnly) {
   };
   const prepareGameData = async redownload => {
     dataRetry.disabled = true;
-    try { showDataStatus(await runtime.gameAssets.prepare({redownload})); }
+    try {
+      showDataStatus(await runtime.gameAssets.prepare({redownload}));
+      runtime.questPartyState = await runtime.questParty.read();
+      if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
+    }
     finally { if (activeRuntime === runtime) dataRetry.disabled = false; }
   };
   dataRetry.onclick = () => prepareGameData(true);

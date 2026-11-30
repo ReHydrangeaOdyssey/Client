@@ -1,0 +1,130 @@
+//! Offline equipment belongs to the saved party, independently of Server ownership.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+pub const SCHEMA_VERSION: u32 = 3;
+pub const MAX_REVISION: u64 = 9_007_199_254_740_991;
+const SLOT_COUNT: usize = 2;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuestPartyData {
+    pub schema_version: u32,
+    pub revision: u64,
+    pub formation_id: u32,
+    pub members: Vec<Member>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    pub formation_id: u32,
+    pub members: Vec<Member>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    pub character_id: u32,
+    pub position_no: u8,
+    pub ability_ids: [u32; SLOT_COUNT],
+}
+
+impl QuestPartyData {
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            formation_id: self.formation_id,
+            members: self.members.clone(),
+        }
+    }
+
+    pub fn validate(&self, sources: &crate::game_assets::Sources) -> Result<(), String> {
+        if self.schema_version != SCHEMA_VERSION || !(1..=MAX_REVISION).contains(&self.revision) {
+            return Err("invalid Quest party schema or revision".into());
+        }
+        self.snapshot().validate(sources)
+    }
+}
+
+impl Snapshot {
+    pub fn validate_structure(&self) -> Result<(), String> {
+        if !(1..=game_logic::formation::MAX_PARTY_SIZE).contains(&self.members.len()) {
+            return Err("invalid Quest party member count".into());
+        }
+        let mut characters = BTreeSet::new();
+        let mut positions = BTreeSet::new();
+        for member in &self.members {
+            if member.character_id == u32::MAX
+                || !characters.insert(member.character_id)
+                || !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(&member.position_no)
+                || !positions.insert(member.position_no)
+                || member.ability_ids.contains(&u32::MAX)
+                || (member.ability_ids[0] != 0 && member.ability_ids[0] == member.ability_ids[1])
+            {
+                return Err("invalid Quest party member or equipment".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, sources: &crate::game_assets::Sources) -> Result<(), String> {
+        self.validate_structure()?;
+        let formation = sources
+            .formations
+            .get(&self.formation_id)
+            .ok_or("unknown Quest Formation")?;
+        for member in &self.members {
+            let character = sources
+                .characters
+                .get(&member.character_id)
+                .ok_or("unknown Quest Character")?;
+            if !formation.positions.contains_key(&member.position_no) {
+                return Err("unoccupied Quest Formation position".into());
+            }
+            let mut groups = BTreeSet::new();
+            for id in member.ability_ids.iter().filter(|id| **id != 0) {
+                let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
+                if !ability.allowed_attributes.contains(&character.attribute)
+                    || !groups.insert(effect_group(ability)?)
+                {
+                    return Err("invalid Quest Ability attribute or duplicate effect".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn effect_group(ability: &crate::ability_source::AbilitySource) -> Result<&str, String> {
+    let effect = ability.effect.as_str();
+    if ability.condition == "SCALE_WITH_ALLY_KO_COUNT" {
+        return match effect {
+            "SELF_BUFF_ATK" | "SELF_BUFF_DEF" => Ok("ALLY_KO_STAT"),
+            _ => Err("unsupported KO Ability combination".into()),
+        };
+    }
+    Ok(match effect {
+        "SELF_BUFF_ATK"
+        | "SELF_BUFF_DEF"
+        | "SELF_BUFF_ATK_DEF"
+        | "FRIEND_ONE_BUFF_ATK"
+        | "FRIEND_ONE_BUFF_DEF"
+        | "ALL_FRIEND_BUFF_ATK"
+        | "ALL_FRIEND_BUFF_DEF" => "BUFF",
+        "ENEMY_ONE_DEBUFF_ATK"
+        | "ENEMY_ONE_DEBUFF_DEF"
+        | "ALL_ENEMY_DEBUFF_ATK"
+        | "ALL_ENEMY_DEBUFF_DEF" => "DEBUFF",
+        "SELF_BUFF_NORMAL_ATTACK_DAMAGE" | "ENEMY_ONE_DAMAGE_X2" => "DAMAGE_INCREASE",
+        "SELF_EVADE"
+        | "SELF_RESIST_SILENCE"
+        | "SELF_RESIST_NO_AREA_ATTACK"
+        | "SELF_RESIST_BLIND" => "AVOIDANCE",
+        "ENEMY_INFLICT_COMA"
+        | "ENEMY_INFLICT_POISON"
+        | "ENEMY_INFLICT_NO_AREA_ATTACK"
+        | "ENEMY_INFLICT_BLIND" => "STATUS_ATTACK",
+        "FRIEND_HEAL_HP" | "SELF_HEAL_HP" => "HEAL",
+        _ => effect,
+    })
+}

@@ -65,6 +65,26 @@ pub fn validate_game_assets_sources(manifest: &str, files: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn validate_quest_party(
+    text: &str,
+    characters: &str,
+    abilities: &str,
+    formations: &str,
+) -> String {
+    response((|| {
+        let sources = crate::game_assets::Sources {
+            characters: crate::character_source::parse(characters)?,
+            abilities: crate::ability_source::parse(abilities)?,
+            formations: crate::formation_source::parse(formations)?,
+            ..Default::default()
+        };
+        let party: crate::quest_party::QuestPartyData = crate::json::parse(text)?;
+        party.validate(&sources)?;
+        serde_json::to_value(party).map_err(|e| e.to_string())
+    })())
+}
+
+#[wasm_bindgen]
 pub fn encode_public_request(name: &str, input: &str) -> String {
     response(
         crate::public_api_codec::encode(name, input)
