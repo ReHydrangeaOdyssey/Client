@@ -9,6 +9,7 @@ import {boundary, fetchBytes, fail, ok} from "./io.js";
 import {prepareDistribution} from "./distribution.js";
 import {GameAssets} from "./game-assets.js";
 import {QuestPartyStorage} from "./quest-party-storage.js";
+import {QuestPresentation} from "./quest-presentation.js";
 
 const message = document.querySelector("#message");
 const retry = document.querySelector("#retry");
@@ -69,6 +70,11 @@ async function start(networkOnly) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view);
+  runtime.questPresentation = new QuestPresentation();
+  document.addEventListener("visibilitychange", () => runtime.questPresentation.setForeground(!document.hidden));
+  window.addEventListener("pagehide", () => runtime.questPresentation.setForeground(false));
+  window.addEventListener("pageshow", () => runtime.questPresentation.setForeground(!document.hidden));
+  runtime.questPresentation.setForeground(!document.hidden);
   runtime.gameAssets = new GameAssets(wasm, config.game_assets);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
