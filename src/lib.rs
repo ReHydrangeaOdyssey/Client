@@ -8,7 +8,7 @@ pub mod quest_party;
 pub mod scene;
 
 pub mod checkpoint;
-pub mod quest_runtime;
+pub use game_logic::quest as quest_runtime;
 
 pub mod ability_source;
 pub mod character_source;
@@ -26,3 +26,15 @@ mod hca_audio;
 mod hca_keys;
 
 pub mod public_api_codec;
+
+#[cfg(all(feature = "contract-tests", target_arch = "wasm32"))]
+#[path = "../GameLogic/tests/fixtures/quest_contract.rs"]
+mod core_contract;
+
+#[cfg(all(feature = "contract-tests", target_arch = "wasm32"))]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn verify_core_contract() {
+    core_contract::queue_contract();
+    core_contract::random_and_combo_contract();
+    core_contract::packed_reference_contract();
+}
