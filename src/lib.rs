@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod assets;
 #[cfg(target_arch = "wasm32")]
 mod browser;
 pub mod quest;
@@ -9,15 +10,6 @@ pub mod serialization;
 
 pub mod checkpoint;
 pub use game_logic::quest as quest_runtime;
-
-pub mod ability_source;
-pub mod character_source;
-pub mod formation_source;
-pub mod gacha_source;
-pub mod game_assets;
-pub mod master_source;
-pub mod offline_item_source;
-pub mod skill_code;
 
 #[cfg(target_arch = "wasm32")]
 mod hca_audio;

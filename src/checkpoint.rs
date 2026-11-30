@@ -173,7 +173,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
     }
     pub fn validate_party(
         &self,
-        sources: &crate::game_assets::Sources,
+        sources: &crate::assets::game_assets::Sources,
         ability_ids: impl Fn(&State) -> Vec<u32>,
     ) -> Result<(), String> {
         self.validate_envelope()?;

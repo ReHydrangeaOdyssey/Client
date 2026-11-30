@@ -38,7 +38,7 @@ impl QuestPartyData {
         }
     }
 
-    pub fn validate(&self, sources: &crate::game_assets::Sources) -> Result<(), String> {
+    pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         if self.schema_version != SCHEMA_VERSION || !(1..=MAX_REVISION).contains(&self.revision) {
             return Err("invalid Quest party schema or revision".into());
         }
@@ -67,7 +67,7 @@ impl Snapshot {
         Ok(())
     }
 
-    pub fn validate(&self, sources: &crate::game_assets::Sources) -> Result<(), String> {
+    pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
         self.validate_structure()?;
         let formation = sources
             .formations
@@ -95,7 +95,7 @@ impl Snapshot {
     }
 }
 
-fn effect_group(ability: &crate::ability_source::AbilitySource) -> Result<&str, String> {
+fn effect_group(ability: &crate::assets::ability_source::AbilitySource) -> Result<&str, String> {
     let effect = ability.effect.as_str();
     if ability.condition == "SCALE_WITH_ALLY_KO_COUNT" {
         return match effect {

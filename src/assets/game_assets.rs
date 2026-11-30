@@ -72,7 +72,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                 }
             }
             "gacha_json" => {
-                crate::gacha_source::identity(&entry.path)?;
+                crate::assets::gacha_source::identity(&entry.path)?;
             }
             "quest_json" => {
                 quest_id(&entry.path)?;
@@ -102,13 +102,13 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 
 #[derive(Default, Serialize)]
 pub struct Sources {
-    pub abilities: BTreeMap<u32, crate::ability_source::AbilitySource>,
-    pub gacha_tables: BTreeMap<String, crate::gacha_source::Table>,
+    pub abilities: BTreeMap<u32, crate::assets::ability_source::AbilitySource>,
+    pub gacha_tables: BTreeMap<String, crate::assets::gacha_source::Table>,
     pub gacha_blockers: BTreeMap<String, BTreeSet<String>>,
-    pub formations: BTreeMap<u32, crate::formation_source::Formation>,
+    pub formations: BTreeMap<u32, crate::assets::formation_source::Formation>,
     pub formation_fingerprint_sha256: Option<String>,
-    pub characters: BTreeMap<u32, crate::character_source::CharacterSource>,
-    pub skills: BTreeMap<u32, crate::master_source::SkillSource>,
+    pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
+    pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
     pub enemies: BTreeMap<String, crate::quest_data::EnemyData>,
     pub items: BTreeMap<String, crate::quest_data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest_data::Reward>>,
@@ -158,18 +158,18 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 .insert(entry.path.clone(), crate::serialization::json::parse(text)?);
         }
         "formation_csv" => {
-            result.formations = crate::formation_source::parse(text)?;
+            result.formations = crate::assets::formation_source::parse(text)?;
             result.formation_fingerprint_sha256 = Some(entry.sha256.clone());
         }
-        "character_csv" => result.characters = crate::character_source::parse(text)?,
+        "character_csv" => result.characters = crate::assets::character_source::parse(text)?,
         "skill_csv" => {
-            result.skills = crate::master_source::parse_published_csv(text)?
+            result.skills = crate::assets::master_source::parse_published_csv(text)?
                 .into_iter()
                 .map(|record| (record.id, record))
                 .collect();
         }
         "ability_csv" => {
-            result.abilities = crate::ability_source::parse(text)?;
+            result.abilities = crate::assets::ability_source::parse(text)?;
         }
         "tactics_csv" => {
             // Candidate headers are not a production schema or a source of usable IDs.
@@ -183,7 +183,7 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
             extend_unique(&mut result.enemies, catalog.enemies)?;
         }
         "offline_item_csv" => {
-            result.items = crate::offline_item_source::parse(text)?;
+            result.items = crate::assets::offline_item_source::parse(text)?;
         }
         "quest_rewards_json" => {
             let catalog: crate::quest_data::RewardCatalog =
@@ -220,7 +220,7 @@ fn validate_references(
     let character_ids = result.characters.keys().copied().collect();
     for (path, table) in &result.gacha_tables {
         let mut blockers = table.validate(&character_ids)?;
-        if crate::gacha_source::identity(path)?.1 != 0 {
+        if crate::assets::gacha_source::identity(path)?.1 != 0 {
             blockers.insert("blocked_spec:gacha_nonpermanent_operation".into());
         }
         result.gacha_blockers.insert(path.clone(), blockers);

@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use crate::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
+use crate::assets::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
 
 const MAX_PROBABILITY_LEVEL: u8 = 4;
 
