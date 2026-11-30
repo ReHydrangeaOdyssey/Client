@@ -63,11 +63,11 @@ pub struct SkillSource {
     pub description: String,
     pub main_effect: String,
     pub sub_effects: Vec<String>,
-    #[serde(deserialize_with = "crate::quest_data::present_option")]
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
     pub main_effect_level: Option<u8>,
-    #[serde(deserialize_with = "crate::quest_data::present_option")]
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
     pub sub_effect_level: Option<u8>,
-    #[serde(deserialize_with = "crate::quest_data::present_option")]
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
     pub probability_level: Option<u8>,
 }
 

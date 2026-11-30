@@ -109,9 +109,9 @@ pub struct Sources {
     pub formation_fingerprint_sha256: Option<String>,
     pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
-    pub enemies: BTreeMap<String, crate::quest_data::EnemyData>,
-    pub items: BTreeMap<String, crate::quest_data::OfflineItem>,
-    pub rewards: BTreeMap<String, Vec<crate::quest_data::Reward>>,
+    pub enemies: BTreeMap<String, crate::quest::data::EnemyData>,
+    pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
+    pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
     pub quest_paths: BTreeMap<u32, String>,
     pub blockers: BTreeSet<String>,
 }
@@ -179,14 +179,15 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 .insert(format!("unconfirmed_schema:{}", entry.kind));
         }
         "enemy_json" => {
-            let catalog: crate::quest_data::EnemyCatalog = crate::serialization::json::parse(text)?;
+            let catalog: crate::quest::data::EnemyCatalog =
+                crate::serialization::json::parse(text)?;
             extend_unique(&mut result.enemies, catalog.enemies)?;
         }
         "offline_item_csv" => {
             result.items = crate::assets::offline_item_source::parse(text)?;
         }
         "quest_rewards_json" => {
-            let catalog: crate::quest_data::RewardCatalog =
+            let catalog: crate::quest::data::RewardCatalog =
                 crate::serialization::json::parse(text)?;
             extend_unique(&mut result.rewards, catalog.quest_rewards)?;
         }
@@ -283,7 +284,7 @@ fn validate_references(
             result.blockers.insert(format!("missing_rewards:{id}"));
         }
     }
-    crate::quest_data::RewardCatalog {
+    crate::quest::data::RewardCatalog {
         quest_rewards: result.rewards.clone(),
     }
     .validate(&result.quest_paths.keys().copied().collect(), &item_ids)

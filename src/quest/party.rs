@@ -56,7 +56,7 @@ impl Snapshot {
         for member in &self.members {
             if member.character_id == u32::MAX
                 || !characters.insert(member.character_id)
-                || !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(&member.position_no)
+                || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&member.position_no)
                 || !positions.insert(member.position_no)
                 || member.ability_ids.contains(&u32::MAX)
                 || (member.ability_ids[0] != 0 && member.ability_ids[0] == member.ability_ids[1])

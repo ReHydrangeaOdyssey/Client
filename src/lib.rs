@@ -3,13 +3,8 @@ pub mod assets;
 #[cfg(target_arch = "wasm32")]
 mod browser;
 pub mod quest;
-pub mod quest_data;
-pub mod quest_party;
 pub mod scene;
 pub mod serialization;
-
-pub mod checkpoint;
-pub use game_logic::quest as quest_runtime;
 
 #[cfg(target_arch = "wasm32")]
 mod hca_audio;

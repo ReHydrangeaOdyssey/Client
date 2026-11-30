@@ -1,6 +1,6 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
-use crate::quest_data::U64Decimal;
+use crate::quest::data::U64Decimal;
 use serde::{Deserialize, Serialize};
 
 const SCHEMA_VERSION: u32 = 4;
@@ -19,7 +19,7 @@ pub struct Checkpoint<State, WavePlan> {
     pub formation_fingerprint_sha256: String,
     pub wave_definition_fingerprint_sha256: String,
     pub quest_definition_fingerprint_sha256: String,
-    pub party_snapshot: crate::quest_party::Snapshot,
+    pub party_snapshot: crate::quest::party::Snapshot,
     pub party_revision: u64,
     pub ally_states: Vec<Combatant<State>>,
     pub enemy_states: Vec<Combatant<State>>,
@@ -32,7 +32,7 @@ pub struct Checkpoint<State, WavePlan> {
     pub reserved_actions: Vec<serde_json::Value>,
     pub quest_auto_mode: AutoMode,
     pub quest_speed_multiplier: u8,
-    pub panel_slots: [PanelSlot; crate::quest_runtime::PANEL_COUNT],
+    pub panel_slots: [PanelSlot; crate::quest::runtime::PANEL_COUNT],
     pub opening_abilities_applied: bool,
     pub drop_results: Vec<DropResult>,
     pub drop_slot_count: u8,
@@ -60,7 +60,7 @@ pub enum AutoMode {
 #[serde(deny_unknown_fields)]
 pub struct PanelSlot {
     pub index: u8,
-    #[serde(deserialize_with = "crate::quest_data::present_option")]
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
     pub effect: Option<PanelEffect>,
 }
 
@@ -91,7 +91,7 @@ pub struct EvaluatedEnemy {
 impl<State, WavePlan> Checkpoint<State, WavePlan> {
     pub fn validate_envelope(&self) -> Result<(), String> {
         self.party_snapshot.validate_structure()?;
-        if !(1..=crate::quest_party::MAX_REVISION).contains(&self.party_revision)
+        if !(1..=crate::quest::party::MAX_REVISION).contains(&self.party_revision)
             || self.party_snapshot.members.len() != self.ally_states.len()
             || self.party_snapshot.members.iter().any(|member| {
                 self.ally_states
@@ -113,7 +113,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
             || self.ally_states.is_empty()
             || self.ally_states.len() > game_logic::formation::MAX_PARTY_SIZE
             || self.enemy_states.is_empty()
-            || self.enemy_states.len() > usize::from(crate::quest_runtime::placement::BOARD_SIZE)
+            || self.enemy_states.len() > usize::from(crate::quest::runtime::placement::BOARD_SIZE)
         {
             return Err("invalid checkpoint identity or combatant count".into());
         }
@@ -161,7 +161,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
                     .unwrap_or_else(|| vec![actor.formation_slot_id]);
                 if !slots.contains(&actor.formation_slot_id)
                     || slots.iter().any(|slot| {
-                        !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(slot)
+                        !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(slot)
                             || !occupied.insert(*slot)
                     })
                 {
@@ -207,7 +207,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         for enemy in &self.drop_evaluated_enemies {
             if enemy.wave_index == 0
                 || enemy.wave_index > self.resume_wave_index
-                || !(1..=crate::quest_runtime::placement::BOARD_SIZE)
+                || !(1..=crate::quest::runtime::placement::BOARD_SIZE)
                     .contains(&enemy.enemy_position)
                 || !evaluated.insert(enemy)
             {

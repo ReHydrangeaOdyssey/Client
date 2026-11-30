@@ -1,4 +1,4 @@
-use crate::quest_data::OfflineItem;
+use crate::quest::data::OfflineItem;
 use std::collections::BTreeMap;
 
 pub fn parse(text: &str) -> Result<BTreeMap<String, OfflineItem>, String> {

@@ -80,7 +80,7 @@ pub fn validate_quest_party(
             formations: crate::assets::formation_source::parse(formations)?,
             ..Default::default()
         };
-        let party: crate::quest_party::QuestPartyData = crate::serialization::json::parse(text)?;
+        let party: crate::quest::party::QuestPartyData = crate::serialization::json::parse(text)?;
         party.validate(&sources)?;
         serde_json::to_value(party).map_err(|e| e.to_string())
     })())

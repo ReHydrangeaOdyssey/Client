@@ -102,7 +102,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
             }
             let grid: u8 = crate::serialization::csv::integer(&pair[0])?;
             if unused
-                || !(1..=crate::quest_runtime::placement::BOARD_SIZE).contains(&grid)
+                || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&grid)
                 || grid <= previous
             {
                 return Err("invalid_formation: grid order or range".into());
