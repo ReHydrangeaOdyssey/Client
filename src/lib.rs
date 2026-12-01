@@ -21,4 +21,5 @@ pub fn verify_core_contract() {
     core_contract::queue_contract();
     core_contract::random_and_combo_contract();
     core_contract::packed_reference_contract();
+    core_contract::damage_contract();
 }
