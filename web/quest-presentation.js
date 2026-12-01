@@ -1,21 +1,12 @@
+import {QuestCamera} from "./quest-camera.js";
+import {QUEST_MOTION, lerp} from "./quest-motion.js";
+export {QUEST_MOTION} from "./quest-motion.js";
 import {fail, ok} from "./io.js";
 import {ForegroundClock} from "./quest-clock.js";
 import {fieldPosition, fieldPointer, characterOffsets, bodyHit, localZOrder, attackDestination, hitDelay} from "./quest-geometry.js";
 
-export const QUEST_MOTION = Object.freeze({
-  cameraSeconds: 0.20, shakeStepSeconds: 0.03, shakeCycles: 4, shakeDecay: 0.75,
-  damageAmplitude: 36, characterScale: 0.8, centerY: 84, headY: 204,
-  jumpSeconds: 0.20, jumpHeight: 120, prepareSeconds: 0.20,
-  finishSeconds: 0.25, clearMoveSeconds: 1,
-});
-const NORMAL = Object.freeze({x: 0, y: 0, scale: 1});
-const ZOOM = Object.freeze({LEFT: {x: 300, y: -50, scale: 1.5}, RIGHT: {x: -100, y: 50, scale: 1.25}});
 const BASE = Object.freeze({LEFT: {x: -288, y: 4}, RIGHT: {x: 100, y: -190}, CENTER: {x: -94, y: -93}});
-const SHAKE_DIRECTIONS = [[-1, -1], [1, 1], [1, -1], [-1, 1]];
 const point = value => value && Number.isFinite(value.x) && Number.isFinite(value.y);
-// Linear interpolation: start + (destination - start) * normalized elapsed time.
-const lerp = (start, destination, p) => start + (destination - start) * p;
-
 export function formationPosition(gridId, field, centerReversed) {
   if (!Number.isInteger(gridId) || gridId < 1 || gridId > 9 || !Object.hasOwn(BASE, field)
       || (field === "CENTER" && typeof centerReversed !== "boolean")) return fail("invalid field position");
@@ -36,17 +27,13 @@ export function viewOffset(world, origin, size) {
 
 export class QuestPresentation {
   #clock = new ForegroundClock();
-  #camera = {...NORMAL};
-  #action = null;
-  #shake = null;
-  #target = {...NORMAL};
-  #zoomed = false;
+  #cameraState = new QuestCamera();
   #characters = new Map();
   #lastRequest = 0;
   #visible = true;
-  get camera() { return {...this.#camera}; }
-  project(world, origin, size) { return fieldPosition(world, origin, size, this.#camera); }
-  unproject(field, origin, size) { return fieldPointer(field, origin, size, this.#camera); }
+  get camera() { return this.#cameraState.camera; }
+  project(world, origin, size) { return fieldPosition(world, origin, size, this.camera); }
+  unproject(field, origin, size) { return fieldPointer(field, origin, size, this.camera); }
   setForeground(visible) { this.#visible = visible; this.#clock.setForeground(visible); }
   advance(now) {
     const elapsed = this.#clock.sample(now);
@@ -60,46 +47,12 @@ export class QuestPresentation {
     this.#advance(elapsed.value);
     return ok(null);
   }
-  zoom(side, {trickSuppressed = false, bossSuppressed = false} = {}) {
-    if (!Object.hasOwn(ZOOM, side)) return fail("invalid zoom side");
-    if (this.#zoomed || trickSuppressed || bossSuppressed) return ok(false);
-    this.#zoomed = true;
-    this.#transition(ZOOM[side]);
-    return ok(true);
-  }
-  attackZoom({trayType, multipleBosses, zoomLeft, enemy, suppressZoom, trickFlags}) {
-    if (!Number.isInteger(trayType) || !Number.isSafeInteger(trickFlags) || trickFlags < 0
-        || ![multipleBosses, zoomLeft, enemy, suppressZoom].every(v => typeof v === "boolean")) return fail("zoom inputs required");
-    if (trayType < 5 || multipleBosses) return ok(false);
-    return this.zoom(zoomLeft ? "LEFT" : "RIGHT", {trickSuppressed: trickFlags !== 0, bossSuppressed: enemy && suppressZoom});
-  }
-  damageShake(classification, flags) {
-    if (!Number.isInteger(classification) || !Number.isSafeInteger(flags) || flags < 0) return fail("damage shake inputs required");
-    return classification > 4 && (Math.floor(flags / 64) % 2 === 1) ? this.shake(QUEST_MOTION.damageAmplitude) : ok(false);
-  }
-  returnCamera() {
-    if (!this.#zoomed) return ok(false);
-    this.#zoomed = false; this.#transition(NORMAL); return ok(true);
-  }
-  resetCamera() { this.#action = null; this.#shake = null; this.#target = {...NORMAL}; this.#camera = {...NORMAL}; this.#zoomed = false; }
-  #transition(destination) {
-    this.#shake = null;
-    this.#target = {...destination};
-    this.#action = {elapsed: 0, start: this.camera, targets: [{...destination}], duration: QUEST_MOTION.cameraSeconds};
-  }
-  shake(amplitude) {
-    if (!Number.isFinite(amplitude) || amplitude < 0) return fail("invalid shake amplitude");
-    const base = {...this.#target};
-    const targets = [];
-    for (let cycle = 0; cycle < QUEST_MOTION.shakeCycles; cycle++) {
-      // A(k)=A0*decay^k; targets are relative to the captured base, never accumulated offsets.
-      const a = amplitude * QUEST_MOTION.shakeDecay ** cycle;
-      for (const [x, y] of SHAKE_DIRECTIONS) targets.push({x: base.x + x * a, y: base.y + y * a, scale: base.scale});
-    }
-    targets.push(base);
-    this.#shake = {elapsed: 0, start: this.camera, targets, duration: QUEST_MOTION.shakeStepSeconds};
-    return ok(null);
-  }
+  zoom(side, options) { return this.#cameraState.zoom(side, options); }
+  attackZoom(options) { return this.#cameraState.attackZoom(options); }
+  damageShake(classification, flags) { return this.#cameraState.damageShake(classification, flags); }
+  returnCamera() { return this.#cameraState.returnCamera(); }
+  resetCamera() { this.#cameraState.resetCamera(); }
+  shake(amplitude) { return this.#cameraState.shake(amplitude); }
   addCharacter(id, base, {home = base, centerY = QUEST_MOTION.centerY, headY = QUEST_MOTION.headY,
     scale = QUEST_MOTION.characterScale, mid, top} = {}) {
     if (this.#characters.has(id) || !point(base) || !point(home)
@@ -227,29 +180,7 @@ export class QuestPresentation {
     this.#clock = new ForegroundClock(); this.#clock.setForeground(this.#visible);
   }
   #advance(seconds) {
-    const action = this.#action;
-    if (action) {
-      action.elapsed += seconds;
-      const index = Math.min(Math.floor(action.elapsed / action.duration), action.targets.length - 1);
-      const p = Math.min((action.elapsed - index * action.duration) / action.duration, 1);
-      const start = index === 0 ? action.start : action.targets[index - 1];
-      const end = action.targets[index];
-      this.#camera = {x: lerp(start.x, end.x, p), y: lerp(start.y, end.y, p), scale: lerp(start.scale, end.scale, p)};
-      if (action.elapsed >= action.duration * action.targets.length) this.#action = null;
-    }
-    const shake = this.#shake;
-    if (shake) {
-      shake.elapsed += seconds;
-      const index = Math.min(Math.floor(shake.elapsed / shake.duration), shake.targets.length - 1);
-      const p = Math.min((shake.elapsed - index * shake.duration) / shake.duration, 1);
-      const start = index === 0 ? shake.start : shake.targets[index - 1];
-      const end = shake.targets[index];
-      // Web update policy: evaluate zoom first, then shake Position on the same layer.
-      // The source engine's overlap ordering is unspecified; Scale continues independently.
-      this.#camera.x = lerp(start.x, end.x, p);
-      this.#camera.y = lerp(start.y, end.y, p);
-      if (shake.elapsed >= shake.duration * shake.targets.length) this.#shake = null;
-    }
+    this.#cameraState.advance(seconds);
     for (const character of this.#characters.values()) {
       if (character.damage !== null) character.damage = Math.max(0, character.damage - seconds);
       if (character.attack?.phase === "finish_wait") {
