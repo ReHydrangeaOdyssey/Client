@@ -131,6 +131,7 @@ def main():
             target = DIST / path.relative_to(web_root)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
+        shutil.copyfile(ROOT / "LICENSE", DIST / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(DIST / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
@@ -139,7 +140,7 @@ def main():
         write_json("assets/scene/scene_index.json", {"scenes": entries})
         write_json("runtime_config.json", configuration)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]
-        paths += ["pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
+        paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   "assets/scene/scene_index.json", "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
         manifest = [{"path": path, "size_bytes": (DIST / path).stat().st_size, "sha256": hashlib.sha256((DIST / path).read_bytes()).hexdigest()}
