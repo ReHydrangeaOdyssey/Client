@@ -1,164 +1,83 @@
-import {ok, apiFailure} from "./api-result.js";
-
-const BLOCKING_OUTCOMES = new Set(["pending", "unknown_outcome", "resynchronizing"]);
-const FRIEND_CHANGES = new Set(["SendFriendRequest", "RespondFriendRequest", "RemoveFriend"]);
-const HTTP_CLIENT_ERROR_MIN = 400;
-const HTTP_SERVER_ERROR_MIN = 500;
-
-function reconciliationTarget(operation, method, input) {
-  const original = operation.input;
-  let allowed = [];
-  if (original.guild_battle_id !== undefined) {
-    allowed = ["GetGuildBattleStatus", "GetGuildBattleResult"];
-    if (input.guild_battle_id !== original.guild_battle_id) return apiFailure("battle_target_mismatch");
-  } else if (operation.method === "UpdateArenaParty") {
-    allowed = ["GetArenaParty"];
-  } else if (operation.method === "UpdateGuildBattleParty") {
-    allowed = ["GetGuildBattleParty"];
-  } else if (FRIEND_CHANGES.has(operation.method)) {
-    allowed = ["ListFriends", "ListNotifications"];
-  } else if (original.guild_id !== undefined) {
-    allowed = ["GetGuildDetail"];
-    if (input.guild_id !== original.guild_id) return apiFailure("guild_target_mismatch");
-  } else if (operation.method === "CreateGuild") {
-    allowed = ["GetInitialGuildStatus"];
-  }
-  return allowed.includes(method) ? ok(null) : apiFailure("result_query_contract_pending");
-}
+import {apiFailure} from "./api-result.js";
+import {rustCore} from "../shared/rust-core.js";
 
 export class ServerController {
-  #cache = new Map();
+  #core = new (rustCore().ServerControllerCore)();
   #reads = new Map();
-  #operations = new Map();
-  #history = new Map();
   #listeners = new Set();
-  #serial = 0;
 
   constructor(api) {
     this.api = api;
     this.session = api.session;
     this.unsubscribe = this.session.onChange(() => this.#invalidate());
   }
-
+  #call(method, ...args) {
+    return JSON.parse(this.#core.call(method, JSON.stringify(args, (_, v) => typeof v === "bigint" ? v.toString() : v)));
+  }
   #invalidate() {
     for (const request of this.#reads.values()) request.abort();
     this.#reads.clear();
-    this.#cache.clear();
-    this.#operations.clear();
-    this.#history.clear();
+    this.#call("invalidate");
     this.#notify();
   }
-
   onChange(listener) {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
-
   #notify() { for (const listener of this.#listeners) listener(); }
-
-  cached(key) { return structuredClone(this.#cache.get(key) ?? null); }
-
-  operation(key) { return structuredClone(this.#operations.get(key) ?? null); }
-
-  history() { return structuredClone([...this.#history.values()]); }
-
+  cached(key) { return this.#call("cached", key); }
+  operation(key) { return this.#call("operation", key); }
+  history() { return this.#call("history"); }
   #contract(method, mutating) {
     const found = this.api.codec.method(method);
     if (!found.ok) return found;
     const contract = found.value;
-    if (contract.mutating !== mutating || contract.stream || contract.auth !== "bearer") {
-      return apiFailure("wrong_rpc_kind");
-    }
+    if (contract.mutating !== mutating || contract.stream || contract.auth !== "bearer") return apiFailure("wrong_rpc_kind");
     return found;
   }
-
   async read(key, method, input = {}) {
     const contract = this.#contract(method, false);
     if (!contract.ok) return contract;
-    const requestInput = structuredClone(input);
-    const principal = this.session.state;
+    const requestInput = structuredClone(input), principal = this.session.state;
     const request = new AbortController();
-    const epoch = ++this.#serial;
     this.#reads.get(key)?.abort();
+    const started = this.#call("beginRead", key, method, requestInput, principal);
+    if (!started.ok) return started;
+    const epoch = started.value;
     this.#reads.set(key, request);
     try {
-      const result = await this.api.call(method, requestInput, {signal: request.signal});
-      if (!this.session.isCurrent(principal) || this.#reads.get(key) !== request) {
-        return apiFailure("stale_response", {sent: result.sent ?? result.ok});
-      }
-      if (!result.ok) return result;
-      this.#cache.set(key, {
-        principal_epoch: principal.principal_epoch,
-        player_id: principal.player_id,
-        request_epoch: epoch,
-        method,
-        input: requestInput,
-        value: structuredClone(result.value),
-      });
-      this.#notify();
+      const response = await this.api.call(method, requestInput, {signal: request.signal});
+      const result = this.#call("finishRead", key, epoch, response, this.session.isCurrent(principal));
+      if (result.ok) this.#notify();
       return result;
     } finally {
+      this.#call("endRead", key, epoch);
       if (this.#reads.get(key) === request) this.#reads.delete(key);
     }
   }
-
   async change(key, method, input = {}, options = {}) {
     const contract = this.#contract(method, true);
     if (!contract.ok) return contract;
-    const prior = this.#operations.get(key);
-    if (prior && BLOCKING_OUTCOMES.has(prior.outcome) && !prior.screen_resynchronized) {
-      return apiFailure("operation_blocked");
-    }
+    const available = this.#call("canChange", key);
+    if (!available.ok) return available;
     const prepared = this.api.prepare(method, input);
     if (!prepared.ok) return prepared;
     const principal = this.session.state;
-    const operation = {
-      method,
-      input: structuredClone(input),
-      principal_epoch: principal.principal_epoch,
-      player_id: principal.player_id,
-      request_epoch: ++this.#serial,
-      request_sequence: input.request_sequence ?? null,
-      snapshot_epoch: this.#cache.get(key)?.request_epoch ?? null,
-      outcome: "pending",
-      screen_resynchronized: false,
-    };
-    if (prior) this.#history.set(prior.request_epoch, structuredClone(prior));
-    this.#operations.set(key, operation);
+    const started = this.#call("beginChange", key, method, input, principal);
+    if (!started.ok) return started;
     this.#notify();
-    const result = await this.api.call(method, input, options);
-    if (!this.session.isCurrent(principal) || this.#operations.get(key) !== operation) {
-      return apiFailure("stale_response", {sent: result.sent ?? result.ok});
-    }
-    if (result.ok) {
-      operation.outcome = "confirmed_success";
-      operation.value = structuredClone(result.value);
-    } else if (!result.sent) {
-      this.#operations.delete(key);
-    } else {
-      // Network/5xx/malformed responses can follow a committed mutation.
-      const rejected = result.kind === "http_error"
-        && result.status >= HTTP_CLIENT_ERROR_MIN && result.status < HTTP_SERVER_ERROR_MIN;
-      operation.outcome = rejected ? "confirmed_rejected" : "unknown_outcome";
-      operation.error = {kind: result.kind, status: result.status, detail: result.detail};
-    }
-    this.#notify();
+    const response = await this.api.call(method, input, options);
+    const result = this.#call("finishChange", key, started.value, response, this.session.isCurrent(principal));
+    if (result.kind !== "stale_response") this.#notify();
     return result;
   }
-
   async resynchronize(key, method, input = {}) {
-    const operation = this.#operations.get(key);
-    if (!operation || operation.outcome !== "unknown_outcome") return apiFailure("no_uncertain_operation");
-    const target = reconciliationTarget(operation, method, input);
-    if (!target.ok) return target;
-    operation.outcome = "resynchronizing";
+    const started = this.#call("beginSync", key, method, input);
+    if (!started.ok) return started;
     this.#notify();
-    const result = await this.read(key, method, input);
-    if (this.#operations.get(key) !== operation) return apiFailure("stale_response");
-    // A current snapshot restores the screen, not proof that this mutation succeeded.
-    operation.outcome = "unknown_outcome";
-    operation.screen_resynchronized = result.ok;
-    this.#notify();
+    const response = await this.read(key, method, input);
+    const result = this.#call("finishSync", key, started.value, response);
+    if (result.kind !== "stale_response") this.#notify();
     return result;
   }
 

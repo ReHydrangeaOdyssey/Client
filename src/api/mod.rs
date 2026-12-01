@@ -1,3 +1,4 @@
+pub mod controller;
 pub mod framing;
 pub mod method_policy;
 pub mod public_api_codec;
