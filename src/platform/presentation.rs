@@ -32,3 +32,11 @@ pub fn quest_geometry(method: &str, input: &str) -> String {
         .and_then(|args| crate::presentation::geometry::dispatch(method, &args));
     crate::presentation::response(result)
 }
+
+#[wasm_bindgen]
+pub fn scene_geometry(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "invalid geometry arguments")
+        .and_then(|args| crate::presentation::scene_geometry::dispatch(method, &args));
+    crate::presentation::response(result)
+}
