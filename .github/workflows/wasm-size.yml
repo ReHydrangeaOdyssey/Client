@@ -33,7 +33,7 @@ jobs:
         run: cargo +stable clippy --locked --target wasm32-unknown-unknown --all-features -- -D warnings
 
       - name: Check Client asynchronous ownership contracts
-        run: node --test tests/server-controller.test.mjs
+        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs
 
       - name: Check dependency direction
         run: |

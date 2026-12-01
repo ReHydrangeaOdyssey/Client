@@ -1,5 +1,6 @@
 import {fail, ok} from "./io.js";
 import {ForegroundClock} from "./quest-clock.js";
+import {fieldPosition, fieldPointer, characterOffsets, bodyHit, localZOrder, attackDestination, hitDelay} from "./quest-geometry.js";
 
 export const QUEST_MOTION = Object.freeze({
   cameraSeconds: 0.20, shakeStepSeconds: 0.03, shakeCycles: 4, shakeDecay: 0.75,
@@ -37,10 +38,16 @@ export class QuestPresentation {
   #clock = new ForegroundClock();
   #camera = {...NORMAL};
   #action = null;
+  #shake = null;
+  #target = {...NORMAL};
   #zoomed = false;
   #characters = new Map();
+  #lastRequest = 0;
+  #visible = true;
   get camera() { return {...this.#camera}; }
-  setForeground(visible) { this.#clock.setForeground(visible); }
+  project(world, origin, size) { return fieldPosition(world, origin, size, this.#camera); }
+  unproject(field, origin, size) { return fieldPointer(field, origin, size, this.#camera); }
+  setForeground(visible) { this.#visible = visible; this.#clock.setForeground(visible); }
   advance(now) {
     const elapsed = this.#clock.sample(now);
     if (!elapsed.ok) return elapsed;
@@ -60,14 +67,29 @@ export class QuestPresentation {
     this.#transition(ZOOM[side]);
     return ok(true);
   }
-  returnCamera() { this.#zoomed = false; this.#transition(NORMAL); }
-  resetCamera() { this.#action = null; this.#camera = {...NORMAL}; this.#zoomed = false; }
+  attackZoom({trayType, multipleBosses, zoomLeft, enemy, suppressZoom, trickFlags}) {
+    if (!Number.isInteger(trayType) || !Number.isSafeInteger(trickFlags) || trickFlags < 0
+        || ![multipleBosses, zoomLeft, enemy, suppressZoom].every(v => typeof v === "boolean")) return fail("zoom inputs required");
+    if (trayType < 5 || multipleBosses) return ok(false);
+    return this.zoom(zoomLeft ? "LEFT" : "RIGHT", {trickSuppressed: trickFlags !== 0, bossSuppressed: enemy && suppressZoom});
+  }
+  damageShake(classification, flags) {
+    if (!Number.isInteger(classification) || !Number.isSafeInteger(flags) || flags < 0) return fail("damage shake inputs required");
+    return classification > 4 && (Math.floor(flags / 64) % 2 === 1) ? this.shake(QUEST_MOTION.damageAmplitude) : ok(false);
+  }
+  returnCamera() {
+    if (!this.#zoomed) return ok(false);
+    this.#zoomed = false; this.#transition(NORMAL); return ok(true);
+  }
+  resetCamera() { this.#action = null; this.#shake = null; this.#target = {...NORMAL}; this.#camera = {...NORMAL}; this.#zoomed = false; }
   #transition(destination) {
+    this.#shake = null;
+    this.#target = {...destination};
     this.#action = {elapsed: 0, start: this.camera, targets: [{...destination}], duration: QUEST_MOTION.cameraSeconds};
   }
   shake(amplitude) {
     if (!Number.isFinite(amplitude) || amplitude < 0) return fail("invalid shake amplitude");
-    const base = this.camera;
+    const base = {...this.#target};
     const targets = [];
     for (let cycle = 0; cycle < QUEST_MOTION.shakeCycles; cycle++) {
       // A(k)=A0*decay^k; targets are relative to the captured base, never accumulated offsets.
@@ -75,23 +97,28 @@ export class QuestPresentation {
       for (const [x, y] of SHAKE_DIRECTIONS) targets.push({x: base.x + x * a, y: base.y + y * a, scale: base.scale});
     }
     targets.push(base);
-    this.#action = {elapsed: 0, start: base, targets, duration: QUEST_MOTION.shakeStepSeconds};
+    this.#shake = {elapsed: 0, start: this.camera, targets, duration: QUEST_MOTION.shakeStepSeconds};
     return ok(null);
   }
   addCharacter(id, base, {home = base, centerY = QUEST_MOTION.centerY, headY = QUEST_MOTION.headY,
-    scale = QUEST_MOTION.characterScale} = {}) {
+    scale = QUEST_MOTION.characterScale, mid, top} = {}) {
     if (this.#characters.has(id) || !point(base) || !point(home)
         || ![centerY, headY, scale].every(Number.isFinite) || scale < 0) return fail("invalid character position");
+    const offsets = characterOffsets({scale, mid: mid ?? {x: 0, y: centerY}, top: top ?? {x: 0, y: headY}});
+    if (!offsets.ok) return offsets;
     this.#characters.set(id, {base: {...base}, home: {...home}, destination: {...home}, current: {...home},
-      centerY, headY, scale, request: 0, consumed: false, movement: null});
+      centerY, headY, scale, offsets: offsets.value, request: 0, consumed: false, movement: null, attack: null, damage: null});
     return ok(null);
   }
   beginRequest(id, request) {
     const character = this.#characters.get(id);
-    if (!character || !Number.isSafeInteger(request) || request <= character.request) return fail("stale motion request");
+    if (!character || !Number.isSafeInteger(request) || request <= this.#lastRequest) return fail("stale motion request");
+    this.#lastRequest = request;
     character.request = request;
     character.consumed = false;
     character.movement = null;
+    character.attack = null;
+    character.damage = null;
     return ok(null);
   }
   jump(id, request, destination) {
@@ -108,9 +135,97 @@ export class QuestPresentation {
     const value = this.#characters.get(id);
     if (!value) return fail("unknown character");
     return ok({base: {...value.base}, home: {...value.home}, destination: {...value.destination},
-      current: {...value.current}, centerY: value.centerY, headY: value.headY, scale: value.scale});
+      current: {...value.current}, center: {...value.offsets.center}, head: {...value.offsets.head},
+      centerY: value.centerY, headY: value.headY, scale: value.scale,
+      motion: value.attack?.phase ?? null});
   }
-  clear() { this.resetCamera(); this.#characters.clear(); this.#clock = new ForegroundClock(); }
+  hitCharacter(id, pointer) {
+    const character = this.#characters.get(id);
+    return character ? bodyHit(pointer, character.current, character.offsets.center) : fail("unknown character");
+  }
+  drawOrder(id, flags) {
+    const character = this.#characters.get(id);
+    return character ? localZOrder(character.current, flags) : fail("unknown character");
+  }
+  setHome(id, home) {
+    const character = this.#characters.get(id);
+    if (!character || !point(home)) return fail("invalid character home");
+    character.home = {...home}; return ok(null);
+  }
+  beginAttack(id, request, options) {
+    if (!options || typeof options !== "object") return fail("attack display inputs required");
+    const active = this.#characters.get(id)?.attack;
+    if (active && !["wait", "complete"].includes(active.phase)) return fail("attack display busy");
+    const {bossType, type, trayType, targetless, special} = options;
+    if (![bossType, type, trayType].every(v => Number.isInteger(v) && v >= 0)
+        || typeof targetless !== "boolean" || (!targetless && typeof special !== "boolean")) return fail("attack display inputs required");
+    const jumping = bossType < 2 && type !== 4;
+    const destination = jumping ? attackDestination(options) : ok(null);
+    if (!destination.ok) return destination;
+    const accepted = this.beginRequest(id, request);
+    if (!accepted.ok) return accepted;
+    const second = targetless ? bossType > 1 && trayType > 4 : special;
+    this.#characters.get(id).attack = {phase: "attack_in", jumping,
+      second: second ? "attack2" : "attack", destination: destination.value, remaining: 0};
+    return ok(null);
+  }
+  cancel(id, request) {
+    const character = this.#characters.get(id);
+    if (!character || character.request !== request) return fail("stale cancellation");
+    character.attack = null; character.movement = null; character.damage = null;
+    character.request = 0;
+    character.consumed = true;
+    return ok(null);
+  }
+  movementEvent(id, request, motion, event) {
+    const character = this.#characters.get(id);
+    const attack = character?.attack;
+    if (!attack || character.request !== request || attack.phase !== motion
+        || !["attack_in", "attack", "attack2", "attack_out", "landing"].includes(motion)) return fail("stale movement event");
+    if (![0, 1, 2].includes(event)) return fail("invalid MovementEvent");
+    if (event === 0) return ok({completed: false});
+    if (motion === "attack_in" || motion === "attack_out") {
+      if (attack.jumping) {
+        character.consumed = false;
+        const result = this.jump(id, request, motion === "attack_in" ? attack.destination : character.home);
+        if (!result.ok) return result;
+        attack.phase = motion === "attack_in" ? "outbound" : "homebound";
+      } else { attack.phase = motion === "attack_in" ? attack.second : "complete"; }
+    } else if (motion === "landing") { attack.phase = "wait"; }
+    else if (attack.jumping) {
+      character.movement = null;
+      attack.remaining = QUEST_MOTION.finishSeconds;
+      attack.phase = "finish_wait";
+    } else { attack.phase = "attack_out"; }
+    return ok({completed: attack.phase === "complete" || attack.phase === "wait"});
+  }
+  continueAttack(id, request) {
+    const character = this.#characters.get(id);
+    const attack = character?.attack;
+    if (!attack || character.request !== request) return fail("stale attack progression");
+    if (attack.phase === "await_attack") attack.phase = attack.second;
+    else if (attack.phase === "await_return") attack.phase = "attack_out";
+    else return fail("attack queue progression not ready");
+    return ok(null);
+  }
+  scheduleDamage(id, request, timing) {
+    const character = this.#characters.get(id);
+    if (!character || character.request !== request || request === 0) return fail("stale damage request");
+    if (character.damage !== null) return fail("damage display already pending");
+    const delay = hitDelay(timing);
+    if (!delay.ok) return delay;
+    character.damage = delay.value; return ok(null);
+  }
+  takeDamage(id, request, canDisplay) {
+    const character = this.#characters.get(id);
+    if (!character || character.request !== request || typeof canDisplay !== "boolean") return fail("stale damage request");
+    if (character.damage === null || character.damage > 0 || !canDisplay) return ok(false);
+    character.damage = null; return ok(true);
+  }
+  clear() {
+    this.resetCamera(); this.#characters.clear();
+    this.#clock = new ForegroundClock(); this.#clock.setForeground(this.#visible);
+  }
   #advance(seconds) {
     const action = this.#action;
     if (action) {
@@ -122,7 +237,25 @@ export class QuestPresentation {
       this.#camera = {x: lerp(start.x, end.x, p), y: lerp(start.y, end.y, p), scale: lerp(start.scale, end.scale, p)};
       if (action.elapsed >= action.duration * action.targets.length) this.#action = null;
     }
+    const shake = this.#shake;
+    if (shake) {
+      shake.elapsed += seconds;
+      const index = Math.min(Math.floor(shake.elapsed / shake.duration), shake.targets.length - 1);
+      const p = Math.min((shake.elapsed - index * shake.duration) / shake.duration, 1);
+      const start = index === 0 ? shake.start : shake.targets[index - 1];
+      const end = shake.targets[index];
+      // Web update policy: evaluate zoom first, then shake Position on the same layer.
+      // The source engine's overlap ordering is unspecified; Scale continues independently.
+      this.#camera.x = lerp(start.x, end.x, p);
+      this.#camera.y = lerp(start.y, end.y, p);
+      if (shake.elapsed >= shake.duration * shake.targets.length) this.#shake = null;
+    }
     for (const character of this.#characters.values()) {
+      if (character.damage !== null) character.damage = Math.max(0, character.damage - seconds);
+      if (character.attack?.phase === "finish_wait") {
+        character.attack.remaining = Math.max(0, character.attack.remaining - seconds);
+        if (character.attack.remaining === 0) character.attack.phase = "await_return";
+      }
       const movement = character.movement;
       if (!movement) continue;
       movement.elapsed += seconds;
@@ -130,7 +263,11 @@ export class QuestPresentation {
       // Single jump: linear destination interpolation + 4*height*p*(1-p).
       character.current = {x: lerp(movement.start.x, character.destination.x, p),
         y: lerp(movement.start.y, character.destination.y, p) + 4 * QUEST_MOTION.jumpHeight * p * (1 - p)};
-      if (p === 1) character.movement = null;
+      if (p === 1) {
+        character.movement = null;
+        if (character.attack?.phase === "outbound") character.attack.phase = "await_attack";
+        else if (character.attack?.phase === "homebound") character.attack.phase = "landing";
+      }
     }
   }
 }
