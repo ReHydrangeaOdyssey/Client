@@ -248,3 +248,20 @@ pub fn corrected_speed(
     // Final SpeedRank = clamp(base + signed rank delta, 0, 32).
     Ok((i16::from(base) + correction.speed as i16).clamp(0, MAX_SPEED_RANK) as u8)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn published_effects_allow_both_directions_for_all_five_stats() {
+        for stat in ["ATK", "DEF", "SPD", "SKILLRATE", "SKILLPOWER"] {
+            for (direction, up) in [("UP", true), ("DOWN", false)] {
+                let item = parse_item(&format!("{stat}{direction}10")).unwrap();
+                assert_eq!(item.up, up);
+                assert_eq!(item.level, 10);
+                assert!(parse_item(&format!("{stat}{direction}11")).is_err());
+            }
+        }
+    }
+}
