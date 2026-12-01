@@ -1,9 +1,9 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {AudioSystem} from "./audio-system.js";
-import {SceneRuntime} from "./scene-runtime.js";
-import {SceneView} from "./scene-view.js";
-import {SceneAssets} from "./scene-assets.js";
-import {WebGLRenderer} from "./webgl-renderer.js";
+import {SceneRuntime} from "./scene/scene-runtime.js";
+import {SceneView} from "./scene/scene-view.js";
+import {SceneAssets} from "./scene/scene-assets.js";
+import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fetchBytes, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";

@@ -1,6 +1,6 @@
-import {decodeAnimation} from "./animation-assets.js";
-import {decodePlistSprite} from "./plist-sprite.js";
-import {digest, localPath, opfsDirectory} from "./shared/io.js";
+import {decodeAnimation} from "../graphics/animation-assets.js";
+import {decodePlistSprite} from "../graphics/plist-sprite.js";
+import {digest, localPath, opfsDirectory} from "../shared/io.js";
 
 const HASH=/^[a-f0-9]{64}$/;
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];

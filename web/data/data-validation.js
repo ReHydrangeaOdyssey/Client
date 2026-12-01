@@ -1,4 +1,4 @@
-import {SceneRuntime} from "../scene-runtime.js";
+import {SceneRuntime} from "../scene/scene-runtime.js";
 import {fail, ok} from "../shared/io.js";
 
 export function corruptData(type, path, diagnostic) {

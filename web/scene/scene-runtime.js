@@ -1,4 +1,4 @@
-import {boundary, digest, fail, fetchBytes, ok} from "./shared/io.js";
+import {boundary, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
 
 const NAME = /^[a-z][a-z0-9_]*$/;

@@ -1,4 +1,4 @@
-import {fail, ok} from "./shared/io.js";
+import {fail, ok} from "../shared/io.js";
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
