@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {ApiSession} from "../web/api-session.js";
-import {ServerController} from "../web/server-controller.js";
+import {ApiSession} from "../web/api/api-session.js";
+import {ServerController} from "../web/api/server-controller.js";
 
 function setup() {
   const session = new ApiSession();

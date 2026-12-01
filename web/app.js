@@ -1,4 +1,4 @@
-import {ServerRuntime} from "./server-runtime.js";
+import {ServerRuntime} from "./api/server-runtime.js";
 import {AudioSystem} from "./audio-system.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
