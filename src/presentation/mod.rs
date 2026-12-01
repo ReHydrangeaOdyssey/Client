@@ -1,3 +1,5 @@
+pub mod animation;
+pub mod animation_source;
 pub mod camera;
 pub mod characters;
 pub mod clock;

@@ -1,0 +1,273 @@
+use super::{Outcome, number};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+pub fn object(v: &Value) -> Result<(), &'static str> {
+    if v.is_object() {
+        Ok(())
+    } else {
+        Err("Invalid animation object")
+    }
+}
+pub fn list(v: &Value) -> Result<&[Value], &'static str> {
+    if v.is_null() {
+        return Ok(&[]);
+    }
+    v.as_array().map(Vec::as_slice).ok_or("Invalid collection")
+}
+pub fn num(v: Option<&Value>, fallback: f64) -> Result<f64, &'static str> {
+    v.map(|v| number(v).ok_or("Invalid animation number"))
+        .unwrap_or(Ok(fallback))
+}
+fn name(v: &Value) -> Result<&str, &'static str> {
+    v.as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("Missing animation name")
+}
+fn boolean(v: Option<&Value>, fallback: bool) -> Result<bool, &'static str> {
+    match v {
+        None => Ok(fallback),
+        Some(Value::Bool(v)) => Ok(*v),
+        Some(v) if v == 0 => Ok(false),
+        Some(v) if v == 1 => Ok(true),
+        _ => Err("Invalid animation boolean"),
+    }
+}
+pub fn components(v: &Value) -> Outcome {
+    object(v)?;
+    let mut out = json!({});
+    for k in ["x", "y", "cX", "cY", "kX", "kY"] {
+        out[k] = json!(num(
+            v.get(k),
+            if k == "cX" || k == "cY" { 1.0 } else { 0.0 }
+        )?);
+    }
+    Ok(out)
+}
+fn frame(v: &Value) -> Outcome {
+    let mut f = components(v)?;
+    let fi = num(v.get("fi"), 0.0)?;
+    if fi < 0.0 {
+        return Err("Negative animation keyframe");
+    }
+    f["fi"] = json!(fi);
+    f["z"] = json!(num(v.get("z"), 0.0)?);
+    f["tweenFrame"] = json!(boolean(v.get("tweenFrame"), true)?);
+    f["twE"] = json!(num(v.get("twE"), 0.0)?);
+    let mut color = Vec::new();
+    if let Some(c) = v.get("color") {
+        object(c)?;
+    }
+    for k in ["r", "g", "b", "a"] {
+        let n = num(v.get("color").and_then(|c| c.get(k)), 255.0)?;
+        if !(0.0..=255.0).contains(&n) {
+            return Err("Invalid animation color");
+        }
+        color.push(n);
+    }
+    f["color"] = json!(color);
+    for (k, max) in [
+        ("dI", None),
+        ("bd_src", Some(776.0)),
+        ("bd_dst", Some(775.0)),
+    ] {
+        if let Some(value) = v.get(k) {
+            let n = num(Some(value), 0.0)?;
+            if n.fract() != 0.0 {
+                return Err("Invalid animation index or blend factor");
+            }
+            if let Some(max) = max
+                && n != 0.0
+                && n != 1.0
+                && !(768.0..=max).contains(&n)
+            {
+                return Err("Unsupported blend factor");
+            }
+            f[k] = json!(n);
+        }
+    }
+    Ok(f)
+}
+fn bone(v: &Value) -> Outcome {
+    let mut b = components(v)?;
+    let mut displays = Vec::new();
+    for d in list(&v["display_data"])? {
+        object(d)?;
+        let skins = list(&d["skin_data"])?
+            .iter()
+            .map(components)
+            .collect::<Result<Vec<_>, _>>()?;
+        let kind = num(d.get("displayType"), 0.0)?;
+        if kind < 0.0 || kind.fract() != 0.0 {
+            return Err("Invalid display type");
+        }
+        let mut display =
+            json!({"type":kind,"skin":skins.first().cloned().unwrap_or(components(&json!({}))?)});
+        for k in ["name", "plist"] {
+            if let Some(v) = d.get(k) {
+                display[k] = v.clone();
+            }
+        }
+        displays.push(display);
+    }
+    let index = num(v.get("dI"), 0.0)?;
+    if index.fract() != 0.0 {
+        return Err("Invalid display index");
+    }
+    b["name"] = json!(name(&v["name"])?);
+    b["parent"] = v
+        .get("parent")
+        .filter(|v| !v.is_null())
+        .cloned()
+        .unwrap_or(json!(""));
+    b["z"] = json!(num(v.get("z"), 0.0)?);
+    b["dI"] = json!(index);
+    b["displays"] = json!(displays);
+    Ok(b)
+}
+fn movement(v: &Value, bones: &[Value]) -> Outcome {
+    object(v)?;
+    let mut timelines = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut latest = 0.0f64;
+    for t in list(&v["mov_bone_data"])? {
+        object(t)?;
+        let id = name(&t["name"])?;
+        if !bones.iter().any(|b| b["name"] == id) {
+            return Err("Unknown timeline bone");
+        }
+        if !names.insert(id) {
+            return Err("Duplicate animation reference");
+        }
+        let mut frames = list(&t["frame_data"])?
+            .iter()
+            .map(frame)
+            .collect::<Result<Vec<_>, _>>()?;
+        frames.sort_by(|a, b| {
+            a["fi"]
+                .as_f64()
+                .unwrap_or_default()
+                .total_cmp(&b["fi"].as_f64().unwrap_or_default())
+        });
+        if frames.windows(2).any(|w| w[0]["fi"] == w[1]["fi"]) {
+            return Err("Duplicate animation reference");
+        }
+        for f in &frames {
+            latest = latest.max(f["fi"].as_f64().unwrap_or_default());
+        }
+        timelines.push(json!([id,{"name":id,"frames":frames}]));
+    }
+    let mut duration = num(v.get("dr"), 0.0)?;
+    // Missing duration counts display frames: max(1, floor(latest keyframe) + 1).
+    if duration <= 0.0 {
+        duration = (latest.floor() + 1.0).max(1.0);
+    }
+    if duration.fract() != 0.0 || duration > 9_007_199_254_740_991.0 {
+        return Err("Invalid movement duration");
+    }
+    Ok(
+        json!({"name":name(&v["name"])?,"duration":duration,"loop":boolean(v.get("lp"),false)?,"timelines":timelines}),
+    )
+}
+fn visit(
+    index: usize,
+    bones: &[Value],
+    visiting: &mut BTreeSet<usize>,
+    visited: &mut BTreeSet<usize>,
+    order: &mut Vec<usize>,
+) -> Result<(), &'static str> {
+    if visited.contains(&index) {
+        return Ok(());
+    }
+    if !visiting.insert(index) {
+        return Err("Cyclic bone parent");
+    }
+    if let Some(parent) = bones[index]["parent"].as_str().filter(|s| !s.is_empty()) {
+        let at = bones
+            .iter()
+            .position(|b| b["name"] == parent)
+            .ok_or("Unknown bone parent")?;
+        visit(at, bones, visiting, visited, order)?;
+    } else if !bones[index]["parent"].is_string() {
+        return Err("Invalid bone parent");
+    }
+    visiting.remove(&index);
+    visited.insert(index);
+    order.push(index);
+    Ok(())
+}
+fn unique(values: &[Value]) -> Result<(), &'static str> {
+    let mut names = BTreeSet::new();
+    for v in values {
+        if !names.insert(name(&v["name"])?) {
+            return Err("Duplicate animation reference");
+        }
+    }
+    Ok(())
+}
+pub fn parse(bytes: &[u8]) -> Outcome {
+    let text = std::str::from_utf8(bytes).map_err(|_| "Invalid ExportJson encoding")?;
+    let root: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| "Invalid ExportJson")?;
+    object(&root)?;
+    let Some(raw_armatures) = root["armature_data"].as_array() else {
+        if root["widgetTree"].is_object() || root["widgetTree"].is_array() {
+            return Ok(json!({"kind":"widget","raw":root}));
+        }
+        return Err("Unsupported ExportJson structure");
+    };
+    num(root.get("content_scale"), 0.0)?;
+    let mut armatures = Vec::new();
+    for a in raw_armatures {
+        object(a)?;
+        let bones = list(&a["bone_data"])?
+            .iter()
+            .map(bone)
+            .collect::<Result<Vec<_>, _>>()?;
+        unique(&bones)?;
+        let mut order = Vec::new();
+        let mut visiting = BTreeSet::new();
+        let mut visited = BTreeSet::new();
+        for i in 0..bones.len() {
+            visit(i, &bones, &mut visiting, &mut visited, &mut order)?;
+        }
+        armatures
+            .push(json!({"name":name(&a["name"])?,"bones":bones,"order":order,"movements":[]}));
+    }
+    unique(&armatures)?;
+    let animations = list(&root["animation_data"])?;
+    unique(animations)?;
+    for a in animations {
+        let armature = armatures
+            .iter_mut()
+            .find(|arm| arm["name"] == a["name"])
+            .ok_or("Unknown animation armature")?;
+        let bones = armature["bones"]
+            .as_array()
+            .ok_or("Invalid armature bones")?;
+        let movements = list(&a["mov_data"])?
+            .iter()
+            .map(|m| movement(m, bones))
+            .collect::<Result<Vec<_>, _>>()?;
+        unique(&movements)?;
+        armature["movements"] = json!(movements);
+    }
+    let mut textures = Vec::new();
+    for t in list(&root["texture_data"])? {
+        object(t)?;
+        let mut texture =
+            json!({"name":name(&t["name"])?,"pX":num(t.get("pX"),0.5)?,"pY":num(t.get("pY"),0.5)?});
+        for k in ["width", "height"] {
+            texture[k] = match t.get(k) {
+                Some(v) => json!(num(Some(v), 0.0)?),
+                None => Value::Null,
+            };
+        }
+        if let Some(plist) = t.get("plistFile") {
+            texture["plist"] = plist.clone();
+        }
+        textures.push(texture);
+    }
+    unique(&textures)?;
+    Ok(json!({"kind":"armature","armatures":armatures,"textures":textures,"raw":root}))
+}

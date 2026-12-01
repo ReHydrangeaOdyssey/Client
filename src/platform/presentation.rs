@@ -40,3 +40,16 @@ pub fn scene_geometry(method: &str, input: &str) -> String {
         .and_then(|args| crate::presentation::scene_geometry::dispatch(method, &args));
     crate::presentation::response(result)
 }
+
+#[wasm_bindgen]
+pub fn animation(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "invalid animation arguments")
+        .and_then(|args| crate::presentation::animation::dispatch(method, &args));
+    crate::presentation::response(result)
+}
+
+#[wasm_bindgen]
+pub fn parse_export_json(bytes: &[u8]) -> String {
+    crate::presentation::response(crate::presentation::animation_source::parse(bytes))
+}
