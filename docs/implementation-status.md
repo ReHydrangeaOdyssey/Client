@@ -4,6 +4,7 @@
 
 - Rust/WASMとJavaScriptの接続、Scene JSONの検証・遷移・入力・表示処理、WebGL描画。
 - plistのSprite、ExportJsonのAnimation、Widget Animationを扱う描画部品。
+- ExportJsonのボーン・Widgetの解析、参照検証、補間、親子変換、描画順・透明度計算はRustで処理する。JSは画像ハンドルと計算結果を結び付ける。
 - HCA／ADXのRust音声デコード、WorkerとWeb Audioの接続、USMの分離・映像再生部品。ADXはNativeとWASMで合成入力のPCM・リセット・不正入力を検証する。
 - USMのコンテナ・UTFメタデータ・VP9/H.264パケット解析とマスク解除はRustで処理する。Blobの部分読み取りとWebCodecsはJSで接続し、合成入力で境界を検証する。
 - 静的配布物のハッシュ・サイズ検証、Service Workerのキャッシュ、OPFSへの保存。すべての候補を検証した後に配布物を確定する。

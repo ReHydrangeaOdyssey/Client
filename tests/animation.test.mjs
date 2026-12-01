@@ -2,6 +2,7 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parseExportJson, pose, easing} from "../web/graphics/sprite-animation.js";
+import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
@@ -33,4 +34,24 @@ test("Rust parsing rejects cycles and duplicate frames before publication", () =
   assert.equal(easing(4,0.5),0.25);
   assert.equal(easing(6,0.5),0.5);
   assert.equal(easing(99,0.3),0.3);
+});
+
+test("Rust widgets preserve node identity, interpolation and parent opacity", () => {
+  const root = {designWidth:200,designHeight:100,widgetTree:{classname:"Panel",
+    options:{width:200,height:100,x:100,y:50,opacity:128},children:[{classname:"LoadingBar",
+      options:{name:"bar",width:100,height:20,x:10,y:20,percent:50,opacity:128}}]},
+    animation:{actionlist:[{name:"fill",unittime:0.1,actionnodelist:[{name:"bar",
+      actionframelist:[{frameid:0,positionx:10},{frameid:10,positionx:30}]}]}]}};
+  const model = parseWidgets(root), node = model.nodes[1];
+  node.sprite = Object.create({width:100,height:20});
+  assert.equal(node.parent, model.tree);
+  assert.equal(model.actions.get("fill").tracks.has(node), true);
+  const result = widgetPose(model, model.actions.get("fill"), 0.5);
+  assert.equal(result.draw[0].node, node);
+  assert.equal(result.draw[0].fraction, 0.5);
+  assert.deepEqual(result.draw[0].matrix, [0.5,0,0,1,-80,-30]);
+  assert.ok(Math.abs(result.draw[0].tint[3] - (128/255)**2) < 1e-12);
+  assert.equal(result.finished, false);
+  root.widgetTree.children.push(structuredClone(root.widgetTree.children[0]));
+  assert.throws(() => parseWidgets(root), /ambiguous/);
 });

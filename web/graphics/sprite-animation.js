@@ -1,10 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
 
-export function object(value,label="object") {
-  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("Invalid "+label);return value;
-}
-export function list(value){if(value==null)return [];if(!Array.isArray(value))throw new Error("Invalid collection");return value;}
-export function number(value,fallback=0){if(value===undefined)return fallback;if(typeof value!=="number"||!Number.isFinite(value))throw new Error("Invalid animation number");return value;}
 export function parseExportJson(bytes) {
   const parsed = JSON.parse(rustCore().parse_export_json(new Uint8Array(bytes)));
   if (!parsed.ok) throw new Error(parsed.error);

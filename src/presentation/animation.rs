@@ -192,6 +192,8 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         "easing" => Ok(json!(easing(n(&a[0])?, n(&a[1])?))),
         "sample" => sample(&a[0], n(&a[1])?),
         "pose" => pose(&a[0], &a[1], n(&a[2])?),
+        "parseWidgets" => super::widget_source::parse(&a[0]),
+        "widgetPose" => super::widget::pose(&a[0], &a[1], n(&a[2])?),
         _ => Err("Unknown animation operation"),
     }
 }

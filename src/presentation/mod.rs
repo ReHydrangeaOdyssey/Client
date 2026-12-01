@@ -6,6 +6,8 @@ pub mod clock;
 pub mod geometry;
 pub mod quest;
 pub mod scene_geometry;
+pub mod widget;
+pub mod widget_source;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
