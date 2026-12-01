@@ -1,8 +1,6 @@
 import {ok, apiFailure} from "./api-result.js";
 import {uint64} from "./api-session.js";
-
-const INITIAL_RETRY_MS = 1000;
-const MAX_RETRY_MS = 30000;
+import {rustCore} from "../shared/rust-core.js";
 
 function pause(milliseconds, signal) {
   return new Promise(resolve => {
@@ -18,25 +16,25 @@ function pause(milliseconds, signal) {
 }
 
 export class GuildBattleSubscription {
-  #generation = 0;
+  #core = new (rustCore().GuildBattleSubscriptionCore)();
   #controller = null;
   #listeners = new Set();
-  #state = null;
 
   constructor(api) {
     this.api = api;
     this.unsubscribe = api.session.onChange(() => this.stop());
   }
 
-  get state() { return structuredClone(this.#state); }
+  get state() { return JSON.parse(this.#core.state()); }
 
   onChange(listener) {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
   }
 
-  #publish(value) {
-    this.#state = value;
+  #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
+
+  #publish() {
     for (const listener of this.#listeners) listener(this.state);
   }
 
@@ -50,10 +48,10 @@ export class GuildBattleSubscription {
     }
     this.stop();
     const controller = new AbortController();
-    const generation = this.#generation;
+    const generation = this.#core.generation();
     this.#controller = controller;
     const current = () => !controller.signal.aborted
-      && generation === this.#generation && this.api.session.isCurrent(principal.value);
+      && generation === this.#core.generation() && this.api.session.isCurrent(principal.value);
     return ok(this.#run(id.value, maxFrameBytes, controller.signal, current, principal.value));
   }
 
@@ -61,46 +59,38 @@ export class GuildBattleSubscription {
     for await (const result of this.api.subscribe({guild_battle_id: id}, {signal, maxFrameBytes})) {
       if (!current()) return apiFailure("cancelled");
       if (!result.ok) return result;
-      if (result.value.guild_battle_id !== id) return apiFailure("stream_battle_mismatch", {sent: true});
-      this.#publish({...this.#state, phase: "subscribed", update: result.value});
+      const updated = this.#call("update", result.value);
+      if (!updated.ok) return updated;
+      this.#publish();
     }
     return apiFailure("stream_disconnected", {sent: true});
   }
 
   async #run(id, maxFrameBytes, signal, current, principal) {
-    let delay = INITIAL_RETRY_MS;
-    let subscriptionEpoch = 0;
     while (current()) {
-      subscriptionEpoch++;
-      this.#publish({
-        phase: "resynchronizing",
-        guild_battle_id: id,
-        principal_epoch: principal.principal_epoch,
-        subscription_epoch: subscriptionEpoch,
-        snapshot: null,
-        update: null,
-      });
+      this.#call("begin", id, principal);
+      this.#publish();
       const result = await this.api.call("GetGuildBattleStatus", {guild_battle_id: id}, {signal});
       if (!current()) return;
       let failure = result;
       if (result.ok) {
-        this.#publish({...this.#state, phase: "subscribing", snapshot: result.value});
+        this.#call("snapshot", result.value);
+        this.#publish();
         failure = await this.#subscribe(id, maxFrameBytes, signal, current);
         if (!current()) return;
-        if (this.#state.phase === "subscribed") delay = INITIAL_RETRY_MS;
       }
-      this.#publish({...this.#state, phase: "disconnected", error: failure.kind, retry_ms: delay});
+      const delay = this.#call("disconnected", failure.kind).value;
+      this.#publish();
       await pause(delay, signal);
-      // Specified backoff: next delay = min(previous delay * 2, 30 seconds).
-      delay = Math.min(delay * 2, MAX_RETRY_MS);
+      if (current()) this.#call("retry");
     }
   }
 
   stop() {
-    this.#generation++;
+    this.#core.stop();
     this.#controller?.abort();
     this.#controller = null;
-    this.#publish(null);
+    this.#publish();
   }
 
   complete() { this.stop(); }

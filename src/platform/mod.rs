@@ -4,3 +4,4 @@ mod controller;
 mod framing;
 mod presentation;
 mod session;
+mod subscription;
