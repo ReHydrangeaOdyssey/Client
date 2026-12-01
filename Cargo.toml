@@ -10,13 +10,13 @@ crate-type = ["cdylib", "rlib"]
 contract-tests = []
 
 [dependencies]
-cridecoder = { version = "=0.3.6", default-features = false }
 game_logic = { package = "GameLogic", path = "GameLogic" }
 prost = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+cridecoder = { version = "=0.3.6", default-features = false }
 wasm-bindgen = "=0.2.129"
 
 js-sys = "0.3"
