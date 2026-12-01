@@ -22,6 +22,24 @@ jobs:
       - name: Install Rust WASM target
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
 
+      - name: Identify Rust compiler
+        id: rust-version
+        shell: bash
+        run: echo "hash=$(rustc +stable -vV | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache Cargo dependencies and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            target
+            GameLogic/target
+          key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-version.outputs.hash }}-${{ hashFiles('**/Cargo.lock', '.github/workflows/*.yml') }}
+          restore-keys: |
+            cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-version.outputs.hash }}-
+
       - name: Check native Client and shared core
         run: |
           cargo +stable fmt --all --check
@@ -50,11 +68,31 @@ jobs:
       - name: Build release WASM
         run: cargo +stable build --locked --release --target wasm32-unknown-unknown
 
-      - name: Install matching wasm-bindgen CLI
+      - name: Identify matching wasm-bindgen CLI
+        id: wasm-bindgen-version
         shell: bash
         run: |
           version="$(python3 -c 'import pathlib, tomllib; lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text()); print(next(p["version"] for p in lock["package"] if p["name"] == "wasm-bindgen"))')"
-          cargo +stable install wasm-bindgen-cli --version "$version" --locked
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$HOME/.cache/wasm-bindgen-cli/bin" >> "$GITHUB_PATH"
+
+      - name: Cache wasm-bindgen CLI
+        id: wasm-bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wasm-bindgen-cli
+          key: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.wasm-bindgen-version.outputs.version }}
+
+      - name: Install matching wasm-bindgen CLI on cache miss
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen-version.outputs.version }}
+        run: cargo +stable install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked --root "$HOME/.cache/wasm-bindgen-cli"
+
+      - name: Verify wasm-bindgen CLI version
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen-version.outputs.version }}
+        run: test "$(wasm-bindgen --version)" = "wasm-bindgen $WASM_BINDGEN_VERSION"
 
       - name: Generate distribution WASM
         run: |
