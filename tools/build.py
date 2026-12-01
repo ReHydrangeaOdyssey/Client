@@ -125,9 +125,12 @@ def main():
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         DIST.mkdir(exist_ok=True)
         # Old output is not implicitly removed; only current build files enter the manifest.
-        for path in (ROOT / "web").iterdir():
-            if path.is_file():
-                shutil.copyfile(path, DIST / path.name)
+        web_root = ROOT / "web"
+        web_files = sorted(path for path in web_root.rglob("*") if path.is_file())
+        for path in web_files:
+            target = DIST / path.relative_to(web_root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(DIST / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
@@ -135,8 +138,7 @@ def main():
         entries, entry = scenes(args.scenes, args.entry)
         write_json("assets/scene/scene_index.json", {"scenes": entries})
         write_json("runtime_config.json", configuration)
-        files = [path for path in (ROOT / "web").iterdir() if path.is_file()]
-        paths = [path.name for path in files]
+        paths = [path.relative_to(web_root).as_posix() for path in web_files]
         paths += ["pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   "assets/scene/scene_index.json", "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
