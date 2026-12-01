@@ -1,0 +1,31 @@
+# 実装状況
+
+## 実装済みの機能・基盤
+
+- Rust/WASMとJavaScriptの接続、Scene JSONの検証・遷移・入力・表示処理、WebGL描画。
+- plistのSprite、ExportJsonのAnimation、Widget Animationを扱う描画部品。
+- HCA／ADXの音声処理、WorkerとWeb Audioの接続、USMの分離・映像再生部品。
+- 静的配布物のハッシュ・サイズ検証、Service Workerのキャッシュ、OPFSへの保存。すべての候補を検証した後に配布物を確定する。
+- GameAssetsの固定参照データ取得・検証・世代別保存と、Character・Skill・Ability・Formation等の入力解析。
+- Quest定義・編成・Checkpointの型と検証、ローカル保存部品、カメラ・移動・ヒット表示・前景時計のプレゼンテーション処理。
+- PublicAPI用のProtobuf Codec、Session、認可フロー、古い非同期応答の破棄、騎士団戦購読のクライアント部品。起動時のServerRuntimeはGuestで、自動通信を開始しない。
+- GameLogicをサブモジュールで共有し、共通のQuest・PRNG・ダメージ契約FixtureをWASMでも実行する。
+- 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
+
+## 未実装・未接続の機能と制限
+
+- GameAssetsから実行可能なQuest戦闘Runtimeまでの接続は未完了。[GameAssetsの検証処理](../web/data/game-assets.js)は候補を保持したうえで`unsupported`を返す。入力解析や表示部品の存在は、Questを最後までプレイできることを意味しない。
+- Tacticsの入力形式、Enemy AbilityのRuntime変換、報酬定義の不足などは[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。未対応の入力を推測して実行しない。
+- [GameLogic](../GameLogic/)の未対応Skill・毒強度等に依存する経路にも制限がある。
+- 異なる静的配布Versionへの更新は[配布処理](../web/data/distribution.js)で拒否し、既存の保存データを保持する。GameAssetsの世代別保存とは別の制限。
+- 暗号化ADXなど、音声・映像処理には非対応形式がある。ブラウザー側の機能対応も必要であり、全形式・実素材での再生検証済みではない。
+- 騎士団戦の購読部品はあるが、PublicAPI／GameServer側の未接続機能を含むオンライン対戦全体の結合検証は未完了。
+
+## 主なソース
+
+- [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
+- [Web起動入口](../web/app.js)、[Scene](../web/scene/)、[描画](../web/graphics/)
+- [通信](../web/api/)、[データ管理](../web/data/)、[Quest表示・保存](../web/quest/)
+- [音声](../web/audio/)、[動画](../web/video/)、[共通I/O](../web/shared/)
+
+実装の変更時にこの一覧を更新してください。実装済みの部品と、実ブラウザー・実サービスでの結合検証完了を区別します。
