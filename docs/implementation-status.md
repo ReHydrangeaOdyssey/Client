@@ -4,7 +4,7 @@
 
 - Rust/WASMとJavaScriptの接続、Scene JSONの検証・遷移・入力・表示処理、WebGL描画。
 - plistのSprite、ExportJsonのAnimation、Widget Animationを扱う描画部品。
-- HCA／ADXの音声処理、WorkerとWeb Audioの接続、USMの分離・映像再生部品。
+- HCA／ADXのRust音声デコード、WorkerとWeb Audioの接続、USMの分離・映像再生部品。ADXはNativeとWASMで合成入力のPCM・リセット・不正入力を検証する。
 - 静的配布物のハッシュ・サイズ検証、Service Workerのキャッシュ、OPFSへの保存。すべての候補を検証した後に配布物を確定する。
 - GameAssetsの固定参照データ取得・検証・世代別保存と、Character・Skill・Ability・Formation等の入力解析。
 - Quest定義・編成・Checkpointの型と検証、ローカル保存部品、カメラ・移動・ヒット表示・前景時計のプレゼンテーション処理。

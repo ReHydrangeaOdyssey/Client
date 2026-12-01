@@ -6,8 +6,7 @@ pub mod quest;
 pub mod serialization;
 pub mod ui;
 
-#[cfg(target_arch = "wasm32")]
-mod audio;
+pub mod audio;
 
 pub mod api;
 
