@@ -1,7 +1,7 @@
 import {QuestCamera} from "./quest-camera.js";
 import {QUEST_MOTION, lerp} from "./quest-motion.js";
 export {QUEST_MOTION} from "./quest-motion.js";
-import {fail, ok} from "./shared/io.js";
+import {fail, ok} from "../shared/io.js";
 import {ForegroundClock} from "./quest-clock.js";
 import {fieldPosition, fieldPointer, characterOffsets, bodyHit, localZOrder, attackDestination, hitDelay} from "./quest-geometry.js";
 

@@ -1,4 +1,4 @@
-import {fail, ok} from "./shared/io.js";
+import {fail, ok} from "../shared/io.js";
 import {QUEST_MOTION, lerp} from "./quest-motion.js";
 
 const NORMAL = Object.freeze({x: 0, y: 0, scale: 1});

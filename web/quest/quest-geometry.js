@@ -1,4 +1,4 @@
-import {fail, ok} from "./shared/io.js";
+import {fail, ok} from "../shared/io.js";
 
 const BODY_RADIUS_SQUARED = 9216;
 const FACE_RADIUS_SQUARED = 14400;

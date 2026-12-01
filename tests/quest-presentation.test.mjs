@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {QuestPresentation} from "../web/quest-presentation.js";
+import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
-  bodyHit, nearestFace, attackDestination, hitDelay} from "../web/quest-geometry.js";
+  bodyHit, nearestFace, attackDestination, hitDelay} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};

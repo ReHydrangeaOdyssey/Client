@@ -1,4 +1,4 @@
-import {boundary, fail, ok, opfsDirectory, writeFile} from "./shared/io.js";
+import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 const FILE = "quest_party.json";
 const SCHEMA = 3;

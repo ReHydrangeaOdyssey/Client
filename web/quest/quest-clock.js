@@ -1,4 +1,4 @@
-import {fail, ok} from "./shared/io.js";
+import {fail, ok} from "../shared/io.js";
 
 export class ForegroundClock {
   #last = null;
