@@ -1,0 +1,34 @@
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct QuestPresentationCore(crate::presentation::quest::QuestPresentation);
+
+#[wasm_bindgen]
+impl QuestPresentationCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self(crate::presentation::quest::QuestPresentation::default())
+    }
+    pub fn camera(&self) -> String {
+        self.0.camera().to_string()
+    }
+    pub fn call(&mut self, method: &str, input: &str) -> String {
+        let result = serde_json::from_str(input)
+            .map_err(|_| "invalid presentation arguments")
+            .and_then(|args| self.0.call(method, &args));
+        crate::presentation::response(result)
+    }
+}
+impl Default for QuestPresentationCore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+pub fn quest_geometry(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "invalid geometry arguments")
+        .and_then(|args| crate::presentation::geometry::dispatch(method, &args));
+    crate::presentation::response(result)
+}

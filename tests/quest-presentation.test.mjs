@@ -1,3 +1,4 @@
+import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";

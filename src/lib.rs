@@ -2,6 +2,7 @@
 pub mod assets;
 #[cfg(target_arch = "wasm32")]
 mod platform;
+pub mod presentation;
 pub mod quest;
 pub mod serialization;
 pub mod ui;
