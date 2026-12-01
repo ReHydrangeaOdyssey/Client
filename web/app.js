@@ -1,5 +1,5 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {AudioSystem} from "./audio-system.js";
+import {AudioSystem} from "./audio/audio-system.js";
 import {SceneRuntime} from "./scene/scene-runtime.js";
 import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";

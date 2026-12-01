@@ -1,5 +1,5 @@
 import {AdxStream} from "./adx-decoder.js";
-import initialize, {HcaStream} from "./pkg/reorsg_client.js";
+import initialize, {HcaStream} from "../pkg/reorsg_client.js";
 const ready=initialize();let stream=null;
 self.onmessage=async event=>{
   const {id,type}=event.data;
