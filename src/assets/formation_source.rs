@@ -95,7 +95,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
         let mut positions = BTreeMap::new();
         let mut unused = false;
         let mut previous = 0;
-        for pair in row[3..].chunks_exact(2) {
+        for pair in row[3..].as_chunks::<2>().0 {
             if pair[0].is_empty() && pair[1].is_empty() {
                 unused = true;
                 continue;
