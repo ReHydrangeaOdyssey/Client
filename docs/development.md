@@ -10,7 +10,6 @@
 ## 検証
 
 ```sh
-node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs
 cargo test --offline --locked --all-targets --all-features
 cargo build --offline --locked
 cargo clippy --offline --locked --all-targets --all-features -- -D warnings
@@ -22,8 +21,12 @@ WASMの共有契約Fixtureは次で実行する。
 ```sh
 cargo build --offline --locked --target wasm32-unknown-unknown --features contract-tests
 wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
+node --input-type=commonjs -e "require('node:fs').writeFileSync('target/contract-wasm/package.json', JSON.stringify({type:'commonjs'}))"
 node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
+node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs
 ```
+
+JavaScriptの接続層テストも生成済みWASMを使用するため、上記のWASM生成後に実行する。認証状態の代替JavaScript実装は使用しない。
 
 CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/workflows/wasm-size.yml)を参照。
 

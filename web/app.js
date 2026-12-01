@@ -10,6 +10,7 @@ import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
+import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
 const retry = document.querySelector("#retry");
@@ -41,6 +42,7 @@ async function start(networkOnly) {
     return fail("HTTPSとオフライン保存に対応したブラウザーで開いてください。");
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
+  setRustCore(wasm);
   const distribution = await prepareDistribution({networkOnly,
     validateCandidate: files => validateStaticSources(wasm, files)});
   if (!distribution.ok) return distribution;

@@ -9,6 +9,7 @@
 - GameAssetsの固定参照データ取得・検証・世代別保存と、Character・Skill・Ability・Formation等の入力解析。
 - Quest定義・編成・Checkpointの型と検証、ローカル保存部品、カメラ・移動・ヒット表示・前景時計のプレゼンテーション処理。
 - PublicAPI用のProtobuf Codec、Session、認可フロー、古い非同期応答の破棄、騎士団戦購読のクライアント部品。起動時のServerRuntimeはGuestで、自動通信を開始しない。
+- 認証Sessionの状態・Token・principal epochと10進IDの検証はRustで管理する。JS側はAbortControllerと変更通知の接続を担当する。
 - GameLogicをサブモジュールで共有し、共通のQuest・PRNG・ダメージ契約FixtureをWASMでも実行する。
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
 

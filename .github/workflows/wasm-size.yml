@@ -50,9 +50,6 @@ jobs:
       - name: Check WASM Client
         run: cargo +stable clippy --locked --target wasm32-unknown-unknown --all-features -- -D warnings
 
-      - name: Check Client asynchronous ownership contracts
-        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs
-
       - name: Check dependency direction
         run: |
           cargo +stable metadata --locked --offline --no-deps --all-features --format-version 1 > metadata.json
@@ -105,6 +102,9 @@ jobs:
           wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
           printf '{"type":"commonjs"}' > target/contract-wasm/package.json
           node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
+
+      - name: Check Client asynchronous ownership contracts with Rust core
+        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs
 
       - name: Enforce 25 MB uncompressed WASM limit
         shell: python
