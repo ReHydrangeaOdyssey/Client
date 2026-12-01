@@ -2,7 +2,7 @@ import {sceneVisibility} from "./scene-visibility.js";
 import {SceneInput} from "./scene-input.js";
 import {multiply} from "./sprite-animation.js";
 import {UsmPlayer} from "./usm-player.js";
-import {fail, ok} from "./io.js";
+import {fail, ok} from "./shared/io.js";
 import {transform, imageGeometry, windowGeometry} from "./scene-geometry.js";
 
 export class SceneView {

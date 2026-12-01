@@ -1,7 +1,7 @@
 import {parseExportJson,pose,multiply} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
 import {loadPlistAtlas} from "./plist-sprite.js";
-import {localPath} from "./io.js";
+import {localPath} from "./shared/io.js";
 import {imageGeometry} from "./scene-geometry.js";
 
 const stem=path=>path.split("/").at(-1).replace(/\.[^.]+$/,"").toLowerCase();

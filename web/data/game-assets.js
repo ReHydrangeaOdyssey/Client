@@ -1,4 +1,4 @@
-import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "./io.js";
+import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
 
 const MANIFEST = "game_assets_manifest.json";

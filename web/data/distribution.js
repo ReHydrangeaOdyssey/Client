@@ -1,5 +1,5 @@
 import {corruptData} from "./data-validation.js";
-import {boundary, digest, fail, fetchBytes, localPath, ok, opfsDirectory, writeFile} from "./io.js";
+import {boundary, digest, fail, fetchBytes, localPath, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 export async function prepareDistribution({networkOnly = false, validateCandidate} = {}) {
   const downloaded = await fetchBytes("distribution.json", {networkOnly});

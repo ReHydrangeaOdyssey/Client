@@ -4,10 +4,10 @@ import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 import {SceneAssets} from "./scene-assets.js";
 import {WebGLRenderer} from "./webgl-renderer.js";
-import {validateStaticSources} from "./data-validation.js";
-import {boundary, fetchBytes, fail, ok} from "./io.js";
-import {prepareDistribution} from "./distribution.js";
-import {GameAssets} from "./game-assets.js";
+import {validateStaticSources} from "./data/data-validation.js";
+import {boundary, fetchBytes, fail, ok} from "./shared/io.js";
+import {prepareDistribution} from "./data/distribution.js";
+import {GameAssets} from "./data/game-assets.js";
 import {QuestPartyStorage} from "./quest-party-storage.js";
 import {QuestPresentation} from "./quest-presentation.js";
 

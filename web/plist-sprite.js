@@ -1,5 +1,5 @@
 import {parsePlist,base64} from "./plist.js";
-import {localPath} from "./io.js";
+import {localPath} from "./shared/io.js";
 function numbers(value, count) {
   let result;
   if(typeof value==="string")result=value.replace(/[{}\s]/g,"").split(',').map(Number);

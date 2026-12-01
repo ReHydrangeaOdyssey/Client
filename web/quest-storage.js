@@ -1,4 +1,4 @@
-import {boundary, fail, ok, opfsDirectory, writeFile} from "./io.js";
+import {boundary, fail, ok, opfsDirectory, writeFile} from "./shared/io.js";
 
 const DB_NAME = "reorsg-offline";
 const STORE = "quest";

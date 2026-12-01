@@ -1,4 +1,4 @@
-import {opfsDirectory,writeFile} from "./io.js";
+import {opfsDirectory,writeFile} from "./shared/io.js";
 
 const WORKER_TIMEOUT=120000;
 export class HcaWorker {

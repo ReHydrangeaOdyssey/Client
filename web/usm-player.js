@@ -1,4 +1,4 @@
-import {digest} from "./io.js";
+import {digest} from "./shared/io.js";
 
 export class UsmPlayer {
   constructor(audio,{onFrame,onError=()=>{},onStatus=()=>{}}) {this.audio=audio;this.onFrame=onFrame;this.onError=onError;this.onStatus=onStatus;this.epoch=0;this.frames=[];}
