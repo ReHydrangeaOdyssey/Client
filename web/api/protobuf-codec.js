@@ -1,42 +1,9 @@
 import {ok, apiFailure} from "./api-result.js";
-
-// Explicit allowlists keep a newly added RPC disabled until its policy is reviewed.
-const READ_METHODS = new Set([
-  "GetAdditionalAuthorizationConfig", "GetGuildBattleStatus", "GetGuildFacilityUpgradeCost",
-  "SearchGuilds", "SearchPlayers", "ListGuildJoinApplications", "ListGuildInvitations",
-  "GetGuildDetail", "GetMyGuildBattle", "GetGuildBattleResult", "GetArenaParty",
-  "GetGuildBattleParty", "ListMyGuildBattleReplays", "GetMyGuildBattleReplay",
-  "GetInitialGuildStatus", "GetPlayerProfile", "ListNotifications", "ListFriends",
-]);
-const CHANGE_METHODS = new Set([
-  "CreateGuild", "UpdateGuildLeadership", "ApplyGuildJoin", "ApproveGuildJoinApplication",
-  "SendGuildInvitation", "AcceptGuildInvitation", "LeaveGuild", "UpdateArenaParty",
-  "StartArenaBattle", "UpdateGuildBattleParty", "JoinGuildBattle", "GuildBattleSortie",
-  "UseTactics", "UseItem", "UseTavernRecovery", "StartHeal", "CancelHeal", "CompleteHeal",
-  "StartRevive", "CancelRevive", "CompleteRevive", "ExchangeAuthorizationCode",
-  "UpgradeGuildFacility", "UpdateGuildBattleStartTimes", "SendFriendRequest",
-  "RespondFriendRequest", "RemoveFriend",
-]);
-const ORIGIN_METHODS = new Set([
-  "CreateAccount", "Login", "RefreshAccessToken", "Logout", "IssueAuthorizationCode",
-]);
-const MESSAGE_ALIASES = {
-  StartArenaBattle: ["ArenaBattleRequest", "ArenaBattleResponse"],
-  JoinGuildBattle: ["JoinGuildBattleRequest", "GuildBattleJoinResponse"],
-  SubscribeGuildBattleUpdates: ["SubscribeGuildBattleUpdatesRequest", "GuildBattleScoreUpdate"],
-  GuildBattleSortie: ["GuildBattleSortieRequest", null],
-};
+import {rustCore} from "../shared/rust-core.js";
 
 export function publicMethod(method) {
-  const stream = method === "SubscribeGuildBattleUpdates";
-  if (!READ_METHODS.has(method) && !CHANGE_METHODS.has(method)
-      && !ORIGIN_METHODS.has(method) && !stream) return apiFailure("unknown_public_method");
-  const [request, response] = Object.hasOwn(MESSAGE_ALIASES, method)
-    ? MESSAGE_ALIASES[method] : [method + "Request", method + "Response"];
-  const auth = ORIGIN_METHODS.has(method) ? "origin"
-    : method === "GetAdditionalAuthorizationConfig" || method === "ExchangeAuthorizationCode"
-      ? "public" : "bearer";
-  return ok({request, response, auth, mutating: CHANGE_METHODS.has(method), stream});
+  if (typeof method !== "string") return apiFailure("unknown_public_method");
+  return JSON.parse(rustCore().public_method(method));
 }
 
 export class ProtobufCodec {

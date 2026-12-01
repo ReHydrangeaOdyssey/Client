@@ -3,6 +3,11 @@ use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn public_method(method: &str) -> String {
+    result(crate::api::method_policy::public_method(method)).to_string()
+}
+
+#[wasm_bindgen]
 pub fn validate_decimal_id(input: &str, player: bool, nonzero: bool) -> String {
     let value = serde_json::from_str(input).unwrap_or(Value::Null);
     result(uint64(&value, player, nonzero).map(Value::String)).to_string()
