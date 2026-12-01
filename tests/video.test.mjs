@@ -1,0 +1,51 @@
+import "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {demuxUsm, utfTable} from "../web/video/usm-demux.js";
+import {vp9Frames, h264Packet} from "../web/video/usm-video-codec.js";
+import {unmaskVideo} from "../web/video/usm-video-mask.js";
+
+function table(fields) {
+  const entries = Object.entries(fields), strings = new TextEncoder().encode(entries.map(([name]) => name + "\0").join(""));
+  const rows = 32 + entries.length * 9, data = new Uint8Array(rows + strings.length), view = new DataView(data.buffer);
+  data.set(new TextEncoder().encode("@UTF"));
+  view.setUint32(4, data.length - 8); view.setUint16(10, rows - 8);
+  view.setUint32(12, rows - 8); view.setUint32(16, data.length - 8);
+  view.setUint16(24, entries.length); view.setUint32(28, 1);
+  let offset = 0;
+  entries.forEach(([name, value], i) => {
+    const at = 32 + i * 9; data[at] = 0x34;
+    view.setUint32(at + 1, offset); view.setUint32(at + 5, value); offset += name.length + 1;
+  });
+  data.set(strings, rows); return data;
+}
+function chunk(tag, type, payload) {
+  const bytes = new Uint8Array(32 + payload.length), view = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode(tag)); view.setUint32(4, bytes.length - 8);
+  view.setUint16(8, 24); bytes[15] = type; bytes.set(payload, 32); return bytes;
+}
+
+test("Rust demux reads metadata and packet extents through Blob adapter", async () => {
+  const metadata = {mpeg_codec:9, width:1280, height:720, framerate_n:60, framerate_d:1};
+  const utf = table(metadata);
+  assert.deepEqual(utfTable(utf.buffer), metadata);
+  const prefix = chunk("CRID", 1, utf), header = chunk("@SFV", 1, utf), packet = chunk("@SFV", 0, Uint8Array.of(0x80));
+  const source = await demuxUsm(new Blob([prefix, header, packet]));
+  assert.deepEqual(source.video.metadata, metadata);
+  assert.equal(source.videoChannels, 1);
+  assert.equal(source.audioChannels, 0);
+  const p = source.video.packets[0];
+  assert.deepEqual(new Uint8Array(await source.blob.slice(p.start,p.end).arrayBuffer()), Uint8Array.of(0x80));
+  await assert.rejects(demuxUsm(new Blob([prefix, header, packet.slice(0,-1)])), /bounds/);
+});
+
+test("Rust packet parsers retain byte views and reject malformed headers", () => {
+  const data = Uint8Array.of(0x80), frames = vp9Frames(data, 3, 60);
+  assert.equal(frames[0].data.buffer, data.buffer);
+  assert.equal(frames[0].timestamp, 50000);
+  assert.equal(frames[0].type, "key");
+  assert.throws(() => vp9Frames(Uint8Array.of(0), 0, 60), /marker/);
+  assert.equal(h264Packet(Uint8Array.of(0,0,1,0x67,0x64,0,31)).codec, "avc1.64001f");
+  assert.deepEqual(unmaskVideo(data, "0123456789abcdef"), data);
+  assert.throws(() => unmaskVideo(data, "invalid"), /key/);
+});

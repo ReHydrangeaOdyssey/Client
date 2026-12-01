@@ -1,6 +1,9 @@
 import {demuxUsm} from "./usm-demux.js";
 import {vp9Frames,h264Packet} from "./usm-video-codec.js";
 import {unmaskVideo} from "./usm-video-mask.js";
+import * as wasm from "../pkg/reorsg_client.js";
+import {setRustCore} from "../shared/rust-core.js";
+const initialized = wasm.default().then(() => setRustCore(wasm));
 let source=null,decoder=null,config=null,packet=0,pendingFrames=0,pumping=false,ended=false,key=null,generation=0;
 function shutdown(){generation++;if(decoder&&decoder.state!=="closed")decoder.close();decoder=null;source=null;}
 function failure(error){shutdown();self.postMessage({type:"error",error:error.message??"USM decode failed"});}
@@ -52,6 +55,7 @@ async function pump() {
 self.onmessage=async event=>{
   const {id,type}=event.data;
   try {
+    await initialized;
     if(type==="open") {
       if(event.data.trustedKeys!==undefined&&!Array.isArray(event.data.trustedKeys))throw new Error("Invalid trusted USM key candidates");
       const candidates=event.data.keyHex?[event.data.keyHex]:[null,...(event.data.trustedKeys??[])];

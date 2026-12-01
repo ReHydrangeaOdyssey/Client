@@ -6,6 +6,7 @@ pub mod presentation;
 pub mod quest;
 pub mod serialization;
 pub mod ui;
+pub mod video;
 
 pub mod audio;
 
