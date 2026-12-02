@@ -83,7 +83,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
                 let level: Option<u8> = csv::optional_level(level)?;
                 if !codes::target(target)
                     || !codes::effect(code)
-                    || level.is_some_and(|v| v > if code.ends_with("_CHANCE") { 4 } else { 6 })
+                    || level.is_some_and(|v| v > if code.ends_with("_CHANCE") { 5 } else { 7 })
                 {
                     return Err("invalid Tactics effect code or level".into());
                 }

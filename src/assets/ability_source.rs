@@ -2,8 +2,8 @@
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-const MAX_INTENSITY_LEVEL: u8 = 6;
-const MAX_PROBABILITY_LEVEL: u8 = 4;
+const MAX_INTENSITY_LEVEL: u8 = 7;
+const MAX_PROBABILITY_LEVEL: u8 = 5;
 const EFFECTS: &[&str] = &[
     "SELF_BUFF_ATK",
     "SELF_BUFF_DEF",

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::assets::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
 
-const MAX_PROBABILITY_LEVEL: u8 = 4;
+const MAX_PROBABILITY_LEVEL: u8 = 5;
 
 pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
     let header = [
@@ -101,13 +101,13 @@ impl SkillSource {
                 return Err(error(column, "out_of_range"));
             }
         }
-        if main.requires_level() && self.main_effect_level.is_none() {
+        if main.requires_level() && self.main_effect_level.is_none_or(|level| level == 0) {
             return Err(error("MainEffectLevel", "required_level_missing"));
         }
-        if requires_sub_level && self.sub_effect_level.is_none() {
+        if requires_sub_level && self.sub_effect_level.is_none_or(|level| level == 0) {
             return Err(error("SubEffectLevel", "required_level_missing"));
         }
-        if requires_probability && self.probability_level.is_none() {
+        if requires_probability && self.probability_level.is_none_or(|level| level == 0) {
             return Err(error("ProbabilityLevel", "required_level_missing"));
         }
         Ok(())

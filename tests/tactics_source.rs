@@ -19,14 +19,14 @@ fn compounds_keep_empty_levels_and_count_max_is_finite() {
 #[test]
 fn duration_and_tp_boundaries_are_checked_without_inventing_runtime_values() {
     assert_eq!(
-        parse(&csv("1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,6,0")).unwrap()[&1].duration_seconds,
+        parse(&csv("1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0")).unwrap()[&1].duration_seconds,
         Some(300)
     );
     for row in [
         "1,,,101,SELF,Count,1,BUFF_ATK,0,0",
         "1,,,1,SELF,Count,0,BUFF_ATK,0,0",
         "1,,,1,SELF,Time,4294967295,BUFF_ATK,0,0",
-        "1,,,1,SELF,Count,1,EVADE_CHANCE,5,0",
+        "1,,,1,SELF,Count,1,EVADE_CHANCE,6,0",
         "1,,,1,SELF|SELF,Count,1,BUFF_ATK,0,0",
         "1,,,1,SELF,,0,UNKNOWN,,0",
     ] {

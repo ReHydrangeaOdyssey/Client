@@ -1,0 +1,54 @@
+use reorsg_client::assets::{ability_source, master_source::parse_published_csv};
+
+fn skill(effect: &str, main: &str, probability: &str) -> String {
+    format!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,{effect},,{main},0,{probability}\n"
+    )
+}
+
+#[test]
+fn required_skill_levels_start_at_one() {
+    for level in ["1", "7"] {
+        assert!(parse_published_csv(&skill("ENEMY_ONE_ATTACK", level, "0")).is_ok());
+    }
+    for level in ["", "0", "8"] {
+        assert!(parse_published_csv(&skill("ENEMY_ONE_ATTACK", level, "0")).is_err());
+    }
+    assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "3", "0")).is_ok());
+    assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "4", "0")).is_err());
+    for level in ["1", "5"] {
+        assert!(parse_published_csv(&skill("ENEMY_STATUS_BLIND", "0", level)).is_ok());
+    }
+    for level in ["", "0", "6"] {
+        assert!(parse_published_csv(&skill("ENEMY_STATUS_BLIND", "0", level)).is_err());
+    }
+}
+
+#[test]
+fn unused_skill_levels_preserve_zero_and_blank() {
+    for level in ["0", ""] {
+        let records = parse_published_csv(&skill("SELF_COUNTER", level, "0")).unwrap();
+        assert_eq!(
+            records[0].main_effect_level,
+            if level.is_empty() { None } else { Some(0) }
+        );
+    }
+}
+
+#[test]
+fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
+    let csv = |effect, level| {
+        format!(
+            "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,{effect},ALWAYS,{level},\n"
+        )
+    };
+    for level in [0, 1, 7] {
+        assert_eq!(
+            ability_source::parse(&csv("SELF_BUFF_ATK", level)).unwrap()[&1].effect_level,
+            level
+        );
+    }
+    assert!(ability_source::parse(&csv("SELF_BUFF_ATK", 8)).is_err());
+    assert!(ability_source::parse(&csv("SELF_EVADE", 5)).is_ok());
+    assert!(ability_source::parse(&csv("SELF_EVADE", 6)).is_err());
+}

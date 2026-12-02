@@ -5,8 +5,8 @@ mod stats;
 pub use attack::{AttackCode, AttackModifier, AttackRange};
 pub use stats::{StatCode, StatTarget, Stats};
 
-pub const MAX_EFFECT_LEVEL: u8 = 6;
-const MAX_REVIVE_LEVEL: u8 = 2;
+pub const MAX_EFFECT_LEVEL: u8 = 7;
+const MAX_REVIVE_LEVEL: u8 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weapon {
