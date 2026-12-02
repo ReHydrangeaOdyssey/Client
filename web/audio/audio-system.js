@@ -1,3 +1,4 @@
+import {rustCore} from "../shared/rust-core.js";
 import {opfsDirectory,writeFile} from "../shared/io.js";
 
 const WORKER_TIMEOUT=120000;
@@ -37,8 +38,14 @@ async function saveKey(id,filename,hash,key,expected) {
   });
 }
 export class AudioSystem {
+  #core = new (rustCore().AudioMixerCore)();
+  #policy(method, ...args) {
+    const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
+    if(!result.ok)throw new Error(result.error);
+    return result.value;
+  }
   constructor(onError=()=>{}) {
-    this.context=null;this.onError=onError;this.playbacks=new Set();this.volumes={bgm:1,se:1,voice:1,video:1};this.bgm=null;this.pendingBgm=null;this.epoch=0;
+    this.context=null;this.onError=onError;this.playbacks=new Set();this.bgm=null;this.pendingBgm=null;
   }
   async prepare(data,assets) {
     const loaded=await assets.bytes(data.file);return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1));
@@ -62,37 +69,37 @@ export class AudioSystem {
   }
   unlock() {
     if(!this.context)this.context=new AudioContext();
-    return this.context.resume().then(()=>{if(this.pendingBgm){const resource=this.pendingBgm;this.pendingBgm=null;return this.play(resource,"bgm");}});
+    return this.context.resume().then(()=>{if(this.pendingBgm){const resource=this.pendingBgm;this.pendingBgm=null;this.#policy("clearPending");return this.play(resource,"bgm");}});
   }
-  setVolume(kind,value){if(!(kind in this.volumes)||!Number.isFinite(value)||value<0||value>1)throw new Error("Invalid audio volume");this.volumes[kind]=value;for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=value;}
-  transition(){this.epoch++;for(const p of [...this.playbacks])if(p.kind!=="bgm")p.stop();}
+  setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
+  transition(){for(const id of this.#policy("transition")) [...this.playbacks].find(p=>p.id===id)?.stop();}
   async play(resource,kind) {
-    if(!(kind in this.volumes))throw new Error("Invalid audio category");
-    if(kind==="bgm") {
-      if(this.bgm?.hash===resource.hash||this.pendingBgm?.hash===resource.hash)return {ok:true};
-      this.bgm?.stop();this.bgm=null;this.pendingBgm=resource;
-    }
-    if(!this.context||this.context.state!=="running")return {ok:false,error:"permission_pending"};
-    if(kind==="se"&&[...this.playbacks].filter(p=>p.kind==="se").length>=5)return {ok:true,dropped:true};
-    if(kind==="bgm")this.pendingBgm=null;
-    const epoch=this.epoch,context=this.context,gain=context.createGain();gain.gain.value=this.volumes[kind];gain.connect(context.destination);
-    const playback={kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,worker:null,timer:null,
-      stop:()=>{if(playback.stopped)return;playback.stopped=true;clearTimeout(playback.timer);playback.worker?.close();for(const node of playback.nodes){node.onended=null;try{node.stop();}catch{}node.disconnect();}gain.disconnect();this.playbacks.delete(playback);if(this.bgm===playback)this.bgm=null;}};
+    const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
+    if(decision.duplicate)return {ok:true};
+    if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
+    if(kind==="bgm"){this.bgm=null;this.pendingBgm=decision.pending?resource:null;}
+    if(decision.permission_pending)return {ok:false,error:"permission_pending"};
+    if(decision.dropped)return {ok:true,dropped:true};
+    const context=this.context;let gain;
+    try{gain=context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
+    catch(error){this.#policy("stop",decision.id);gain?.disconnect();throw error;}
+    const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,worker:null,timer:null,clock:null,
+      stop:()=>{if(playback.stopped)return;playback.stopped=true;this.#policy("stop",playback.id);playback.clock?.free();playback.clock=null;clearTimeout(playback.timer);playback.worker?.close();for(const node of playback.nodes){node.onended=null;try{node.stop();}catch{}node.disconnect();}gain.disconnect();this.playbacks.delete(playback);if(this.bgm===playback)this.bgm=null;}};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
-      playback.worker=await resource.open();if(playback.stopped||(kind!=="bgm"&&epoch!==this.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
-      let next=context.currentTime,eof=false;
+      playback.worker=await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
+      playback.clock=new (rustCore().AudioClock)(context.currentTime);let eof=false;
       const pump=async()=>{
         if(playback.stopped)return;
         try {
           if(context.state!=="running"){playback.timer=setTimeout(pump,50);return;}
           if(eof){if(!playback.nodes.size)playback.stop();else playback.timer=setTimeout(pump,50);return;}
           // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
-          if(next-context.currentTime<0.25){const part=await playback.worker.request("pull");if(playback.stopped)return;validatePcm(part.pcm,resource.sampleRate);
-            if(part.pcm.length){const length=part.pcm.length/2,buffer=context.createBuffer(2,length,resource.sampleRate);
-              for(let channel=0;channel<2;channel++){const target=buffer.getChannelData(channel);for(let i=0;i<length;i++)target[i]=part.pcm[i*2+channel];}
+          if(playback.clock.refill(context.currentTime)){const part=await playback.worker.request("pull");if(playback.stopped)return;validatePcm(part.pcm,resource.sampleRate);
+            if(part.pcm.length){const pcm=new (rustCore().StereoPcm)(part.pcm,resource.sampleRate);let buffer,length;
+              try{length=pcm.frames();buffer=context.createBuffer(2,length,resource.sampleRate);for(let channel=0;channel<2;channel++)buffer.getChannelData(channel).set(pcm.channel(channel));}finally{pcm.free();}
               const node=context.createBufferSource();node.buffer=buffer;node.connect(gain);playback.nodes.add(node);node.onended=()=>{playback.nodes.delete(node);node.disconnect();};
-              next=Math.max(next,context.currentTime);playback.startedAt??=next;node.start(next);next+=length/resource.sampleRate;}
+              const start=playback.clock.schedule(context.currentTime,length,resource.sampleRate);playback.startedAt=playback.clock.started();node.start(start);}
             if(part.eof){if(kind==="bgm")await playback.worker.request("reset");else eof=true;}}
           playback.timer=setTimeout(pump,25);
         }catch(error){if(!playback.stopped)this.onError(error.message);playback.stop();}
@@ -100,6 +107,6 @@ export class AudioSystem {
       await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
     }catch(error){playback.stop();throw error;}
   }
-  destroy(){this.pendingBgm=null;for(const p of [...this.playbacks])p.stop();this.context?.close();}
+  destroy(){this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();}
 }
-function validatePcm(pcm,rate){if(!(pcm instanceof Float32Array)||pcm.length%2||!Number.isInteger(rate)||rate<=0||pcm.some(v=>!Number.isFinite(v)))throw new Error("Invalid worker PCM");}
+function validatePcm(pcm,rate){if(!(pcm instanceof Float32Array)||typeof rate!=="number"||!rustCore().validate_audio_pcm(pcm,rate))throw new Error("Invalid worker PCM");}

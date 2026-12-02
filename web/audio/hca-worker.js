@@ -10,11 +10,7 @@ self.onmessage=async event=>{
       self.postMessage({id,ok:true,value:{sampleRate:stream.sample_rate(),channels:stream.channel_count(),verifiedKey:stream.verified_key()}});
     } else if(type==="pull") {
       if(!stream)throw new Error("HCA stream not open");
-      const blocks=[];let length=0;
-      // Bounded 500 ms stereo PCM look-ahead, rounded up to a codec frame.
-      const wanted=Math.ceil(stream.sample_rate()*0.5)*2;
-      while(length<wanted&&!stream.finished()){const block=stream.next_pcm();blocks.push(block);length+=block.length;}
-      const pcm=new Float32Array(length);let offset=0;for(const block of blocks){pcm.set(block,offset);offset+=block.length;}
+      const pcm=stream.pull_pcm();
       self.postMessage({id,ok:true,value:{pcm,eof:stream.finished()}},[pcm.buffer]);
     } else if(type==="reset") {stream.reset();self.postMessage({id,ok:true,value:null});}
     else throw new Error("Unknown audio worker request");

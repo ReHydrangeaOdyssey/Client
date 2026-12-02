@@ -129,6 +129,15 @@ pub struct HcaStream {
 }
 #[wasm_bindgen]
 impl HcaStream {
+    pub fn pull_pcm(&mut self) -> Result<Vec<f32>, JsValue> {
+        crate::audio::pcm::collect(self.sample_rate(), || {
+            if self.finished() {
+                Ok(None)
+            } else {
+                self.next_pcm().map(Some)
+            }
+        })
+    }
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: Vec<u8>, cached_key: &str, subkey: u16) -> Result<HcaStream, JsValue> {
         let probe = HcaDecoder::from_reader(Cursor::new(bytes.as_slice()))

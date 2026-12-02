@@ -3,3 +3,5 @@ pub mod adx;
 mod hca_audio;
 #[cfg(target_arch = "wasm32")]
 mod hca_keys;
+pub mod pcm;
+pub mod playback;
