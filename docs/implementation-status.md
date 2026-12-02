@@ -19,12 +19,14 @@
 - Sceneのアフィン変換・表示領域・画像UV・nine-slice計算はRustで処理する。ブラウザーの画像ハンドルと描画APIはJSで接続する。
 - Protobuf購読ストリームのvarint長・メモリ上限・分割フレームの復元はRustで処理する。JS側はReadableStreamの読取・キャンセル・ロック解放を担当する。
 - GameLogicをサブモジュールで共有し、共通のQuest・PRNG・ダメージ契約FixtureをWASMでも実行する。
+- 音声のPCM処理・再生枠・キャッシュ判定、動画の表示時刻とキュー判定、Sceneの表示状態・入力状態、静的JSON検証をRustで処理する。JSはブラウザーのI/O・描画・メディアAPIを接続する。
+- Tactics公開CSVのコード・複合効果・参照IDを検証する。QuestのSkill枠はUFのみの編成にも対応し、専用条件IDを要求しない。
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
 
 ## 未実装・未接続の機能と制限
 
 - GameAssetsから実行可能なQuest戦闘Runtimeまでの接続は未完了。[GameAssetsの検証処理](../web/data/game-assets.js)は候補を保持したうえで`unsupported`を返す。入力解析や表示部品の存在は、Questを最後までプレイできることを意味しない。
-- Tacticsの入力形式、Enemy AbilityのRuntime変換、報酬定義の不足などは[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。未対応の入力を推測して実行しない。
+- Tacticsの戦闘用数値変換、Enemy AbilityのRuntime変換、報酬定義の不足などは[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。Tacticsの入力検証成功だけでは戦闘への変換完了としない。
 - [GameLogic](../GameLogic/)の未対応Skill・毒強度等に依存する経路にも制限がある。
 - 異なる静的配布Versionへの更新は[配布処理](../web/data/distribution.js)で拒否し、既存の保存データを保持する。GameAssetsの世代別保存とは別の制限。
 - 暗号化ADXなど、音声・映像処理には非対応形式がある。ブラウザー側の機能対応も必要であり、全形式・実素材での再生検証済みではない。
@@ -33,6 +35,7 @@
 ## 主なソース
 
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
+- [WASM境界](../src/platform/)、[表示計算](../src/presentation/)、[共通シリアライズ](../src/serialization/)
 - [Web起動入口](../web/app.js)、[Scene](../web/scene/)、[描画](../web/graphics/)
 - [通信](../web/api/)、[データ管理](../web/data/)、[Quest表示・保存](../web/quest/)
 - [音声](../web/audio/)、[動画](../web/video/)、[共通I/O](../web/shared/)
