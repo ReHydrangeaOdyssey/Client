@@ -1,0 +1,73 @@
+use super::game_assets::{self, Sources};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub struct Catalog {
+    candidate: Option<Sources>,
+    party_ready: bool,
+    status: Value,
+}
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            candidate: None,
+            party_ready: false,
+            status: json!({"ok":false,"error":"ゲームデータが未取得です。","kind":"missing"}),
+        }
+    }
+}
+impl Catalog {
+    pub fn status(&self) -> Value {
+        self.status.clone()
+    }
+    pub fn set_status(&mut self, value: Value) {
+        self.status = value;
+    }
+    pub fn ids(&self, quest: bool) -> Value {
+        let Some(candidate) = &self.candidate else {
+            return json!([]);
+        };
+        if quest {
+            json!(candidate.quest_paths.keys().collect::<Vec<_>>())
+        } else {
+            json!(candidate.characters.keys().collect::<Vec<_>>())
+        }
+    }
+    pub fn quest_ready(&self, id: &Value) -> Value {
+        if id
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .is_some_and(|id| {
+                self.candidate
+                    .as_ref()
+                    .is_some_and(|c| c.quest_paths.contains_key(&id))
+            })
+        {
+            self.status()
+        } else {
+            json!({"ok":false,"error":"指定されたQuestデータがありません。"})
+        }
+    }
+    pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
+        let manifest = game_assets::manifest(manifest)?;
+        let files: BTreeMap<String, String> =
+            serde_json::from_str(files).map_err(|e| e.to_string())?;
+        let sources = game_assets::sources(&manifest, &files)?;
+        self.party_ready = ["character_csv", "ability_csv", "formation_csv"]
+            .iter()
+            .all(|kind| manifest.files.iter().any(|e| e.kind == *kind));
+        let result = json!({"ok":false,"error":"このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。","kind":"unsupported","blockers":sources.blockers});
+        self.candidate = Some(sources);
+        Ok(result)
+    }
+    pub fn party(&self, text: &str) -> Result<Value, String> {
+        let candidate = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or("編成を検証するMasterが未取得です。")?;
+        let party: crate::quest::party::QuestPartyData = crate::serialization::json::parse(text)?;
+        party.validate(candidate)?;
+        serde_json::to_value(party).map_err(|e| e.to_string())
+    }
+}

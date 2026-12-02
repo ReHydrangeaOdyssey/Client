@@ -1,32 +1,14 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {digest, localPath, opfsDirectory} from "../shared/io.js";
+import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 
-const HASH=/^[a-f0-9]{64}$/;
+import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
-function safeAsset(path) {
-  return localPath(path)&&!/[\x00-\x1f\x7f]/.test(path)&&!path.startsWith("assets/")
-    && !["scene","data","formation","gacha","master_data","fallback_assets",".scene_generated"].includes(path.split("/")[0]);
-}
+function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
 export function dictionaryPaths(data, extension) {
-  if(!data||typeof data!=="object"||Array.isArray(data)||!Object.keys(data).length)throw new Error("Invalid or empty AssetDictionary");
-  const paths=new Set();
-  for(const [name,entry] of Object.entries(data)) {
-    if(!new RegExp("^[A-Za-z0-9_()\\-]+\\."+extension+"$").test(name)
-        || !entry||typeof entry.path!=="string"||!entry.paths||typeof entry.paths!=="object"||Array.isArray(entry.paths)
-        || (entry.sha256!==undefined&&!HASH.test(entry.sha256)))throw new Error("Invalid AssetDictionary entry");
-    const groups=Object.entries(entry.paths);let allowed=[];
-    if(entry.path){if(groups.length)throw new Error("Ambiguous AssetDictionary path");allowed=[entry.path];}
-    else {
-      if(!groups.length)throw new Error("Empty AssetDictionary paths");
-      for(const [hash,values] of groups){if(!HASH.test(hash)||!Array.isArray(values)||!values.length)throw new Error("Invalid AssetDictionary group");allowed.push(...values);}
-    }
-    for(const path of allowed){
-      if(!safeAsset(path)||!path.endsWith("."+extension)||paths.has(path))throw new Error("Invalid or duplicate AssetDictionary path");
-      paths.add(path);
-    }
-  }
-  return paths;
+  const result = assetPolicy("dictionary", data, extension);
+  if (!result.ok) throw new Error(result.error);
+  return new Set(result.value);
 }
 export class SceneAssets {
   constructor({spriteDecoder,animationDecoder,audioDecoder}={}) {

@@ -1,5 +1,5 @@
 import {corruptData} from "./data-validation.js";
-import {boundary, digest, fail, fetchBytes, localPath, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 export async function prepareDistribution({networkOnly = false, validateCandidate} = {}) {
   const downloaded = await fetchBytes("distribution.json", {networkOnly});
@@ -7,18 +7,9 @@ export async function prepareDistribution({networkOnly = false, validateCandidat
   const parsed = await boundary(() => JSON.parse(new TextDecoder().decode(downloaded.value)));
   if (!parsed.ok) return corruptData("manifest", "distribution.json", "invalid_json");
   const manifest = parsed.value;
-  if (!manifest || !/^[a-f0-9]{64}$/.test(manifest.version) || !Array.isArray(manifest.files)
-      || manifest.files.length === 0) return corruptData("manifest", "distribution.json", "invalid_manifest");
-  const paths = new Set();
-  for (const entry of manifest.files) {
-    if (!entry || !localPath(entry.path) || !/^[a-f0-9]{64}$/.test(entry.sha256) || paths.has(entry.path)
-        || !Number.isSafeInteger(entry.size_bytes) || entry.size_bytes < 0)
-      return corruptData("manifest", "distribution.json", "invalid_reference_or_size");
-    if (entry.path.startsWith("assets/") && !["scene", "fallback_assets"]
-        .some(kind => entry.path.startsWith("assets/" + kind + "/")))
-      return corruptData("manifest", entry.path, "unmanaged_asset_path");
-    paths.add(entry.path);
-  }
+  const planned = assetPolicy("manifest", manifest);
+  if (!planned.ok) return corruptData("manifest", "distribution.json", planned.error);
+  if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
   const calculated = await boundary(() => digest(new TextEncoder().encode(JSON.stringify(manifest.files))));
   if (!calculated.ok || calculated.value !== manifest.version) return corruptData("manifest", "distribution.json", "hash_mismatch");
   const result = await boundary(async () => {
@@ -39,20 +30,15 @@ export async function prepareDistribution({networkOnly = false, validateCandidat
     // No existing file is touched until every candidate byte sequence has been verified.
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const directory = await opfsDirectory([], true);
-    for (const entry of manifest.files) {
+    for (const [index, entry] of manifest.files.entries()) {
       const bytes = {value: staged.get(entry.path)};
-      const parts = entry.path.startsWith("assets/")
-        ? entry.path.split("/") : ["game", ...entry.path.split("/")];
+      const parts = planned.value.files[index].parts;
       let parent = directory;
       for (const part of parts.slice(0, -1))
         parent = await parent.getDirectoryHandle(part, {create: true});
       await writeFile(parent, parts.at(-1), bytes.value);
       const url = new URL("./" + entry.path, location.href);
-      const type = entry.path.endsWith(".wasm") ? "application/wasm"
-        : entry.path.endsWith(".js") ? "text/javascript"
-        : entry.path.endsWith(".css") ? "text/css"
-        : entry.path.endsWith(".html") ? "text/html; charset=utf-8"
-        : entry.path.endsWith(".svg") ? "image/svg+xml" : "application/json";
+      const type = planned.value.files[index].content_type;
       await cache.put(url, new Response(bytes.value, {headers: {"Content-Type": type}}));
     }
     // The completion marker is published only after the entire immutable set is verified.

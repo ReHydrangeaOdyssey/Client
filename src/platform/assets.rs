@@ -1,0 +1,59 @@
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn local_asset_path(path: &str) -> bool {
+    crate::assets::browser_policy::local_path(path)
+}
+#[wasm_bindgen]
+pub fn safe_scene_asset(path: &str) -> bool {
+    crate::assets::browser_policy::safe_asset(path)
+}
+#[wasm_bindgen]
+pub fn asset_policy(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "Invalid asset policy input")
+        .and_then(|a| crate::assets::browser_policy::dispatch(method, &a));
+    crate::presentation::response(result)
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct GameAssetsCore(crate::assets::catalog::Catalog);
+#[wasm_bindgen]
+impl GameAssetsCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn status(&self) -> String {
+        self.0.status().to_string()
+    }
+    pub fn set_status(&mut self, value: &str) -> Result<(), JsValue> {
+        self.0.set_status(
+            serde_json::from_str(value)
+                .map_err(|_| JsValue::from_str("Invalid GameAssets status"))?,
+        );
+        Ok(())
+    }
+    pub fn ids(&self, quest: bool) -> String {
+        self.0.ids(quest).to_string()
+    }
+    pub fn quest_ready(&self, id: &str) -> String {
+        self.0
+            .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
+            .to_string()
+    }
+    pub fn validate(&mut self, manifest: &str, files: &str) -> String {
+        match self.0.validate(manifest,files) {
+            Ok(value)=>value,
+            Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),
+        }.to_string()
+    }
+    pub fn party(&self, text: &str) -> String {
+        match self.0.party(text) {
+            Ok(value) => serde_json::json!({"ok":true,"value":value}),
+            Err(error) => serde_json::json!({"ok":false,"error":error}),
+        }
+        .to_string()
+    }
+}

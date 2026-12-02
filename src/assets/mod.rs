@@ -1,4 +1,6 @@
 pub mod ability_source;
+pub mod browser_policy;
+pub mod catalog;
 pub mod character_source;
 pub mod formation_source;
 pub mod gacha_source;

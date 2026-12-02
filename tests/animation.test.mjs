@@ -4,6 +4,9 @@ import test from "node:test";
 import {parseExportJson, pose, easing} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
+import {dictionaryPaths} from "../web/scene/scene-assets.js";
+import {AnimationDependencies} from "../web/graphics/animation-assets.js";
+import {GameAssets} from "../web/data/game-assets.js";
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
@@ -67,4 +70,17 @@ test("Rust plist adapters decode binary values and atlas geometry", () => {
   assert.equal(parsed.ok, true);
   assert.equal(parsed.value[0][1].ox, 3);
   assert.equal(parsed.value[0][1].oy, 2);
+});
+
+test("Rust asset policies preserve dictionary and candidate boundaries", () => {
+  assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
+  assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
+  const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{});
+  deps.paths.add("./assets/unit/textures/hero.png");
+  assert.equal(deps.resolve("hero.png"),"./assets/unit/textures/hero.png");
+  const catalog = new GameAssets(core,{});
+  assert.equal(catalog.status.kind,"missing");
+  assert.deepEqual(catalog.characterIds,[]);
+  assert.equal(catalog.questReady(1).ok,false);
+  assert.equal(catalog.validateQuestParty("{}").ok,false);
 });

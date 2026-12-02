@@ -1,5 +1,7 @@
-import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
+
+import {rustCore} from "../shared/rust-core.js";
 
 const MANIFEST = "game_assets_manifest.json";
 const MANIFEST_LIMIT = 8_000_000;
@@ -12,32 +14,23 @@ async function download(url, limit) {
   if (!response.ok || !response.body) return {...fail("ゲームデータを取得できません。再ダウンロードしてください。"),
     kind: response.status === 404 ? "missing" : "network"};
   const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
+  const buffer = new (rustCore().ApiResponseBody)(limit);
   try {
     while (true) {
       const {done, value} = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      if (size > limit) { await reader.cancel(); return corruptData("game_assets", url, "size_mismatch"); }
-      chunks.push(value);
+      if (!buffer.append(value)) { await reader.cancel(); return corruptData("game_assets", url, "size_mismatch"); }
     }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return ok(bytes);
+    return ok(buffer.take());
+  } finally { reader.releaseLock(); buffer.free(); }
 }
 
 function sourceUrl(source) {
-  if (!source || typeof source.base_url !== "string" || typeof source.ref !== "string"
-      || source.ref.length === 0 || Object.keys(source).some(key => !["base_url", "ref"].includes(key)))
-    return fail("GameAssetsの配布URLと固定refが未設定です。");
+  const checked = assetPolicy("source", source);
+  if (!checked.ok) return checked;
   const url = new URL(source.base_url);
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
-      || !url.pathname.endsWith("/")) return fail("GameAssetsの配布URLが不正です。");
-  // Deployment supplies a root pinned to this ref; never resolve a moving GitHub branch here.
-  return ok(url);
+  const validated = assetPolicy("sourceUrl", Object.fromEntries(["protocol","username","password","search","hash","pathname"].map(key => [key,url[key]])));
+  return validated.ok ? ok(url) : validated;
 }
 
 async function readFile(directory, name) {
@@ -53,27 +46,18 @@ async function checkedBytes(entry, bytes) {
 export class GameAssets {
   #wasm;
   #source;
-  #candidate = null;
-  #partyMasters = null;
-  #status = {...fail("ゲームデータが未取得です。"), kind: "missing"};
-  constructor(wasm, source) { this.#wasm = wasm; this.#source = source; }
-  get status() { return structuredClone(this.#status); }
-  get characterIds() { return this.#candidate ? Object.keys(this.#candidate.characters).map(Number).sort((a,b) => a-b) : []; }
-  get questIds() { return this.#candidate ? Object.keys(this.#candidate.quest_paths).map(Number).sort((a,b) => a-b) : []; }
-  validateQuestParty(text) {
-    if (!this.#partyMasters) return fail("編成を検証するMasterが未取得です。");
-    const {character_csv, ability_csv, formation_csv} = this.#partyMasters;
-    return JSON.parse(this.#wasm.validate_quest_party(text, character_csv, ability_csv, formation_csv));
-  }
-  questReady(id) {
-    if (!Number.isInteger(id) || !this.questIds.includes(id)) return fail("指定されたQuestデータがありません。");
-    return this.status;
-  }
+  #core;
+  constructor(wasm, source) { this.#wasm = wasm; this.#source = source; this.#core = new wasm.GameAssetsCore(); }
+  get status() { return JSON.parse(this.#core.status()); }
+  get characterIds() { return JSON.parse(this.#core.ids(false)); }
+  get questIds() { return JSON.parse(this.#core.ids(true)); }
+  validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
+  questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   async prepare({redownload = false} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(() => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"},
       () => this.#prepare(redownload)));
-    this.#status = result.ok ? result.value : result;
+    this.#core.set_status(JSON.stringify(result.ok ? result.value : result));
     return this.status;
   }
   async #prepare(redownload) {
@@ -119,7 +103,7 @@ export class GameAssets {
       if (error.name === "NotFoundError") return {...fail("ゲームデータが未取得です。"), kind: "missing"};
       return corruptData("game_assets", MANIFEST, "invalid_local_marker");
     }
-    if (!/^[a-f0-9]{64}$/.test(marker?.revision)) return corruptData("game_assets", MANIFEST, "invalid_revision");
+    if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
     const saved = await boundary(() => this.#readStage(marker.revision));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
@@ -138,15 +122,5 @@ export class GameAssets {
     }
     return this.#validate(text, files);
   }
-  #validate(manifest, files) {
-    const parsed = JSON.parse(this.#wasm.validate_game_assets_sources(manifest, JSON.stringify(files)));
-    if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
-    this.#candidate = parsed.value;
-    const entries = JSON.parse(manifest).files;
-    const kinds = ["character_csv", "ability_csv", "formation_csv"];
-    this.#partyMasters = kinds.every(kind => entries.some(entry => entry.kind === kind))
-      ? Object.fromEntries(kinds.map(kind => [kind, files[entries.find(entry => entry.kind === kind).path]])) : null;
-    return {...fail("このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。"), kind: "unsupported",
-      blockers: parsed.value.blockers};
-  }
+  #validate(manifest, files) { return JSON.parse(this.#core.validate(manifest, JSON.stringify(files))); }
 }

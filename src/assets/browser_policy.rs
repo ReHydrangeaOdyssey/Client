@@ -1,0 +1,245 @@
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+pub fn local_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.contains(['\\', '?', '#', ':', '%'])
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && p != "." && p != "..")
+}
+pub fn hash(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+pub fn safe_asset(path: &str) -> bool {
+    local_path(path)
+        && !path.chars().any(char::is_control)
+        && !path.starts_with("assets/")
+        && ![
+            "scene",
+            "data",
+            "formation",
+            "gacha",
+            "master_data",
+            "fallback_assets",
+            ".scene_generated",
+        ]
+        .contains(&path.split('/').next().unwrap_or_default())
+}
+pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    let data = data
+        .as_object()
+        .filter(|m| !m.is_empty())
+        .ok_or("Invalid or empty AssetDictionary")?;
+    let mut paths = BTreeSet::new();
+    let suffix = format!(".{extension}");
+    for (name, entry) in data {
+        if !name.strip_suffix(&suffix).is_some_and(|n| {
+            !n.is_empty()
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_()-".contains(&b))
+        }) {
+            return Err("Invalid AssetDictionary entry");
+        }
+        let path = entry["path"]
+            .as_str()
+            .ok_or("Invalid AssetDictionary entry")?;
+        let groups = entry["paths"]
+            .as_object()
+            .ok_or("Invalid AssetDictionary entry")?;
+        if entry.get("sha256").is_some_and(|v| !hash(v)) {
+            return Err("Invalid AssetDictionary entry");
+        }
+        let allowed = if !path.is_empty() {
+            if !groups.is_empty() {
+                return Err("Ambiguous AssetDictionary path");
+            }
+            vec![path]
+        } else {
+            if groups.is_empty() {
+                return Err("Empty AssetDictionary paths");
+            }
+            let mut allowed = Vec::new();
+            for (key, values) in groups {
+                if !hash(&json!(key)) {
+                    return Err("Invalid AssetDictionary group");
+                }
+                for value in values
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or("Invalid AssetDictionary group")?
+                {
+                    allowed.push(
+                        value
+                            .as_str()
+                            .ok_or("Invalid or duplicate AssetDictionary path")?,
+                    );
+                }
+            }
+            allowed
+        };
+        for path in allowed {
+            if !safe_asset(path) || !path.ends_with(&suffix) || !paths.insert(path.to_owned()) {
+                return Err("Invalid or duplicate AssetDictionary path");
+            }
+        }
+    }
+    Ok(json!(paths))
+}
+pub fn manifest(value: &Value) -> Result<Value, &'static str> {
+    if !hash(&value["version"]) {
+        return Err("invalid_manifest");
+    }
+    let files = value["files"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .ok_or("invalid_manifest")?;
+    let mut paths = BTreeSet::new();
+    let mut plan = Vec::new();
+    for entry in files {
+        let path = entry["path"].as_str().ok_or("invalid_reference_or_size")?;
+        if !local_path(path)
+            || !hash(&entry["sha256"])
+            || !paths.insert(path)
+            || entry["size_bytes"]
+                .as_u64()
+                .is_none_or(|n| n > 9_007_199_254_740_991)
+        {
+            return Err("invalid_reference_or_size");
+        }
+        if path.starts_with("assets/")
+            && !path.starts_with("assets/scene/")
+            && !path.starts_with("assets/fallback_assets/")
+        {
+            return Ok(json!({"invalid_path":path}));
+        }
+        let mut parts: Vec<&str> = path.split('/').collect();
+        if !path.starts_with("assets/") {
+            parts.insert(0, "game");
+        }
+        let content_type = match path.rsplit('.').next() {
+            Some("wasm") => "application/wasm",
+            Some("js") => "text/javascript",
+            Some("css") => "text/css",
+            Some("html") => "text/html; charset=utf-8",
+            Some("svg") => "image/svg+xml",
+            _ => "application/json",
+        };
+        plan.push(json!({"parts":parts,"content_type":content_type}));
+    }
+    Ok(json!({"files":plan}))
+}
+pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
+    let reference = reference.replace('\\', "/");
+    if !local_path(&reference) || reference.chars().any(char::is_control) {
+        return Err("Unsafe dependency reference");
+    }
+    let paths: BTreeSet<&str> = paths
+        .iter()
+        .map(|p| p.as_str().ok_or("Invalid dependency path"))
+        .collect::<Result<_, _>>()?;
+    let directory = &base[..base.rfind('/').map_or(0, |i| i + 1)];
+    let mut folders = BTreeSet::from([directory.to_owned()]);
+    let children = |root: &str, folders: &mut BTreeSet<String>| {
+        for path in &paths {
+            if let Some(rest) = path.strip_prefix(root)
+                && let Some(slash) = rest.find('/')
+            {
+                folders.insert(format!("{root}{}", &rest[..slash + 1]));
+            }
+        }
+    };
+    children(directory, &mut folders);
+    let parts: Vec<&str> = directory.trim_end_matches('/').split('/').collect();
+    if parts.len() > 2
+        && [
+            "export",
+            "exportjson",
+            "json",
+            "armature",
+            "armatures",
+            "animation",
+            "animations",
+            "res",
+            "resources",
+            "texture",
+            "textures",
+            "atlas",
+            "atlases",
+            "image",
+            "images",
+            "sprites",
+            "assets",
+        ]
+        .contains(&parts.last().unwrap_or(&"").to_ascii_lowercase().as_str())
+    {
+        let parent = format!("{}/", parts[..parts.len() - 1].join("/"));
+        folders.insert(parent.clone());
+        children(&parent, &mut folders);
+    }
+    for part in [
+        reference.as_str(),
+        reference.rsplit('/').next().unwrap_or_default(),
+    ] {
+        let matches: Vec<String> = folders
+            .iter()
+            .map(|f| format!("{f}{part}"))
+            .filter(|p| paths.contains(p.as_str()))
+            .collect();
+        if matches.len() > 1 {
+            return Err("Ambiguous animation dependency");
+        }
+        if let Some(path) = matches.first() {
+            return Ok(json!(path));
+        }
+    }
+    Ok(Value::Null)
+}
+pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
+    match method {
+        "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "manifest" => manifest(&a[0]),
+        "resolve" => resolve(
+            a[0].as_str().ok_or("Invalid dependency reference")?,
+            a[1].as_str().ok_or("Invalid dependency base")?,
+            a[2].as_array().ok_or("Invalid dependency paths")?,
+        ),
+        "source" => {
+            let source = a[0]
+                .as_object()
+                .ok_or("GameAssetsの配布URLと固定refが未設定です。")?;
+            if !a[0]["base_url"].is_string()
+                || a[0]["ref"].as_str().is_none_or(|s| s.is_empty())
+                || source.keys().any(|k| k != "base_url" && k != "ref")
+            {
+                return Err("GameAssetsの配布URLと固定refが未設定です。");
+            }
+            Ok(Value::Null)
+        }
+        "sourceUrl" => {
+            let url = &a[0];
+            if url["protocol"] != "https:"
+                || url["username"] != ""
+                || url["password"] != ""
+                || url["search"] != ""
+                || url["hash"] != ""
+                || !url["pathname"].as_str().is_some_and(|p| p.ends_with('/'))
+            {
+                return Err("GameAssetsの配布URLが不正です。");
+            }
+            Ok(Value::Null)
+        }
+        "revision" => {
+            if hash(&a[0]) {
+                Ok(Value::Null)
+            } else {
+                Err("invalid_revision")
+            }
+        }
+        _ => Err("Unknown asset policy"),
+    }
+}

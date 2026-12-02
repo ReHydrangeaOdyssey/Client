@@ -1,3 +1,5 @@
+import {rustCore} from "./rust-core.js";
+
 export const ok = value => ({ok: true, value});
 export const fail = error => ({ok: false, error: String(error)});
 export async function boundary(work) {
@@ -7,11 +9,8 @@ export async function digest(bytes) {
   const result = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(result), byte => byte.toString(16).padStart(2, "0")).join("");
 }
-export function localPath(path) {
-  return typeof path === "string" && path.length > 0 && !path.includes("\\")
-    && path.split("/").every(part => part && part !== "." && part !== "..")
-    && !/[?#:%]/.test(path) && !path.startsWith("/");
-}
+export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
+export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }
 export async function fetchBytes(path, {networkOnly = false} = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",

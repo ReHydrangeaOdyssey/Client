@@ -1,32 +1,20 @@
 import {parseExportJson,pose,multiply} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
 import {loadPlistAtlas} from "./plist-sprite.js";
-import {localPath} from "../shared/io.js";
+import {assetPolicy} from "../shared/io.js";
 import {imageGeometry} from "./scene-geometry.js";
 
 const stem=path=>path.split("/").at(-1).replace(/\.[^.]+$/,"").toLowerCase();
-const directory=path=>path.slice(0,path.lastIndexOf("/")+1);
-const RESOURCE_DIRS=new Set(["export","exportjson","json","armature","armatures","animation","animations","res","resources","texture","textures","atlas","atlases","image","images","sprites","assets"]);
 function references(value){if(value==null)return [];const a=typeof value==="string"?[value]:value;if(!Array.isArray(a)||a.some(v=>typeof v!=="string"||!v))throw new Error("Invalid animation dependency");return a;}
 export class AnimationDependencies {
   constructor(file,assets){this.file=file;this.assets=assets;this.atlases=new Map();this.images=new Map();this.paths=new Set();}
   async initialize(){
     for(const ext of ["plist","png","jpg"])for(const path of await this.assets.paths(ext,true))this.paths.add("./assets/"+path);
   }
-  resolve(reference,base=this.file) {
-    if(typeof reference!=="string")throw new Error("Invalid dependency reference");
-    const ref=reference.replaceAll("\\","/");if(!localPath(ref)||/[\x00-\x1f\x7f]/.test(ref))throw new Error("Unsafe dependency reference");
-    const dir=directory(base),folders=new Set([dir]);
-    const addChildren=root=>{for(const path of this.paths)if(path.startsWith(root)){const rest=path.slice(root.length),slash=rest.indexOf("/");if(slash>=0)folders.add(root+rest.slice(0,slash+1));}};
-    addChildren(dir);
-    const parts=dir.slice(0,-1).split("/");
-    if(RESOURCE_DIRS.has(parts.at(-1).toLowerCase())&&parts.length>2){const parent=parts.slice(0,-1).join("/")+"/";folders.add(parent);addChildren(parent);}
-    for(const part of new Set([ref,ref.split("/").at(-1)])){
-      const matches=[...folders].map(folder=>folder+part).filter(path=>this.paths.has(path));
-      if(matches.length>1)throw new Error("Ambiguous animation dependency");
-      if(matches.length===1)return matches[0];
-    }
-    return null;
+  resolve(reference, base = this.file) {
+    const result = assetPolicy("resolve", reference, base, [...this.paths]);
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
   }
   async atlas(path) {
     if(this.atlases.has(path))return;
