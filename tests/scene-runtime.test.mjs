@@ -29,8 +29,9 @@ test("pointer release activates once and releases browser capture", () => {
 });
 
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
-  const previous = globalThis.crypto;
-  globalThis.crypto = webcrypto;
+  const needsCrypto = !globalThis.crypto;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  if (needsCrypto) Object.defineProperty(globalThis, "crypto", {value:webcrypto,configurable:true});
   try {
     const id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
     const loading = [];
@@ -51,7 +52,12 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal(bindings.ok,true);
     assert.equal(bindings.value.get(id+"/ui.button.start"),execute);
     assert.equal(runtime.registerCondition("condition1",execute).ok,false);
-  } finally { globalThis.crypto=previous; }
+  } finally {
+    if (needsCrypto) {
+      if (previous) Object.defineProperty(globalThis, "crypto", previous);
+      else delete globalThis.crypto;
+    }
+  }
 });
 
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
