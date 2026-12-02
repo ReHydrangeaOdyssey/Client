@@ -9,18 +9,6 @@ fn quest() -> Value {
 }
 
 #[test]
-fn embedded_enemies_are_scoped_to_the_quest_and_keep_fractional_stats() {
-    let first = definition(&quest().to_string(), &BTreeSet::new()).unwrap();
-    let mut other = quest();
-    other["enemy_status"]["9"]["hp"] = json!(90);
-    let second = definition(&other.to_string(), &BTreeSet::new()).unwrap();
-    assert_eq!(first.enemy_status["9"].hp, 0.5);
-    assert_eq!(second.enemy_status["9"].hp, 90.0);
-    assert_eq!(first.enemy_status["9"].gold, u32::MAX);
-    assert_eq!(first.waves.len(), 1);
-}
-
-#[test]
 fn enemy_fields_and_wave_references_are_strict() {
     for field in [
         "attribute",
@@ -88,10 +76,12 @@ fn unresolved_skill_blocks_only_its_quest() {
     use std::collections::BTreeMap;
     let mut unresolved = quest();
     unresolved["enemy_status"]["9"]["skill1"] = json!("named skill");
+    let mut resolved = quest();
+    resolved["enemy_status"]["9"]["hp"] = json!(90);
     let files = BTreeMap::from([
         ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
-        ("./assets/quest/2.json".into(), quest().to_string()),
+        ("./assets/quest/2.json".into(), resolved.to_string()),
     ]);
     let entries: Vec<_> = files
         .iter()
@@ -107,5 +97,8 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
     assert!(sources.quest_blockers[&2].is_empty());
     assert_eq!(sources.quest_enemies.len(), 2);
+    assert_eq!(sources.quest_enemies[&1]["9"].hp, 0.5);
+    assert_eq!(sources.quest_enemies[&2]["9"].hp, 90.0);
+    assert_eq!(sources.quest_enemies[&1]["9"].gold, u32::MAX);
     assert!(!sources.blockers.contains("missing_enemy_json"));
 }

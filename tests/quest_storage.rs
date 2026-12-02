@@ -41,17 +41,19 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 }
 
 #[test]
-fn overflow_cannot_publish_partially_applied_rewards() {
-    let state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"2":9007199254740991u64},"results":{"1":{
+fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
+    let mut state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
     assert_eq!(
         apply(state.clone(), "receive", &json!([1])),
         Err("所持数の上限です")
     );
-    assert!(state["balances"]["1"].is_null());
+    state["balances"]["2"] = json!(9007199254740990u64);
+    let received = apply(state, "receive", &json!([1])).unwrap();
     assert_eq!(
-        apply(state, "pendingReward", &json!([])).unwrap()["answer"]["result"]["reward_applied"],
-        false
+        received["state"]["balances"],
+        json!({"1":2,"2":9007199254740991u64})
     );
+    assert_eq!(received["state"]["results"]["1"]["reward_applied"], true);
 }
