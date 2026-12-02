@@ -1,0 +1,47 @@
+use reorsg_client::ui::input::Input;
+use serde_json::json;
+
+#[test]
+fn only_matching_pointer_in_same_scene_can_activate() {
+    let mut input = Input::default();
+    assert_eq!(
+        input.call("press", &json!([1, ["button.a"]])).unwrap(),
+        true
+    );
+    assert_eq!(input.call("available", &json!([false, 0])).unwrap(), false);
+    assert!(
+        input
+            .call("release", &json!([2, false, true, true]))
+            .unwrap()
+            .is_null()
+    );
+    assert!(!input.call("pointer", &json!([])).unwrap().is_null());
+    assert_eq!(
+        input
+            .call("release", &json!([1, false, false, true]))
+            .unwrap()["valid"],
+        false
+    );
+    assert!(input.call("pointer", &json!([])).unwrap().is_null());
+    input.call("press", &json!([1, ["button.a"]])).unwrap();
+    assert_eq!(
+        input
+            .call("release", &json!([1, false, true, true]))
+            .unwrap()["valid"],
+        true
+    );
+}
+
+#[test]
+fn overlapping_hits_and_cancel_cannot_activate() {
+    let mut input = Input::default();
+    assert_eq!(input.call("press", &json!([1, ["a", "b"]])).unwrap(), false);
+    input.call("press", &json!([1, ["a"]])).unwrap();
+    assert_eq!(input.call("cancel", &json!([])).unwrap()["ref"], "a");
+    assert!(
+        input
+            .call("release", &json!([1, false, true, true]))
+            .unwrap()
+            .is_null()
+    );
+}

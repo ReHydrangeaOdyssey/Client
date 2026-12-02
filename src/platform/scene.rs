@@ -1,6 +1,24 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+#[derive(Default)]
+pub struct SceneInputCore(crate::ui::input::Input);
+#[wasm_bindgen]
+impl SceneInputCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn call(&mut self, method: &str, input: &str) -> String {
+        crate::presentation::response(
+            serde_json::from_str(input)
+                .map_err(|_| "Invalid pointer arguments")
+                .and_then(|args| self.0.call(method, &args)),
+        )
+    }
+}
+
+#[wasm_bindgen]
 pub fn scene_visibility(input: &str) -> String {
     let result = serde_json::from_str(input)
         .map_err(|_| "Invalid Scene visibility input")

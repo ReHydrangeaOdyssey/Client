@@ -1,10 +1,19 @@
+import {rustCore} from "../shared/rust-core.js";
 import {renderGeometry} from "../graphics/scene-geometry.js";
 
 export class SceneInput {
+  #core = new (rustCore().SceneInputCore)();
+  policy(method,...args) {
+    const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
+    if(!result.ok)throw new Error(result.error);
+    return result.value;
+  }
+  get pointer(){return this.#core?this.policy("pointer"):null;}
+
   constructor(view) {
     this.view = view;
     this.canvas = view.renderer.canvas;
-    this.pointer = null;
+    this.pressedState = null;
     this.listeners = new Map();
     this.listen("pointerdown", event => this.press(event));
     this.listen("pointermove", event => this.move(event));
@@ -12,7 +21,7 @@ export class SceneInput {
     this.listen("wheel", event => this.wheel(event));
     for (const type of ["pointercancel", "lostpointercapture"]) {
       this.listen(type, event => {
-        if (this.pointer?.id === event.pointerId) this.cancel();
+        if (this.policy("matches",event.pointerId)) this.cancel();
       });
     }
   }
@@ -24,13 +33,12 @@ export class SceneInput {
 
   press(event) {
     const view = this.view;
-    if (view.loading || view.toggleBusy || this.pointer
-        || event.button !== 0 || view.renderer.lost) return;
+    if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
     view.audio?.unlock().catch(error => view.onError(error.message));
     const hits = view.renderer.nodes.filter(node =>
       node.interactive && view.renderer.hit(node, event.clientX, event.clientY));
-    if (hits.length !== 1) return;
-    this.pointer = {id: event.pointerId, ref: hits[0].ref, state: view.current};
+    if (!this.policy("press",event.pointerId,hits.map(node=>node.ref))) return;
+    this.pressedState = view.current;
     this.canvas.setPointerCapture(event.pointerId);
     view.refresh();
   }
@@ -42,18 +50,18 @@ export class SceneInput {
   }
 
   move(event) {
-    if (this.pointer?.id !== event.pointerId) return;
+    if (!this.policy("matches",event.pointerId)) return;
     if (!this.isInside(event)) this.cancel();
   }
 
   release(event) {
-    const pointer = this.pointer;
-    if (pointer?.id !== event.pointerId) return;
     const view = this.view;
-    const valid = !view.loading && !view.toggleBusy && !view.renderer.lost
-      && pointer.state === view.current && this.isInside(event);
-    this.cancel();
-    if (!valid) return;
+    const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
+      this.pressedState === view.current,Boolean(this.isInside(event)));
+    if(!released)return;
+    const {pointer,valid}=released;
+    this.releaseCapture(pointer);
+    if(!valid)return;
     const model = view.current.models.get(pointer.ref);
     const activationId = ++view.sequence;
     if (model.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
@@ -77,8 +85,12 @@ export class SceneInput {
   }
 
   cancel() {
-    const pointer = this.pointer;
-    this.pointer = null;
+    const pointer = this.#core?this.policy("cancel"):null;
+    this.releaseCapture(pointer);
+  }
+
+  releaseCapture(pointer) {
+    this.pressedState = null;
     if (pointer && this.canvas.hasPointerCapture(pointer.id)) {
       this.canvas.releasePointerCapture(pointer.id);
     }
@@ -91,5 +103,6 @@ export class SceneInput {
       this.canvas.removeEventListener(type, handler);
     }
     this.listeners.clear();
+    this.#core?.free();this.#core=null;
   }
 }

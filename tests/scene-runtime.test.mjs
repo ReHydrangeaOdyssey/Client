@@ -5,6 +5,28 @@ import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {SceneView} from "../web/scene/scene-view.js";
+import {SceneInput} from "../web/scene/scene-input.js";
+
+test("pointer release activates once and releases browser capture", () => {
+  const captures=new Set(),activations=[];
+  const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};
+  const state={models:new Map([["button.a",{data:{}}]])};
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:()=>true},current:state,sequence:0,refresh(){},activate:(...args)=>activations.push(args)};
+  const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
+  try {
+    input.press(event);
+    assert.equal(input.pointer.ref,"button.a");
+    input.release({...event,pointerId:2});
+    assert.equal(captures.has(1),true);
+    input.release(event);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1]]);
+    assert.equal(captures.size,0);
+    input.press(event);
+    input.cancel();
+    assert.equal(input.pointer,null);
+  } finally {input.destroy();}
+});
 
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const previous = globalThis.crypto;
