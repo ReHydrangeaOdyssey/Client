@@ -1,6 +1,23 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+#[derive(Default)]
+pub struct StaticSourcesCore(crate::assets::static_sources::StaticSources);
+#[wasm_bindgen]
+impl StaticSourcesCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn insert(&mut self, path: &str, bytes: &[u8]) -> String {
+        self.0.insert(path, bytes).to_string()
+    }
+    pub fn finish(&self) -> String {
+        self.0.finish().to_string()
+    }
+}
+
+#[wasm_bindgen]
 pub fn image_source(method: &str, input: &str) -> String {
     crate::presentation::response(
         serde_json::from_str(input)
