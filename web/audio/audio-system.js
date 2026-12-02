@@ -107,6 +107,6 @@ export class AudioSystem {
       await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
     }catch(error){playback.stop();throw error;}
   }
-  destroy(){this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();}
+  destroy(){if(!this.#core)return;this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
 }
 function validatePcm(pcm,rate){if(!(pcm instanceof Float32Array)||typeof rate!=="number"||!rustCore().validate_audio_pcm(pcm,rate))throw new Error("Invalid worker PCM");}

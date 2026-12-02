@@ -1,6 +1,23 @@
 import {boundary, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
 
+async function setIndex(core,index) {
+  const names=JSON.parse(core.call("indexNames",JSON.stringify([index])));
+  if(!names.ok)return names;
+  const hashes={};
+  for(const name of names.value){
+    const hashed=await boundary(()=>digest(new TextEncoder().encode(name)));
+    if(!hashed.ok)return hashed;
+    hashes[name]=hashed.value;
+  }
+  return JSON.parse(core.call("setIndex",JSON.stringify([index,hashes])));
+}
+
+export async function validateSceneIndex(wasm,index) {
+  const core=new wasm.SceneRuntimeCore();
+  try{return await setIndex(core,index);}finally{core.free();}
+}
+
 export class SceneRuntime {
   #wasm;
   #core;
@@ -15,15 +32,7 @@ export class SceneRuntime {
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
   async setIndex(index) {
-    const names = this.#call("indexNames", index);
-    if (!names.ok) return names;
-    const hashes = {};
-    for (const name of names.value) {
-      const hashed = await boundary(() => digest(new TextEncoder().encode(name)));
-      if (!hashed.ok) return hashed;
-      hashes[name] = hashed.value;
-    }
-    return this.#call("setIndex", index, hashes);
+    return setIndex(this.#core,index);
   }
   registerBinding(scene, reference, handler) {
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");

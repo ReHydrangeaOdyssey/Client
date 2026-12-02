@@ -1,4 +1,4 @@
-import {SceneRuntime} from "../scene/scene-runtime.js";
+import {validateSceneIndex} from "../scene/scene-runtime.js";
 import {fail, ok} from "../shared/io.js";
 
 export function corruptData(type, path, diagnostic) {
@@ -27,7 +27,7 @@ export async function validateStaticSources(wasm, files) {
     }
     const result=JSON.parse(core.finish());
     if(!result.ok)return corruptData(result.dataType,result.path,result.error);
-    const validated=await new SceneRuntime(wasm,{}).setIndex(result.value);
+    const validated=await validateSceneIndex(wasm,result.value);
     return validated.ok?ok(null):corruptData("scene","assets/scene/scene_index.json",validated.error);
   } finally {core.free();}
 }

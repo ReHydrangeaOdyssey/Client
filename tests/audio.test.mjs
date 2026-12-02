@@ -23,5 +23,5 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
   try {
     for(let i=0;i<7;i++) await assert.rejects(audio.play({hash:"effect"},"se"),/synthetic gain failure/);
     assert.equal(attempts,7);
-  } finally {audio.destroy();}
+  } finally {audio.destroy();audio.destroy();}
 });
