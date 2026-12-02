@@ -102,6 +102,7 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 
 #[derive(Default, Serialize)]
 pub struct Sources {
+    pub tactics: BTreeMap<u32, crate::assets::tactics_source::TacticsSource>,
     pub abilities: BTreeMap<u32, crate::assets::ability_source::AbilitySource>,
     pub gacha_tables: BTreeMap<String, crate::assets::gacha_source::Table>,
     pub gacha_blockers: BTreeMap<String, BTreeSet<String>>,
@@ -172,11 +173,10 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
             result.abilities = crate::assets::ability_source::parse(text)?;
         }
         "tactics_csv" => {
-            // Candidate headers are not a production schema or a source of usable IDs.
-            crate::serialization::csv::rows(text)?;
+            result.tactics = crate::assets::tactics_source::parse(text)?;
             result
                 .blockers
-                .insert(format!("unconfirmed_schema:{}", entry.kind));
+                .insert("tactics_battle_conversion_unavailable".into());
         }
         "enemy_json" => {
             let catalog: crate::quest::data::EnemyCatalog =
@@ -235,8 +235,13 @@ fn validate_references(
         {
             return Err("invalid_reference: Character Skill/UF".into());
         }
-        if !character.loadout.tactics_ids().is_empty() {
-            result.blockers.insert("unresolved_tactics_schema".into());
+        if character
+            .loadout
+            .tactics_ids()
+            .iter()
+            .any(|id| !result.tactics.contains_key(id))
+        {
+            return Err("invalid_reference: Character Tactics".into());
         }
     }
     for enemy in result.enemies.values() {
