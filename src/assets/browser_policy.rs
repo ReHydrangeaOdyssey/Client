@@ -31,10 +31,7 @@ pub fn safe_asset(path: &str) -> bool {
         .contains(&path.split('/').next().unwrap_or_default())
 }
 pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
-    let data = data
-        .as_object()
-        .filter(|m| !m.is_empty())
-        .ok_or("Invalid or empty AssetDictionary")?;
+    let data = data.as_object().ok_or("Invalid AssetDictionary")?;
     let mut paths = BTreeSet::new();
     let suffix = format!(".{extension}");
     for (name, entry) in data {

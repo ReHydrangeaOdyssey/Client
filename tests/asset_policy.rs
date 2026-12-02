@@ -3,6 +3,7 @@ use serde_json::json;
 
 #[test]
 fn dictionary_cannot_grant_managed_or_traversing_paths() {
+    assert_eq!(dictionary(&json!({}), "png").unwrap(), json!([]));
     let entry = |path| json!({"hero.png":{"path":path,"paths":{}}});
     assert_eq!(
         dictionary(&entry("character/hero.png"), "png").unwrap(),

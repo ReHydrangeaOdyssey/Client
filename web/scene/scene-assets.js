@@ -22,7 +22,7 @@ export class SceneAssets {
   async paths(extension,optional=false) {
     if(!this.dictionaries.has(extension)) {
       let dictionary;
-      try {dictionary=await this.readFile(["asset_dictionary",extension,"assets_dict.json"]);}
+      try {dictionary=await this.readFile(["assets","dict",extension.toLowerCase(),"assets_dict.json"]);}
       catch(error){if(optional&&error.name==="NotFoundError")return new Set();throw new Error("AssetDictionary unavailable: "+extension+" ("+error.name+")");}
       this.dictionaries.set(extension,dictionaryPaths(JSON.parse(await dictionary.text()),extension));
     }

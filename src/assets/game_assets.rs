@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-const SKILL_PATH: &str = "./assets/data/skill_master.csv";
 const MANIFEST_SCHEMA_VERSION: u8 = 1;
 const SHA256_HEX_LENGTH: usize = 64;
 
@@ -64,7 +63,12 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                 if !path.starts_with("data/")
                     || !path.ends_with(".csv")
                     || !masters.insert(&entry.kind)
-                    || (entry.kind == "skill_csv" && entry.path != SKILL_PATH)
+                    || (entry.kind != "offline_item_csv"
+                        && entry.path
+                            != format!(
+                                "./assets/data/{0}/{0}_master.csv",
+                                entry.kind.trim_end_matches("_csv")
+                            ))
                 {
                     return Err("invalid_master_path_or_duplicate_kind".into());
                 }
