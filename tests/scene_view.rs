@@ -1,0 +1,60 @@
+use reorsg_client::ui::view::View;
+use serde_json::{Value, json};
+
+fn scene() -> Value {
+    let toggle = |default| json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":default,"group":"choice"});
+    json!({"assets":{"ui":{"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
+}
+#[test]
+fn exclusive_toggles_and_scroll_events_are_atomic() {
+    let mut state = View::default();
+    state.call("initialize", &json!([scene()])).unwrap();
+    assert_eq!(
+        state
+            .call("toggle", &json!(["ui.toggle button.b"]))
+            .unwrap(),
+        true
+    );
+    assert_eq!(
+        state
+            .call("sprite", &json!(["ui.toggle button.a", null]))
+            .unwrap()["key"],
+        "off"
+    );
+    state.call("scroll", &json!(["list", 7, 8])).unwrap();
+    let snapshot = state.call("snapshot", &json!([])).unwrap();
+    assert_eq!(snapshot["groups"][0][1]["x"], json!(7.0));
+    assert_eq!(snapshot["groups"][0][1]["y"], 0);
+    assert!(state.call("events",&json!([[{"type":"hide_scroll_group","group":"list"},{"type":"hide_scroll_group","group":"missing"}]])).is_err());
+    assert_eq!(
+        state.call("snapshot", &json!([])).unwrap()["overrides"],
+        json!({})
+    );
+    state
+        .call(
+            "events",
+            &json!([[{"type":"hide_scroll_group","group":"list"}]]),
+        )
+        .unwrap();
+    assert_eq!(
+        state.call("visibility", &json!([])).unwrap()["groupVisibility"],
+        json!([["list", false]])
+    );
+}
+#[test]
+fn animation_clock_starts_at_first_visible_evaluation() {
+    let mut state = View::default();
+    state.call("initialize", &json!([scene()])).unwrap();
+    assert_eq!(
+        state
+            .call("animationTime", &json!(["animation.test", 1000]))
+            .unwrap(),
+        json!({"first":true,"seconds":0.0})
+    );
+    assert_eq!(
+        state
+            .call("animationTime", &json!(["animation.test", 1250]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.25})
+    );
+}

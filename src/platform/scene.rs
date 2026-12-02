@@ -32,3 +32,20 @@ impl SceneRuntimeCore {
         crate::presentation::response(result)
     }
 }
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct SceneViewCore(crate::ui::view::View);
+#[wasm_bindgen]
+impl SceneViewCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn call(&mut self, method: &str, input: &str) -> String {
+        let result = serde_json::from_str(input)
+            .map_err(|_| "Invalid Scene view arguments")
+            .and_then(|a| self.0.call(method, &a));
+        crate::presentation::response(result)
+    }
+}

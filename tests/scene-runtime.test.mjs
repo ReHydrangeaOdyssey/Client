@@ -4,6 +4,7 @@ import test from "node:test";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
+import {SceneView} from "../web/scene/scene-view.js";
 
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const previous = globalThis.crypto;
@@ -29,4 +30,26 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal(bindings.value.get(id+"/ui.button.start"),execute);
     assert.equal(runtime.registerCondition("condition1",execute).ok,false);
   } finally { globalThis.crypto=previous; }
+});
+
+test("Rust Scene models update sprite state while JS retains image handles", async () => {
+  const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
+    prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
+  const assets={image:async()=>({width:16,height:16,close(){}})};
+  const view=new SceneView(renderer,assets);
+  const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
+    state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
+  const refs=["ui.toggle button.a","ui.toggle button.b"];
+  const scene={assets:{ui:{"toggle button":{a:toggle("on"),b:toggle("off")}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const prepared=await view.prepare(scene,{});
+  assert.equal(prepared.ok,true);
+  assert.equal(view.commit(prepared.value).ok,true);
+  const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
+  assert.equal((await view.toggle(refs[1])).value,true);
+  assert.equal(view.current.models.get(refs[0]).on,false);
+  assert.equal(renderer.nodes[1].image,image);
+  assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
+  assert.equal(renderer.nodes[1].interactive,false);
+  await view.dispose(view.current);
+  await view.dispose(view.current);
 });
