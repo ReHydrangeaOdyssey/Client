@@ -1,4 +1,4 @@
-import {point, inversePoint, viewport, contains} from "./scene-geometry.js";
+import {viewport, renderGeometry} from "./scene-geometry.js";
 
 const VERTEX=`#version 300 es
 in vec2 position; in vec2 uv; out vec2 texcoord;
@@ -58,17 +58,10 @@ export class WebGLRenderer {
     const inset={};for(const side of ["left","right","top","bottom"])inset[side]=parseFloat(style.getPropertyValue("--safe-"+side))||0;
     this.view=viewport(rect.width,rect.height,inset);this.rect=rect;
     const dpr=window.devicePixelRatio||1;
-    const width=Math.round(rect.width*dpr),height=Math.round(rect.height*dpr);
+    const {width,height}=renderGeometry("size",rect.width,rect.height,dpr);
     if(this.canvas.width!==width)this.canvas.width=width;if(this.canvas.height!==height)this.canvas.height=height;
   }
-  clip(node) {
-    const v=this.view;let r={x:v.left,y:v.top,width:v.width,height:v.height};
-    if(node.clip){const c=node.clip;
-      const x=Math.max(r.x,v.cx+(c.x)*v.scale),y=Math.max(r.y,v.cy-(c.y+c.height)*v.scale);
-      const right=Math.min(r.x+r.width,v.cx+(c.x+c.width)*v.scale);
-      const bottom=Math.min(r.y+r.height,v.cy-c.y*v.scale);r={x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)};}
-    return r;
-  }
+  clip(node) { return renderGeometry("clip", {clip:node.clip}, this.view); }
   draw(propagate=false) {
     if(this.lost)return;
     try {
@@ -81,32 +74,26 @@ export class WebGLRenderer {
     } catch(error){if(propagate)throw error;this.onError(error.message);}
   }
   drawNode(node) {
-    const gl=this.gl,v=this.view,clip=this.clip(node),dpr=this.canvas.width/this.rect.width;
-    if(!clip.width||!clip.height)return;
-    gl.enable(gl.SCISSOR_TEST);gl.scissor(Math.round(clip.x*dpr),Math.round((this.rect.height-clip.y-clip.height)*dpr),Math.round(clip.width*dpr),Math.round(clip.height*dpr));
-    const g=node.geometry,blend=node.blend??[770,771];
+    const gl=this.gl;
+    const plan=renderGeometry("draw", {matrix:node.matrix,geometry:node.geometry,clip:node.clip},
+      this.view,{width:this.rect.width,height:this.rect.height},this.canvas.width);
+    if(!plan)return;
+    gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
+    const blend=node.blend??[770,771];
     gl.blendFunc(blend[0],blend[1]);gl.uniform4fv(gl.getUniformLocation(this.program,"tint"),node.tint??[1,1,1,1]);
-    if(node.matrix[0]*node.matrix[3]-node.matrix[1]*node.matrix[2]===0)return;
     gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
-    for(const p of g.patches){
-      const vertices=[];
-      const u0=p.tiled?0:p.u0,v0=p.tiled?0:p.v0,u1=p.tiled?p.repeatX:p.u1,v1=p.tiled?p.repeatY:p.v1;
-      const corners=[[p.x,p.y,u0,v0],[p.x+p.width,p.y,u1,v0],[p.x,p.y+p.height,u0,v1],[p.x+p.width,p.y+p.height,u1,v1]];
-      for(const index of [0,2,1,1,2,3]){const [x,y,u,t]=corners[index];const s=point(node.matrix,x-g.width/2,g.height/2-y);
-        // CSS -> clip: x'=2*x/width-1, y'=1-2*y/height. Texture UV remains top-down.
-        vertices.push(2*(v.cx+s.x*v.scale)/this.rect.width-1,1-2*(v.cy-s.y*v.scale)/this.rect.height,u,t);}
-      gl.uniform1i(gl.getUniformLocation(this.program,"tiled"),p.tiled?1:0);
-      gl.uniform4f(gl.getUniformLocation(this.program,"patchUV"),p.u0,p.v0,p.u1,p.v1);
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
+    for(const patch of plan.patches){
+      gl.uniform1i(gl.getUniformLocation(this.program,"tiled"),patch.tiled?1:0);
+      gl.uniform4fv(gl.getUniformLocation(this.program,"patchUV"),patch.uv);
+      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(patch.vertices),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
     }
   }
 
   hit(node,clientX,clientY) {
-    if(this.lost||!this.view||node.visible===false)return false;
-    const rect=this.canvas.getBoundingClientRect(),x=clientX-rect.left,y=clientY-rect.top;
-    if(!contains(this.clip(node),x,y))return false;
-    const local=inversePoint(node.matrix,(x-this.view.cx)/this.view.scale,(this.view.cy-y)/this.view.scale);
-    return !!local&&Math.abs(local.x)<=node.geometry.width/2&&Math.abs(local.y)<=node.geometry.height/2;
+    if(this.lost||!this.view)return false;
+    const rect=this.canvas.getBoundingClientRect();
+    return renderGeometry("hit",{matrix:node.matrix,geometry:node.geometry,clip:node.clip,visible:node.visible},
+      this.view,{left:rect.left,top:rect.top},clientX,clientY);
   }
   destroy() {
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);

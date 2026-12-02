@@ -1,3 +1,5 @@
+import {renderGeometry} from "../graphics/scene-geometry.js";
+
 export class SceneInput {
   constructor(view) {
     this.view = view;
@@ -66,18 +68,11 @@ export class SceneInput {
     if (view.loading || !view.current || !view.renderer.view || event.deltaMode !== 0) return;
     const viewport = view.renderer.view;
     const rect = this.canvas.getBoundingClientRect();
-    // Invert the viewport: scene x=(client x-left-cx)/scale, y=(cy-client y+top)/scale.
-    const x = (event.clientX - rect.left - viewport.cx) / viewport.scale;
-    const y = (viewport.cy - event.clientY + rect.top) / viewport.scale;
-    const groups = [...view.current.groups.entries()].filter(([name, group]) =>
-      view.current.groupVisibility.get(name)
-      && Math.abs(x - group.px) <= group.width / 2
-      && Math.abs(y - group.py) <= group.height / 2);
-    if (groups.length !== 1) return;
-    const [name, group] = groups[0];
-    // Scroll displacement in scene coordinates = wheel displacement / viewport scale.
-    view.scroll(name, group.x + event.deltaX / viewport.scale,
-      group.y + event.deltaY / viewport.scale);
+    const target = renderGeometry("wheel", viewport, {left:rect.left,top:rect.top},
+      event.clientX,event.clientY,event.deltaX,event.deltaY,
+      [...view.current.groups],Object.fromEntries(view.current.groupVisibility));
+    if (!target) return;
+    view.scroll(target.name, target.x, target.y);
     event.preventDefault();
   }
 

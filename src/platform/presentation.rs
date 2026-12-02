@@ -53,3 +53,11 @@ pub fn animation(method: &str, input: &str) -> String {
 pub fn parse_export_json(bytes: &[u8]) -> String {
     crate::presentation::response(crate::presentation::animation_source::parse(bytes))
 }
+
+#[wasm_bindgen]
+pub fn render_geometry(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "Invalid render arguments")
+        .and_then(|a| crate::presentation::render::dispatch(method, &a));
+    crate::presentation::response(result)
+}

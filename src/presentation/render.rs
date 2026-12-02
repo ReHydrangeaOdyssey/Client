@@ -1,0 +1,182 @@
+use super::{Outcome, number};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+#[derive(Deserialize)]
+struct View {
+    scale: f64,
+    cx: f64,
+    cy: f64,
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+#[derive(Deserialize)]
+struct Size {
+    width: f64,
+    height: f64,
+}
+fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, &'static str> {
+    serde_json::from_value(v.clone()).map_err(|_| "Invalid render geometry")
+}
+fn n(v: &Value) -> Result<f64, &'static str> {
+    number(v).ok_or("Invalid render geometry")
+}
+fn clip(view: &View, node: &Value) -> Result<Rect, &'static str> {
+    let mut r = Rect {
+        x: view.left,
+        y: view.top,
+        width: view.width,
+        height: view.height,
+    };
+    if !node["clip"].is_null() {
+        let c: Rect = parse(&node["clip"])?;
+        // Scene Y points up; CSS Y points down, so the top edge uses -(y + height).
+        let x = r.x.max(view.cx + c.x * view.scale);
+        let y = r.y.max(view.cy - (c.y + c.height) * view.scale);
+        let right = (r.x + r.width).min(view.cx + (c.x + c.width) * view.scale);
+        let bottom = (r.y + r.height).min(view.cy - c.y * view.scale);
+        r = Rect {
+            x,
+            y,
+            width: (right - x).max(0.0),
+            height: (bottom - y).max(0.0),
+        };
+    }
+    Ok(r)
+}
+fn draw(node: &Value, view: &View, size: Size, canvas_width: f64) -> Outcome {
+    let clip = clip(view, node)?;
+    let m: [f64; 6] = parse(&node["matrix"])?;
+    if clip.width == 0.0 || clip.height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
+        return Ok(Value::Null);
+    }
+    if size.width <= 0.0 || size.height <= 0.0 {
+        return Err("Invalid canvas size");
+    }
+    // Device pixels per CSS pixel = physical canvas width / CSS width.
+    let dpr = canvas_width / size.width;
+    let round = |v: f64| (v + 0.5).floor();
+    let scissor = [
+        round(clip.x * dpr),
+        round((size.height - clip.y - clip.height) * dpr),
+        round(clip.width * dpr),
+        round(clip.height * dpr),
+    ];
+    let g = &node["geometry"];
+    let width = n(&g["width"])?;
+    let height = n(&g["height"])?;
+    let mut patches = Vec::new();
+    for p in g["patches"].as_array().ok_or("Invalid render patches")? {
+        let tiled = p["tiled"] == true;
+        let u0 = if tiled { 0.0 } else { n(&p["u0"])? };
+        let v0 = if tiled { 0.0 } else { n(&p["v0"])? };
+        let u1 = n(&p[if tiled { "repeatX" } else { "u1" }])?;
+        let v1 = n(&p[if tiled { "repeatY" } else { "v1" }])?;
+        let x = n(&p["x"])?;
+        let y = n(&p["y"])?;
+        let right = x + n(&p["width"])?;
+        let bottom = y + n(&p["height"])?;
+        let corners = [
+            [x, y, u0, v0],
+            [right, y, u1, v0],
+            [x, bottom, u0, v1],
+            [right, bottom, u1, v1],
+        ];
+        let mut vertices = Vec::with_capacity(24);
+        for index in [0, 2, 1, 1, 2, 3] {
+            let [x, y, u, v] = corners[index];
+            let local_x = x - width / 2.0;
+            let local_y = height / 2.0 - y;
+            let sx = m[0] * local_x + m[2] * local_y + m[4];
+            let sy = m[1] * local_x + m[3] * local_y + m[5];
+            // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
+            vertices.extend([
+                2.0 * (view.cx + sx * view.scale) / size.width - 1.0,
+                1.0 - 2.0 * (view.cy - sy * view.scale) / size.height,
+                u,
+                v,
+            ]);
+        }
+        patches.push(
+            json!({"vertices":vertices,"tiled":tiled,"uv":[p["u0"],p["v0"],p["u1"],p["v1"]]}),
+        );
+    }
+    Ok(json!({"scissor":scissor,"patches":patches}))
+}
+fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) -> Outcome {
+    if node["visible"] == false {
+        return Ok(json!(false));
+    }
+    let x = client_x - n(&rect["left"])?;
+    let y = client_y - n(&rect["top"])?;
+    let c = clip(view, node)?;
+    if x < c.x || x > c.x + c.width || y < c.y || y > c.y + c.height {
+        return Ok(json!(false));
+    }
+    let m: [f64; 6] = parse(&node["matrix"])?;
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det == 0.0 || view.scale == 0.0 {
+        return Ok(json!(false));
+    }
+    // Invert viewport, then inverse affine matrix = adjugate / determinant.
+    let x = (x - view.cx) / view.scale - m[4];
+    let y = (view.cy - y) / view.scale - m[5];
+    let local_x = (m[3] * x - m[2] * y) / det;
+    let local_y = (-m[1] * x + m[0] * y) / det;
+    Ok(json!(
+        local_x.abs() <= n(&node["geometry"]["width"])? / 2.0
+            && local_y.abs() <= n(&node["geometry"]["height"])? / 2.0
+    ))
+}
+fn wheel(a: &Value) -> Outcome {
+    let view: View = parse(&a[0])?;
+    let rect = &a[1];
+    if view.scale == 0.0 {
+        return Ok(Value::Null);
+    }
+    // Invert viewport: scene x=(client x-left-cx)/scale, y=(cy-client y+top)/scale.
+    let x = (n(&a[2])? - n(&rect["left"])? - view.cx) / view.scale;
+    let y = (view.cy - n(&a[3])? + n(&rect["top"])?) / view.scale;
+    let mut selected = None;
+    for entry in a[6].as_array().ok_or("Invalid scroll groups")? {
+        let name = entry[0].as_str().ok_or("Invalid scroll group")?;
+        let g = &entry[1];
+        if a[7][name] != true
+            || (x - n(&g["px"])?).abs() > n(&g["width"])? / 2.0
+            || (y - n(&g["py"])?).abs() > n(&g["height"])? / 2.0
+        {
+            continue;
+        }
+        if selected.is_some() {
+            return Ok(Value::Null);
+        }
+        // Scroll displacement in scene coordinates = wheel displacement / viewport scale.
+        selected = Some(
+            json!({"name":name,"x":n(&g["x"])?+n(&a[4])?/view.scale,"y":n(&g["y"])?+n(&a[5])?/view.scale}),
+        );
+    }
+    Ok(selected.unwrap_or(Value::Null))
+}
+pub fn dispatch(method: &str, a: &Value) -> Outcome {
+    match method {
+        "draw" => draw(&a[0], &parse(&a[1])?, parse(&a[2])?, n(&a[3])?),
+        "clip" => Ok(json!(clip(&parse(&a[1])?, &a[0])?)),
+        "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),
+        "wheel" => wheel(a),
+        "size" => {
+            // Physical canvas extent = nearest integer(CSS extent * device pixel ratio).
+            let dpr = n(&a[2])?;
+            Ok(json!({"width":(n(&a[0])?*dpr+0.5).floor(),"height":(n(&a[1])?*dpr+0.5).floor()}))
+        }
+        _ => Err("Unknown render operation"),
+    }
+}

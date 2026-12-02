@@ -6,6 +6,7 @@ pub mod characters;
 pub mod clock;
 pub mod geometry;
 pub mod quest;
+pub mod render;
 pub mod scene_geometry;
 pub mod widget;
 pub mod widget_source;

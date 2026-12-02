@@ -1,5 +1,11 @@
 import {rustCore} from "../shared/rust-core.js";
 
+export function renderGeometry(method, ...args) {
+  const result = JSON.parse(rustCore().render_geometry(method, JSON.stringify(args)));
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
 function geometry(method, args) {
   const result = JSON.parse(rustCore().scene_geometry(method, JSON.stringify(args)));
   if (!result.ok) throw new Error(result.error);
