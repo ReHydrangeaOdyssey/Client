@@ -1,6 +1,15 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn video_playback(method: &str, input: &str) -> String {
+    crate::presentation::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid video playback arguments")
+            .and_then(|args| crate::video::playback::dispatch(method, &args)),
+    )
+}
+
+#[wasm_bindgen]
 pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> String {
     crate::presentation::response(crate::video::codec::vp9_frames(data, index, rate))
 }

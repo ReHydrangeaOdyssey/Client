@@ -1,3 +1,4 @@
+import {playbackPolicy} from "./playback-policy.js";
 import {demuxUsm} from "./usm-demux.js";
 import {vp9Frames,h264Packet} from "./usm-video-codec.js";
 import {unmaskVideo} from "./usm-video-mask.js";
@@ -10,9 +11,9 @@ function failure(error){shutdown();self.postMessage({type:"error",error:error.me
 async function chunks(index) {
   const stream=source.video,p=stream.packets[index];let data=new Uint8Array(await source.blob.slice(p.start,p.end).arrayBuffer());
   if(key)data=unmaskVideo(data,key);
-  const rate=stream.metadata.framerate_n/stream.metadata.framerate_d;
+  const rate=playbackPolicy("rate",stream.metadata);
   if(stream.metadata.mpeg_codec===9)return vp9Frames(data,index,rate);
-  const nal=h264Packet(data);return [{data,type:nal.key?"key":"delta",timestamp:Math.round(index*1000000/rate)}];
+  const nal=h264Packet(data);return [{data,type:nal.key?"key":"delta",timestamp:playbackPolicy("timestamp",index,rate)}];
 }
 async function open(blob,keyHex) {
   shutdown();if(!globalThis.VideoDecoder)throw new Error("WebCodecs VideoDecoder unavailable");
@@ -57,9 +58,7 @@ self.onmessage=async event=>{
   try {
     await initialized;
     if(type==="open") {
-      if(event.data.trustedKeys!==undefined&&!Array.isArray(event.data.trustedKeys))throw new Error("Invalid trusted USM key candidates");
-      const candidates=event.data.keyHex?[event.data.keyHex]:[null,...(event.data.trustedKeys??[])];
-      if(!Array.isArray(candidates)||candidates.some(key=>key!==null&&!/^[a-fA-F0-9]{16}$/.test(key)))throw new Error("Invalid trusted USM key candidates");
+      const candidates=playbackPolicy("keys",event.data.keyHex,event.data.trustedKeys);
       let value=null;
       for(const candidate of candidates){try{value=await open(event.data.blob,candidate);break;}catch{shutdown();}}
       if(!value)throw new Error("USM codec or key verification failed");

@@ -1,3 +1,4 @@
+import {playbackPolicy} from "./playback-policy.js";
 import {digest} from "../shared/io.js";
 
 export class UsmPlayer {
@@ -11,8 +12,8 @@ export class UsmPlayer {
         const message=event.data;
         if(message.id===1){clearTimeout(timer);this.pending=null;message.ok?resolve(message.value):reject(new Error(message.error));}
         else if(message.type==="frame"){
-          if(this.frames.length>=8){message.frame.close();this.fail("USM display queue overflow");return;}
-          this.frames.push(message.frame);this.frames.sort((a,b)=>a.timestamp-b.timestamp);
+          try {const index=playbackPolicy("enqueue",this.frames.map(frame=>frame.timestamp),message.frame.timestamp);this.frames.splice(index,0,message.frame);}
+          catch(error){message.frame.close();this.fail(error.message);}
         }else if(message.type==="end")this.ended=true;
         else if(message.type==="error")this.fail(message.error);
       };
@@ -24,10 +25,10 @@ export class UsmPlayer {
     this.audioResource=null;this.audioStatus="absent";
     if(info.audio) {
       try {
-        if(![2,4].includes(info.audio.codec))throw new Error("Unsupported USM audio codec");
+        const codec=playbackPolicy("audioCodec",info.audio.codec);
         const bytes=await info.audio.blob.arrayBuffer();
-        this.audioResource=await this.audio.prepareBytes(bytes,await digest(bytes),"usm-audio",info.audio.codec===2?"adx":"hca");if(this.audioResource.sampleRate!==info.audio.sampleRate||this.audioResource.channels!==info.audio.channels){
-          this.audioResource.dispose();this.audioResource=null;throw new Error("USM audio metadata disagrees with decoded header");
+        this.audioResource=await this.audio.prepareBytes(bytes,await digest(bytes),"usm-audio",codec);try{playbackPolicy("audioMetadata",this.audioResource.sampleRate,this.audioResource.channels,info.audio.sampleRate,info.audio.channels);}catch(error){
+          this.audioResource.dispose();this.audioResource=null;throw error;
         }
         this.audioStatus="ready";
       }catch(error){this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});}
@@ -48,8 +49,8 @@ export class UsmPlayer {
     const origin=this.audioPlayback?.startedAt??clock();this.worker.postMessage({type:"start"});
     const tick=()=>{
       if(epoch!==this.epoch)return;
-      const elapsed=(clock()-origin)*1000000;
-      while(this.frames.length&&this.frames[0].timestamp<=elapsed){const frame=this.frames.shift();
+      const now=clock();
+      while(this.frames.length&&playbackPolicy("ready",now,origin,this.frames[0].timestamp)){const frame=this.frames.shift();
         try{this.onFrame(frame);}catch(error){this.fail(error.message);return;}finally{frame.close();}
         this.worker?.postMessage({type:"consumed"});}
       if(this.ended&&!this.frames.length){this.onStatus({video:"ended",audio:this.audioStatus});return;}
