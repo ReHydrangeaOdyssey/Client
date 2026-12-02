@@ -1,0 +1,83 @@
+use reorsg_client::quest::{data::EnemySkill, definition};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+fn quest() -> Value {
+    json!({"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
+        "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"1":{"id":9,"multi":[],"drop":{}}}}}})
+}
+
+#[test]
+fn embedded_enemies_are_scoped_to_the_quest_and_keep_fractional_stats() {
+    let first = definition(&quest().to_string(), &BTreeSet::new()).unwrap();
+    let mut other = quest();
+    other["enemy_status"]["9"]["hp"] = json!(90);
+    let second = definition(&other.to_string(), &BTreeSet::new()).unwrap();
+    assert_eq!(first.enemy_status["9"].hp, 0.5);
+    assert_eq!(second.enemy_status["9"].hp, 90.0);
+    assert_eq!(first.enemy_status["9"].gold, u32::MAX);
+    assert_eq!(first.waves.len(), 1);
+}
+
+#[test]
+fn enemy_fields_and_wave_references_are_strict() {
+    for field in [
+        "attribute",
+        "hp",
+        "attack",
+        "defense",
+        "speed",
+        "skill1",
+        "skill2",
+        "gold",
+    ] {
+        let mut value = quest();
+        value["enemy_status"]["9"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(
+            definition(&value.to_string(), &BTreeSet::new()).is_err(),
+            "{field}"
+        );
+        value = quest();
+        value["enemy_status"]["9"][field] = Value::Null;
+        assert!(
+            definition(&value.to_string(), &BTreeSet::new()).is_err(),
+            "{field}"
+        );
+    }
+    for (field, invalid) in [
+        ("attribute", json!(4)),
+        ("hp", json!(-1)),
+        ("speed", json!(33)),
+        ("skill1", json!("")),
+        ("gold", json!(4294967296_u64)),
+        ("unexpected", json!(0)),
+    ] {
+        let mut value = quest();
+        value["enemy_status"]["9"][field] = invalid;
+        assert!(
+            definition(&value.to_string(), &BTreeSet::new()).is_err(),
+            "{field}"
+        );
+    }
+    let mut missing = quest();
+    missing["enemy_status"] = json!({});
+    assert!(definition(&missing.to_string(), &BTreeSet::new()).is_err());
+    missing.as_object_mut().unwrap().remove("enemy_status");
+    assert!(definition(&missing.to_string(), &BTreeSet::new()).is_err());
+}
+
+#[test]
+fn skill_strings_are_retained_without_guessing_ids() {
+    let mut value = quest();
+    value["enemy_status"]["9"]["skill1"] = json!("1");
+    let parsed = definition(&value.to_string(), &BTreeSet::new()).unwrap();
+    let skills = BTreeSet::from([1]);
+    assert!(!parsed.enemy_status["9"].skill1.resolved(&skills));
+    assert!(EnemySkill::Id(1).resolved(&skills));
+    assert!(EnemySkill::Id(0).resolved(&skills));
+    assert!(!EnemySkill::Id(2).resolved(&skills));
+}

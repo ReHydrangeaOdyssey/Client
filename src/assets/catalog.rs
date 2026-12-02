@@ -34,6 +34,15 @@ impl Catalog {
         }
     }
     pub fn quest_ready(&self, id: &Value) -> Value {
+        if let Some(blockers) = id
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .and_then(|id| self.candidate.as_ref()?.quest_blockers.get(&id))
+            .filter(|blockers| !blockers.is_empty())
+        {
+            return json!({"ok":false,"kind":"unsupported","blockers":blockers,
+                "error":"Quest enemy Skill references are unresolved."});
+        }
         if id
             .as_u64()
             .and_then(|id| u32::try_from(id).ok())

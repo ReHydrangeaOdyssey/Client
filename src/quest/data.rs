@@ -4,43 +4,47 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct EnemyCatalog {
-    pub enemies: BTreeMap<String, EnemyData>,
+pub struct EnemyData {
+    pub attribute: u8,
+    pub hp: f64,
+    pub attack: f64,
+    pub defense: f64,
+    pub speed: u8,
+    pub skill1: EnemySkill,
+    pub skill2: EnemySkill,
+    pub gold: u32,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct EnemyData {
-    pub character_id: u32,
-    pub attribute: u8,
-    pub hp: u32,
-    pub attack: u32,
-    pub defense: u32,
-    pub speed: u8,
-    pub skill_ids: Vec<u32>,
-    pub ability_ids: Vec<u32>,
+#[serde(untagged)]
+pub enum EnemySkill {
+    Id(u32),
+    Name(String),
+}
+
+impl EnemySkill {
+    pub fn resolved(&self, skills: &BTreeSet<u32>) -> bool {
+        match self {
+            Self::Id(id) => *id == 0 || (*id != u32::MAX && skills.contains(id)),
+            Self::Name(_) => false,
+        }
+    }
 }
 
 const MAX_ATTRIBUTE_ID: u8 = 3;
 const MAX_SPEED_RANK: u8 = 32;
-impl EnemyCatalog {
-    pub fn validate(
-        &self,
-        character_ids: &BTreeSet<u32>,
-        skill_ids: &BTreeSet<u32>,
-        ability_ids: &BTreeSet<u32>,
-    ) -> Result<(), String> {
-        for (id, data) in &self.enemies {
-            crate::serialization::json::canonical_u32(id)?;
-            if data.hp == 0
-                || data.attribute > MAX_ATTRIBUTE_ID
-                || data.speed > MAX_SPEED_RANK
-                || !character_ids.contains(&data.character_id)
-                || data.skill_ids.iter().any(|id| !skill_ids.contains(id))
-                || data.ability_ids.iter().any(|id| !ability_ids.contains(id))
-            {
-                return Err("invalid enemy data or unresolved master reference".into());
-            }
+impl EnemyData {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.attribute > MAX_ATTRIBUTE_ID
+            || self.speed > MAX_SPEED_RANK
+            || [self.hp, self.attack, self.defense]
+                .iter()
+                .any(|value| !value.is_finite() || *value < 0.0)
+            || [&self.skill1, &self.skill2]
+                .iter()
+                .any(|skill| matches!(skill, EnemySkill::Name(name) if name.is_empty()))
+        {
+            return Err("invalid enemy status".into());
         }
         Ok(())
     }

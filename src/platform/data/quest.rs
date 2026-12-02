@@ -3,12 +3,11 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
-pub fn validate_quest(text: &str, enemy_ids: &str, item_ids: &str) -> String {
+pub fn validate_quest(text: &str, item_ids: &str) -> String {
     response((|| {
-        let enemies: BTreeSet<u32> = crate::serialization::json::parse(enemy_ids)?;
         let items: BTreeSet<u32> = crate::serialization::json::parse(item_ids)?;
-        let waves = crate::quest::definition(text, &enemies, &items)?;
-        Ok(json!({"wave_count": waves.len()}))
+        let definition = crate::quest::definition(text, &items)?;
+        Ok(json!({"wave_count": definition.waves.len()}))
     })())
 }
 

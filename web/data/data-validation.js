@@ -8,8 +8,8 @@ export function corruptData(type, path, diagnostic) {
   return {...fail(error), kind: "corrupt", dataType: type, path, diagnostic};
 }
 
-export function validateQuest(wasm, text, enemyIds, itemIds, path) {
-  const result = JSON.parse(wasm.validate_quest(text, JSON.stringify(enemyIds), JSON.stringify(itemIds)));
+export function validateQuest(wasm, text, itemIds, path) {
+  const result = JSON.parse(wasm.validate_quest(text, JSON.stringify(itemIds)));
   return result.ok ? result : corruptData("quest", path, result.error);
 }
 

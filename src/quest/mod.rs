@@ -67,12 +67,21 @@ fn enemy(
     Ok(Enemy { id, drop: result })
 }
 
-pub fn definition(
-    text: &str,
-    enemies: &BTreeSet<u32>,
-    items: &BTreeSet<u32>,
-) -> Result<Vec<Placement>, String> {
-    let wire: BTreeMap<String, Wave> = crate::serialization::json::parse(text)?;
+pub struct Definition {
+    pub enemy_status: BTreeMap<String, data::EnemyData>,
+    pub waves: Vec<Placement>,
+}
+
+pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, String> {
+    let mut wire: BTreeMap<String, serde_json::Value> = crate::serialization::json::parse(text)?;
+    let enemy_status: BTreeMap<String, data::EnemyData> =
+        serde_json::from_value(wire.remove("enemy_status").ok_or("missing enemy_status")?)
+            .map_err(|e| e.to_string())?;
+    let mut enemies = BTreeSet::new();
+    for (id, data) in &enemy_status {
+        enemies.insert(crate::serialization::json::canonical_u32(id)?);
+        data.validate()?;
+    }
     if wire.is_empty() {
         return Err("quest has no waves".into());
     }
@@ -83,6 +92,7 @@ pub fn definition(
         if number == 0 {
             return Err("wave numbers start at 1".into());
         }
+        let wave: Wave = serde_json::from_value(wave).map_err(|e| e.to_string())?;
         ordered.insert(number, wave);
     }
     let mut result = Vec::new();
@@ -99,7 +109,7 @@ pub fn definition(
                     let slot = u8::try_from(crate::serialization::json::canonical_u32(&key)?)
                         .map_err(|_| "invalid formation slot")?;
                     fixed.push(FixedEnemy {
-                        enemy: enemy(entry.id, entry.drop, enemies, items)?,
+                        enemy: enemy(entry.id, entry.drop, &enemies, items)?,
                         slot,
                         multi: entry.multi,
                     });
@@ -115,14 +125,17 @@ pub fn definition(
                 max_count,
                 candidates: candidates
                     .into_iter()
-                    .map(|e| enemy(e.id, e.drop, enemies, items))
+                    .map(|e| enemy(e.id, e.drop, &enemies, items))
                     .collect::<Result<_, _>>()?,
             },
         };
         placement.validate().map_err(|e| e.to_string())?;
         result.push(placement);
     }
-    Ok(result)
+    Ok(Definition {
+        enemy_status,
+        waves: result,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

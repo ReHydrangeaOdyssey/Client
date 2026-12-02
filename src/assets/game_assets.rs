@@ -4,8 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const SKILL_PATH: &str = "./assets/data/skill_master.csv";
-const MAX_ATTRIBUTE: u8 = 3;
-const MAX_SPEED: u8 = 32;
 const MANIFEST_SCHEMA_VERSION: u8 = 1;
 const SHA256_HEX_LENGTH: usize = 64;
 
@@ -77,7 +75,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             "quest_json" => {
                 quest_id(&entry.path)?;
             }
-            "enemy_json" | "quest_rewards_json" => {
+            "quest_rewards_json" => {
                 if !path.ends_with(".json")
                     || ["scene/", "master_data/", "fallback_assets/"]
                         .iter()
@@ -110,7 +108,8 @@ pub struct Sources {
     pub formation_fingerprint_sha256: Option<String>,
     pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
-    pub enemies: BTreeMap<String, crate::quest::data::EnemyData>,
+    pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
+    pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
     pub quest_paths: BTreeMap<u32, String>,
@@ -135,7 +134,6 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
         "tactics_csv",
         "formation_csv",
         "quest_json",
-        "enemy_json",
         "quest_rewards_json",
         "offline_item_csv",
     ] {
@@ -177,11 +175,6 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
             result
                 .blockers
                 .insert("tactics_battle_conversion_unavailable".into());
-        }
-        "enemy_json" => {
-            let catalog: crate::quest::data::EnemyCatalog =
-                crate::serialization::json::parse(text)?;
-            extend_unique(&mut result.enemies, catalog.enemies)?;
         }
         "offline_item_csv" => {
             result.items = crate::assets::offline_item_source::parse(text)?;
@@ -244,47 +237,23 @@ fn validate_references(
             return Err("invalid_reference: Character Tactics".into());
         }
     }
-    for enemy in result.enemies.values() {
-        if enemy.hp == 0
-            || enemy.attribute > MAX_ATTRIBUTE
-            || enemy.speed > MAX_SPEED
-            || !result.characters.contains_key(&enemy.character_id)
-            || enemy
-                .skill_ids
-                .iter()
-                .any(|id| !result.skills.contains_key(id))
-        {
-            return Err("invalid_reference_or_value: Enemy".into());
-        }
-        if enemy
-            .ability_ids
-            .iter()
-            .any(|id| !result.abilities.contains_key(id))
-        {
-            return Err("invalid_reference: Enemy Ability".into());
-        }
-        if !enemy.ability_ids.is_empty() {
-            result
-                .blockers
-                .insert("ability_runtime_conversion_unavailable".into());
-        }
-    }
-    let enemy_ids = result
-        .enemies
-        .keys()
-        .map(|id| crate::serialization::json::canonical_u32(id))
-        .collect::<Result<BTreeSet<_>, _>>()?;
+    let skill_ids = result.skills.keys().copied().collect();
     let item_ids = result
         .items
         .keys()
         .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
     for (id, path) in &result.quest_paths {
-        crate::quest::definition(
-            files.get(path).ok_or("missing_quest")?,
-            &enemy_ids,
-            &item_ids,
-        )?;
+        let definition =
+            crate::quest::definition(files.get(path).ok_or("missing_quest")?, &item_ids)?;
+        let mut blockers = BTreeSet::new();
+        for (enemy_id, enemy) in &definition.enemy_status {
+            if !enemy.skill1.resolved(&skill_ids) || !enemy.skill2.resolved(&skill_ids) {
+                blockers.insert(format!("unresolved_enemy_skill:{enemy_id}"));
+            }
+        }
+        result.quest_blockers.insert(*id, blockers);
+        result.quest_enemies.insert(*id, definition.enemy_status);
         if !result.rewards.contains_key(&id.to_string()) {
             result.blockers.insert(format!("missing_rewards:{id}"));
         }
