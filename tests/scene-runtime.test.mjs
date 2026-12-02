@@ -6,6 +6,15 @@ import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
+
+test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
+  const assets = new SceneAssets();
+  const reads = [];
+  assets.readFile = async parts => { reads.push(parts); return {text: async () => "{}"}; };
+  assert.equal((await assets.paths("ExportJson")).size, 0);
+  assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
+});
 
 test("pointer release activates once and releases browser capture", async () => {
   const captures=new Set(),activations=[],errors=[];

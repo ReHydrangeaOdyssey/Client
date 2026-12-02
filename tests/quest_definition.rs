@@ -81,3 +81,31 @@ fn skill_strings_are_retained_without_guessing_ids() {
     assert!(EnemySkill::Id(0).resolved(&skills));
     assert!(!EnemySkill::Id(2).resolved(&skills));
 }
+
+#[test]
+fn unresolved_skill_blocks_only_its_quest() {
+    use reorsg_client::assets::game_assets::{manifest, sources};
+    use std::collections::BTreeMap;
+    let mut unresolved = quest();
+    unresolved["enemy_status"]["9"]["skill1"] = json!("named skill");
+    let files = BTreeMap::from([
+        ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
+        ("./assets/quest/1.json".into(), unresolved.to_string()),
+        ("./assets/quest/2.json".into(), quest().to_string()),
+    ]);
+    let entries: Vec<_> = files
+        .iter()
+        .map(|(path, text): (&String, &String)| {
+            json!({
+                "path":path,"kind":if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
+                "sha256":"a".repeat(64),"size_bytes":text.len()
+            })
+        })
+        .collect();
+    let manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
+    let sources = sources(&manifest, &files).unwrap();
+    assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
+    assert!(sources.quest_blockers[&2].is_empty());
+    assert_eq!(sources.quest_enemies.len(), 2);
+    assert!(!sources.blockers.contains("missing_enemy_json"));
+}
