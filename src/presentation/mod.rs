@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod animation_assets;
 pub mod animation_source;
 pub mod atlas;
 pub mod camera;

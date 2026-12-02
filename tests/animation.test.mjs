@@ -16,6 +16,19 @@ const fixture = () => ({armature_data:[{name:"body",bone_data:[
 ]}]}]});
 const parse = value => parseExportJson(new TextEncoder().encode(JSON.stringify(value)));
 
+test("Rust animation assets select unique frames and apply pivot and UV corrections", async () => {
+  const deps = new AnimationDependencies("./assets/test.ExportJson",{});
+  const image = {width:100,height:40};
+  deps.atlases.set("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
+  assert.equal(await deps.sprite("hero"),image);
+  deps.atlases.set("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
+  await assert.rejects(deps.sprite("hero"),/Ambiguous animation sprite/);
+  const result = JSON.parse(core.animation_assets("geometry",JSON.stringify([[1,0,0,1,10,20],100,40,0,1,0.25])));
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.value.matrix,[1,0,0,1,60,0]);
+  assert.equal(result.value.geometry.patches[0].u1,0.25);
+});
+
 test("Rust armatures preserve parent evaluation and original draw order", () => {
   const model = parse(fixture()), body = model.armatures.get("body");
   assert.deepEqual(body.ordered.map(b => b.name), ["root","child"]);

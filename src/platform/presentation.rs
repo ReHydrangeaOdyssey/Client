@@ -1,6 +1,15 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn animation_assets(method: &str, input: &str) -> String {
+    crate::presentation::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid animation asset arguments")
+            .and_then(|args| crate::presentation::animation_assets::dispatch(method, &args)),
+    )
+}
+
+#[wasm_bindgen]
 pub struct QuestPresentationCore(crate::presentation::quest::QuestPresentation);
 
 #[wasm_bindgen]
