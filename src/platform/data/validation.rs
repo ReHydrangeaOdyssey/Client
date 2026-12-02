@@ -1,0 +1,31 @@
+use crate::platform::response;
+use serde_json::json;
+use wasm_bindgen::prelude::*;
+#[wasm_bindgen]
+pub fn validate_skill_sources(text: &str) -> String {
+    response((|| {
+        let records: Vec<crate::assets::master_source::SkillSource> =
+            crate::serialization::json::parse(text)?;
+        crate::assets::master_source::validate_skills(&records)?;
+        Ok(json!({"record_count": records.len()}))
+    })())
+}
+
+#[wasm_bindgen]
+pub fn validate_game_assets_manifest(text: &str) -> String {
+    response(
+        crate::assets::game_assets::manifest(text)
+            .and_then(|value| serde_json::to_value(value).map_err(|error| error.to_string())),
+    )
+}
+
+#[wasm_bindgen]
+pub fn validate_game_assets_sources(manifest: &str, files: &str) -> String {
+    response((|| {
+        let manifest = crate::assets::game_assets::manifest(manifest)?;
+        // This envelope is generated from individually validated files, not one Scene JSON.
+        let files = serde_json::from_str(files).map_err(|error| error.to_string())?;
+        serde_json::to_value(crate::assets::game_assets::sources(&manifest, &files)?)
+            .map_err(|error| error.to_string())
+    })())
+}

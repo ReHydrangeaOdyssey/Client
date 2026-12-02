@@ -1,14 +1,12 @@
-mod api_policy;
-mod assets;
-mod audio;
-mod authorization;
-mod browser;
-mod controller;
-mod framing;
-mod plist;
-mod presentation;
+mod api;
+mod data;
+mod media;
 mod scene;
-mod session;
-mod storage;
-mod subscription;
-mod video;
+
+fn response(result: Result<serde_json::Value, String>) -> String {
+    match result {
+        Ok(value) => serde_json::json!({"ok":true,"value":value}),
+        Err(error) => serde_json::json!({"ok":false,"error":error}),
+    }
+    .to_string()
+}
