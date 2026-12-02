@@ -1,54 +1,38 @@
 import {boundary, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
 
-const NAME = /^[a-z][a-z0-9_]*$/;
 export class SceneRuntime {
   #wasm;
+  #core;
   #adapters;
-  #index = new Map();
-  #serial = 0;
-  #pending = null;
   #active = null;
-  #activating = false;
-  #lastActivation = 0;
   #bindings = new Map();
   #conditions = new Map();
-  #jsonOwnsTransition = false;
-  #activationTransitionIssued = false;
-  constructor(wasm, adapters) { this.#wasm = wasm; this.#adapters = adapters; }
-  get loading() { return this.#pending !== null; }
+  constructor(wasm, adapters) { this.#wasm = wasm; this.#adapters = adapters; this.#core = new wasm.SceneRuntimeCore(); }
+  #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
+  #flag(method, ...args) { return this.#call(method, ...args).value; }
+  get #index() { return new Map(this.#flag("index")); }
+  get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
   async setIndex(index) {
-    if (this.loading) return fail("Scene transition pending");
-    if (!Array.isArray(index.scenes)) return fail("invalid Scene index");
-    const names = new Set();
-    const ids = new Set();
-    const staged = new Map();
-    for (const entry of index.scenes) {
-      if (entry.scene_name === "scene_index" || !NAME.test(entry.scene_name) || names.has(entry.scene_name)) return fail("invalid Scene name");
-      const hashed = await boundary(() => digest(new TextEncoder().encode(entry.scene_name)));
+    const names = this.#call("indexNames", index);
+    if (!names.ok) return names;
+    const hashes = {};
+    for (const name of names.value) {
+      const hashed = await boundary(() => digest(new TextEncoder().encode(name)));
       if (!hashed.ok) return hashed;
-      // SceneID = the first 48 bits of the name SHA-256, interpreted big endian.
-      const id = Number.parseInt(hashed.value.slice(0, 12), 16);
-      if (!id || id !== entry.scene_id || ids.has(id)) return fail("invalid SceneID");
-      names.add(entry.scene_name);
-      ids.add(id);
-      staged.set(entry.scene_name, id);
+      hashes[name] = hashed.value;
     }
-    this.#index = staged;
-    return ok(null);
+    return this.#call("setIndex", index, hashes);
   }
   registerBinding(scene, reference, handler) {
-    if (!scene.assets.ui.button[reference.replace(/^ui\.button\./, "")]
-        || !reference.startsWith("ui.button.") || typeof handler !== "function")
-      return fail("実Sceneに存在するButtonだけを登録できます");
-    const id = this.#index.get(scene.scene);
-    if (id === undefined) return fail("SceneIDが未登録です");
-    this.#bindings.set(id + "/" + reference, handler);
+    const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
+    if (!key.ok) return key;
+    this.#bindings.set(key.value, handler);
     return ok(null);
   }
   setBindings(registry, scenes, handlers) {
-    if (this.loading || this.#activating) return fail("Scene処理中です");
+    if (this.loading || this.#flag("activating")) return fail("Scene処理中です");
     const resolved = resolveBindings(registry, scenes, this.#index, handlers);
     if (!resolved.ok) return resolved;
     this.#bindings = resolved.value;
@@ -61,26 +45,20 @@ export class SceneRuntime {
     return this.#adapters.setButtonEnabled(reference, enabled);
   }
   registerCondition(name, evaluate) {
-    if (!/^[A-Za-z_]{1,128}$/.test(name) || typeof evaluate !== "function")
-      return fail("invalid condition binding");
+    const checked = this.#call("condition", name, typeof evaluate === "function");
+    if (!checked.ok) return checked;
     this.#conditions.set(name, evaluate);
     return ok(null);
   }
   async transition(name, version, generation) {
-    if (this.#jsonOwnsTransition) return fail("この入力の遷移先はScene JSONで指定されています");
-    if (this.#activating && this.#activationTransitionIssued) return fail("同じ入力から複数の画面遷移はできません");
-    if (this.loading) return fail("画面の読み込み中です");
-    if (!this.#index.has(name)) return fail("遷移先のSceneが登録されていません");
-    if (!Number.isSafeInteger(generation) || generation < 0 || !Number.isSafeInteger(this.#serial + 1))
-      return fail("invalid Scene generation");
-    const ticket = {request: ++this.#serial, version, generation, name};
-    if (this.#activating) this.#activationTransitionIssued = true;
-    this.#pending = ticket;
+    const started = this.#call("beginTransition", name, version, generation);
+    if (!started.ok) return started;
+    const ticket = started.value;
     this.#adapters.setLoading(true);
     const prepared = await boundary(() => this.#prepare(ticket));
-    if (this.#pending !== ticket) return fail("stale Scene completion");
+    const finished = this.#call("finishTransition", ticket);
+    if (!finished.ok) return finished;
     const result = prepared.ok ? prepared.value : prepared;
-    this.#pending = null;
     this.#adapters.setLoading(false);
     return result;
   }
@@ -94,7 +72,7 @@ export class SceneRuntime {
     const scene = result.value;
     const prepared = await this.#adapters.prepare(scene, ticket);
     if (!prepared.ok) return prepared;
-    if (this.#pending !== ticket || !this.#adapters.isCurrent(ticket)) {
+    if (!this.#flag("isPending", ticket) || !this.#adapters.isCurrent(ticket)) {
       await this.#adapters.dispose(prepared.value);
       return fail("Scene準備中に配布データが変更されました");
     }
@@ -110,15 +88,12 @@ export class SceneRuntime {
     return ok(scene);
   }
   async activate(reference, context) {
-    if (this.#activating || !Number.isSafeInteger(context.activationId)
-        || context.activationId <= this.#lastActivation) return fail("重複したScene操作です");
-    this.#lastActivation = context.activationId;
-    this.#activating = true;
-    this.#activationTransitionIssued = false;
+    const started = this.#call("beginActivation", context.activationId);
+    if (!started.ok) return started;
     try {
       const result = await boundary(() => this.#activate(reference, context));
       return result.ok ? result.value : result;
-    } finally { this.#activating = false; }
+    } finally { this.#call("finishActivation"); }
   }
   async #activate(reference, context) {
     if (this.loading || !this.#active) return fail("Scene入力を受け付けられません");
@@ -131,10 +106,10 @@ export class SceneRuntime {
     if (!events.ok) return events;
     const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
     if (binding) {
-      this.#jsonOwnsTransition = Boolean(button.transition);
+      this.#call("setJsonOwnsTransition", Boolean(button.transition));
       let action;
-      try { action = await boundary(() => binding({...context, sceneOwnsTransition: this.#jsonOwnsTransition})); }
-      finally { this.#jsonOwnsTransition = false; }
+      try { action = await boundary(() => binding({...context, sceneOwnsTransition: this.#flag("jsonOwnsTransition")})); }
+      finally { this.#call("setJsonOwnsTransition", false); }
       if (!action.ok) return action;
       if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
       if (!action.value.ok) return action.value;
