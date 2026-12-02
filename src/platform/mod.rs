@@ -4,6 +4,7 @@ mod controller;
 mod framing;
 mod plist;
 mod presentation;
+mod scene;
 mod session;
 mod subscription;
 mod video;
