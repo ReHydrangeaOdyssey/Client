@@ -18,21 +18,21 @@ export class HcaWorker {
   }
   close(error=new Error("Audio request cancelled")){if(this.closed)return;this.closed=true;this.worker.terminate();for(const request of this.pending.values()){clearTimeout(request.timer);request.reject(error);}this.pending.clear();}
 }
-function cacheId(filename,hash) {
-  const bytes=new TextEncoder().encode(filename);let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);
-  return btoa(binary).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,"")+"."+hash;
+function cachePolicy(method,...args) {
+  const result=JSON.parse(rustCore().audio_cache(method,JSON.stringify(args)));
+  if(!result.ok)throw new Error(result.error);
+  return result.value;
 }
 async function keyCache() {
   try {const directory=await opfsDirectory(["cache","temp","decode"]);const file=await(await directory.getFileHandle("keys.json")).getFile();
-    const value=JSON.parse(await file.text());if(!value||value.schema_version!==1||!value.entries||typeof value.entries!=="object"||Array.isArray(value.entries))return {schema_version:1,entries:{}};return value;
-  }catch(error){if(error.name!=="NotFoundError"&&!(error instanceof SyntaxError))throw error;return {schema_version:1,entries:{}};}
+    return cachePolicy("normalize",await file.text());
+  }catch(error){if(error.name!=="NotFoundError")throw error;return cachePolicy("normalize","");}
 }
 async function saveKey(id,filename,hash,key,expected) {
   if(!navigator.locks)return;
   await navigator.locks.request("reorsg-hca-key-cache",async()=>{
-    const value=await keyCache();
-    if(key)value.entries[id]={filename,sha256:hash,key_decimal:key};
-    else {if(value.entries[id]?.key_decimal!==expected)return;delete value.entries[id];}
+    const value=cachePolicy("update",await keyCache(),id,filename,hash,key,expected);
+    if(value===null)return;
     const directory=await opfsDirectory(["cache","temp","decode"],true);
     await writeFile(directory,"keys.json",new TextEncoder().encode(JSON.stringify(value)));
   });
@@ -51,8 +51,8 @@ export class AudioSystem {
     const loaded=await assets.bytes(data.file);return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1));
   }
   async prepareBytes(bytes,hash,filename,codec="hca") {
-    const id=cacheId(filename,hash),cache=await keyCache(),entry=cache.entries[id];
-    const cached=entry?.filename===filename&&entry?.sha256===hash&&/^(0|[1-9][0-9]*)$/.test(entry.key_decimal)?entry.key_decimal:"";
+    const id=cachePolicy("id",filename,hash),cache=await keyCache();
+    const cached=cachePolicy("select",cache,id,filename,hash);
     const worker=new HcaWorker();
     try {
       const copy=bytes.slice(0),info=await worker.request("open",{bytes:copy,cachedKey:cached,codec},[copy]);

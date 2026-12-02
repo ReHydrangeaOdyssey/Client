@@ -1,6 +1,15 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn audio_cache(method: &str, input: &str) -> String {
+    crate::presentation::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid audio cache arguments")
+            .and_then(|args| crate::audio::key_cache::dispatch(method, &args)),
+    )
+}
+
+#[wasm_bindgen]
 pub struct AdxStream(crate::audio::adx::AdxDecoder);
 
 #[wasm_bindgen]
