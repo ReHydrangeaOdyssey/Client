@@ -19,4 +19,13 @@ assert.equal(adx.finished(), true);
 adx.reset();
 assert.equal(adx.finished(), false);
 adx.free();
+const allocated = JSON.parse(core.quest_storage("null", "allocateRun", "[]"));
+assert.equal(allocated.ok, true);
+assert.equal(allocated.value.answer, 1);
+const finalized = JSON.parse(core.quest_storage(JSON.stringify(allocated.value.state), "finalize",
+  JSON.stringify([1, 7, [{item_id:4,count:3}], []])));
+assert.equal(finalized.ok, true);
+const received = JSON.parse(core.quest_storage(JSON.stringify(finalized.value.state), "receive", "[1]"));
+assert.equal(received.value.state.balances[4], 3);
+assert.deepEqual(JSON.parse(core.quest_storage(JSON.stringify(received.value.state), "receive", "[1]")), received);
 console.log("Shared quest, PRNG and packed replay contracts passed on WASM");

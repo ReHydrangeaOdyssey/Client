@@ -1,0 +1,180 @@
+use serde_json::{Value, json};
+
+const MAX_SAFE: u64 = 9_007_199_254_740_991;
+fn integer(v: &Value) -> Option<u64> {
+    v.as_u64().filter(|v| *v <= MAX_SAFE)
+}
+fn count(v: &Value) -> Option<u64> {
+    integer(v).filter(|v| *v > 0)
+}
+fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    state["results"].as_object().ok_or("保存データが不正です")
+}
+fn pending(state: &Value) -> Result<bool, &'static str> {
+    Ok(results(state)?
+        .values()
+        .any(|v| v["reward_receipt_acknowledged"] != true))
+}
+fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
+    let run = count(&a[0]).ok_or("不正なQuest結果です")?;
+    if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
+        || integer(&a[1]).is_none_or(|v| v > u64::from(u32::MAX))
+    {
+        return Err("不正なQuest結果です");
+    }
+    let key = run.to_string();
+    let existing = &state["results"][&key];
+    if !existing.is_null() {
+        if existing["quest_id"] != a[1]
+            || existing["fixed_rewards"] != a[2]
+            || existing["drops"] != a[3]
+        {
+            return Err("確定済み結果と一致しません");
+        }
+        return Ok(existing.clone());
+    }
+    let fixed = a[2].as_array().ok_or("不正な報酬明細です")?;
+    let drops = a[3]
+        .as_array()
+        .filter(|a| a.len() <= 4)
+        .ok_or("不正な報酬明細です")?;
+    for item in fixed.iter().chain(drops) {
+        if count(&item["item_id"]).is_none_or(|v| v > u64::from(u32::MAX))
+            || count(&item["count"]).is_none()
+        {
+            return Err("不正な報酬明細です");
+        }
+    }
+    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,"fixed_rewards":fixed,"drops":drops});
+    state["results"][&key] = result.clone();
+    Ok(result)
+}
+fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
+    let key = count(run)
+        .ok_or("確定したQuest結果がありません")?
+        .to_string();
+    let mut result = state["results"][&key].clone();
+    if result["result_finalized"] != true {
+        return Err("確定したQuest結果がありません");
+    }
+    if result["reward_applied"] == true {
+        return Ok(result);
+    }
+    let fixed = result["fixed_rewards"]
+        .as_array()
+        .ok_or("所持数または報酬データが不正です")?;
+    let drops = result["drops"]
+        .as_array()
+        .ok_or("所持数または報酬データが不正です")?;
+    for item in fixed.iter().chain(drops) {
+        let id = count(&item["item_id"])
+            .filter(|v| *v <= u64::from(u32::MAX))
+            .ok_or("所持数または報酬データが不正です")?
+            .to_string();
+        let amount = count(&item["count"]).ok_or("所持数または報酬データが不正です")?;
+        let before = if state["balances"][&id].is_null() {
+            0
+        } else {
+            integer(&state["balances"][&id]).ok_or("所持数または報酬データが不正です")?
+        };
+        // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
+        let balance = before
+            .checked_add(amount)
+            .filter(|n| *n <= MAX_SAFE)
+            .ok_or("所持数の上限です")?;
+        state["balances"][&id] = json!(balance);
+    }
+    let revision = integer(&state["offline_balance_revision"])
+        .filter(|n| *n < MAX_SAFE)
+        .ok_or("保存世代の上限です")?
+        + 1;
+    state["offline_balance_revision"] = json!(revision);
+    result["offline_balance_revision"] = json!(revision);
+    result["reward_applied"] = json!(true);
+    state["results"][key] = result.clone();
+    Ok(result)
+}
+fn pending_reward(state: &Value) -> Result<Value, &'static str> {
+    Ok(results(state)?
+        .values()
+        .filter(|r| r["result_finalized"] == true && r["reward_receipt_acknowledged"] != true)
+        .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE))
+        .cloned()
+        .map(|r| json!({"kind":"reward","result":r}))
+        .unwrap_or(Value::Null))
+}
+fn checkpoint(text: &Value) -> Result<Value, &'static str> {
+    serde_json::from_str(text.as_str().ok_or("不正な再開データです")?)
+        .map_err(|_| "再開データが破損しています。保存データを保持しました。")
+}
+pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'static str> {
+    if state.is_null() {
+        state = json!({"next_run_id":1,"offline_balance_revision":0,"balances":{},"results":{}});
+    }
+    if !state.is_object() || !state["balances"].is_object() {
+        return Err("保存データが不正です");
+    }
+    results(&state)?;
+    let answer = match operation {
+        "allocateRun" => {
+            if pending(&state)? {
+                return Err("先にQuestの報酬を確認してください");
+            }
+            let id = count(&state["next_run_id"])
+                .filter(|v| *v < MAX_SAFE)
+                .ok_or("QuestRunIDの上限です")?;
+            state["next_run_id"] = json!(id + 1);
+            json!(id)
+        }
+        "results" => state.clone(),
+        "finalize" => finalize(&mut state, a)?,
+        "receive" => receive(&mut state, &a[0])?,
+        "acknowledge" => {
+            let key = count(&a[0])
+                .ok_or("先に報酬を受け取ってください")?
+                .to_string();
+            if state["results"][&key]["reward_applied"] != true {
+                return Err("先に報酬を受け取ってください");
+            }
+            state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
+            state["results"][&key].clone()
+        }
+        "pendingReward" => pending_reward(&state)?,
+        "recovery" => {
+            let snapshot = checkpoint(&a[0])?;
+            let run = count(&snapshot["quest_run_id"])
+                .ok_or("再開データが破損しています。保存データを保持しました。")?;
+            let result = &state["results"][run.to_string()];
+            if result["result_finalized"] == true {
+                json!({"kind":"completed","result":result})
+            } else {
+                json!({"kind":"resume_confirmation","checkpoint":a[0]})
+            }
+        }
+        "canSave" => {
+            let snapshot = checkpoint(&a[0])?;
+            let run = count(&snapshot["quest_run_id"])
+                .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
+                .ok_or("未採番のQuestRunIDです")?;
+            if pending(&state)? || state["results"][run.to_string()]["result_finalized"] == true {
+                return Err("確定したQuest結果があるため戦闘データを更新できません");
+            }
+            Value::Null
+        }
+        "canDelete" => {
+            let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
+            if a[1] != true && state["results"][key]["reward_applied"] != true {
+                return Err("報酬の保存が完了していません");
+            }
+            Value::Null
+        }
+        "matchesCheckpoint" => {
+            if checkpoint(&a[0])?["quest_run_id"] != a[1] {
+                return Err("別のQuestの保存データです");
+            }
+            Value::Null
+        }
+        _ => return Err("不正なQuest保存操作です"),
+    };
+    Ok(json!({"state":state,"answer":answer}))
+}

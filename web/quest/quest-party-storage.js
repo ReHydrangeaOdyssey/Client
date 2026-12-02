@@ -1,7 +1,9 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
+import {rustCore} from "../shared/rust-core.js";
+
 const FILE = "quest_party.json";
-const SCHEMA = 3;
+
 const LOCK = "reorsg-quest-party";
 
 async function readText() {
@@ -44,17 +46,19 @@ export class QuestPartyStorage {
 
   save(edited, expectedRevision) {
     return this.#locked(async () => {
-      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0
-          || expectedRevision === Number.MAX_SAFE_INTEGER) return fail("編成Revisionが不正です。");
+      const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,expectedRevision]), true));
+      if (!revision.ok) return revision;
       const current = await readText();
       if (!current.ok) return current;
+      let previous = null;
       if (current.value !== null) {
         const checked = this.#validate(current.value);
         if (!checked.ok) return checked;
-        if (checked.value.revision !== expectedRevision) return fail("別の画面で編成が更新されています。");
-      } else if (expectedRevision !== 0) return fail("編成の保存状態が変更されています。");
-      // A committed edit increments revision by exactly one; a new party starts at one.
-      const candidate = {...edited, schema_version: SCHEMA, revision: expectedRevision + 1};
+        previous = checked.value;
+      }
+      const proposed = JSON.parse(rustCore().quest_party_edit(JSON.stringify([previous,edited,expectedRevision]), false));
+      if (!proposed.ok) return proposed;
+      const candidate = proposed.value;
       const checked = this.#validate(JSON.stringify(candidate));
       if (!checked.ok) return checked;
       return this.#commit(checked.value, current.value);

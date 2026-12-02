@@ -1,12 +1,16 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
+import {rustCore} from "../shared/rust-core.js";
+
 const DB_NAME = "reorsg-offline";
 const STORE = "quest";
 const ROOT_KEY = "state";
-const U32_MAX = 4294967295;
-const validId = value => Number.isInteger(value) && value >= 0 && value <= U32_MAX;
-const validItemId = value => validId(value) && value !== 0;
-const validCount = value => Number.isSafeInteger(value) && value > 0;
+function reduce(state, operation, ...args) {
+  const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
+  if (!result.ok) return result;
+  Object.assign(state, result.value.state);
+  return ok(result.value.answer);
+}
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -93,73 +97,13 @@ class QuestStorage {
     }
     finally { this.#busy = false; }
   }
-  allocateRun() {
-    return this.#exclusive(() => transaction(state => {
-      if (Object.values(state.results).some(result => !result.reward_receipt_acknowledged))
-        return fail("先にQuestの報酬を確認してください");
-      if (!Number.isSafeInteger(state.next_run_id) || state.next_run_id < 1
-          || state.next_run_id === Number.MAX_SAFE_INTEGER) return fail("QuestRunIDの上限です");
-      const id = state.next_run_id;
-      state.next_run_id++;
-      return ok(id);
-    }));
-  }
-  results() {
-    return this.#exclusive(() => transaction(state => ok(structuredClone(state)), "readonly"));
-  }
+  allocateRun() { return this.#exclusive(() => transaction(state => reduce(state, "allocateRun"))); }
+  results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
   finalize(runId, questId, fixedRewards, drops) {
-    return this.#exclusive(() => transaction(state => {
-      if (!validCount(runId) || runId >= state.next_run_id || !validId(questId))
-        return fail("不正なQuest結果です");
-      const existing = state.results[runId];
-      if (existing) {
-        if (existing.quest_id !== questId || JSON.stringify(existing.fixed_rewards) !== JSON.stringify(fixedRewards)
-            || JSON.stringify(existing.drops) !== JSON.stringify(drops)) return fail("確定済み結果と一致しません");
-        return ok(structuredClone(existing));
-      }
-      if (![fixedRewards, drops].every(Array.isArray) || drops.length > 4)
-        return fail("不正な報酬明細です");
-      if ([...fixedRewards, ...drops].some(item => !validItemId(item.item_id) || !validCount(item.count)))
-        return fail("不正な報酬明細です");
-      const result = {
-        quest_run_id: runId, quest_id: questId,
-        result_finalized: true, reward_applied: false, reward_receipt_acknowledged: false,
-        fixed_rewards: structuredClone(fixedRewards), drops: structuredClone(drops),
-      };
-      state.results[runId] = result;
-      return ok(structuredClone(result));
-    }));
+    return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops)));
   }
-  receive(runId) {
-    return this.#exclusive(() => transaction(state => {
-      const result = state.results[runId];
-      if (!result?.result_finalized) return fail("確定したQuest結果がありません");
-      if (result.reward_applied) return ok(structuredClone(result));
-      for (const item of [...result.fixed_rewards, ...result.drops]) {
-        const before = state.balances[item.item_id] ?? 0;
-        if (!Number.isSafeInteger(before) || before < 0 || !validCount(item.count) || !validItemId(item.item_id))
-          return fail("所持数または報酬データが不正です");
-        // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
-        const balance = before + item.count;
-        if (!Number.isSafeInteger(balance)) return fail("所持数の上限です");
-        state.balances[item.item_id] = balance;
-      }
-      if (!Number.isSafeInteger(state.offline_balance_revision) || state.offline_balance_revision < 0
-          || !Number.isSafeInteger(state.offline_balance_revision + 1)) return fail("保存世代の上限です");
-      state.offline_balance_revision++;
-      result.offline_balance_revision = state.offline_balance_revision;
-      result.reward_applied = true;
-      return ok(structuredClone(result));
-    }));
-  }
-  acknowledge(runId) {
-    return this.#exclusive(() => transaction(state => {
-      const result = state.results[runId];
-      if (!result?.reward_applied) return fail("先に報酬を受け取ってください");
-      result.reward_receipt_acknowledged = true;
-      return ok(structuredClone(result));
-    }));
-  }
+  receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
+  acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }
   readCheckpoint() {
     return this.#exclusive(async () => {
       const result = await boundary(async () => {
@@ -174,10 +118,8 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
-      const pending = Object.values(state.value.results)
-        .filter(result => result.result_finalized && !result.reward_receipt_acknowledged)
-        .sort((a, b) => a.quest_run_id - b.quest_run_id);
-      if (pending.length) return ok({kind: "reward", result: pending[0]});
+      const pending = reduce(state.value, "pendingReward");
+      if (!pending.ok || pending.value !== null) return pending;
       let text;
       try {
         const directory = await opfsDirectory([".cache"]);
@@ -186,27 +128,18 @@ class QuestStorage {
         if (error.name === "NotFoundError") return ok({kind: "home"});
         return fail(error.message);
       }
-      const parsed = await boundary(() => JSON.parse(text));
-      if (!parsed.ok || !validCount(parsed.value?.quest_run_id))
-        return {...fail("再開データが破損しています。保存データを保持しました。"), kind: "corrupt"};
-      const result = state.value.results[parsed.value.quest_run_id];
-      if (result?.result_finalized) return ok({kind: "completed", result});
-      // The caller must validate the full Snapshot and all three fingerprints before resuming.
-      return ok({kind: "resume_confirmation", checkpoint: text});
+      const recovered = reduce(state.value, "recovery", text);
+      return recovered.ok ? recovered : {...recovered, kind:"corrupt"};
     });
   }
   saveCheckpoint(text, validate) {
     return this.#exclusive(async () => {
       const validated = validate(text);
       if (!validated.ok) return validated;
-      const snapshot = JSON.parse(text);
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
-      if (!validCount(snapshot.quest_run_id) || snapshot.quest_run_id >= state.value.next_run_id)
-        return fail("未採番のQuestRunIDです");
-      if (Object.values(state.value.results).some(result => !result.reward_receipt_acknowledged)
-          || state.value.results[snapshot.quest_run_id]?.result_finalized)
-        return fail("確定したQuest結果があるため戦闘データを更新できません");
+      const permitted = reduce(state.value, "canSave", text);
+      if (!permitted.ok) return permitted;
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"], true);
         await writeFile(directory, "quest.pending.json", text);
@@ -227,13 +160,13 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
-      const result = state.value.results[expectedRunId];
-      if (!explicitlyDeclined && !result?.reward_applied) return fail("報酬の保存が完了していません");
+      const permitted = reduce(state.value, "canDelete", expectedRunId, explicitlyDeclined);
+      if (!permitted.ok) return permitted;
       const removed = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
         const handle = await directory.getFileHandle("quest.json");
-        const snapshot = JSON.parse(await (await handle.getFile()).text());
-        if (snapshot.quest_run_id !== expectedRunId) return fail("別のQuestの保存データです");
+        const matches = reduce(state.value, "matchesCheckpoint", await (await handle.getFile()).text(), expectedRunId);
+        if (!matches.ok) return matches;
         await directory.removeEntry("quest.json");
         return ok(null);
       });

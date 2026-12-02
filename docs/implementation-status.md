@@ -11,6 +11,7 @@
 - GameAssetsの固定参照データ取得・検証・世代別保存と、Character・Skill・Ability・Formation等の入力解析。
 - Quest定義・編成・Checkpointの型と検証、ローカル保存部品、カメラ・移動・ヒット表示・前景時計のプレゼンテーション処理。
 - Questの座標・当たり判定・カメラ・移動・表示時計と要求世代の管理はRustで実行する。JSはWASMへの接続を担当し、既存の表示契約テストで挙動を検証する。
+- Quest結果・報酬・残高Revision・再開可否・編成編集Revisionの判定はRustで処理する。JSはIndexedDBの原子的な保存とOPFSの書込・読戻し、Web Locksの保持を担当する。
 - PublicAPI用のProtobuf Codec、Session、認可フロー、古い非同期応答の破棄、騎士団戦購読のクライアント部品。起動時のServerRuntimeはGuestで、自動通信を開始しない。
 - 認証Sessionの状態・Token・principal epochと10進IDの検証はRustで管理する。JS側はAbortControllerと変更通知の接続を担当する。
 - RPCの認証・更新・購読ポリシーと、画面キャッシュ・要求世代・更新結果・再同期・操作履歴はRustで管理する。未確定の更新結果を再同期だけで成功扱いにはしない。

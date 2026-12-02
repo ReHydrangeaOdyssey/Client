@@ -6,5 +6,6 @@ mod plist;
 mod presentation;
 mod scene;
 mod session;
+mod storage;
 mod subscription;
 mod video;

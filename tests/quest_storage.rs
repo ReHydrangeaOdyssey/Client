@@ -1,0 +1,57 @@
+use reorsg_client::quest::storage::apply;
+use serde_json::{Value, json};
+
+#[test]
+fn party_edits_require_the_current_revision() {
+    use reorsg_client::quest::party_storage::candidate;
+    let created = candidate(&Value::Null, &json!({"formation_id":7}), &json!(0)).unwrap();
+    assert_eq!(created["revision"], 1);
+    assert_eq!(created["schema_version"], 3);
+    assert!(candidate(&created, &json!({}), &json!(0)).is_err());
+    assert!(candidate(&Value::Null, &json!({}), &json!(1)).is_err());
+    assert_eq!(
+        candidate(&created, &json!({"formation_id":8}), &json!(1)).unwrap()["revision"],
+        2
+    );
+}
+
+#[test]
+fn rewards_commit_once_and_acknowledgment_gates_next_run() {
+    let state = apply(Value::Null, "allocateRun", &json!([])).unwrap()["state"].clone();
+    assert!(apply(state.clone(), "canSave", &json!(["{\"quest_run_id\":1}"])).is_ok());
+    let args = json!([1,7,[{"item_id":4,"count":3}],[{"item_id":4,"count":2}]]);
+    let finalized = apply(state, "finalize", &args).unwrap();
+    let state = finalized["state"].clone();
+    assert_eq!(
+        apply(state.clone(), "finalize", &args).unwrap()["answer"],
+        finalized["answer"]
+    );
+    assert!(apply(state.clone(), "allocateRun", &json!([])).is_err());
+    assert!(apply(state.clone(), "canSave", &json!(["{\"quest_run_id\":1}"])).is_err());
+    let first = apply(state, "receive", &json!([1])).unwrap();
+    let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
+    assert_eq!(first, again);
+    assert_eq!(again["state"]["balances"]["4"], 5);
+    assert_eq!(again["state"]["offline_balance_revision"], 1);
+    let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
+    assert_eq!(
+        apply(acknowledged["state"].clone(), "allocateRun", &json!([])).unwrap()["answer"],
+        2
+    );
+}
+
+#[test]
+fn overflow_cannot_publish_partially_applied_rewards() {
+    let state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"2":9007199254740991u64},"results":{"1":{
+        "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
+        "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
+    assert_eq!(
+        apply(state.clone(), "receive", &json!([1])),
+        Err("所持数の上限です")
+    );
+    assert!(state["balances"]["1"].is_null());
+    assert_eq!(
+        apply(state, "pendingReward", &json!([])).unwrap()["answer"]["result"]["reward_applied"],
+        false
+    );
+}
