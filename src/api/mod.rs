@@ -1,3 +1,5 @@
+pub mod authorization;
+pub mod browser_policy;
 pub mod controller;
 pub mod framing;
 pub mod method_policy;

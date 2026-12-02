@@ -104,7 +104,7 @@ jobs:
           node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
 
       - name: Check Client asynchronous ownership contracts with Rust core
-        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs
+        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs
 
       - name: Enforce 25 MB uncompressed WASM limit
         shell: python

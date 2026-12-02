@@ -1,4 +1,6 @@
+mod api_policy;
 mod audio;
+mod authorization;
 mod browser;
 mod controller;
 mod framing;

@@ -1,17 +1,16 @@
 import {ok, apiFailure} from "./api-result.js";
 import {httpsOrigin} from "./public-api.js";
 
-const AUTH_STATE_KEY = "reorsg.authorization.pending";
-const AUTH_LIFETIME_MS = 5 * 60 * 1000;
-const AUTH_RANDOM_BYTES = 32;
-const PKCE_VERIFIER_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+import {rustCore} from "../shared/rust-core.js";
 
-function base64url(bytes) {
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
+const AUTH_STATE_KEY = "reorsg.authorization.pending";
+const AUTH_RANDOM_BYTES = 32;
 
 export class AuthorizationFlow {
+  #core = new (rustCore().AuthorizationCore)();
+  get busy() { return this.#core.busy(); }
+  set busy(value) { this.#core.set_busy(value); }
+  #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
   constructor(api, {
     clientOrigin,
     storage = {
@@ -40,11 +39,11 @@ export class AuthorizationFlow {
   }
 
   async #createPending() {
-    const state = base64url(this.crypto.getRandomValues(new Uint8Array(AUTH_RANDOM_BYTES)));
-    const verifier = base64url(this.crypto.getRandomValues(new Uint8Array(AUTH_RANDOM_BYTES)));
-    // PKCE S256 = base64url(SHA-256(ASCII(verifier))), without padding.
+    const state = rustCore().authorization_base64url(this.crypto.getRandomValues(new Uint8Array(AUTH_RANDOM_BYTES)));
+    const verifier = rustCore().authorization_base64url(this.crypto.getRandomValues(new Uint8Array(AUTH_RANDOM_BYTES)));
+    // PKCE S256 = rustCore().authorization_base64url(SHA-256(ASCII(verifier))), without padding.
     const hash = await this.crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-    const challenge = base64url(new Uint8Array(hash));
+    const challenge = rustCore().authorization_base64url(new Uint8Array(hash));
     return {state, verifier, challenge};
   }
 
@@ -57,11 +56,7 @@ export class AuthorizationFlow {
       code_challenge_method: "S256",
     });
     const url = new URL(href);
-    if (url.origin !== this.api.origin || url.pathname !== "/auth/authorize"
-        || url.username || url.password || url.hash) {
-      return apiFailure("invalid_authorization_destination");
-    }
-    return ok(url.href);
+    return this.#call("destination", Object.fromEntries(["origin","pathname","username","password","hash","href"].map(key => [key,url[key]])), this.api.origin);
   }
 
   async #prepareNavigation(epoch) {
@@ -112,20 +107,10 @@ export class AuthorizationFlow {
     this.storage.removeItem(AUTH_STATE_KEY);
     if (!saved || codes.length !== 1 || states.length !== 1) return apiFailure("invalid_authentication_callback");
     if (typeof this.decodeAuthorizationCode !== "function") return apiFailure("authorization_code_contract_pending");
-    const pending = JSON.parse(saved);
-    const age = this.now() - pending.created_at;
-    if (!Number.isFinite(age) || age < 0 || age >= AUTH_LIFETIME_MS || pending.state !== states[0]
-        || pending.client_origin !== this.clientOrigin || pending.public_api_origin !== this.api.origin
-        || typeof pending.verifier !== "string" || !PKCE_VERIFIER_PATTERN.test(pending.verifier)) {
-      return apiFailure("expired_or_mismatched_authentication_state");
-    }
+    const verified = this.#call("pending", saved, states[0], this.clientOrigin, this.api.origin, this.now());
+    if (!verified.ok) return verified;
     const code = this.decodeAuthorizationCode(codes[0]);
-    if (!(code instanceof Uint8Array) || code.length !== AUTH_RANDOM_BYTES) return apiFailure("invalid_authorization_code");
-    return ok({
-      authorization_code: Array.from(code),
-      redirect_uri: this.clientOrigin + "/auth/callback/",
-      code_verifier: pending.verifier,
-    });
+    return this.#call("request", code instanceof Uint8Array ? Array.from(code) : null, this.clientOrigin, verified.value);
   }
 
   async consumeCallback(href) {
