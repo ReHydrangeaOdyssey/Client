@@ -1,6 +1,22 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn image_source(method: &str, input: &str) -> String {
+    crate::presentation::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid image source arguments")
+            .and_then(|a| crate::assets::image_source::dispatch(method, &a)),
+    )
+}
+
+#[wasm_bindgen]
+pub fn image_mime(extension: &str, bytes: &[u8]) -> Result<String, JsValue> {
+    crate::assets::image_source::mime(extension, bytes)
+        .map(str::to_owned)
+        .map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
 pub fn local_asset_path(path: &str) -> bool {
     crate::assets::browser_policy::local_path(path)
 }

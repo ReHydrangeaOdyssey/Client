@@ -1,23 +1,20 @@
 import {parsePlist,base64} from "./plist.js";
-import {localPath} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
+function plan(method,...args) {
+  const result=JSON.parse(rustCore().image_source(method,JSON.stringify(args)));
+  if(!result.ok)throw new Error(result.error);
+  return result.value;
+}
 async function embeddedImage(value) {
   let bytes=typeof value==="string"?base64(value):value instanceof Uint8Array?value:Uint8Array.from(value??[]);
   if(bytes[0]===31&&bytes[1]===139){if(!globalThis.DecompressionStream)throw new Error("gzip decoding unavailable");bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());}
   return createImageBitmap(new Blob([bytes]),{premultiplyAlpha:"none",imageOrientation:"none"});
 }
 async function atlasImage(plist,source,assets) {
-  let embedded;
-  for(const container of [plist.metadata,plist])for(const key of ["textureImageData","textureData","imageData"])
-    if(embedded===undefined&&container?.[key]!==undefined)embedded=container[key];
-  if(source.texture==="embedded"||source.texture===undefined&&embedded!==undefined) {if(embedded===undefined)throw new Error("Embedded atlas image missing");return embeddedImage(embedded);}
-  if(embedded!==undefined)throw new Error("Atlas storage disagrees with explicit external source");
-  const directory=source.plist.slice(0,source.plist.lastIndexOf('/')+1),stem=source.plist.split("/").at(-1).replace(/\.plist$/,"");
-  const names=[source.image,plist.metadata?.realTextureFileName,plist.metadata?.textureFileName,...["png","jpg"].map(ext=>stem+"."+ext)].filter(v=>v!==undefined);
-  for(const name of names){
-    if(typeof name!=="string"||!localPath(name))throw new Error("Unsafe external atlas reference");
-    const file=directory+name,extension=name.split(".").at(-1);
-    if(!["png","jpg"].includes(extension))throw new Error("Unsupported external atlas image format");
+  const selected=plan("atlas",plist,source);
+  if(Object.hasOwn(selected,"embedded"))return embeddedImage(selected.embedded);
+  for(const name of selected.names){
+    const {file,extension}=plan("external",source.plist,name);
     if(assets.paths&&!(await assets.paths(extension,true)).has(file.slice(9)))continue;
     return assets.image({file});
   }
@@ -39,12 +36,12 @@ export async function loadPlistAtlas(source,assets) {
   const frames=new Map(parsed.value);
   const image=await atlasImage(plist,source,assets);
   try{
-    for(const g of frames.values())if(g.x+g.sw>image.width||g.y+g.sh>image.height)throw new Error("Atlas crop exceeds image");
+    plan("bounds",[...frames.values()],image.width,image.height);
     return {frames,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
   }catch(error){image.close();throw error;}
 }
 export async function decodePlistSprite(source,assets) {
-  if(source.type!=="plist_sprite"||typeof source.sprite!=="string"||!["embedded","external"].includes(source.texture))throw new Error("Invalid plist source");
+  plan("source",source);
   const atlas=await loadPlistAtlas(source,assets);
   try{return await atlas.sprite(source.sprite);}finally{atlas.dispose();}
 }

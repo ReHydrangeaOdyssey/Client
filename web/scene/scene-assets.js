@@ -49,10 +49,9 @@ export class SceneAssets {
       return this.spriteDecoder(data.source,this);
     }
     const {bytes,extension}=await this.bytes(data.file),signature=new Uint8Array(bytes);
-    const png=extension==="png"&&[137,80,78,71,13,10,26,10].every((v,i)=>signature[i]===v);
-    const jpg=extension==="jpg"&&signature[0]===255&&signature[1]===216&&signature[2]===255;
-    if(!png&&!jpg)throw new Error("Invalid PNG/JPG signature: "+data.file);
-    return createImageBitmap(new Blob([bytes],{type:png?"image/png":"image/jpeg"}),{premultiplyAlpha:"none",imageOrientation:"none"});
+    let mime;
+    try{mime=rustCore().image_mime(extension,signature);}catch(error){throw new Error(String(error)+": "+data.file);}
+    return createImageBitmap(new Blob([bytes],{type:mime}),{premultiplyAlpha:"none",imageOrientation:"none"});
   }
   async animation(data) {
     if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
