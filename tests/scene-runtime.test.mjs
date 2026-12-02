@@ -7,11 +7,12 @@ import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 
-test("pointer release activates once and releases browser capture", () => {
-  const captures=new Set(),activations=[];
+test("pointer release activates once and releases browser capture", async () => {
+  const captures=new Set(),activations=[],errors=[];
   const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};
   const state={models:new Map([["button.a",{data:{}}]])};
-  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:()=>true},current:state,sequence:0,refresh(){},activate:(...args)=>activations.push(args)};
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:()=>true},current:state,sequence:0,refresh(){},
+    activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
   try {
     input.press(event);
@@ -25,6 +26,8 @@ test("pointer release activates once and releases browser capture", () => {
     input.press(event);
     input.cancel();
     assert.equal(input.pointer,null);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(errors,[]);
   } finally {input.destroy();}
 });
 
