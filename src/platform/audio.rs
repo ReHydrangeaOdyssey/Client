@@ -2,7 +2,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub fn audio_cache(method: &str, input: &str) -> String {
-    crate::presentation::response(
+    crate::serialization::value::response(
         serde_json::from_str(input)
             .map_err(|_| "Invalid audio cache arguments")
             .and_then(|args| crate::audio::key_cache::dispatch(method, &args)),
@@ -110,6 +110,6 @@ impl AudioMixerCore {
         let result = serde_json::from_str(input)
             .map_err(|_| "Invalid audio playback arguments")
             .and_then(|a| self.0.call(method, &a));
-        crate::presentation::response(result)
+        crate::serialization::value::response(result)
     }
 }

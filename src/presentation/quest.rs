@@ -1,6 +1,5 @@
-use super::{
-    Outcome, camera::Camera, characters::Characters, clock::ForegroundClock, geometry, number,
-};
+use super::{Outcome, camera::Camera, characters::Characters, clock::ForegroundClock, geometry};
+use crate::serialization::value::number;
 use serde_json::{Value, json};
 
 pub struct QuestPresentation {

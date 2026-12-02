@@ -1,4 +1,5 @@
-use super::{Outcome, integer, lerp, safe_integer};
+use super::{Outcome, lerp};
+use crate::serialization::value::{integer, safe_integer};
 use serde::Serialize;
 use serde_json::{Value, json};
 

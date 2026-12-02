@@ -1,5 +1,5 @@
 use super::View;
-use crate::presentation::Outcome;
+use crate::serialization::value::Outcome;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

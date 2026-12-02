@@ -6,7 +6,7 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
         .and_then(|state| serde_json::from_str(args).map(|args| (state, args)))
         .map_err(|_| "不正なQuest保存データです")
         .and_then(|(state, args)| crate::quest::storage::apply(state, operation, &args));
-    crate::presentation::response(result)
+    crate::serialization::value::response(result)
 }
 
 #[wasm_bindgen]
@@ -20,5 +20,5 @@ pub fn quest_party_edit(input: &str, check_only: bool) -> String {
                 crate::quest::party_storage::candidate(&a[0], &a[1], &a[2])
             }
         });
-    crate::presentation::response(result)
+    crate::serialization::value::response(result)
 }

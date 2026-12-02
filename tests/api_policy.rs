@@ -41,7 +41,10 @@ fn request_identity_and_header_failure_precedence_are_preserved() {
 
 #[test]
 fn authorization_state_expiry_and_base64url_are_exact() {
-    assert_eq!(authorization::base64url(&[0, 1, 2, 255]), "AAEC_w");
+    assert_eq!(
+        reorsg_client::serialization::base64url::encode(&[0, 1, 2, 255]),
+        "AAEC_w"
+    );
     let saved=json!({"created_at":1000,"state":"synthetic-state","client_origin":"https://client.invalid","public_api_origin":"https://api.invalid","verifier":"a".repeat(43)}).to_string();
     let check = |now| {
         authorization::pending(

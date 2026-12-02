@@ -12,7 +12,7 @@ pub fn dispatch(method: &str, args: &Value) -> Result<Value, &'static str> {
     match method {
         "id" => Ok(json!(format!(
             "{}.{}",
-            crate::api::authorization::base64url(text(0)?.as_bytes()),
+            crate::serialization::base64url::encode(text(0)?.as_bytes()),
             text(1)?
         ))),
         "normalize" => Ok(normalize(text(0)?)),

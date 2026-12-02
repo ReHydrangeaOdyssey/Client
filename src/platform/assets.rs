@@ -19,7 +19,7 @@ impl StaticSourcesCore {
 
 #[wasm_bindgen]
 pub fn image_source(method: &str, input: &str) -> String {
-    crate::presentation::response(
+    crate::serialization::value::response(
         serde_json::from_str(input)
             .map_err(|_| "Invalid image source arguments")
             .and_then(|a| crate::assets::image_source::dispatch(method, &a)),
@@ -46,7 +46,7 @@ pub fn asset_policy(method: &str, input: &str) -> String {
     let result = serde_json::from_str(input)
         .map_err(|_| "Invalid asset policy input")
         .and_then(|a| crate::assets::browser_policy::dispatch(method, &a));
-    crate::presentation::response(result)
+    crate::serialization::value::response(result)
 }
 
 #[wasm_bindgen]

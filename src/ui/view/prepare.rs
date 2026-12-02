@@ -1,5 +1,6 @@
 use super::View;
-use crate::presentation::{number, scene_geometry};
+use crate::presentation::scene_geometry;
+use crate::serialization::value::number;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 

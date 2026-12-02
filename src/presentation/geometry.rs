@@ -1,4 +1,5 @@
-use super::{Outcome, Point, integer, number, point, safe_integer};
+use super::{Outcome, Point, point};
+use crate::serialization::value::{integer, number, safe_integer};
 use serde_json::{Value, json};
 
 const BODY_RADIUS_SQUARED: f64 = 9216.0;

@@ -1,4 +1,5 @@
-use super::{Outcome, Point, geometry, integer, lerp, number, point, safe_integer};
+use super::{Outcome, Point, geometry, lerp, point};
+use crate::serialization::value::{integer, number, safe_integer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

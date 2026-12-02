@@ -1,4 +1,5 @@
-use super::{Outcome, number};
+use super::Outcome;
+use crate::serialization::value::number;
 use serde_json::{Value, json};
 
 fn num(value: &Value) -> Result<f64, &'static str> {

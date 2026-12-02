@@ -1,4 +1,5 @@
-use super::{Outcome, lerp, number};
+use super::{Outcome, lerp};
+use crate::serialization::value::number;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

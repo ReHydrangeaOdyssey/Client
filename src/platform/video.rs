@@ -2,7 +2,7 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 pub fn video_playback(method: &str, input: &str) -> String {
-    crate::presentation::response(
+    crate::serialization::value::response(
         serde_json::from_str(input)
             .map_err(|_| "Invalid video playback arguments")
             .and_then(|args| crate::video::playback::dispatch(method, &args)),
@@ -11,12 +11,12 @@ pub fn video_playback(method: &str, input: &str) -> String {
 
 #[wasm_bindgen]
 pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> String {
-    crate::presentation::response(crate::video::codec::vp9_frames(data, index, rate))
+    crate::serialization::value::response(crate::video::codec::vp9_frames(data, index, rate))
 }
 
 #[wasm_bindgen]
 pub fn h264_packet(data: &[u8]) -> String {
-    crate::presentation::response(crate::video::codec::h264_packet(data))
+    crate::serialization::value::response(crate::video::codec::h264_packet(data))
 }
 
 #[wasm_bindgen]
@@ -36,13 +36,17 @@ impl UsmDemuxCore {
     }
     pub fn header(&mut self, data: &[u8], total: f64) -> String {
         let result = file_size(total).and_then(|total| self.0.header(data, total));
-        crate::presentation::response(result)
+        crate::serialization::value::response(result)
     }
     pub fn metadata(&mut self, data: &[u8]) -> String {
-        crate::presentation::response(self.0.metadata(data).map(|()| serde_json::Value::Null))
+        crate::serialization::value::response(
+            self.0.metadata(data).map(|()| serde_json::Value::Null),
+        )
     }
     pub fn finish(&self, total: f64) -> String {
-        crate::presentation::response(file_size(total).and_then(|total| self.0.finish(total)))
+        crate::serialization::value::response(
+            file_size(total).and_then(|total| self.0.finish(total)),
+        )
     }
 }
 
@@ -58,5 +62,5 @@ fn file_size(total: f64) -> Result<u64, &'static str> {
 
 #[wasm_bindgen]
 pub fn usm_utf_table(data: &[u8]) -> String {
-    crate::presentation::response(crate::video::utf::parse(data))
+    crate::serialization::value::response(crate::video::utf::parse(data))
 }

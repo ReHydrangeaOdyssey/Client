@@ -26,5 +26,5 @@ impl AuthorizationCore {
 }
 #[wasm_bindgen]
 pub fn authorization_base64url(bytes: &[u8]) -> String {
-    crate::api::authorization::base64url(bytes)
+    crate::serialization::base64url::encode(bytes)
 }
