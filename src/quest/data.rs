@@ -55,34 +55,41 @@ pub struct CharacterSkills {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkillMapping {
-    pub skill1_id: u32,
+    #[serde(deserialize_with = "present_option")]
+    pub skill1_id: Option<u32>,
     #[serde(deserialize_with = "present_option")]
     pub skill2_id: Option<u32>,
-    #[serde(deserialize_with = "present_option")]
-    pub skill2_condition_id: Option<u32>,
 }
 
 impl SkillMapping {
-    pub fn validate(
-        &self,
-        skills: &BTreeSet<u32>,
-        conditions: &BTreeSet<u32>,
-    ) -> Result<(), String> {
-        if self.skill1_id == 0 || self.skill1_id == u32::MAX || !skills.contains(&self.skill1_id) {
-            return Err("unknown Skill1".into());
+    pub fn validate(&self, skills: &BTreeSet<u32>) -> Result<(), String> {
+        let ids: Vec<_> = [self.skill1_id, self.skill2_id]
+            .into_iter()
+            .flatten()
+            .collect();
+        if ids.is_empty()
+            || ids
+                .iter()
+                .any(|id| *id == 0 || *id == u32::MAX || !skills.contains(id))
+        {
+            return Err("missing or unresolved owned Skill".into());
         }
-        match (self.skill2_id, self.skill2_condition_id) {
-            (None, None) => Ok(()),
-            (Some(skill), Some(condition))
-                if skill != 0
-                    && skill != u32::MAX
-                    && skills.contains(&skill)
-                    && conditions.contains(&condition) =>
-            {
-                Ok(())
-            }
-            _ => Err("Skill2 mapping is incomplete or its condition is unbound".into()),
+        Ok(())
+    }
+    pub fn gauge_limit(&self) -> u16 {
+        // Each owned Skill slot contributes 100 gauge points.
+        100 * (u16::from(self.skill1_id.is_some()) + u16::from(self.skill2_id.is_some()))
+    }
+    pub fn select(&self, gauge: u16, eligible: impl Fn(u32) -> bool) -> Option<u32> {
+        if gauge < 100 {
+            return None;
         }
+        if (self.skill1_id.is_none() || gauge >= 200)
+            && let Some(id) = self.skill2_id.filter(|id| eligible(*id))
+        {
+            return Some(id);
+        }
+        self.skill1_id.filter(|id| eligible(*id))
     }
 }
 
@@ -126,20 +133,13 @@ impl CharacterLoadout {
         Ok(())
     }
 
-    pub fn quest_mapping(&self, skill2_condition_id: Option<u32>) -> Result<SkillMapping, String> {
-        if self.skill == 0 || self.skill == u32::MAX {
-            return Err("Quest Skill1 slot is unavailable; Skill2 cannot replace it".into());
-        }
-        if self.uf == u32::MAX || (self.uf == 0 && skill2_condition_id.is_some()) {
-            return Err("invalid Skill2 slot or condition".into());
-        }
-        if self.uf != 0 && skill2_condition_id.is_none() {
-            return Err("Skill2 condition mapping is not yet supplied".into());
+    pub fn quest_mapping(&self) -> Result<SkillMapping, String> {
+        if (self.skill == 0 && self.uf == 0) || self.skill == u32::MAX || self.uf == u32::MAX {
+            return Err("missing or invalid owned Skill".into());
         }
         Ok(SkillMapping {
-            skill1_id: self.skill,
+            skill1_id: (self.skill != 0).then_some(self.skill),
             skill2_id: (self.uf != 0).then_some(self.uf),
-            skill2_condition_id,
         })
     }
 }
