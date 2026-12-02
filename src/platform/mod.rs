@@ -2,6 +2,7 @@ mod audio;
 mod browser;
 mod controller;
 mod framing;
+mod plist;
 mod presentation;
 mod session;
 mod subscription;

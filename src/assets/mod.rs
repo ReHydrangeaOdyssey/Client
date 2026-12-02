@@ -5,4 +5,5 @@ pub mod gacha_source;
 pub mod game_assets;
 pub mod master_source;
 pub mod offline_item_source;
+pub mod plist;
 pub mod skill_code;
