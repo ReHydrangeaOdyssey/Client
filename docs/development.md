@@ -3,7 +3,7 @@
 ## 前提
 
 - Rust、`wasm32-unknown-unknown`ターゲット、Node.js、Python 3を使用する。
-- [GameLogic](../.gitmodules)とvgmstreamはサブモジュール。gitlinkが指すcommitを用意する。
+- [GameLogic・vgmstream・GameAssets](../.gitmodules)はサブモジュール。GameAssetsは`assets/`に配置し、それぞれgitlinkが指すcommitを用意する。
 - wasm-bindgen CLIは[Cargo.lock](../Cargo.lock)の`wasm-bindgen`と同じバージョンを使う。
 - 以下のコマンドはリポジトリルートで実行する。offlineコマンドは未取得の依存をダウンロードしないため、不足時は失敗する。
 
@@ -31,6 +31,23 @@ JavaScriptの接続層テストも生成済みWASMを使用するため、上記
 CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/workflows/wasm-size.yml)を参照。
 
 ## 配布ビルド
+
+Scene入力はGameAssetsサブモジュールの`assets/scene/`を使う。取得にはGameAssetsへのアクセス権が必要。
+
+```sh
+git submodule update --init -- assets
+python tools/build.py
+```
+
+HTTPSで認証できず、GitHubのSSH認証を設定済みの場合は、一度の取得だけをSSHへ切り替えられる。`.gitmodules`のURLは変更しない。
+
+```sh
+git -c "url.git@github.com:.insteadOf=https://github.com/" submodule update --init -- assets
+```
+
+`assets/`直下がGameAssetsのリポジトリルートであり、`scene/`・`data/`・`dict/`・`quest/`を含む。ClientのビルドはこのうちSceneを取り込む。数値Masterや辞書をサブモジュール化だけで`dist/`へ自動コピーするものではない。素材を更新する場合はGameAssets側でcommitし、そのcommitをClientのサブモジュール参照へ反映する。`scene_index.json`はビルド時に`dist/assets/scene/`へ生成し、サブモジュールへ書き込まない。
+
+WASM検証CIは実素材を使用しないため、GameLogicとvgmstreamだけを取得する。GameAssetsの取得権限は配布ビルド環境で用意する。
 
 [tools/build.py](../tools/build.py)はScene入力を確認し、WASM・Webファイル・LICENSE・配布マニフェストを`dist/`へ生成する。Webのディレクトリ構造を保持し、既存の古い出力は自動削除しない。配布対象は生成されたマニフェストで管理する。
 
