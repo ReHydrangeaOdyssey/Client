@@ -20,7 +20,7 @@ adx.reset();
 assert.equal(adx.finished(), false);
 adx.free();
 assert.equal(JSON.parse(core.quest_storage("null", "allocateRun", "[]")).ok, false);
-const initialized = {initialized:true,next_run_id:1,offline_balance_revision:0,balances:{1:0,2:0,3:0,4:0},results:{}};
+const initialized = {initialized:true,applied_runs:[],next_run_id:1,offline_balance_revision:0,balances:{1:0,2:0,3:0,4:0},results:{}};
 const allocated = JSON.parse(core.quest_storage(JSON.stringify(initialized), "allocateRun", "[]"));
 assert.equal(allocated.ok, true);
 assert.equal(allocated.value.answer, 1);

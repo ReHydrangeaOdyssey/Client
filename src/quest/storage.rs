@@ -47,6 +47,15 @@ fn pending(state: &Value) -> Result<bool, &'static str> {
         .values()
         .any(|v| v["reward_receipt_acknowledged"] != true))
 }
+fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
+    let ledger = state["applied_runs"]
+        .as_array()
+        .ok_or("Invalid applied Run ledger")?;
+    if ledger.iter().any(|v| count(v).is_none()) {
+        return Err("Invalid applied Run ledger");
+    }
+    Ok(ledger.contains(&json!(run)))
+}
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
     if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
@@ -64,6 +73,9 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
             return Err("確定済み結果と一致しません");
         }
         return Ok(existing.clone());
+    }
+    if applied(state, run)? {
+        return Err("Quest result was deleted; this Run is already applied");
     }
     let fixed = a[2].as_array().ok_or("不正な報酬明細です")?;
     let drops = a[3]
@@ -91,6 +103,10 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
     }
     if result["reward_applied"] == true {
         return Ok(result);
+    }
+    let run = count(run).ok_or("Invalid reward Run")?;
+    if applied(state, run)? {
+        return Err("Quest Run reward was already applied");
     }
     let fixed = result["fixed_rewards"]
         .as_array()
@@ -121,6 +137,10 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
     result["offline_balance_revision"] = json!(revision);
     result["reward_applied"] = json!(true);
     state["results"][key] = result.clone();
+    state["applied_runs"]
+        .as_array_mut()
+        .ok_or("Invalid applied Run ledger")?
+        .push(json!(run));
     Ok(result)
 }
 fn pending_reward(state: &Value) -> Result<Value, &'static str> {
@@ -171,6 +191,9 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
             let run = count(&snapshot["quest_run_id"])
                 .ok_or("再開データが破損しています。保存データを保持しました。")?;
             let result = &state["results"][run.to_string()];
+            if result.is_null() && applied(&state, run)? {
+                return Err("Deleted completed Quest cannot resume");
+            }
             if result["result_finalized"] == true {
                 json!({"kind":"completed","result":result})
             } else {
@@ -188,7 +211,10 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
             let run = count(&snapshot["quest_run_id"])
                 .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
                 .ok_or("未採番のQuestRunIDです")?;
-            if pending(&state)? || state["results"][run.to_string()]["result_finalized"] == true {
+            if pending(&state)?
+                || applied(&state, run)?
+                || state["results"][run.to_string()]["result_finalized"] == true
+            {
                 return Err("確定したQuest結果があるため戦闘データを更新できません");
             }
             Value::Null

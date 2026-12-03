@@ -59,7 +59,7 @@ fn party_edits_require_the_current_revision() {
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
-    let initialized = json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,"balances":{"4":0},"results":{}});
+    let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,"balances":{"4":0},"results":{}});
     let mut state = apply(initialized, "allocateRun", &json!([])).unwrap()["state"].clone();
     let current = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
@@ -91,11 +91,17 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         apply(acknowledged["state"].clone(), "allocateRun", &json!([])).unwrap()["answer"],
         2
     );
+    let mut erased = acknowledged["state"].clone();
+    erased["results"] = json!({});
+    assert!(apply(erased.clone(), "finalize", &args).is_err());
+    assert!(apply(erased.clone(), "receive", &json!([1])).is_err());
+    assert!(apply(erased.clone(), "recovery", &current).is_err());
+    assert!(apply(erased, "canSave", &current).is_err());
 }
 
 #[test]
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
-    let mut state = json!({"initialized":true,"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
+    let mut state = json!({"initialized":true,"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
     assert_eq!(
