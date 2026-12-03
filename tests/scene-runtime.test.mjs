@@ -16,6 +16,20 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
 });
 
+test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
+  const assets=new SceneAssets();
+  assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
+  await assert.rejects(assets.paths("png"),error=>error.message.includes("OPFS")&&error.message.includes("assets/dict/png/assets_dict.json")&&error.message.includes("Client/assets"));
+  assert.equal((await assets.paths("png",true)).size,0);
+  assets.readFile=async()=>({text:async()=>"{"});
+  await assert.rejects(assets.paths("png"),/素材辞書の内容が不正/);
+  assets.readFile=async parts=>{
+    if(parts.includes("dict"))return {text:async()=>JSON.stringify({"background.png":{path:"images/background.png",paths:{}}})};
+    throw Object.assign(new Error("missing"),{name:"NotFoundError"});
+  };
+  await assert.rejects(assets.file("./assets/images/background.png"),/辞書で許可された素材.*assets\/images\/background.png/);
+});
+
 test("pointer release activates once and releases browser capture", async () => {
   const captures=new Set(),activations=[],errors=[];
   const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};

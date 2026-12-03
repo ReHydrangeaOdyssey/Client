@@ -21,10 +21,18 @@ export class SceneAssets {
   }
   async paths(extension,optional=false) {
     if(!this.dictionaries.has(extension)) {
+      const path=["assets","dict",extension.toLowerCase(),"assets_dict.json"];
       let dictionary;
-      try {dictionary=await this.readFile(["assets","dict",extension.toLowerCase(),"assets_dict.json"]);}
-      catch(error){if(optional&&error.name==="NotFoundError")return new Set();throw new Error("AssetDictionary unavailable: "+extension+" ("+error.name+")");}
-      this.dictionaries.set(extension,dictionaryPaths(JSON.parse(await dictionary.text()),extension));
+      try {dictionary=await this.readFile(path);}
+      catch(error){
+        if(error.name==="NotFoundError"){
+          if(optional)return new Set();
+          throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
+        }
+        throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
+      }
+      try{this.dictionaries.set(extension,dictionaryPaths(JSON.parse(await dictionary.text()),extension));}
+      catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
     }
     return this.dictionaries.get(extension);
   }
@@ -34,7 +42,12 @@ export class SceneAssets {
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     await this.paths(extension);
     if(!this.dictionaries.get(extension).has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
-    const blob=await this.readFile(["assets",...path.split('/')]);
+    let blob;
+    try{blob=await this.readFile(["assets",...path.split('/')]);}
+    catch(error){
+      if(error.name==="NotFoundError")throw new Error("辞書で許可された素材がブラウザー内の保存領域（OPFS）にありません: "+file+"。辞書とは別に、素材本体の読込みも必要です。");
+      throw new Error("素材を読み込めません: "+file+"（"+error.name+": "+error.message+"）");
+    }
     if(!blob.size)throw new Error("Empty asset: "+file);
     return blob;
   }
