@@ -56,3 +56,22 @@ fn distribution_plan_separates_game_files_from_managed_assets() {
         json!(["assets", "scene", "a.json"])
     );
 }
+#[test]
+fn voice_names_resolve_only_through_valid_dictionary_entries() {
+    use reorsg_client::assets::browser_policy::voice_reference;
+    use serde_json::json;
+    let dictionary = json!({"vo_char_1001_013_hca.hca":{"path":"sound/voice/vo_char_1001_013_hca.hca","paths":{}}});
+    let paths = json!(["./assets/sound/voice/vo_char_1001_013_hca.hca"]);
+    assert_eq!(
+        voice_reference("voice/vo_char_1001_013_hca.hca", &dictionary).unwrap(),
+        paths
+    );
+    assert_eq!(
+        voice_reference("vo_char_1001_013", &dictionary).unwrap(),
+        paths
+    );
+    assert!(voice_reference("missing", &dictionary).is_err());
+    let mut invalid = dictionary.clone();
+    invalid["bad.hca"] = json!({"path":"../secret.hca","paths":{}});
+    assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
+}

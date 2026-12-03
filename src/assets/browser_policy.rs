@@ -8,6 +8,30 @@ pub fn local_path(path: &str) -> bool {
             .split('/')
             .all(|p| !p.is_empty() && p != "." && p != "..")
 }
+
+pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static str> {
+    dictionary(data, "hca")?;
+    let mut candidates = BTreeSet::new();
+    for (name, entry) in data.as_object().ok_or("Invalid Voice dictionary")? {
+        let logical = name.strip_suffix("_hca.hca").unwrap_or(name);
+        if reference != name && reference != logical && reference != format!("voice/{name}") {
+            continue;
+        }
+        let paths = dictionary(&json!({(name):entry}), "hca")?;
+        for path in paths.as_array().ok_or("Invalid Voice dictionary paths")? {
+            candidates.insert(path.as_str().ok_or("Invalid Voice path")?.to_owned());
+        }
+    }
+    if candidates.is_empty() {
+        return Err("Voice reference is missing");
+    }
+    Ok(json!(
+        candidates
+            .into_iter()
+            .map(|path| format!("./assets/{path}"))
+            .collect::<Vec<_>>()
+    ))
+}
 pub fn hash(value: &Value) -> bool {
     value.as_str().is_some_and(|s| {
         s.len() == 64
@@ -198,6 +222,7 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
 }
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
         "manifest" => manifest(&a[0]),
         "resolve" => resolve(

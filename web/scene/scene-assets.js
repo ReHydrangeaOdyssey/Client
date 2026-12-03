@@ -61,4 +61,20 @@ export class SceneAssets {
     if(!this.audioDecoder)throw new Error("unsupported_format: HCA decoder is not connected");
     return this.audioDecoder(data,this);
   }
+  async voice(reference) {
+    const dictionary=JSON.parse(await(await this.readFile(["assets","dict","hca","assets_dict.json"])).text());
+    const resolved=assetPolicy("voiceReference",reference,dictionary);
+    if(!resolved.ok)throw new Error(resolved.error);
+    let failure;
+    for(const file of resolved.value){
+      try{return await this.audio({file});}catch(error){failure=error;}
+    }
+    throw failure??new Error("Voice resource unavailable");
+  }
+  async deletionPaths() {
+    const paths=[];
+    for(const extension of EXTENSIONS)for(const path of await this.paths(extension,true))paths.push("assets/"+path);
+    for(const name of ["CUT","STICK","HIT","SHOOT"])paths.push(`assets/memorial/json/collection/${name}.json`);
+    return paths;
+  }
 }
