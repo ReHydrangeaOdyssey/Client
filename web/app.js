@@ -10,6 +10,9 @@ import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
+import {QuestVoiceController} from "./quest/quest-voice.js";
+import {LocalDeletion} from "./data/local-deletion.js";
+import {LocalDeletionUI} from "./data/local-deletion-ui.js";
 import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
@@ -54,6 +57,7 @@ async function start(networkOnly) {
   const indexBytes = await fetchBytes("assets/scene/scene_index.json");
   if (!indexBytes.ok) return indexBytes;
   activeRuntime?.server.destroy();
+  activeRuntime?.disposeLocalControllers();
   activeRuntime = null;
   activeView?.destroy();
   activeAudio?.destroy();
@@ -72,11 +76,7 @@ async function start(networkOnly) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view);
-  runtime.questPresentation = new QuestPresentation();
-  document.addEventListener("visibilitychange", () => runtime.questPresentation.setForeground(!document.hidden));
-  window.addEventListener("pagehide", () => runtime.questPresentation.setForeground(false));
-  window.addEventListener("pageshow", () => runtime.questPresentation.setForeground(!document.hidden));
-  runtime.questPresentation.setForeground(!document.hidden);
+  const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   runtime.gameAssets = new GameAssets(wasm, config.game_assets);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
@@ -100,10 +100,18 @@ async function start(networkOnly) {
   view.activate = (reference, activationId) => runtime.activate(reference, {
     activationId, version: distribution.value.version, generation: 0,
   });
+  const savedDeletion = await boundary(()=>deletion.status());
+  if(!savedDeletion.ok)showError(savedDeletion.error);
+  if(savedDeletion.ok&&savedDeletion.value.control.pending){
+    // Recovery must remain reachable even when a removed title asset cannot be prepared.
+    runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
+    deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
+    await deletionUI.open();return ok(runtime);
+  }
   const indexed = await runtime.setIndex(JSON.parse(new TextDecoder().decode(indexBytes.value)));
-  if (!indexed.ok) { view.destroy(); activeView = null; return indexed; }
+  if (!indexed.ok) { runtime.disposeLocalControllers();view.destroy(); activeView = null; return indexed; }
   const entered = await runtime.transition("title", distribution.value.version, 0);
-  if (!entered.ok) { view.destroy(); activeView = null; return entered; }
+  if (!entered.ok) { runtime.disposeLocalControllers();view.destroy(); activeView = null; return entered; }
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   document.querySelector("#startup").hidden = true;
@@ -111,6 +119,42 @@ async function start(networkOnly) {
   void prepareGameData(false);
   return ok(runtime);
 
+}
+
+function installLocalControllers(runtime,view,audio,showError) {
+  runtime.questPresentation = new QuestPresentation();
+  runtime.questEvents = new EventTarget();
+  runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
+    event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),showError);
+  const lifecycle = new AbortController();
+  let foregroundSerial=0;
+  const foreground = async value => {
+    const serial=++foregroundSerial;
+    runtime.questPresentation.setForeground(value);
+    if(!value)runtime.questVoice.setForeground(false);
+    try{await audio.setForeground(value);}catch(error){showError(error.message);}
+    if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
+  };
+  document.addEventListener("visibilitychange", () => foreground(!document.hidden),{signal:lifecycle.signal});
+  window.addEventListener("pagehide", () => foreground(false),{signal:lifecycle.signal});
+  window.addEventListener("pageshow", () => foreground(!document.hidden),{signal:lifecycle.signal});
+  const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
+  deletionChannel.onmessage = () => location.reload();
+  const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
+    runtime.questVoice.stop();view.assets.dictionaries.clear();
+    deletionChannel.postMessage({changed:true});
+  });
+  const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
+  view.onCommit = name => {runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);};
+  let frame;
+  const tick = now => {runtime.questVoice.tick(now);frame=requestAnimationFrame(tick);};
+  frame=requestAnimationFrame(tick);
+  runtime.disposeLocalControllers = () => {
+    cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
+  };
+  runtime.questPresentation.setForeground(!document.hidden);
+  runtime.questVoice.setForeground(!document.hidden);
+  return {deletion,deletionUI};
 }
 
 retry.addEventListener("click", () => initialize(true));

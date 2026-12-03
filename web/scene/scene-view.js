@@ -12,6 +12,7 @@ export class SceneView {
     checkEntry = () => ok(null),
     isCurrent = () => true,
     audio = null,
+    onCommit = () => {},
   } = {}) {
     this.renderer = renderer;
     this.assets = assets;
@@ -23,6 +24,7 @@ export class SceneView {
     this.loading = false;
     this.sequence = 0;
     this.audio = audio;
+    this.onCommit = onCommit;
     this.videos = new Set();
     this.dynamic = new Map();
     this.input = new SceneInput(this);
@@ -125,6 +127,7 @@ export class SceneView {
     try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;if(old)this.refresh();return fail(error.message);}
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     this.audio?.transition();
+    this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
     const bgms=Object.keys(state.scene.assets.bgm);
     if(bgms.length===1)this.playAudio(state,"bgm."+bgms[0],"bgm");
