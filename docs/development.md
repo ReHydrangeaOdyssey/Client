@@ -62,17 +62,17 @@ python tools/build.py --scenes /path/to/scenes --entry title
 [tools/serve_https.py](../tools/serve_https.py)で生成済みの`dist/`を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。
 
 ```sh
-python tools/serve_https.py --mode local --cert /path/to/server.crt --key /path/to/server.key
+python tools/serve_https.py --build --mode local --cert /path/to/server.crt --key /path/to/server.key
 ```
 
 ### 192.168.0.0/24の端末から開く
 
-先に配布ビルドを実行する。HTTPSサーバーは生成済みの`dist/`を配信するだけで、ソースの変更反映・ビルド・assetsのコピーは行わない。
+`test/serve_https_local.*`と`test/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接使う場合は`--build`を付ける。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・開始Scene・配布設定は`--scenes`・`--entry`・`--api-config`・`--game-assets-config`で指定できる。
 
 配信PCのLAN側IPv4アドレスが`192.168.0.10`の場合は、次のように起動する。`--host`は実際のPCのアドレスに置き換える。`192.168.0.0/24`は許可する接続元の範囲であり、PC自身のアドレスではない。
 
 ```powershell
-python tools/serve_https.py --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
+python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
 ```
 
 同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は`dist/`外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
@@ -88,6 +88,12 @@ $env:REORSG_LAN_NETWORK = "192.168.0.0/24"
 ```
 
 証明書引数を省略した場合の既定値は、localが`.env/dev-local/server.crt`・`server.key`、lanが`.env/server.crt`・`server.key`。秘密鍵や認証情報をcommitしない。引数一覧と起動例は`python tools/serve_https.py --help`でも確認できる。
+
+### Sceneを置いても「未設定」と表示される場合
+
+`assets/scene/`はビルドの入力元であり、ブラウザーは配布済みの`runtime_config.json`と`assets/scene/scene_index.json`を使う。Sceneを置いた後はテスト起動スクリプトを再実行する。既定の開始Sceneは`title`。
+
+再ビルド後も以前の表示が出る場合、Service Workerが旧配布を返している可能性がある。HTTPキャッシュ無効化だけではこの保存は更新されない。開発時は`--port 8444`など未使用のポートで起動し、そのURLを開いて切り分ける（必要に応じてFirewallの許可ポートも変更する）。異なるポートは別Originとなり、元の端末保存データを削除せず確認できるが、元Originの取込素材・設定は引き継がない。現実装は異なる静的配布Versionへの更新に未対応で、自動的な全保存データ削除は行わない。
 
 ## ドキュメントの更新
 

@@ -50,7 +50,7 @@ async function start(networkOnly) {
   if (!configBytes.ok) return configBytes;
   const config = JSON.parse(new TextDecoder().decode(configBytes.value));
   if (!config.entry_scene)
-    return fail("シーンデータが未設定です。現仕様のシーン・素材データが揃うまでゲームを開始できません。");
+    return fail("配信中の起動設定に開始Sceneがありません。assets/sceneへの配置後、テスト起動ツールで再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
   const indexBytes = await fetchBytes("assets/scene/scene_index.json");
   if (!indexBytes.ok) return indexBytes;
   activeRuntime?.server.destroy();
