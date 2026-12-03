@@ -11,11 +11,23 @@ export function dictionaryPaths(data, extension) {
   return new Set(result.value);
 }
 export class SceneAssets {
-  constructor({spriteDecoder,animationDecoder,audioDecoder}={}) {
+  constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
+    this.localAssetSource=localAssetSource;
   }
   async readFile(parts) {
+    if(this.localAssetSource) {
+      if(parts[0]!=="assets"||!rustCore().local_asset_path(parts.slice(1).join('/')))
+        throw new Error("Invalid local asset path");
+      const path="./__local_assets/"+parts.slice(1).map(encodeURIComponent).join('/');
+      const response=await fetch(path,{cache:"no-store"});
+      if(!response.ok) {
+        const error=new Error("サブモジュール素材を取得できません: "+parts.join('/')+" (HTTP "+response.status+")");
+        error.name=response.status===404?"NotFoundError":"AssetFetchError";throw error;
+      }
+      return response.blob();
+    }
     const directory=await opfsDirectory(parts.slice(0,-1));
     return (await directory.getFileHandle(parts.at(-1))).getFile();
   }
@@ -27,6 +39,7 @@ export class SceneAssets {
       catch(error){
         if(error.name==="NotFoundError"){
           if(optional)return new Set();
+          if(this.localAssetSource)throw new Error("素材辞書が見つかりません: Client/"+path.join('/')+"。assetsサブモジュールとテストサーバーの起動設定を確認してください。");
           throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
         }
         throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
@@ -45,6 +58,7 @@ export class SceneAssets {
     let blob;
     try{blob=await this.readFile(["assets",...path.split('/')]);}
     catch(error){
+      if(this.localAssetSource)throw error;
       if(error.name==="NotFoundError")throw new Error("辞書で許可された素材がブラウザー内の保存領域（OPFS）にありません: "+file+"。辞書とは別に、素材本体の読込みも必要です。");
       throw new Error("素材を読み込めません: "+file+"（"+error.name+": "+error.message+"）");
     }

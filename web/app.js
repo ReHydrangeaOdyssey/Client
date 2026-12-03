@@ -68,7 +68,8 @@ async function start(networkOnly) {
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
   const audio = new AudioSystem(showError);
   activeAudio = audio;
-  const view = new SceneView(renderer, new SceneAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)}), {
+  const view = new SceneView(renderer, new SceneAssets({localAssetSource:config.local_asset_source===true,
+    audioDecoder:(data,assets)=>audio.prepare(data,assets)}), {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showError,

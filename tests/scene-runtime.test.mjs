@@ -16,6 +16,23 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
 });
 
+test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
+  const previous=globalThis.fetch, requests=[];
+  globalThis.fetch=async path=>{
+    requests.push(path);
+    if(path==="./__local_assets/dict/png/assets_dict.json")return new Response(JSON.stringify({"sample.png":{path:"images/sample.png",paths:{}}}));
+    if(path==="./__local_assets/images/sample.png")return new Response("synthetic");
+    return new Response(null,{status:404});
+  };
+  try {
+    const assets=new SceneAssets({localAssetSource:true});
+    assert.equal(await(await assets.file("./assets/images/sample.png")).text(),"synthetic");
+    await assert.rejects(assets.file("./assets/images/other.png"),/not allowed by dictionary/);
+    await assert.rejects(assets.paths("hca"),/Client\/assets\/dict\/hca/);
+    assert.deepEqual(requests,["./__local_assets/dict/png/assets_dict.json","./__local_assets/images/sample.png","./__local_assets/dict/hca/assets_dict.json"]);
+  } finally { globalThis.fetch=previous; }
+});
+
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
   const assets=new SceneAssets();
   assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};

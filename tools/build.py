@@ -115,9 +115,12 @@ def main():
                         help="Deployment API origins and request/stream budgets (optional)")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets HTTPS base_url pinned to a fixed ref (optional)")
+    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
+                        help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
     try:
         configuration = runtime_configuration(args.api_config)
+        configuration["local_asset_source"] = args.asset_source == "submodule"
         if args.game_assets_config is not None:
             configuration["game_assets"] = game_assets_configuration(args.game_assets_config)
         scenes(args.scenes, write=False)
