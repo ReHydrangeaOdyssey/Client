@@ -17,8 +17,15 @@ fn party_edits_require_the_current_revision() {
 
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
-    let state = apply(Value::Null, "allocateRun", &json!([])).unwrap()["state"].clone();
-    assert!(apply(state.clone(), "canSave", &json!(["{\"quest_run_id\":1}"])).is_ok());
+    let mut state = apply(Value::Null, "allocateRun", &json!([])).unwrap()["state"].clone();
+    let current = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
+    assert!(apply(state.clone(), "canSave", &current).is_ok());
+    for version in [json!(3), json!(null), json!("4")] {
+        let old = json!([json!({"quest_run_id":1,"schema_version":version}).to_string()]);
+        assert!(apply(state.clone(), "recovery", &old).is_err());
+        assert!(apply(state.clone(), "canSave", &old).is_err());
+    }
+    state["balances"]["4"] = json!(0);
     let args = json!([1,7,[{"item_id":4,"count":3}],[{"item_id":4,"count":2}]]);
     let finalized = apply(state, "finalize", &args).unwrap();
     let state = finalized["state"].clone();
@@ -27,7 +34,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         finalized["answer"]
     );
     assert!(apply(state.clone(), "allocateRun", &json!([])).is_err());
-    assert!(apply(state.clone(), "canSave", &json!(["{\"quest_run_id\":1}"])).is_err());
+    assert!(apply(state.clone(), "canSave", &current).is_err());
+    let mut missing_balance = state.clone();
+    missing_balance["balances"] = json!({});
+    assert!(apply(missing_balance, "receive", &json!([1])).is_err());
     let first = apply(state, "receive", &json!([1])).unwrap();
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
@@ -42,7 +52,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 
 #[test]
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
-    let mut state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"2":9007199254740991u64},"results":{"1":{
+    let mut state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
     assert_eq!(

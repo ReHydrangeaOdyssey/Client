@@ -35,10 +35,11 @@ async function transaction(change, mode = "readwrite") {
       const request = store.get(ROOT_KEY);
       let answer = fail("保存処理に失敗しました");
       request.onsuccess = () => {
-        const state = request.result ?? {
+        const state = request.result === undefined ? {
           next_run_id: 1, offline_balance_revision: 0, balances: {}, results: {},
-        };
+        } : request.result;
         try {
+          if(state === null)throw new Error("Invalid saved offline state");
           answer = change(state);
           if (!answer.ok) { tx.abort(); return; }
           if (mode === "readwrite") store.put(state, ROOT_KEY);

@@ -72,11 +72,8 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
             .ok_or("所持数または報酬データが不正です")?
             .to_string();
         let amount = count(&item["count"]).ok_or("所持数または報酬データが不正です")?;
-        let before = if state["balances"][&id].is_null() {
-            0
-        } else {
-            integer(&state["balances"][&id]).ok_or("所持数または報酬データが不正です")?
-        };
+        let before = integer(&state["balances"][&id])
+            .ok_or("Offline balance is missing or invalid; initial balances are not specified")?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
         let balance = before
             .checked_add(amount)
@@ -148,11 +145,17 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
             if result["result_finalized"] == true {
                 json!({"kind":"completed","result":result})
             } else {
+                if snapshot["schema_version"].as_u64() != Some(4) {
+                    return Err("Unsupported checkpoint schema; saved data was preserved");
+                }
                 json!({"kind":"resume_confirmation","checkpoint":a[0]})
             }
         }
         "canSave" => {
             let snapshot = checkpoint(&a[0])?;
+            if snapshot["schema_version"].as_u64() != Some(4) {
+                return Err("Unsupported checkpoint schema; saved data was preserved");
+            }
             let run = count(&snapshot["quest_run_id"])
                 .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
                 .ok_or("未採番のQuestRunIDです")?;
