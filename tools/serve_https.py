@@ -1,10 +1,11 @@
-"""Serve built Client files over HTTPS (does not build or copy source assets)."""
+"""Serve Client over HTTPS; --build refreshes dist from the configured Scene inputs first."""
 import argparse
 import functools
 import http.server
 import ipaddress
 import pathlib
 import ssl
+import subprocess
 import sys
 import urllib.parse
 
@@ -105,8 +106,8 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
-  python tools/serve_https.py --mode local
-  python tools/serve_https.py --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
+  python tools/serve_https.py --build --mode local
+  python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
 
 Other devices open https://192.168.0.10:8443/.
 --host is the server address; --lan-network is the allowed client subnet.
@@ -118,6 +119,15 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
     parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--build", action="store_true", help="Build dist before serving; stop on build failure")
+    parser.add_argument("--no-build", action="store_false", dest="build",
+                        help="Serve existing dist without rebuilding (overrides launcher default)")
+    parser.set_defaults(build=False)
+    parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
+    parser.add_argument("--entry", help="Initial Scene name passed to --build (default: title)")
+    parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
+    parser.add_argument("--game-assets-config", type=pathlib.Path,
+                        help="GameAssets distribution configuration passed to --build")
     parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist",
                         help="Built static files to serve (default: Client/dist; not source assets)")
     parser.add_argument("--cert", type=pathlib.Path,
@@ -135,6 +145,20 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     except ValueError as error:
         parser.error(str(error))
     root = args.directory.resolve()
+    if args.build:
+        if root != (CLIENT_ROOT / "dist").resolve():
+            parser.error("--build writes Client/dist; do not combine it with another --directory.")
+        command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
+        for name in ("scenes", "entry", "api_config", "game_assets_config"):
+            value = getattr(args, name)
+            if value is not None:
+                command.extend(["--" + name.replace("_", "-"), str(value)])
+        print("Building Client before HTTPS startup...", file=sys.stderr)
+        try:
+            subprocess.run(command, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            print("Build failed; HTTPS server was not started. Existing output was not served.", file=sys.stderr)
+            return 1
     if not root.is_dir() or root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
         parser.error("Select a built static directory, not the repository or its ancestors.")
     for secret in (args.cert.resolve(), args.key.resolve()):
