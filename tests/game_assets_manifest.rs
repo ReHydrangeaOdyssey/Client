@@ -19,7 +19,14 @@ fn numeric_masters_require_kind_directories() {
         assert!(manifest(&entry(&name, &format!("./assets/data/{kind}_master.csv"))).is_err());
         assert!(manifest(&entry(&name, "./assets/data/other.csv")).is_err());
     }
-    assert!(manifest(&entry("formation_csv", "./assets/formation/formation.csv")).is_ok());
+    assert!(
+        manifest(&entry(
+            "formation_csv",
+            "./assets/data/formation/formation.csv"
+        ))
+        .is_ok()
+    );
+    assert!(manifest(&entry("formation_csv", "./assets/formation/formation.csv")).is_err());
     assert!(manifest(&entry("offline_item_csv", "./assets/data/items.csv")).is_ok());
     assert!(manifest(&entry("enemy_json", "./assets/enemies.json")).is_err());
 }

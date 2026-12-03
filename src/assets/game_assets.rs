@@ -54,7 +54,8 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         }
         match entry.kind.as_str() {
             "formation_csv" => {
-                if entry.path != "./assets/formation/formation.csv" || !masters.insert(&entry.kind)
+                if entry.path != "./assets/data/formation/formation.csv"
+                    || !masters.insert(&entry.kind)
                 {
                     return Err("invalid_formation_path_or_duplicate".into());
                 }
@@ -176,9 +177,6 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         }
         "tactics_csv" => {
             result.tactics = crate::assets::tactics_source::parse(text)?;
-            result
-                .blockers
-                .insert("tactics_battle_conversion_unavailable".into());
         }
         "offline_item_csv" => {
             result.items = crate::assets::offline_item_source::parse(text)?;

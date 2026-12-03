@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 pub struct Effect {
     pub target: String,
     pub code: String,
-    pub level: Option<u8>,
+    pub level: u8,
 }
 #[derive(Serialize)]
 pub struct TacticsSource {
@@ -80,10 +80,10 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
             .zip(effects)
             .zip(levels)
             .map(|((target, code), level)| {
-                let level: Option<u8> = csv::optional_level(level)?;
+                let level: u8 = csv::integer(level)?;
                 if !codes::target(target)
                     || !codes::effect(code)
-                    || level.is_some_and(|v| v > if code.ends_with("_CHANCE") { 5 } else { 7 })
+                    || level > if code.ends_with("_CHANCE") { 5 } else { 7 }
                 {
                     return Err("invalid Tactics effect code or level".into());
                 }
