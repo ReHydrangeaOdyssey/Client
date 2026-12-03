@@ -13,12 +13,13 @@ async function embeddedImage(value) {
 async function atlasImage(plist,source,assets) {
   const selected=plan("atlas",plist,source);
   if(Object.hasOwn(selected,"embedded"))return embeddedImage(selected.embedded);
+  const candidates=[];
   for(const name of selected.names){
     const {file,extension}=plan("external",source.plist,name);
     if(assets.paths&&!(await assets.paths(extension,true)).has(file.slice(9)))continue;
-    return assets.image({file});
+    candidates.push(file);
   }
-  throw new Error("External atlas reference is unresolved");
+  return assets.image({file:plan("select_external",candidates)});
 }
 async function restore(image,g) {
   const {x,y,sw,sh,tw,th,width,height,ox,oy,rotated}=g;

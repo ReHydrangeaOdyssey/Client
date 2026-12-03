@@ -2,6 +2,18 @@ use serde_json::{Value, json};
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "select_external" => {
+            let candidates: std::collections::BTreeSet<&str> = a[0]
+                .as_array()
+                .ok_or("Invalid atlas candidates")?
+                .iter()
+                .map(|v| v.as_str().ok_or("Invalid atlas candidate"))
+                .collect::<Result<_, _>>()?;
+            if candidates.len() != 1 {
+                return Err("External atlas reference is unresolved or ambiguous");
+            }
+            Ok(json!(candidates.first()))
+        }
         "atlas" => {
             let embedded = [&a[0]["metadata"], &a[0]].into_iter().find_map(|v| {
                 ["textureImageData", "textureData", "imageData"]
@@ -66,7 +78,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "source" => {
             if a[0]["type"] != "plist_sprite"
                 || !a[0]["sprite"].is_string()
-                || ![json!("embedded"), json!("external")].contains(&a[0]["texture"])
+                || a[0].get("texture").is_some_and(|texture| {
+                    ![json!("embedded"), json!("external")].contains(texture)
+                })
             {
                 return Err("Invalid plist source");
             }
