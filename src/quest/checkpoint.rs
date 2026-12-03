@@ -1,6 +1,6 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
-use crate::quest::data::U64Decimal;
+use crate::quest::data::{F32Bits, U64Decimal};
 use serde::{Deserialize, Serialize};
 
 const SCHEMA_VERSION: u32 = 4;
@@ -32,6 +32,8 @@ pub struct Checkpoint<State, WavePlan> {
     pub reserved_actions: Vec<serde_json::Value>,
     pub quest_auto_mode: AutoMode,
     pub quest_speed_multiplier: u8,
+    pub enemy_registration_remaining_seconds: F32Bits,
+    pub play_time_enabled: bool,
     pub panel_slots: [PanelSlot; crate::quest::runtime::PANEL_COUNT],
     pub opening_abilities_applied: bool,
     pub drop_results: Vec<DropResult>,
@@ -123,6 +125,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
             || self.ally_hit_combo != 0
             || !self.opening_abilities_applied
             || !matches!(self.quest_speed_multiplier, 1 | 2 | 4)
+            || self.enemy_registration_remaining_seconds.value() < 0.0
         {
             return Err("checkpoint is not a saved wave-start boundary".into());
         }
@@ -227,4 +230,43 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         }
         Ok(())
     }
+}
+
+/// Validate the scheduling wire contract without inventing defaults for older Schema 4 data.
+/// Full state/master adapters must also check HP against resolved maximum HP and effect references.
+pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static str> {
+    let error = "Quest保存データの行動順・HP形式が不正です。保存データを保持しました。";
+    let float = |value: &serde_json::Value| {
+        serde_json::from_value::<F32Bits>(value.clone())
+            .map(F32Bits::value)
+            .map_err(|_| error)
+    };
+    if float(&snapshot["enemy_registration_remaining_seconds"])? < 0.0
+        || !snapshot["play_time_enabled"].is_boolean()
+    {
+        return Err(error);
+    }
+    for side in ["ally_states", "enemy_states"] {
+        let actors = snapshot[side]
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or(error)?;
+        for actor in actors {
+            let state = &actor["state"];
+            let remaining = float(&state["remaining_wait_seconds"])?;
+            let maximum = float(&state["remaining_wait_max_seconds"])?;
+            float(&state["order_score"])?;
+            if float(&state["hp"])? < 0.0
+                || remaining < 0.0
+                || maximum < remaining
+                || !state["act_time_enabled"].is_boolean()
+                || ["speed_base", "speed_current"]
+                    .iter()
+                    .any(|key| state[key].as_u64().is_none_or(|speed| speed > 32))
+            {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
 }

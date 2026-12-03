@@ -200,6 +200,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
                 if snapshot["schema_version"].as_u64() != Some(4) {
                     return Err("Unsupported checkpoint schema; saved data was preserved");
                 }
+                super::checkpoint::validate_scheduling(&snapshot)?;
                 json!({"kind":"resume_confirmation","checkpoint":a[0]})
             }
         }
@@ -208,6 +209,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
             if snapshot["schema_version"].as_u64() != Some(4) {
                 return Err("Unsupported checkpoint schema; saved data was preserved");
             }
+            super::checkpoint::validate_scheduling(&snapshot)?;
             let run = count(&snapshot["quest_run_id"])
                 .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
                 .ok_or("未採番のQuestRunIDです")?;

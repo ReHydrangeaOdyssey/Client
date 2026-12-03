@@ -61,8 +61,28 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
     let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,"balances":{"4":0},"results":{}});
     let mut state = apply(initialized, "allocateRun", &json!([])).unwrap()["state"].clone();
-    let current = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
+    let actor = json!({"state":{"hp":"3f000000","remaining_wait_seconds":"00000000",
+        "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
+        "order_score":"00000000","act_time_enabled":true}});
+    let snapshot = json!({"quest_run_id":1,"schema_version":4,
+        "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
+        "ally_states":[actor.clone()],"enemy_states":[actor]});
+    let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    for (field, value) in [
+        ("hp", json!(1)),
+        ("remaining_wait_seconds", json!("40000000")),
+        ("speed_current", json!(33)),
+        ("act_time_enabled", Value::Null),
+        ("order_score", json!("7f800000")),
+    ] {
+        let mut invalid = snapshot.clone();
+        invalid["ally_states"][0]["state"][field] = value;
+        assert!(apply(state.clone(), "canSave", &json!([invalid.to_string()])).is_err());
+        assert!(apply(state.clone(), "recovery", &json!([invalid.to_string()])).is_err());
+    }
+    let old_schema_four = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
+    assert!(apply(state.clone(), "canSave", &old_schema_four).is_err());
     for version in [json!(3), json!(null), json!("4")] {
         let old = json!([json!({"quest_run_id":1,"schema_version":version}).to_string()]);
         assert!(apply(state.clone(), "recovery", &old).is_err());
