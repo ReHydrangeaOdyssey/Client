@@ -124,7 +124,6 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="Serve existing dist without rebuilding (overrides launcher default)")
     parser.set_defaults(build=False)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
-    parser.add_argument("--entry", help="Initial Scene name passed to --build (default: title)")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets distribution configuration passed to --build")
@@ -149,7 +148,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         if root != (CLIENT_ROOT / "dist").resolve():
             parser.error("--build writes Client/dist; do not combine it with another --directory.")
         command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
-        for name in ("scenes", "entry", "api_config", "game_assets_config"):
+        for name in ("scenes", "api_config", "game_assets_config"):
             value = getattr(args, name)
             if value is not None:
                 command.extend(["--" + name.replace("_", "-"), str(value)])

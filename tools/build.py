@@ -12,6 +12,7 @@ import urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
+ENTRY_SCENE = "title"
 
 def unique_object(pairs):
     result = {}
@@ -21,7 +22,7 @@ def unique_object(pairs):
         result[key] = value
     return result
 
-def scenes(source, entry, *, write=True):
+def scenes(source, *, write=True):
     if not source.is_dir():
         raise ValueError("Scene source directory does not exist: " + str(source))
     entries = []
@@ -49,21 +50,21 @@ def scenes(source, entry, *, write=True):
         pending.append((path.name, raw))
     if mismatches:
         raise ValueError("scene name/version mismatch: " + "; ".join(mismatches))
-    if not entry or entry not in {item["scene_name"] for item in entries}:
-        raise ValueError("--entry must identify a supplied Scene")
+    if ENTRY_SCENE not in {item["scene_name"] for item in entries}:
+        raise ValueError("Required startup Scene title.json is missing")
     if write:
         target.mkdir(parents=True, exist_ok=True)
         for name, raw in pending:
             (target / name).write_bytes(raw)
-    return entries, entry
+    return entries
 
 def write_json(name, value):
     (DIST / name).parent.mkdir(parents=True, exist_ok=True)
     (DIST / name).write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")),
                              encoding="utf-8")
 
-def runtime_configuration(entry, path):
-    result = {"entry_scene": entry}
+def runtime_configuration(path):
+    result = {"entry_scene": ENTRY_SCENE}
     if path is None:
         return result
     settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
@@ -110,17 +111,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenes", type=pathlib.Path, default=ROOT / "assets" / "scene",
                         help="Scene source directory (default: Client/assets/scene)")
-    parser.add_argument("--entry", default="title", help="Initial Scene name (default: title)")
     parser.add_argument("--api-config", type=pathlib.Path,
                         help="Deployment API origins and request/stream budgets (optional)")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets HTTPS base_url pinned to a fixed ref (optional)")
     args = parser.parse_args()
     try:
-        configuration = runtime_configuration(args.entry, args.api_config)
+        configuration = runtime_configuration(args.api_config)
         if args.game_assets_config is not None:
             configuration["game_assets"] = game_assets_configuration(args.game_assets_config)
-        scenes(args.scenes, args.entry, write=False)
+        scenes(args.scenes, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         DIST.mkdir(exist_ok=True)
@@ -136,7 +136,7 @@ def main():
                         "--out-dir", str(DIST / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
-        entries, entry = scenes(args.scenes, args.entry)
+        entries = scenes(args.scenes)
         write_json("assets/scene/scene_index.json", {"scenes": entries})
         write_json("runtime_config.json", configuration)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]
