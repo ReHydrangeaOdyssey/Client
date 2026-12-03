@@ -4,3 +4,6 @@
 [submodule "vgmstream"]
 	path = third_party/vgmstream
 	url = https://github.com/vgmstream/vgmstream.git
+[submodule "assets"]
+	path = assets
+	url = https://github.com/ReHydrangeaOdyssey/GameAssets.git
