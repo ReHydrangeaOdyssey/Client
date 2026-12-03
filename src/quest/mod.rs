@@ -244,6 +244,7 @@ impl Controller {
 
 pub mod checkpoint;
 pub mod data;
+pub mod deletion;
 pub mod party;
 pub mod party_storage;
 pub mod storage;
