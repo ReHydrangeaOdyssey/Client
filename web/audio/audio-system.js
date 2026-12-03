@@ -1,5 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {opfsDirectory,writeFile} from "../shared/io.js";
+import {generation,guardedWrite} from "../data/offline-store.js";
 
 const WORKER_TIMEOUT=120000;
 export class HcaWorker {
@@ -28,14 +29,16 @@ async function keyCache() {
     return cachePolicy("normalize",await file.text());
   }catch(error){if(error.name!=="NotFoundError")throw error;return cachePolicy("normalize","");}
 }
-async function saveKey(id,filename,hash,key,expected) {
+async function saveKey(epoch,id,filename,hash,key,expected) {
   if(!navigator.locks)return;
-  await navigator.locks.request("reorsg-hca-key-cache",async()=>{
+  const saved=await guardedWrite(epoch,()=>navigator.locks.request("reorsg-hca-key-cache",async()=>{
     const value=cachePolicy("update",await keyCache(),id,filename,hash,key,expected);
     if(value===null)return;
     const directory=await opfsDirectory(["cache","temp","decode"],true);
     await writeFile(directory,"keys.json",new TextEncoder().encode(JSON.stringify(value)));
-  });
+    return {ok:true};
+  }));
+  if(saved&&!saved.ok)throw new Error(saved.error);
 }
 export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
@@ -51,25 +54,34 @@ export class AudioSystem {
     const loaded=await assets.bytes(data.file);return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1));
   }
   async prepareBytes(bytes,hash,filename,codec="hca") {
+    const epoch=await generation();
     const id=cachePolicy("id",filename,hash),cache=await keyCache();
     const cached=cachePolicy("select",cache,id,filename,hash);
     const worker=new HcaWorker();
     try {
       const copy=bytes.slice(0),info=await worker.request("open",{bytes:copy,cachedKey:cached,codec},[copy]);
       const first=await worker.request("pull");validatePcm(first.pcm,info.sampleRate);
-      if(info.verifiedKey)await saveKey(id,filename,hash,info.verifiedKey);
-      else if(cached)await saveKey(id,filename,hash,null,cached);
+      if(info.verifiedKey)await saveKey(epoch,id,filename,hash,info.verifiedKey);
+      else if(cached)await saveKey(epoch,id,filename,hash,null,cached);
       return {hash,sampleRate:info.sampleRate,channels:info.channels,dispose(){ /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
         async open(){const session=new HcaWorker(),copy=bytes.slice(0);
           try{await session.request("open",{bytes:copy,cachedKey:info.verifiedKey,codec},[copy]);return session;}catch(error){session.close();throw error;}}};
     }catch(error){
-      if(cached)await saveKey(id,filename,hash,null,cached);
+      if(cached)await saveKey(epoch,id,filename,hash,null,cached);
       throw error;
     }finally{worker.close();}
   }
   unlock() {
     if(!this.context)this.context=new AudioContext();
     return this.context.resume().then(()=>{if(this.pendingBgm){const resource=this.pendingBgm;this.pendingBgm=null;this.#policy("clearPending");return this.play(resource,"bgm");}});
+  }
+  async setForeground(value) {
+    if(!this.context)return;
+    if(!value&&this.context.state==="running"){
+      this.backgroundPaused=true;await this.context.suspend();
+    }else if(value&&this.backgroundPaused){
+      this.backgroundPaused=false;await this.context.resume();
+    }
   }
   setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
   transition(){for(const id of this.#policy("transition")) [...this.playbacks].find(p=>p.id===id)?.stop();}
