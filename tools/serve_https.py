@@ -1,4 +1,4 @@
-"""Local HTTPS static server. Run from Client: python tools/serve_https.py"""
+"""Serve built Client files over HTTPS (does not build or copy source assets)."""
 import argparse
 import functools
 import http.server
@@ -102,17 +102,28 @@ def report_startup_error(stage, error, host, port):
               file=sys.stderr)
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
+  python tools/serve_https.py --mode local
+  python tools/serve_https.py --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
+
+Other devices open https://192.168.0.10:8443/.
+--host is the server address; --lan-network is the allowed client subnet.
+Use a certificate valid for that address and trusted by each client device.
+Allow inbound TCP on the selected port through the host firewall for that subnet.
+""")
     parser.add_argument("--mode", choices=("local", "lan"), default="local",
                         help="local: development machine only; lan: selected private subnet")
     parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
-    parser.add_argument("--lan-network", help="Allowed LAN subnet, for example 192.168.1.0/24")
+    parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist")
+    parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist",
+                        help="Built static files to serve (default: Client/dist; not source assets)")
     parser.add_argument("--cert", type=pathlib.Path,
-                        help="Server certificate; local defaults to .env/dev-local/server.crt")
+                        help="Server certificate (local: .env/dev-local/server.crt; LAN: .env/server.crt)")
     parser.add_argument("--key", type=pathlib.Path,
-                        help="Server key; local defaults to .env/dev-local/server.key")
+                        help="Server key (local: .env/dev-local/server.key; LAN: .env/server.key)")
     args = parser.parse_args()
     certificate_directory = CLIENT_ROOT / ".env"
     if args.mode == "local":
@@ -151,6 +162,7 @@ def main():
         return 1
     print(f"HTTPS ({args.mode}): https://{host}:{args.port}/", file=sys.stderr)
     print(f"Allowed client subnet: {allowed_network}", file=sys.stderr)
+    print(f"Serving built files from: {root}", file=sys.stderr)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

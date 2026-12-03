@@ -48,7 +48,29 @@ python tools/build.py --scenes /path/to/scenes --entry title
 python tools/serve_https.py --mode local --cert /path/to/server.crt --key /path/to/server.key
 ```
 
-LAN公開には`--mode lan`、`--host`、`--lan-network`を明示する。補助スクリプトは[test/](../test/)にある。秘密鍵や認証情報をcommitしない。
+### 192.168.0.0/24の端末から開く
+
+先に配布ビルドを実行する。HTTPSサーバーは生成済みの`dist/`を配信するだけで、ソースの変更反映・ビルド・assetsのコピーは行わない。
+
+配信PCのLAN側IPv4アドレスが`192.168.0.10`の場合は、次のように起動する。`--host`は実際のPCのアドレスに置き換える。`192.168.0.0/24`は許可する接続元の範囲であり、PC自身のアドレスではない。
+
+```powershell
+python tools/serve_https.py --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
+```
+
+同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は`dist/`外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
+
+`--directory`を省略するとClient直下の`dist/`を配信する。素材の入力ディレクトリを指定する引数ではない。サーバー起動時にも配信元と接続先URLを表示する。
+
+Windowsでは[test/serve_https_lan.bat](../test/serve_https_lan.bat)を実行し、PCのIPと許可範囲を対話入力してもよい。繰り返し使う場合は環境変数で指定できる。
+
+```powershell
+$env:REORSG_LAN_HOST = "192.168.0.10"
+$env:REORSG_LAN_NETWORK = "192.168.0.0/24"
+.\test\serve_https_lan.bat --cert C:\certs\server.crt --key C:\certs\server.key
+```
+
+証明書引数を省略した場合の既定値は、localが`.env/dev-local/server.crt`・`server.key`、lanが`.env/server.crt`・`server.key`。秘密鍵や認証情報をcommitしない。引数一覧と起動例は`python tools/serve_https.py --help`でも確認できる。
 
 ## ドキュメントの更新
 
