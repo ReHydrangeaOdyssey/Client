@@ -6,6 +6,33 @@ fn entry(kind: &str, path: &str) -> String {
 }
 
 #[test]
+fn permanent_gacha_failures_are_separate_from_quest_readiness() {
+    use reorsg_client::assets::catalog::Catalog;
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+    let path = "./assets/gacha/gacha_rare_0.json";
+    let manifest_text = entry("gacha_json", path);
+    let files = BTreeMap::from([(path.to_owned(), "{".to_owned())]);
+    let parsed = sources(&manifest(&manifest_text).unwrap(), &files).unwrap();
+    assert!(parsed.gacha_blockers[path].contains("invalid_gacha_table"));
+    assert!(
+        parsed.gacha_blockers["./assets/gacha/gacha_normal_0.json"].contains("missing_gacha_table")
+    );
+    assert!(
+        !parsed
+            .blockers
+            .iter()
+            .any(|blocker| blocker.contains("gacha"))
+    );
+    let mut catalog = Catalog::default();
+    catalog
+        .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
+        .unwrap();
+    assert_eq!(catalog.gacha_ready("rare", 0)["ok"], false);
+    assert_eq!(catalog.gacha_ready("rare", 1)["kind"], "not_in_scope");
+}
+
+#[test]
 fn numeric_masters_require_kind_directories() {
     for kind in ["character", "skill", "ability", "tactics"] {
         let name = format!("{kind}_csv");

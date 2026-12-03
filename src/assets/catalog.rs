@@ -57,6 +57,18 @@ impl Catalog {
             json!({"ok":false,"error":"指定されたQuestデータがありません。"})
         }
     }
+    pub fn gacha_ready(&self, kind: &str, id: u32) -> Value {
+        if !["rare", "normal"].contains(&kind) || id != 0 {
+            return json!({"ok":false,"kind":"not_in_scope"});
+        }
+        let Some(candidate) = &self.candidate else {
+            return json!({"ok":false,"kind":"missing"});
+        };
+        let path = format!("./assets/gacha/gacha_{kind}_0.json");
+        json!({"ok":false,"kind":"unsupported","path":path,
+            "blockers":candidate.gacha_blockers.get(&path),
+            "error":"Gacha persistence and economy initialization are unavailable."})
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
         let manifest = game_assets::manifest(manifest)?;
         let files: BTreeMap<String, String> =
@@ -65,7 +77,7 @@ impl Catalog {
         self.party_ready = ["character_csv", "ability_csv", "formation_csv"]
             .iter()
             .all(|kind| manifest.files.iter().any(|e| e.kind == *kind));
-        let result = json!({"ok":false,"error":"このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。","kind":"unsupported","blockers":sources.blockers});
+        let result = json!({"ok":false,"error":"このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。","kind":"unsupported","blockers":sources.blockers,"gacha_blockers":sources.gacha_blockers});
         self.candidate = Some(sources);
         Ok(result)
     }

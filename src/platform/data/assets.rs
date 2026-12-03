@@ -76,6 +76,9 @@ impl GameAssetsCore {
             .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
             .to_string()
     }
+    pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
+        self.0.gacha_ready(kind, id).to_string()
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         match self.0.validate(manifest,files) {
             Ok(value)=>value,

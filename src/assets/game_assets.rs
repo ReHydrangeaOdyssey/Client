@@ -156,11 +156,18 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
-        "gacha_json" => {
-            result
-                .gacha_tables
-                .insert(entry.path.clone(), crate::serialization::json::parse(text)?);
-        }
+        "gacha_json" => match crate::serialization::json::parse(text) {
+            Ok(table) => {
+                result.gacha_tables.insert(entry.path.clone(), table);
+            }
+            Err(_) => {
+                result
+                    .gacha_blockers
+                    .entry(entry.path.clone())
+                    .or_default()
+                    .insert("invalid_gacha_table".into());
+            }
+        },
         "formation_csv" => {
             result.formations = crate::assets::formation_source::parse(text)?;
             result.formation_fingerprint_sha256 = Some(entry.sha256.clone());
@@ -215,11 +222,29 @@ fn validate_references(
 ) -> Result<(), String> {
     let character_ids = result.characters.keys().copied().collect();
     for (path, table) in &result.gacha_tables {
-        let mut blockers = table.validate(&character_ids)?;
+        let mut blockers = table
+            .validate(&character_ids)
+            .unwrap_or_else(|error| BTreeSet::from([error]));
+        for item in ["1", "3"] {
+            if !result.items.contains_key(item) {
+                blockers.insert(format!("missing_offline_item:{item}"));
+            }
+        }
+        blockers.insert("blocked_spec:offline_economy_initialization".into());
         if crate::assets::gacha_source::identity(path)?.1 != 0 {
-            blockers.insert("blocked_spec:gacha_nonpermanent_operation".into());
+            blockers.insert("not_in_scope:gacha_nonpermanent_operation".into());
         }
         result.gacha_blockers.insert(path.clone(), blockers);
+    }
+    for kind in ["rare", "normal"] {
+        let path = format!("./assets/gacha/gacha_{kind}_0.json");
+        if !result.gacha_tables.contains_key(&path) {
+            result
+                .gacha_blockers
+                .entry(path)
+                .or_default()
+                .insert("missing_gacha_table".into());
+        }
     }
     for character in result.characters.values() {
         if character
