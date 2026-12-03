@@ -14,7 +14,15 @@
 <section id="startup" role="status">
 <h1>ReORSG</h1>
 <p id="message">起動しています…</p>
-<button id="retry" hidden>再試行</button>
+<div id="recovery" hidden>
+<p>タイトルを準備できませんでした。保存済みデータは削除していません。</p>
+<p id="asset-recovery-help">素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。</p>
+<label>ファイルを追加 <input type="file" multiple disabled></label>
+<label>フォルダを追加 <input type="file" webkitdirectory multiple disabled></label>
+<button id="retry">タイトルを再試行</button>
+<button id="redownload">配布データを再ダウンロード</button>
+<button id="reload">ページを再読込</button>
+</div>
 </section>
 <div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
 <p id="error" role="alert" hidden></p>

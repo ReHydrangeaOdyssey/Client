@@ -17,25 +17,34 @@ import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
 const retry = document.querySelector("#retry");
+const recovery = document.querySelector("#recovery");
+const redownload = document.querySelector("#redownload");
 let starting = false;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
+let pendingDispose = null;
 
 export function currentRuntime() { return activeRuntime; }
 
 async function initialize(networkOnly = false) {
   if (starting) return;
   starting = true;
-  retry.hidden = true;
+  document.querySelector("#startup").hidden = false;
+  recovery.hidden = true;
   message.textContent = "起動用データを確認しています…";
   const result = await boundary(() => start(networkOnly));
   const outcome = result.ok ? result.value : result;
   if (!outcome.ok) {
-    message.textContent = outcome.error;
-    retry.textContent = outcome.kind === "corrupt"
-      ? "データを再ダウンロード" : "再試行";
-    retry.hidden = false;
+    activeRuntime?.server?.destroy();
+    const dispose=pendingDispose??activeRuntime?.disposeLocalControllers;
+    dispose?.();pendingDispose=null;activeRuntime=null;
+    activeView?.destroy();activeView=null;
+    activeAudio?.destroy();activeAudio=null;
+    document.querySelector("#loading").hidden=true;
+    message.textContent = [outcome.error,outcome.path,outcome.diagnostic].filter(Boolean).join("\n");
+    redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
+    recovery.hidden = false;
   }
   starting = false;
 }
@@ -46,14 +55,17 @@ async function start(networkOnly) {
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
+  const configBytes = await fetchBytes("runtime_config.json",{networkOnly});
+  if (!configBytes.ok) return configBytes;
+  const config = JSON.parse(new TextDecoder().decode(configBytes.value));
+  document.querySelector("#asset-recovery-help").textContent=config.local_asset_source===true
+    ? "素材は配信PCのClient/assetsサブモジュールから読み込みます。不足する辞書・素材をその場所へ用意してタイトルを再試行してください。Sceneの変更は再ビルドが必要です。ブラウザーからの素材取込はこの構成では利用しません。"
+    : "素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。";
+  if (config.entry_scene !== "title")
+    return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
   const distribution = await prepareDistribution({networkOnly,
     validateCandidate: files => validateStaticSources(wasm, files)});
   if (!distribution.ok) return distribution;
-  const configBytes = await fetchBytes("runtime_config.json");
-  if (!configBytes.ok) return configBytes;
-  const config = JSON.parse(new TextDecoder().decode(configBytes.value));
-  if (config.entry_scene !== "title")
-    return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
   const indexBytes = await fetchBytes("assets/scene/scene_index.json");
   if (!indexBytes.ok) return indexBytes;
   activeRuntime?.server.destroy();
@@ -78,6 +90,7 @@ async function start(networkOnly) {
   activeView = view;
   const runtime = new SceneRuntime(wasm, view);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
+  pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = new GameAssets(wasm, config.game_assets);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
@@ -107,14 +120,15 @@ async function start(networkOnly) {
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
     runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
-    await deletionUI.open();return ok(runtime);
+    await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
   const indexed = await runtime.setIndex(JSON.parse(new TextDecoder().decode(indexBytes.value)));
-  if (!indexed.ok) { runtime.disposeLocalControllers();view.destroy(); activeView = null; return indexed; }
+  if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", distribution.value.version, 0);
-  if (!entered.ok) { runtime.disposeLocalControllers();view.destroy(); activeView = null; return entered; }
+  if (!entered.ok) return entered;
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
+  pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
   void prepareGameData(false);
@@ -158,5 +172,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   return {deletion,deletionUI};
 }
 
-retry.addEventListener("click", () => initialize(true));
+retry.addEventListener("click", () => initialize(false));
+redownload.addEventListener("click", () => initialize(true));
+document.querySelector("#reload").addEventListener("click", () => location.reload());
 initialize();

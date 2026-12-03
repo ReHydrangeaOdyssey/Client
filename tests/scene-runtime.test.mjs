@@ -124,3 +124,27 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   await view.dispose(view.current);
   await view.dispose(view.current);
 });
+
+test("startup recovery stays available when storage initialization is unavailable",async()=>{
+  const names=["window","document","navigator","location"];
+  const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  const elements=new Map();let reloads=0;
+  const element=id=>{
+    if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:"",handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}});
+    return elements.get(id);
+  };
+  try {
+    for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
+      document:{querySelector:element},location:{reload(){reloads++;}}}))
+      Object.defineProperty(globalThis,name,{value,configurable:true});
+    await import("../web/app.js");await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(element("#recovery").hidden,false);
+    assert.match(element("#message").textContent,/HTTPS/);
+    assert.equal(element("#redownload").disabled,true);
+    element("#reload").handlers.click();assert.equal(reloads,1);
+  } finally {
+    for(const [name,descriptor] of previous){
+      if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
+    }
+  }
+});
