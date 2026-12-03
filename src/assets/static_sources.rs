@@ -60,11 +60,9 @@ impl StaticSources {
                     s["scene_name"].as_str().unwrap_or_default()
                 ))
             })
-            || config.get("entry_scene").is_none()
-            || (!config["entry_scene"].is_null()
-                && !scenes
-                    .iter()
-                    .any(|s| s["scene_name"] == config["entry_scene"]))
+            || config["entry_scene"] != "title"
+            || !scenes.iter().any(|s| s["scene_name"] == "title")
+            || !self.decoded.contains_key("assets/scene/title.json")
         {
             return failure("scene", "runtime_config.json", "unresolved_scene");
         }

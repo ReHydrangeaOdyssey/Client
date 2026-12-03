@@ -49,8 +49,8 @@ async function start(networkOnly) {
   const configBytes = await fetchBytes("runtime_config.json");
   if (!configBytes.ok) return configBytes;
   const config = JSON.parse(new TextDecoder().decode(configBytes.value));
-  if (!config.entry_scene)
-    return fail("配信中の起動設定に開始Sceneがありません。assets/sceneへの配置後、テスト起動ツールで再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
+  if (config.entry_scene !== "title")
+    return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
   const indexBytes = await fetchBytes("assets/scene/scene_index.json");
   if (!indexBytes.ok) return indexBytes;
   activeRuntime?.server.destroy();
@@ -102,7 +102,7 @@ async function start(networkOnly) {
   });
   const indexed = await runtime.setIndex(JSON.parse(new TextDecoder().decode(indexBytes.value)));
   if (!indexed.ok) { view.destroy(); activeView = null; return indexed; }
-  const entered = await runtime.transition(config.entry_scene, distribution.value.version, 0);
+  const entered = await runtime.transition("title", distribution.value.version, 0);
   if (!entered.ok) { view.destroy(); activeView = null; return entered; }
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
