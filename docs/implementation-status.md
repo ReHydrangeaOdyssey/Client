@@ -29,6 +29,8 @@
 
 ## 未実装・未接続の機能と制限
 
+- Quest通常攻撃Voiceの番号選択・キャラクター単位の重複抑制・参照名生成はRustの表示境界に実装済み。呼出し位置は攻撃範囲表示後を前提とする。Quest進行Controllerからこの境界への接続と、辞書で解決した音源への再生接続は未完了。Wave切替・再開等での前回番号リセットは未確定のため追加していない。
+
 - GameAssetsから実行可能なQuest戦闘Runtimeまでの接続は未完了。[GameAssetsの検証処理](../web/data/game-assets.js)は候補を保持したうえで`unsupported`を返す。入力解析や表示部品の存在は、Questを最後までプレイできることを意味しない。
 - 戦闘用Master変換、敵Skill参照・報酬定義の不足は[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。Tacticsの入力・Character参照は検証するが、オンライン用戦闘変換はQuestの開始条件に含めない。敵Goldは入力値を保持する段階で、戦闘結果からの集計・付与への接続は未実装。
 - [GameLogic](../GameLogic/)の未対応Skill等に依存する経路にも制限がある。
