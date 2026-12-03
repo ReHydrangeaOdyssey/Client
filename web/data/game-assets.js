@@ -1,5 +1,6 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
+import {guardedWrite,generation} from "./offline-store.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
@@ -57,8 +58,9 @@ export class GameAssets {
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   async prepare({redownload = false} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
-    const result = await boundary(() => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"},
-      () => this.#prepare(redownload)));
+    const result = await boundary(async () => guardedWrite(await generation(),
+      () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"},
+        () => this.#prepare(redownload))));
     this.#core.set_status(JSON.stringify(result.ok ? result.value : result));
     return this.status;
   }

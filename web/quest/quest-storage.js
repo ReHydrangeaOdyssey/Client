@@ -2,9 +2,7 @@ import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
-const DB_NAME = "reorsg-offline";
-const STORE = "quest";
-const ROOT_KEY = "state";
+import {offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
 function reduce(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
   if (!result.ok) return result;
@@ -12,46 +10,15 @@ function reduce(state, operation, ...args) {
   return ok(result.value.answer);
 }
 
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("別のタブで保存データを使用しています"));
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => db.close();
-      resolve(db);
-    };
-  });
-}
-
 async function transaction(change, mode = "readwrite") {
-  const result = await boundary(async () => {
-    const db = await openDatabase();
-    return new Promise(resolve => {
-      const tx = db.transaction(STORE, mode);
-      const store = tx.objectStore(STORE);
-      const request = store.get(ROOT_KEY);
-      let answer = fail("保存処理に失敗しました");
-      request.onsuccess = () => {
-        const state = request.result;
-        try {
-          if(state == null || state.initialized !== true)throw new Error("Offline economy is uninitialized or invalid");
-          answer = change(state);
-          if (!answer.ok) { tx.abort(); return; }
-          if (mode === "readwrite") store.put(state, ROOT_KEY);
-        } catch (error) {
-          answer = fail(error.message);
-          tx.abort();
-        }
-      };
-      tx.oncomplete = () => { db.close(); resolve(answer); };
-      tx.onabort = () => { db.close(); resolve(answer.ok ? fail(tx.error?.message ?? "保存が中断されました") : answer); };
-      tx.onerror = () => { answer = fail(tx.error?.message ?? "保存処理に失敗しました"); };
-    });
-  });
-  return result.ok ? result.value : result;
+  const result=await boundary(()=>offlineTransaction((state,control)=>{
+    deletionPolicy("guard",control,null);
+    if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
+    const answer=change(state);
+    if(!answer.ok)throw new Error(answer.error);
+    return {state,answer};
+  },mode==="readwrite"));
+  return result.ok?result.value:result;
 }
 
 export async function acquireQuestLease() {
@@ -74,7 +41,7 @@ export async function acquireQuestLease() {
           },
           release() { closing = true; if (pending === 0) release(); },
         };
-        resolve(ok(new QuestStorage(lease)));
+        resolve(ok(new QuestStorage(lease,await generation())));
         await done;
         held = false;
       });
@@ -85,13 +52,14 @@ export async function acquireQuestLease() {
 class QuestStorage {
   #lease;
   #busy = false;
-  constructor(lease) { this.#lease = lease; }
+  constructor(lease, epoch) { this.#lease = lease; this.#generation = epoch; }
+  #generation;
   release() { this.#lease.release(); }
   async #exclusive(work) {
     if (this.#busy) return fail("Questの保存処理中です");
     this.#busy = true;
     try {
-      const result = await boundary(() => this.#lease.perform(work));
+      const result = await boundary(() => this.#lease.perform(()=>guardedWrite(this.#generation,work,["offline-economy-write","reorsg-data-write"])));
       return result.ok ? result.value : result;
     }
     finally { this.#busy = false; }

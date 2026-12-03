@@ -1,0 +1,83 @@
+import "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {LocalDeletion} from "../web/data/local-deletion.js";
+import {generation,guardedWrite} from "../web/data/offline-store.js";
+import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
+
+// In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
+function browser() {
+  const records=new Map(),files=new Map(),held=new Set(),failures=new Set(),removed=[];
+  const notFound=()=>Object.assign(new Error("missing"),{name:"NotFoundError"});
+  const directory=(prefix="")=>({kind:"directory",
+    async getDirectoryHandle(name,{create=false}={}) {
+      const path=prefix+name+"/";
+      if(!create&&![...files.keys()].some(key=>key.startsWith(path)))throw notFound();
+      return directory(path);
+    },
+    async *entries(){
+      const names=new Set([...files.keys()].filter(key=>key.startsWith(prefix)).map(key=>key.slice(prefix.length).split('/')[0]));
+      for(const name of names){const path=prefix+name;
+        yield [name,files.has(path)?await this.getFileHandle(name):directory(path+"/")];}
+    },
+    async getFileHandle(name,{create=false}={}) {
+      const path=prefix+name;if(!create&&!files.has(path))throw notFound();
+      return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
+        async createWritable(){let staged;return {async write(value){staged=value;},async close(){if(failures.has(path))throw new Error("synthetic write failure");files.set(path,staged);},async abort(){}};}};
+    },
+    async removeEntry(name){const path=prefix+name;if(failures.has(path))throw new Error("synthetic delete failure");if(!files.delete(path))throw notFound();removed.push(path);}
+  });
+  const db={close(){},transaction(_name,mode){
+    const pending=new Map();let aborted=false;
+    const tx={abort(){aborted=true;setImmediate(()=>tx.onabort?.());},objectStore(){return {
+      get(key){const request={};queueMicrotask(()=>{request.result=structuredClone(records.get(key));request.onsuccess?.();});return request;},
+      put(value,key){assert.equal(mode,"readwrite");pending.set(key,structuredClone(value));}
+    };}};
+    setImmediate(()=>{if(!aborted){for(const [key,value] of pending)records.set(key,value);tx.oncomplete?.();}});return tx;
+  }};
+  const navigatorDescriptor=Object.getOwnPropertyDescriptor(globalThis,"navigator"),idbDescriptor=Object.getOwnPropertyDescriptor(globalThis,"indexedDB");
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{storage:{async getDirectory(){return directory();}},locks:{
+    async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
+  }}});
+  Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
+  return {records,files,held,failures,removed,restore(){
+    if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
+    if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
+  }};
+}
+
+test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
+  const env=browser();
+  try{
+    env.files.set("settings/quest_party.json","party");env.files.set("cache/temp/a","temporary");
+    env.files.set("game_info.json","distribution");env.files.set("settings/token.json","authentication");
+    const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}));
+    // Establish a generation without depending on the synthetic party's contents.
+    await editor.read();const epoch=await generation();
+    const deletion=new LocalDeletion(async()=>[]);
+    const plan=await deletion.preview({categories:["party","cache"],assetPaths:[]});
+    env.failures.add("settings/quest_party.json");
+    const first=await deletion.execute(plan);assert.equal(first.complete,false);
+    assert.equal(env.files.has("cache/temp/a"),false);
+    assert.equal(env.records.get("deletion-control").pending.completed.length,1);
+    assert.equal((await guardedWrite(epoch,()=>{throw new Error("must not run");})).ok,false);
+    env.failures.clear();
+    assert.equal((await new LocalDeletion(async()=>[]).resume()).complete,true);
+    assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
+    assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
+    assert.equal((await editor.save({},0)).ok,false);
+    assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
+  }finally{env.restore();}
+});
+
+test("changed confirmation and competing Quest lease do not delete anything",async()=>{
+  const env=browser();
+  try{
+    env.files.set("config.cnf","old");const deletion=new LocalDeletion(async()=>[]);
+    const plan=await deletion.preview({categories:["settings"],assetPaths:[]});
+    env.files.set("config.cnf","new");await assert.rejects(deletion.execute(plan),/confirm.*again/);
+    assert.equal(env.records.has("deletion-control"),false);assert.equal(env.files.get("config.cnf"),"new");
+    env.held.add("reorsg-quest-run");await assert.rejects(deletion.preview({categories:["settings"],assetPaths:[]}));
+    assert.deepEqual(env.removed,[]);
+  }finally{env.restore();}
+});

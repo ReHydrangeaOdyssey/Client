@@ -2,6 +2,8 @@ import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
+import {generation,guardedWrite} from "../data/offline-store.js";
+
 const FILE = "quest_party.json";
 
 const LOCK = "reorsg-quest-party";
@@ -19,15 +21,17 @@ async function readText() {
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
 export class QuestPartyStorage {
   #validate;
+  #generation = null;
   constructor(validate) { this.#validate = validate; }
 
   async #locked(work) {
-    if (!navigator.locks) return fail("編成の排他保存を利用できません。");
-    const result = await boundary(() => navigator.locks.request(LOCK, {mode: "exclusive"}, work));
-    return result.ok ? result.value : result;
+    return guardedWrite(this.#generation,work,["offline-economy-write",LOCK,"reorsg-data-write"]);
   }
 
-  read() { return this.#locked(() => this.#read()); }
+  async read() {
+    const result=await boundary(async()=>{this.#generation=await generation();return this.#locked(()=>this.#read());});
+    return result.ok?result.value:result;
+  }
 
   async snapshot() {
     const saved = await this.read();
@@ -45,6 +49,7 @@ export class QuestPartyStorage {
   }
 
   save(edited, expectedRevision) {
+    if(this.#generation===null)return Promise.resolve(fail("編成を読み直してから保存してください。"));
     return this.#locked(async () => {
       const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,expectedRevision]), true));
       if (!revision.ok) return revision;

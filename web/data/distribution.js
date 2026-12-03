@@ -1,7 +1,12 @@
 import {corruptData} from "./data-validation.js";
+import {withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 export async function prepareDistribution({networkOnly = false, validateCandidate} = {}) {
+  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,validateCandidate})));
+  return result.ok?result.value:result;
+}
+async function prepare({networkOnly,validateCandidate}) {
   const downloaded = await fetchBytes("distribution.json", {networkOnly});
   if (!downloaded.ok) return downloaded;
   const parsed = await boundary(() => JSON.parse(new TextDecoder().decode(downloaded.value)));
