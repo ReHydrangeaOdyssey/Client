@@ -9,6 +9,41 @@ const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
+test("normal attack Voice uses pre-hit combo before tray type", () => {
+  for (const [comboCount, expected] of [
+    [0, [15,15,15,15,17,17,17]],
+    [1, [15,15,15,15,17,17,17]],
+    [2, [16,16,16,16,16,16,16]],
+    [8, [16,16,16,16,16,16,16]],
+  ]) {
+    const view = new QuestPresentation();
+    for (let trayType=1;trayType<=7;trayType++) {
+      view.addCharacter(trayType, origin);
+      view.beginRequest(trayType, trayType);
+      const result=view.normalAttackVoice(trayType,trayType,{side:"RIGHT",characterId:1001,comboCount,trayType,prologue:false});
+      assert.deepEqual(result.value,{voiceNumber:expected[trayType-1],reference:`voice/vo_char_1001_0${expected[trayType-1]}_hca.hca`});
+    }
+  }
+});
+
+test("attack Voice suppression is per character and survives subsequent requests", () => {
+  const view=new QuestPresentation();
+  const input={side:"RIGHT",characterId:7,comboCount:0,trayType:4,prologue:true};
+  assert.equal(view.normalAttackVoice(1,1,input).value,null);
+  view.addCharacter(1,origin); view.addCharacter(2,origin);
+  view.beginRequest(1,1); view.beginRequest(2,2);
+  assert.equal(view.normalAttackVoice(1,1,{...input,side:"LEFT"}).value,null);
+  assert.equal(view.normalAttackVoice(1,1,{...input,comboCount:-1}).ok,false);
+  assert.equal(view.normalAttackVoice(1,1,input).value.reference,"voice/prologue_char_0007_015_hca.hca");
+  // No playback acknowledgement is sent: even a missing sound must suppress the next request.
+  view.beginRequest(1,3);
+  assert.equal(view.normalAttackVoice(1,1,{...input,comboCount:2}).ok,false);
+  assert.equal(view.normalAttackVoice(1,3,input).value,null);
+  assert.equal(view.normalAttackVoice(2,2,input).value.voiceNumber,15);
+  assert.equal(view.normalAttackVoice(1,3,{...input,comboCount:2}).value.voiceNumber,16);
+  assert.equal(view.normalAttackVoice(1,3,input).value.voiceNumber,15);
+});
+
 test("field anchor projection and inverse use the same transform", () => {
   const world = {x: -288, y: 4};
   for (const [camera, expected] of [

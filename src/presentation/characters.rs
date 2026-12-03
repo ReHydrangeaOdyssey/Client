@@ -34,6 +34,7 @@ struct Character {
     movement: Option<Movement>,
     attack: Option<Attack>,
     damage: Option<f64>,
+    last_attack_voice: Option<u8>,
 }
 
 #[derive(Default)]
@@ -100,6 +101,7 @@ impl Characters {
                 movement: None,
                 attack: None,
                 damage: None,
+                last_attack_voice: None,
             },
         );
         Ok(Value::Null)
@@ -117,6 +119,52 @@ impl Characters {
         character.attack = None;
         character.damage = None;
         Ok(Value::Null)
+    }
+    /// Called after attack-range display, before animation or damage calculation.
+    /// The returned reference is a request, not an AssetDictionary storage path.
+    pub fn normal_attack_voice(&mut self, id: &Value, request: &Value, input: &Value) -> Outcome {
+        let Some(character) = self.values.get_mut(&id.to_string()) else {
+            return Ok(Value::Null);
+        };
+        if Some(character.request) != safe_integer(request)
+            || character.request == 0.0
+            || character.consumed
+        {
+            return Err("stale attack voice request");
+        }
+        match input["side"].as_str() {
+            Some("LEFT") => return Ok(Value::Null),
+            Some("RIGHT") => {}
+            _ => return Err("invalid attack voice side"),
+        }
+        let character_id = input["characterId"]
+            .as_u64()
+            .filter(|v| *v < u64::from(u32::MAX))
+            .ok_or("invalid voice character ID")?;
+        let combo = input["comboCount"]
+            .as_u64()
+            .ok_or("invalid attack-start combo")?;
+        let tray = input["trayType"]
+            .as_u64()
+            .filter(|v| *v > 0)
+            .ok_or("invalid voice tray type")?;
+        let prologue = input["prologue"].as_bool().ok_or("invalid voice context")?;
+        // Voice = 16 when pre-hit combo >= 2, otherwise 17 for tray >= 5, else 15.
+        let voice: u8 = if combo >= 2 {
+            16
+        } else if tray >= 5 {
+            17
+        } else {
+            15
+        };
+        if character.last_attack_voice == Some(voice) {
+            return Ok(Value::Null);
+        }
+        let prefix = if prologue { "prologue_char" } else { "vo_char" };
+        let reference = format!("voice/{prefix}_{character_id:04}_{voice:03}_hca.hca");
+        // Record the request now, including when later dictionary lookup or playback fails.
+        character.last_attack_voice = Some(voice);
+        Ok(json!({"voiceNumber":voice,"reference":reference}))
     }
     pub fn jump(&mut self, id: &Value, request: &Value, destination: &Value) -> Outcome {
         let c = self

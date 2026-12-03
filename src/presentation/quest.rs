@@ -73,6 +73,7 @@ impl QuestPresentation {
             "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
             "setHome" => self.characters.set_home(&a[0], &a[1]),
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
+            "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),
             "cancel" => self.characters.cancel(&a[0], &a[1]),
             "movementEvent" => self.characters.movement_event(&a[0], &a[1], &a[2], &a[3]),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
