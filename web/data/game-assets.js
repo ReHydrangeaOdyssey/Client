@@ -54,6 +54,7 @@ export class GameAssets {
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
+  initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   async prepare({redownload = false} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(() => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"},

@@ -79,6 +79,9 @@ impl GameAssetsCore {
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }
+    pub fn initial_economy_state(&self) -> String {
+        crate::platform::response(self.0.initial_economy_state())
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         match self.0.validate(manifest,files) {
             Ok(value)=>value,

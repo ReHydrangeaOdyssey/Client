@@ -67,7 +67,7 @@ impl Catalog {
         let path = format!("./assets/gacha/gacha_{kind}_0.json");
         json!({"ok":false,"kind":"unsupported","path":path,
             "blockers":candidate.gacha_blockers.get(&path),
-            "error":"Gacha persistence and economy initialization are unavailable."})
+            "error":"Gacha persistence integration is unavailable."})
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
         let manifest = game_assets::manifest(manifest)?;
@@ -90,5 +90,12 @@ impl Catalog {
         let party: crate::quest::party::QuestPartyData = crate::serialization::json::parse(text)?;
         party.validate(candidate)?;
         serde_json::to_value(party).map_err(|e| e.to_string())
+    }
+    pub fn initial_economy_state(&self) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::storage::initial_state(sources).map_err(str::to_owned)
     }
 }

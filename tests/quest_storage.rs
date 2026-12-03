@@ -2,6 +2,47 @@ use reorsg_client::quest::storage::apply;
 use serde_json::{Value, json};
 
 #[test]
+fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
+    use reorsg_client::assets::{character_source, game_assets::Sources};
+    use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
+    let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    let mut sources = Sources {
+        characters: character_source::parse(&format!("{header}9,0,0,100,1,1,1,1,0,0,0,0,0,0\n2,0,1,100,1,1,1,1,0,0,0,0,0,0\n3,0,0,100,1,1,1,1,0,0,0,0,0,0\n")).unwrap(),
+        ..Default::default()
+    };
+    for id in 1..=4 {
+        sources.items.insert(
+            id.to_string(),
+            OfflineItem {
+                name: String::new(),
+                description: String::new(),
+            },
+        );
+    }
+    let initial = initial_state(&sources).unwrap();
+    assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
+    assert_eq!(
+        initial["owned_characters"][0],
+        json!({"owned_instance_id":1,"character_id":3})
+    );
+    assert_eq!(
+        initial["owned_characters"][1],
+        json!({"owned_instance_id":2,"character_id":9})
+    );
+    assert_eq!(initial["next_owned_instance_id"], 3);
+    assert!(
+        initial["owned_characters"].as_array().unwrap()[2..]
+            .iter()
+            .all(Value::is_null)
+    );
+    let rows = (0..1001)
+        .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
+        .collect::<String>();
+    sources.characters = character_source::parse(&format!("{header}{rows}")).unwrap();
+    assert!(initial_state(&sources).is_err());
+}
+
+#[test]
 fn party_edits_require_the_current_revision() {
     use reorsg_client::quest::party_storage::candidate;
     let created = candidate(&Value::Null, &json!({"formation_id":7}), &json!(0)).unwrap();
@@ -17,7 +58,9 @@ fn party_edits_require_the_current_revision() {
 
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
-    let mut state = apply(Value::Null, "allocateRun", &json!([])).unwrap()["state"].clone();
+    assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
+    let initialized = json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,"balances":{"4":0},"results":{}});
+    let mut state = apply(initialized, "allocateRun", &json!([])).unwrap()["state"].clone();
     let current = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
     for version in [json!(3), json!(null), json!("4")] {
@@ -52,7 +95,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 
 #[test]
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
-    let mut state = json!({"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
+    let mut state = json!({"initialized":true,"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
         "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
     assert_eq!(

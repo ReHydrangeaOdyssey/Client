@@ -23,15 +23,17 @@
 - Tactics公開CSVのコード・複合効果・参照IDを検証する。QuestのSkill枠はUFのみの編成にも対応し、専用条件IDを要求しない。
 - Masterの新しい段階値と種類別配布パスを検証する。Skillの必須段階が未指定なら取込を拒否する。
 - Quest内の敵データをQuestごとに保持し、必須項目・数値・Waveからの参照を検証する。解決不能な敵Skill参照はQuest別のblockerとして保持する。
+- Formationの種類別配布パスとTacticsの明示段階値を検証する。plistのTexture方式は省略可能とし、外部画像候補の衝突を拒否する。
 - Scene素材辞書は`assets/dict/`以下から読み、空の辞書も受理する。
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
 
 ## 未実装・未接続の機能と制限
 
 - GameAssetsから実行可能なQuest戦闘Runtimeまでの接続は未完了。[GameAssetsの検証処理](../web/data/game-assets.js)は候補を保持したうえで`unsupported`を返す。入力解析や表示部品の存在は、Questを最後までプレイできることを意味しない。
-- Tacticsなどの戦闘用Master変換、敵Skill参照・報酬定義の不足は[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。Tacticsの入力検証成功だけでは戦闘への変換完了としない。敵Goldは入力値を保持する段階で、戦闘結果からの集計・付与への接続は未実装。
-- [GameLogic](../GameLogic/)の未対応Skill・毒強度等に依存する経路にも制限がある。
+- 戦闘用Master変換、敵Skill参照・報酬定義の不足は[参照検証](../src/assets/game_assets.rs)でblockerとして扱う。Tacticsの入力・Character参照は検証するが、オンライン用戦闘変換はQuestの開始条件に含めない。敵Goldは入力値を保持する段階で、戦闘結果からの集計・付与への接続は未実装。
+- [GameLogic](../GameLogic/)の未対応Skill等に依存する経路にも制限がある。
 - 異なる静的配布Versionへの更新は[配布処理](../web/data/distribution.js)で拒否し、既存の保存データを保持する。GameAssetsの世代別保存とは別の制限。
+- 常設ガチャの入力不備はQuestとは別に保持し、個別の準備状態を返す。初期残高・BP 0の初期所持SnapshotはRustで生成する。IndexedDBへの初回原子的確定、OPFS同期、抽選の永続化接続は未完了。未初期化状態への報酬書込みは拒否する。
 - 暗号化ADXなど、音声・映像処理には非対応形式がある。ブラウザー側の機能対応も必要であり、全形式・実素材での再生検証済みではない。
 - 騎士団戦の購読部品はあるが、PublicAPI／GameServer側の未接続機能を含むオンライン対戦全体の結合検証は未完了。
 

@@ -1,6 +1,38 @@
 use serde_json::{Value, json};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
+
+pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
+    if sources.characters.is_empty()
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| !sources.items.contains_key(*id))
+    {
+        return Err("Validated Character and OfflineItem masters are required");
+    }
+    let characters: Vec<_> = sources
+        .characters
+        .iter()
+        .filter(|(_, c)| c.bp == 0)
+        .map(|(id, _)| *id)
+        .collect();
+    let capacity = crate::assets::gacha_source::OWNERSHIP_LIMIT as usize;
+    if characters.len() > capacity {
+        return Err("Initial ownership exceeds capacity");
+    }
+    let mut owned = vec![Value::Null; capacity];
+    for (index, id) in characters.iter().enumerate() {
+        // Ascending Character IDs receive consecutive instance IDs, starting at one.
+        owned[index] = json!({"owned_instance_id":index + 1,"character_id":id});
+    }
+    Ok(
+        json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
+        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
+        "episode_points":{},"gacha_receipts":{},"owned_characters":owned,
+        "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
+        "next_gacha_operation_id":1,"last_gacha_time_us":0}),
+    )
+}
 fn integer(v: &Value) -> Option<u64> {
     v.as_u64().filter(|v| *v <= MAX_SAFE)
 }
@@ -105,10 +137,7 @@ fn checkpoint(text: &Value) -> Result<Value, &'static str> {
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'static str> {
-    if state.is_null() {
-        state = json!({"next_run_id":1,"offline_balance_revision":0,"balances":{},"results":{}});
-    }
-    if !state.is_object() || !state["balances"].is_object() {
+    if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です");
     }
     results(&state)?;

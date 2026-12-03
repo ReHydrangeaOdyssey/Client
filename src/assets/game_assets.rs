@@ -230,7 +230,6 @@ fn validate_references(
                 blockers.insert(format!("missing_offline_item:{item}"));
             }
         }
-        blockers.insert("blocked_spec:offline_economy_initialization".into());
         if crate::assets::gacha_source::identity(path)?.1 != 0 {
             blockers.insert("not_in_scope:gacha_nonpermanent_operation".into());
         }
