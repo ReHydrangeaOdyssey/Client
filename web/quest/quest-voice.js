@@ -1,0 +1,61 @@
+// Browser/renderer connection only. Selection, suppression and presentation timers live in Rust.
+export class QuestVoiceController {
+  constructor(presentation,audio,assets,onEvent=()=>{},onError=()=>{}) {
+    this.presentation=presentation;this.audio=audio;this.assets=assets;this.onEvent=onEvent;this.onError=onError;
+    this.epoch=0;this.serial=0;this.pending=0;this.voice=null;this.closed=false;
+    this.foreground=true;this.resumeWaiters=new Set();
+  }
+  call(method,...args){const result=this.presentation.voiceEvent(method,...args);if(!result.ok)throw new Error(result.error);return result.value;}
+  initializeAction(id,valid,queue){return this.call("initializeAction",id,valid,queue);}
+  recordAttack(input){return this.call("recordAttack",input);}
+  async normalAttack(id,request,input,showRange) {
+    const epoch=this.epoch;
+    const zoom=this.presentation.attackZoom(input);if(!zoom.ok)throw new Error(zoom.error);
+    await showRange();if(this.closed||epoch!==this.epoch)return;
+    const voice=this.presentation.normalAttackVoice(id,request,input);if(!voice.ok)throw new Error(voice.error);
+    this.request(voice.value);
+  }
+  death(id,request,input){this.request(this.call("deathVoice",id,request,input));}
+  conversation(id,request,input,start){this.stop();this.request(this.call("conversationVoice",id,request,input,start));}
+  beginTalk(kind,speaker){this.call("beginTalk",kind,speaker);this.drain();}
+  clearSpeaker(tutorial,players){return this.call("clearSpeaker",tutorial,players);}
+  direct(name){this.request(this.call("directVoice",name));}
+  cutin(id,request,input,display) {
+    const plan=this.call("beginCutin",id,request,input);if(!plan)return null;
+    const epoch=this.epoch;
+    const completed=display.open(plan);
+    try{this.request(this.call("cutinVoice",plan.id));}catch(error){this.onError(error.message);}
+    display.se(plan.se);
+    return Promise.resolve(completed).then(()=>{
+      if(this.closed||epoch!==this.epoch)return {ready:false};
+      return this.call("finishCutin",plan.id);
+    });
+  }
+  request(voice) {
+    if(!voice||this.closed)return;
+    const epoch=this.epoch,serial=++this.serial;
+    this.resume();
+    this.voice?.stop();this.voice=null;this.pending=serial;
+    void this.assets.voice(voice.reference??voice.explicitName).then(async resource=>{
+      if(!this.foreground&&!this.closed&&epoch===this.epoch&&serial===this.serial)
+        await new Promise(resolve=>this.resumeWaiters.add(resolve));
+      if(this.closed||epoch!==this.epoch||serial!==this.serial)return;
+      const result=await this.audio.play(resource,"voice");
+      if(this.closed||epoch!==this.epoch||serial!==this.serial){result.playback?.stop();return;}
+      this.voice=result.playback??null;
+      if(!result.ok)this.onError(result.error);
+    }).catch(error=>{if(!this.closed&&epoch===this.epoch&&serial===this.serial)this.onError(error.message);})
+      .finally(()=>{if(this.pending===serial)this.pending=0;});
+  }
+  tick(now) {
+    if(this.closed)return;
+    this.call("voicePlaying",this.pending?1:(this.voice&&!this.voice.stopped?2:0));
+    this.presentation.advance(now);this.drain();
+  }
+  drain(){for(const event of this.call("voiceEvents")){this.onEvent(event);if(event.kind==="showConversation")this.stop();if(event.voice)this.request(event.voice);}}
+  skip(){this.call("skipTalk");}
+  setForeground(value){this.foreground=value;if(value)this.resume();}
+  resume(){for(const resolve of this.resumeWaiters)resolve();this.resumeWaiters.clear();}
+  stop(){this.epoch++;this.serial++;this.pending=0;this.voice?.stop();this.voice=null;this.resume();}
+  destroy(){this.stop();this.closed=true;}
+}

@@ -2,12 +2,70 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
+import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{
+  const p=new QuestPresentation(),input={side:"RIGHT",characterId:1001,prologue:false};
+  p.addCharacter(1,origin);p.addCharacter(2,origin);
+  const voice=(id,n)=>p.voiceEvent("numberedVoice",id,0,input,n).value;
+  assert.equal(voice(1,13).voiceNumber,13);
+  assert.equal(p.voiceEvent("conversationVoice",1,0,input,true).value,null);
+  assert.deepEqual(p.voiceEvent("conversationVoice",1,0,{...input,side:"LEFT",explicitName:"named"},true).value,{explicitName:"named"});
+  assert.equal(voice(1,13),null);assert.equal(voice(2,13).voiceNumber,13);
+  assert.equal(p.voiceEvent("initializeAction",1,false,"normal").value,false);
+  assert.equal(voice(2,13),null);
+  assert.equal(p.voiceEvent("initializeAction",2,true,"skill").value,true);
+  assert.equal(voice(1,13).voiceNumber,13);assert.equal(voice(2,13).voiceNumber,13);
+  const attacker={...input,id:1,request:0,kind:"reflection"};
+  p.voiceEvent("recordAttack",attacker);p.voiceEvent("recordAttack",{...attacker,id:2,side:"LEFT"});
+  assert.deepEqual(p.voiceEvent("clearSpeaker",null,[]).value,attacker);
+  assert.equal(p.voiceEvent("clearSpeaker",{id:"9999"},[{...attacker}]).value,null);
+  p.clear();assert.equal(p.voiceEvent("clearSpeaker",null,[]).value,null);
+});
+
+test("Voice wait separates fixed time, capped playback wait, skip and foreground clocks",()=>{
+  const p=new QuestPresentation();p.addCharacter(1,origin);p.advance(0);
+  const speaker={id:1,request:0,side:"RIGHT",characterId:1001,prologue:false};
+  p.voiceEvent("beginTalk","start",speaker);
+  assert.equal(p.voiceEvent("voiceEvents").value[0].voice.voiceNumber,13);
+  p.voiceEvent("voicePlaying",1);p.voiceEvent("skipTalk");
+  p.advance(1500);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.setForeground(false);p.advance(90000);p.setForeground(true);p.advance(90000);
+  p.advance(94999);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.advance(95001);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"conversationComplete");
+  p.voiceEvent("beginTalk","clear",speaker);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"clearPlate");
+  p.advance(95501);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"prepareConversation");
+  p.advance(95702);assert.equal(p.voiceEvent("voiceEvents").value[0].voice.voiceNumber,14);
+  p.advance(96703);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.voiceEvent("skipTalk");p.advance(96704);
+  assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"conversationComplete");
+});
+
+test("cutin completion is independent of Voice and cancelled asynchronous loads stay silent",async()=>{
+  const p=new QuestPresentation();p.addCharacter(1,origin);
+  const loaded=[],played=[],errors=[];let complete;
+  const controller=new QuestVoiceController(p,{async play(resource){played.push(resource);return {ok:true};}},
+    {voice:name=>new Promise(resolve=>loaded.push({name,resolve}))},()=>{},error=>errors.push(error));
+  const input={side:"RIGHT",characterId:1001,prologue:false,reaction:false,skill:{category:1,voice:"18"}};
+  let plan,se;
+  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);},se(value){se=value;}});
+  assert.equal(plan.kind,"full");assert.equal(se,82);complete();assert.equal((await completion).ready,true);
+  controller.stop();loaded[0].resolve({hash:"stale"});await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(played,[]);assert.deepEqual(errors,[]);
+  assert.equal(p.voiceEvent("beginCutin",1,0,{...input,reaction:true,skill:{code:76,flags:0},maxHp:10,currentHp:10}).value,null);
+  assert.equal(p.voiceEvent("beginCutin",1,0,{...input,skill:null}).ok,false);
+  controller.setForeground(false);controller.direct("background");loaded[1].resolve({hash:"resumed"});
+  await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(played,[]);
+  controller.setForeground(true);await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(played,[{hash:"resumed"}]);
+  controller.destroy();
+});
 
 test("normal attack Voice uses pre-hit combo before tray type", () => {
   for (const [comboCount, expected] of [

@@ -7,6 +7,7 @@ pub struct QuestPresentation {
     clock: ForegroundClock,
     characters: Characters,
     visible: bool,
+    voice: super::quest_voice::QuestVoice,
 }
 impl Default for QuestPresentation {
     fn default() -> Self {
@@ -15,6 +16,7 @@ impl Default for QuestPresentation {
             clock: ForegroundClock::default(),
             characters: Characters::default(),
             visible: true,
+            voice: super::quest_voice::QuestVoice::default(),
         }
     }
 }
@@ -25,6 +27,7 @@ impl QuestPresentation {
     fn advance(&mut self, seconds: f64) {
         self.camera.advance(seconds);
         self.characters.advance(seconds);
+        self.voice.advance(seconds, &mut self.characters);
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         match method {
@@ -82,11 +85,12 @@ impl QuestPresentation {
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();
+                self.voice = super::quest_voice::QuestVoice::default();
                 self.clock = ForegroundClock::default();
                 self.clock.set_foreground(self.visible);
                 Ok(Value::Null)
             }
-            _ => Err("unknown quest presentation operation"),
+            _ => self.voice.call(method, a, &mut self.characters),
         }
     }
 }
