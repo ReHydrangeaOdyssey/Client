@@ -11,6 +11,11 @@ struct Movement {
     start: Point,
     elapsed: f64,
 }
+struct Damage {
+    remaining: f64,
+    options: u32,
+    ready: bool,
+}
 #[derive(Clone)]
 struct Attack {
     phase: &'static str,
@@ -33,7 +38,7 @@ struct Character {
     consumed: bool,
     movement: Option<Movement>,
     attack: Option<Attack>,
-    damage: Option<f64>,
+    damage: Option<Damage>,
     previous_voice: i64,
 }
 
@@ -137,7 +142,6 @@ impl Characters {
             .ok_or("invalid attack-start combo")?;
         let tray = input["trayType"]
             .as_u64()
-            .filter(|v| *v > 0)
             .ok_or("invalid voice tray type")?;
         // Voice = 16 when pre-hit combo >= 2, otherwise 17 for tray >= 5, else 15.
         let voice = if combo >= 2 {
@@ -390,17 +394,27 @@ impl Characters {
         if c.damage.is_some() {
             return Err("damage display already pending");
         }
-        c.damage = Some(geometry::hit_delay(timing)?);
+        c.damage = Some(Damage {
+            remaining: geometry::hit_delay(timing)?,
+            options: timing["options"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or("damage options required")?,
+            ready: false,
+        });
         Ok(Value::Null)
     }
-    pub fn take_damage(&mut self, id: &Value, request: &Value, can_display: &Value) -> Outcome {
+    pub fn take_damage(&mut self, id: &Value, request: &Value, motion_locked: &Value) -> Outcome {
         let error = "stale damage request";
         let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
         if Some(c.request) != number(request) {
             return Err(error);
         }
-        let can_display = can_display.as_bool().ok_or(error)?;
-        if c.damage.is_none_or(|delay| delay > 0.0) || !can_display {
+        let locked = motion_locked.as_bool().ok_or(error)?;
+        if c.damage
+            .as_ref()
+            .is_none_or(|damage| !damage.ready || (locked && damage.options & 8 == 0))
+        {
             return Ok(json!(false));
         }
         c.damage = None;
@@ -412,7 +426,11 @@ impl Characters {
     pub fn advance(&mut self, seconds: f64) {
         for c in self.values.values_mut() {
             if let Some(delay) = c.damage.as_mut() {
-                *delay = (*delay - seconds).max(0.0);
+                // Positive timers only subtract this update; eligibility starts on the next update.
+                delay.ready = delay.remaining <= 0.0;
+                if !delay.ready {
+                    delay.remaining -= seconds;
+                }
             }
             if let Some(a) = c.attack.as_mut().filter(|a| a.phase == "finish_wait") {
                 a.remaining = (a.remaining - seconds).max(0.0);

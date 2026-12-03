@@ -69,17 +69,17 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
 
 test("normal attack Voice uses pre-hit combo before tray type", () => {
   for (const [comboCount, expected] of [
-    [0, [15,15,15,15,17,17,17]],
-    [1, [15,15,15,15,17,17,17]],
-    [2, [16,16,16,16,16,16,16]],
-    [8, [16,16,16,16,16,16,16]],
+    [0, [15,15,15,15,15,17,17,17]],
+    [1, [15,15,15,15,15,17,17,17]],
+    [2, [16,16,16,16,16,16,16,16]],
+    [8, [16,16,16,16,16,16,16,16]],
   ]) {
     const view = new QuestPresentation();
-    for (let trayType=1;trayType<=7;trayType++) {
+    for (let trayType=0;trayType<=7;trayType++) {
       view.addCharacter(trayType, origin);
-      view.beginRequest(trayType, trayType);
-      const result=view.normalAttackVoice(trayType,trayType,{side:"RIGHT",characterId:1001,comboCount,trayType,prologue:false});
-      assert.deepEqual(result.value,{voiceNumber:expected[trayType-1],reference:`voice/vo_char_1001_0${expected[trayType-1]}_hca.hca`});
+      view.beginRequest(trayType, trayType+1);
+      const result=view.normalAttackVoice(trayType,trayType+1,{side:"RIGHT",characterId:1001,comboCount,trayType,prologue:false});
+      assert.deepEqual(result.value,{voiceNumber:expected[trayType],reference:`voice/vo_char_1001_0${expected[trayType]}_hca.hca`});
     }
   }
 });
@@ -226,18 +226,23 @@ test("nonjump attack2 branch and stale generation remain separate", () => {
 });
 
 test("damage delay is independent, pauses hidden, and can defer display", () => {
-  const timing = {type: 1, sideFlag: true, gx: 2, start: 0.1, span: 0.2, spanFlip: 0.3, flipped: false};
-  near(hitDelay(timing).value, 0.5);
+  const timing = {type: 1, sideFlag: true, gx: 2, start: 0.1, span: 0.2, spanFlip: 0.3, flipped: false, options:0};
+  near(hitDelay({...timing, spanFlip:0}).value, 0.5);
+  near(hitDelay(timing).value, 0.1);
   near(hitDelay({...timing, flipped: true}).value, 0.1);
   near(hitDelay({...timing, type: 2, gy: 1, flipped: true}).value, 0.4);
   const view = new QuestPresentation(); view.addCharacter(1, origin); view.beginRequest(1, 1);
   view.advance(0); view.scheduleDamage(1, 1, timing);
   view.setForeground(false); view.advance(10000); view.setForeground(true); view.advance(20000);
-  assert.equal(view.takeDamage(1, 1, true).value, false);
+  assert.equal(view.takeDamage(1, 1, false).value, false);
   view.advance(20500);
   assert.equal(view.takeDamage(1, 1, false).value, false);
-  assert.equal(view.takeDamage(1, 1, true).value, true);
+  view.advance(20501);
   assert.equal(view.takeDamage(1, 1, true).value, false);
+  assert.equal(view.takeDamage(1, 1, false).value, true);
+  assert.equal(view.takeDamage(1, 1, false).value, false);
+  view.scheduleDamage(1,1,{...timing,start:0,options:8});view.advance(20502);
+  assert.equal(view.takeDamage(1,1,true).value,true);
 });
 
 test("speed scales presentation only and cancelled/cleared requests cannot restart", () => {

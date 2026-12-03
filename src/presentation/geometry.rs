@@ -184,7 +184,6 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
     let error = "hit timing inputs required";
     let kind = integer(&options["type"]).ok_or(error)?;
     let side = options["sideFlag"].as_bool().ok_or(error)?;
-    let flipped = options["flipped"].as_bool().ok_or(error)?;
     let start = number(&options["start"])
         .filter(|v| *v >= 0.0)
         .ok_or(error)?;
@@ -208,7 +207,7 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
     };
     // Delay = start + selected span * directional target-order coefficient.
     Ok(start
-        + if flipped {
+        + if flip != 0.0 {
             flip * (2.0 - coefficient)
         } else {
             span * coefficient
