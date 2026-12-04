@@ -110,3 +110,31 @@ fn auxiliary_paths_cannot_be_reclassified_as_reward_catalogs() {
         );
     }
 }
+#[test]
+fn distributed_display_dictionaries_reject_invalid_schema_and_missing_master_ids() {
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+
+    let path = "./assets/data/skill/skill_quest_display.json";
+    let manifest = manifest(&entry("skill_quest_display_json", path)).unwrap();
+    let validate = |text: &str| {
+        sources(
+            &manifest,
+            &BTreeMap::from([(path.to_owned(), text.to_owned())]),
+        )
+    };
+    assert!(validate(r#"{"schema_version":1,"skills":{}}"#).is_ok());
+    assert_eq!(
+        validate(r#"{"schema_version":1,"skills":{"7":{"voice":null,"skillcost":0}}}"#)
+            .err()
+            .as_deref(),
+        Some("invalid_display_reference")
+    );
+    assert_eq!(
+        validate(r#"{"schema_version":2,"skills":{}}"#)
+            .err()
+            .as_deref(),
+        Some("invalid_display_dictionary")
+    );
+    assert!(validate(r#"{"schema_version":1,"skills":{},"skills":{}}"#).is_err());
+}
