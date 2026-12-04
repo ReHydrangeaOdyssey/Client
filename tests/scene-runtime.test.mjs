@@ -25,6 +25,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
       asset_order:[],critical:[],prefetch:[]}),
     "assets/scene/home.json": "{}",
   };
+  bodies["assets/scene/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"home"');
   const files = Object.keys(bodies).sort().map(path => ({
     path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
     sha256: sha256(bodies[path]), required_for:path.endsWith("/home.json") ? "scene" : "client",
@@ -35,31 +36,51 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     manifest_sha256:sha256(manifest)};
   const records = [];
   let opfsConfig = "{}";
+  let homeDownload;
+  let homeFile;
+  let homeCache;
+  let activeVersion = version;
   const directory = {
     getDirectoryHandle: async () => directory,
     getFileHandle: async name => ({
       getFile: async () => new Blob([name === "runtime_config.json"
-        ? opfsConfig : bodies["assets/scene/" + name]]),
+        ? opfsConfig : name === "home.json" ? homeFile : bodies["assets/scene/" + name]]),
+      createWritable: async () => ({
+        write: async bytes => {
+          assert.equal(name, "home.json");
+          homeFile = bytes;
+        },
+        close: async () => {},
+      }),
     }),
   };
   const globals = {
     location: new URL("https://client.invalid/"),
     navigator: {locks:{request: async (_key, _options, callback) => callback({})},
       storage:{getDirectory: async () => directory}},
-    fetch: async () => assert.fail("offline startup must not fetch"),
+    fetch: async (path, options) => {
+      assert.notEqual(homeDownload, undefined, "offline startup must not fetch");
+      assert.equal(path, "./assets/scene/home.json");
+      assert.equal(options.headers["X-ReORSG-Redownload"], "1");
+      return new Response(homeDownload);
+    },
     caches: {open: async name => ({
       match: async url => {
         const path = new URL(url).pathname.slice(1);
         if (name === "reorsg-active") {
-          if (path === "active") return new Response("reorsg-static-" + version);
+          if (path === "active") return new Response("reorsg-static-" + activeVersion);
           if (path === "static-update-journal") return Response.json(record);
         }
         if (path === "static_manifest.json") return new Response(manifest, {
           headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
         });
+        if (path.endsWith("/home.json")) return homeCache?.clone();
         if (Object.hasOwn(bodies, path) && !path.endsWith("/home.json")) return new Response(bodies[path]);
       },
-      put: async (url, value) => records.push([url.pathname, await value.json()]),
+      put: async (url, value) => {
+        if (url.pathname.endsWith("/home.json")) homeCache = value.clone();
+        else records.push([url.pathname, await value.json()]);
+      },
     })},
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -82,6 +103,18 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal((await ready.value.readScene("title")).ok, true);
   assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
   assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
+  const validate = (bytes, name) => JSON.parse(core.validate_scene(new TextDecoder().decode(bytes), name));
+  const repair = () => ready.value.repairScene("home", validate);
+  activeVersion = "a".repeat(64);
+  assert.equal((await repair()).ok, false);
+  assert.equal(homeFile, undefined);
+  activeVersion = version;
+  homeDownload = bodies["assets/scene/home.json"].replace('"home"', '"swap"');
+  assert.equal((await repair()).diagnostic, "size_or_hash_mismatch");
+  assert.equal(homeFile, undefined);
+  homeDownload = bodies["assets/scene/home.json"];
+  assert.equal((await repair()).ok, true);
+  assert.equal((await ready.value.readScene("home")).ok, true);
 });
 
 test("initial distribution resumes only digest-matching staged files", async t => {
