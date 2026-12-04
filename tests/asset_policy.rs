@@ -164,3 +164,10 @@ fn dictionary_digest_list_covers_exactly_the_six_expected_paths() {
     files[5]["path"] = json!("../exportjson/assets_dict.json");
     assert!(validate(&files).is_err());
 }
+#[test]
+fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let duplicate = r#"{"sample.png":{"path":"one.png","path":"two.png","paths":{}}}"#;
+    assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
+    assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
+}

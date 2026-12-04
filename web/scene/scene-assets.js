@@ -44,7 +44,11 @@ export class SceneAssets {
         }
         throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
       }
-      try{this.dictionaries.set(extension,dictionaryPaths(JSON.parse(await dictionary.text()),extension));}
+      try {
+        const result = assetPolicy("dictionaryText", await dictionary.text(), extension);
+        if (!result.ok) throw new Error(result.error);
+        this.dictionaries.set(extension, new Set(result.value));
+      }
       catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
     }
     return this.dictionaries.get(extension);
@@ -89,8 +93,8 @@ export class SceneAssets {
     return this.audioDecoder(data,this);
   }
   async voice(reference) {
-    const dictionary=JSON.parse(await(await this.readFile(["assets","dict","hca","assets_dict.json"])).text());
-    const resolved=assetPolicy("voiceReference",reference,dictionary);
+    const dictionary=await(await this.readFile(["assets","dict","hca","assets_dict.json"])).text();
+    const resolved=assetPolicy("voiceReferenceText",dictionary,reference);
     if(!resolved.ok)throw new Error(resolved.error);
     let failure;
     for(const file of resolved.value){

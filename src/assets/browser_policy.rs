@@ -305,6 +305,19 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "dictionaryText" | "voiceReferenceText" => {
+            let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
+            let data = crate::serialization::json::parse(text)
+                .map_err(|_| "Invalid AssetDictionary JSON")?;
+            let argument = a[1]
+                .as_str()
+                .ok_or("Invalid AssetDictionary lookup argument")?;
+            if method == "dictionaryText" {
+                dictionary(&data, argument)
+            } else {
+                voice_reference(argument, &data)
+            }
+        }
         "dictionaryDigests" => {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
