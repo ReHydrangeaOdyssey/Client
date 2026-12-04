@@ -475,22 +475,22 @@ fn validate_references(
 ) -> Result<(), String> {
     let character_ids = result.characters.keys().copied().collect();
     for (path, table) in &result.gacha_tables {
+        let (kind, id) = crate::assets::gacha_source::identity(path)?;
         let mut blockers = table
             .validate(&character_ids)
             .unwrap_or_else(|error| BTreeSet::from([error]));
-        for item in ["1", "3"] {
-            if !result.items.contains_key(item) {
-                blockers.insert(format!("missing_offline_item:{item}"));
-            }
+        let (item, _) = kind.cost(1)?;
+        if !result.items.contains_key(&item.to_string()) {
+            blockers.insert(format!("missing_offline_item:{item}"));
         }
-        if crate::assets::gacha_source::identity(path)?.1 != 0 {
+        if id != 0 {
             blockers.insert("not_in_scope:gacha_nonpermanent_operation".into());
         }
         result.gacha_blockers.insert(path.clone(), blockers);
     }
     for kind in ["rare", "normal"] {
         let path = format!("./assets/gacha/gacha_{kind}_0.json");
-        if !result.gacha_tables.contains_key(&path) {
+        if !result.gacha_blockers.contains_key(&path) {
             result
                 .gacha_blockers
                 .entry(path)
