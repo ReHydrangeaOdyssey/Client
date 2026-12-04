@@ -60,6 +60,7 @@ async function start(networkOnly) {
   await wasm.default();
   setRustCore(wasm);
   const distribution = await prepareDistribution({networkOnly,
+    clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: files => validateStaticSources(wasm, files),
     onProgress(task, completed, total) {
       message.textContent = task;

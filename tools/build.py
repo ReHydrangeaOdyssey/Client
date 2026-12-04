@@ -164,6 +164,14 @@ def main():
             target = DIST / path.relative_to(web_root)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
+        if identifier is not None:
+            index = DIST / "index.html"
+            html = index.read_text(encoding="utf-8")
+            marker = '<meta name="client-build-id" content="">'
+            if html.count(marker) != 1:
+                raise ValueError("Missing unique Client Build ID marker")
+            index.write_text(html.replace(marker, marker.replace('content=""', f'content="{identifier}"')),
+                             encoding="utf-8")
         shutil.copyfile(ROOT / "LICENSE", DIST / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(DIST / "pkg"),
@@ -182,10 +190,14 @@ def main():
             paths.append("game_assets_source.json")
         manifest = [{"path": path, "size_bytes": (DIST / path).stat().st_size, "sha256": hashlib.sha256((DIST / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
-        version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
-        write_json("distribution.json", {"version": version, "files": manifest})
         if identifier is not None:
             write_json("static_manifest.json", static_manifest(identifier, manifest))
+            raw = (DIST / "static_manifest.json").read_bytes()
+            manifest.append({"path": "static_manifest.json", "size_bytes": len(raw),
+                             "sha256": hashlib.sha256(raw).hexdigest()})
+            manifest.sort(key=lambda entry: entry["path"])
+        version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
+        write_json("distribution.json", {"version": version, "files": manifest})
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Build failed: {error}", file=sys.stderr)
         return 1

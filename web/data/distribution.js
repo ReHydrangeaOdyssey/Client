@@ -18,11 +18,11 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
   return verifiedBytes(await response.blob(), entry, "scene");
 }
 
-export async function prepareDistribution({networkOnly = false, validateCandidate, onProgress = () => {}} = {}) {
-  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,validateCandidate,onProgress})));
+export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate, onProgress = () => {}} = {}) {
+  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,validateCandidate,onProgress}) {
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress}) {
   onProgress("配布目録を確認中", 0, null);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -106,6 +106,22 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const validated = await validateCandidate(staged);
     if (!validated.ok) return validated;
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
+    const staticPath = "static_manifest.json";
+    if (clientBuildId !== null || staged.has(staticPath)) {
+      if (!staged.has(staticPath)) return corruptData("manifest", staticPath, "missing_file");
+      const raw = new TextDecoder("utf-8", {fatal: true}).decode(staged.get(staticPath));
+      const checked = assetPolicy("staticManifestV2", raw);
+      if (!checked.ok) return corruptData("manifest", staticPath, checked.error);
+      if (String(checked.value.client_build_id) !== clientBuildId)
+        return corruptData("manifest", staticPath, "client_build_id_mismatch");
+      const files = JSON.parse(raw).files;
+      const expected = new Map(manifest.files.filter(entry => entry.path !== staticPath)
+        .map(entry => ["./" + entry.path, entry]));
+      if (files.length !== expected.size || files.some(entry =>
+        expected.get(entry.path)?.sha256 !== entry.sha256 ||
+        expected.get(entry.path)?.size_bytes !== entry.size_bytes))
+        return corruptData("manifest", staticPath, "file_set_mismatch");
+    }
     const runtimeConfig = readJson("runtime_config.json");
     const sceneIndex = readJson("assets/scene/scene_index.json");
     const sourcePath = "game_assets_source.json";
