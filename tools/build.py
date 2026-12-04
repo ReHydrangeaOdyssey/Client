@@ -147,6 +147,19 @@ def reserve_build_identity(history, version, candidate):
             raise ValueError("Client Build ID is already reserved for another version or content") from None
 
 
+def replace_distribution(source, destination, history):
+    backup = None
+    if destination.exists():
+        backup = pathlib.Path(tempfile.mkdtemp(prefix="previous-dist-", dir=history)) / "dist"
+        destination.rename(backup)
+    try:
+        source.rename(destination)
+    except OSError:
+        if backup is not None:
+            backup.rename(destination)
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
@@ -222,7 +235,7 @@ def main():
             verify_existing_build(existing, candidate)
             reserve_build_identity(ROOT / ".build-history", args.client_version, candidate)
             write_json("static_manifest.json", candidate, output)
-            shutil.copytree(output, DIST, dirs_exist_ok=True)
+            replace_distribution(output, DIST, ROOT / ".build-history")
         else:
             version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
             write_json("distribution.json", {"version": version, "files": manifest})

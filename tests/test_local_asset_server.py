@@ -20,6 +20,22 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            source, destination, history = (root / name for name in ("new", "dist", "history"))
+            for path in (source, destination, history):
+                path.mkdir()
+            (source / "static_manifest.json").write_text("new", encoding="utf-8")
+            (destination / "obsolete.json").write_text("old", encoding="utf-8")
+            build.replace_distribution(source, destination, history)
+            self.assertFalse((destination / "obsolete.json").exists())
+            self.assertEqual((destination / "static_manifest.json").read_text(encoding="utf-8"), "new")
+            self.assertEqual(len(list(history.glob("previous-dist-*/dist/obsolete.json"))), 1)
+            with self.assertRaises(OSError):
+                build.replace_distribution(source, destination, history)
+            self.assertTrue((destination / "static_manifest.json").is_file())
+
     def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
         self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
         with self.assertRaises(ValueError):
