@@ -39,7 +39,8 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const staged = new Map();
     onProgress("配布ファイルを取得・検証中", 0, manifest.files.length);
     for (const entry of manifest.files) {
-      const bytes = await fetchBytes(entry.path, {networkOnly});
+      const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
+      if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
       if (!bytes.ok) return bytes;
       if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256) return corruptData("static", entry.path, "size_or_hash_mismatch");
       staged.set(entry.path, bytes.value);

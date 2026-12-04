@@ -6,7 +6,19 @@ import {PublicApi, httpsOrigin} from "../web/api/public-api.js";
 import {ProtobufCodec} from "../web/api/protobuf-codec.js";
 import {AuthorizationFlow} from "../web/api/api-authorization.js";
 import {clientDataUrl,download,expectedManifest} from "../web/data/asset-source.js";
-import {assetPolicy} from "../web/shared/io.js";
+import {assetPolicy,readBoundedBody} from "../web/shared/io.js";
+
+test("static body buffering cancels a stream when it exceeds its manifest size", async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) { controller.enqueue(Uint8Array.of(1, 2)); },
+    cancel() { cancelled = true; },
+  });
+  assert.equal((await readBoundedBody(new Response(stream), 1)).diagnostic, "size_mismatch");
+  assert.equal(cancelled, true);
+  assert.equal((await readBoundedBody(new Response(""), 0)).value.length, 0);
+  assert.equal((await readBoundedBody(new Response("a"), 0)).ok, false);
+});
 
 test("WASM static manifest policy uses the original JSON text", () => {
   const hash = "a".repeat(64);

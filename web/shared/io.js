@@ -11,15 +11,35 @@ export async function digest(bytes) {
 }
 export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
 export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }
-export async function fetchBytes(path, {networkOnly = false} = {}) {
+export async function readBoundedBody(response, limit) {
+  if (!response.body) return ok(new Uint8Array());
+  const buffer = new (rustCore().ApiResponseBody)(Math.max(1, limit));
+  const reader = response.body.getReader();
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) return ok(buffer.take());
+      if ((limit === 0 && value.length > 0) || !buffer.append(value)) {
+        await reader.cancel();
+        return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch"};
+      }
+    }
+  } finally {
+    reader.releaseLock();
+    buffer.free();
+  }
+}
+export async function fetchBytes(path, {networkOnly = false, limit = null} = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",
     mode: "same-origin",
     headers: networkOnly ? {"X-ReORSG-Redownload": "1"} : {}}));
   if (!response.ok) return {...response, kind: "network", path};
   if (!response.value.ok) return {...fail("配布データを取得できません: " + path), kind: response.value.status === 404 ? "missing" : "network", path};
-  const bytes = await boundary(() => response.value.arrayBuffer());
-  return bytes.ok ? bytes : {...bytes, kind: "network", path};
+  const bytes = await boundary(() => limit === null
+    ? response.value.arrayBuffer().then(ok)
+    : readBoundedBody(response.value, limit));
+  return bytes.ok ? {...bytes.value, path} : {...bytes, kind: "network", path};
 }
 export async function opfsDirectory(parts, create = false) {
   let directory = await navigator.storage.getDirectory();
