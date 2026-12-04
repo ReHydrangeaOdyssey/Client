@@ -75,6 +75,10 @@ export class GameAssets {
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
     const files = {};
     for (const entry of parsed.value.files) {
+      if (!redownload) {
+        const saved = await this.#readEntry(stage, entry, files);
+        if (saved.ok) continue;
+      }
       const prepared = await boundary(() => this.#stageFile(entry, stage, files));
       if (!prepared.ok) return {...prepared, path: entry.path};
       if (!prepared.value.ok) return {...prepared.value, path: entry.path};
