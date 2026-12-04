@@ -57,3 +57,27 @@ fn numeric_masters_require_kind_directories() {
     assert!(manifest(&entry("offline_item_csv", "./assets/data/items.csv")).is_ok());
     assert!(manifest(&entry("enemy_json", "./assets/enemies.json")).is_err());
 }
+
+#[test]
+fn client_display_inputs_use_their_own_manifest_kinds() {
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+    assert!(manifest(&entry("scene_json", "./assets/scene/title.json")).is_ok());
+    assert!(manifest(&entry("scene_json", "./assets/scene/scene_index.json")).is_err());
+    assert!(manifest(&entry("scene_json", "./assets/scene/nested/title.json")).is_err());
+    assert!(
+        manifest(&entry(
+            "fallback_asset",
+            "./assets/fallback_assets/title.png"
+        ))
+        .is_ok()
+    );
+    assert!(manifest(&entry("fallback_asset", "./assets/materials/title.png")).is_err());
+    let path = "./assets/display/collection.json";
+    let manifest = manifest(&entry("display_dictionary", path)).unwrap();
+    let files = |text: &str| BTreeMap::from([(path.to_owned(), text.to_owned())]);
+    assert!(sources(&manifest, &files(r#"{"1001":50123}"#)).is_ok());
+    for invalid in [r#"{"1001":-1}"#, r#"{"../1":4}"#, r#"{"1001":1,"1001":2}"#] {
+        assert!(sources(&manifest, &files(invalid)).is_err());
+    }
+}

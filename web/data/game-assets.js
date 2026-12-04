@@ -19,6 +19,23 @@ async function checkedBytes(entry, bytes) {
   return ok(bytes);
 }
 
+async function decodeFile(wasm,entry,bytes,files) {
+  if(entry.kind==="scene_json") {
+    // Scene bytes also belong to the validated Client build; both expectations must agree.
+    const parts=entry.path.slice(2).split("/");
+    const directory=await opfsDirectory(parts.slice(0,-1));
+    const current=await checkedBytes(entry,await readFile(directory,parts.at(-1)));
+    if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
+  }
+  if(entry.kind==="fallback_asset") {
+    const mime=wasm.image_mime(entry.path.split(".").at(-1),bytes);
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
+    bitmap.close();
+    return;
+  }
+  files[entry.path]=(["formation_csv","offline_item_csv"].includes(entry.kind)?CSV_DECODER:DECODER).decode(bytes);
+}
+
 export class GameAssets {
   #wasm;
   #source;
@@ -61,7 +78,7 @@ export class GameAssets {
       await writeFile(stage, entry.sha256, checked.value);
       const saved = await checkedBytes(entry, await readFile(stage, entry.sha256));
       if (!saved.ok) return saved;
-      files[entry.path] = (["formation_csv", "offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER).decode(saved.value);
+      await decodeFile(this.#wasm,entry,saved.value,files);
     }
     const result = this.#validate(text, files);
     if (result.kind === "corrupt") return result;
@@ -96,7 +113,7 @@ export class GameAssets {
     for (const entry of parsed.value.files) {
       const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
       if (!checked.ok) return checked;
-      files[entry.path] = (["formation_csv", "offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER).decode(checked.value);
+      await decodeFile(this.#wasm,entry,checked.value,files);
     }
     return this.#validate(text, files);
   }

@@ -8,7 +8,8 @@
 - HCA／ADXのRust音声デコード、WorkerとWeb Audioの接続、USMの分離・映像再生部品。ADXはNativeとWASMで合成入力のPCM・リセット・不正入力を検証する。
 - USMのコンテナ・UTFメタデータ・VP9/H.264パケット解析とマスク解除はRustで処理する。Blobの部分読み取りとWebCodecsはJSで接続し、合成入力で境界を検証する。
 - 静的配布物のハッシュ・サイズ検証、Service Workerのキャッシュ、OPFSへの保存。すべての候補を検証した後に配布物を確定する。
-- GameAssetsの固定参照データ取得・検証・世代別保存と、Character・Skill・Ability・Formation等の入力解析。
+- 固定Releaseの期待値取得、Clientの同一Originからの管理データ取得・検証・候補保存と、Character・Skill・Ability・Formation等の入力解析。データ本体の他Originへの取得・リダイレクトは拒否する。
+- ビルド時は明示した目録と入力のHash・Sizeを照合し、管理データだけを同梱する。Scene・表示対応辞書・代替画像も候補検証で扱う。SceneはClientの保存済み配布物との一致も確認する。
 - 配布マニフェスト・AssetDictionary・素材参照先の検証、GameAssets候補と編成Masterの保持はRustで行う。JSは取得・ハッシュ計算・保存などブラウザーAPIを接続する。
 - Quest定義・編成・Checkpointの型と検証、ローカル保存部品、カメラ・移動・ヒット表示・前景時計のプレゼンテーション処理。
 - Questの座標・当たり判定・カメラ・移動・表示時計と要求世代の管理はRustで実行する。JSはWASMへの接続を担当し、既存の表示契約テストで挙動を検証する。
@@ -37,6 +38,8 @@
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
 
 ## 未実装・未接続の機能と制限
+
+- 固定Releaseの実公開目録・CORS・実データとの結合は未検証。Release由来の辞書6種の取得・世代確定、管理データのActive切替とQuest接続は未完了。ビルドのHash一致を内容の意味検証や配布権限の確認の代わりにはしない。静的配布は既存の`distribution.json`経路であり、`static_manifest.json`形式への統一は残る。
 
 - 表示状態APIと走行は合成入力で検証済み。実Questの行動・パネルイベントとの接続、描画側へのモーション要求・SE通知の適用、エフェクト選択元の対応、実素材での確認は残る。走行開始遅延は呼出側から表示用入力として受け取り、戦闘PRNGは使用しない。
 

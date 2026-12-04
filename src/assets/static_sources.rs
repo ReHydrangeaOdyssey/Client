@@ -21,7 +21,7 @@ impl StaticSources {
             return failure("static", path, "invalid_json_or_encoding");
         };
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let Ok(value) = serde_json::from_str::<Value>(text) else {
+        let Ok(value) = crate::serialization::json::parse::<Value>(text) else {
             return failure("static", path, "invalid_json_or_encoding");
         };
         if let Some(name) = path

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import urllib.parse
+import managed_assets
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -111,15 +112,24 @@ def main():
                         help="Deployment API origins and request/stream budgets (optional)")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="Fixed Release expectation source JSON (schema_version, release_id, release_tag)")
+    parser.add_argument("--game-assets-manifest", type=pathlib.Path,
+                        help="Expected file list from the configured Release (required with --game-assets-config)")
+    parser.add_argument("--managed-assets-root", type=pathlib.Path, default=ROOT / "assets",
+                        help="Explicitly listed redistributable data inputs; unlisted files are never copied")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
     try:
         configuration = runtime_configuration(args.api_config)
         configuration["local_asset_source"] = args.asset_source == "submodule"
+        if (args.game_assets_config is None) != (args.game_assets_manifest is None):
+            raise ValueError("--game-assets-config and --game-assets-manifest must be supplied together")
+        managed = []
         if args.game_assets_config is not None:
             source = game_assets_configuration(args.game_assets_config)
             configuration["game_assets"] = True
+            managed = managed_assets.prepare(args.game_assets_manifest, args.managed_assets_root,
+                                             args.scenes, unique_object)
         scenes(args.scenes, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
@@ -137,6 +147,7 @@ def main():
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
         entries = scenes(args.scenes)
+        managed_assets.write(managed, DIST)
         write_json("assets/scene/scene_index.json", {"scenes": entries})
         write_json("runtime_config.json", configuration)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]

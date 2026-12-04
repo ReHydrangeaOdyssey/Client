@@ -1,4 +1,4 @@
-//! GameAssets is an independent distribution, never a Client build version.
+//! Release expectations identify Client-managed data independently of the Client build version.
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,6 +53,45 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_size_or_hash".into());
         }
         match entry.kind.as_str() {
+            "scene_json" => {
+                let name = path
+                    .strip_prefix("scene/")
+                    .and_then(|p| p.strip_suffix(".json"))
+                    .ok_or("invalid_scene_path")?;
+                if name == "scene_index"
+                    || name.contains('/')
+                    || name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+                    || !name.as_bytes()[0].is_ascii_lowercase()
+                {
+                    return Err("invalid_scene_path".into());
+                }
+            }
+            "fallback_asset" => {
+                if !path.starts_with("fallback_assets/")
+                    || !path.ends_with(".png") && !path.ends_with(".jpg")
+                {
+                    return Err("unsupported_fallback_path_or_format".into());
+                }
+            }
+            "display_dictionary" => {
+                if !path.ends_with(".json")
+                    || [
+                        "scene/",
+                        "data/",
+                        "quest/",
+                        "gacha/",
+                        "fallback_assets/",
+                        "dict/",
+                    ]
+                    .iter()
+                    .any(|prefix| path.starts_with(prefix))
+                {
+                    return Err("invalid_display_dictionary_path".into());
+                }
+            }
             "formation_csv" => {
                 if entry.path != "./assets/data/formation/formation.csv"
                     || !masters.insert(&entry.kind)
@@ -122,12 +161,22 @@ pub struct Sources {
 }
 
 pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<Sources, String> {
-    if files.len() != manifest.files.len() {
+    if files.len()
+        != manifest
+            .files
+            .iter()
+            .filter(|e| e.kind != "fallback_asset")
+            .count()
+    {
         return Err("file_set_mismatch".into());
     }
     let mut result = Sources::default();
     let mut kinds = BTreeSet::new();
     for entry in &manifest.files {
+        // Binary images are checked at the byte/decoder boundary, outside the text catalog.
+        if entry.kind == "fallback_asset" {
+            continue;
+        }
         let text = files.get(&entry.path).ok_or("missing_file")?;
         kinds.insert(entry.kind.as_str());
         parse_source(&mut result, entry, text)?;
@@ -156,6 +205,20 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
+        "scene_json" => {
+            let name = entry
+                .path
+                .strip_prefix("./assets/scene/")
+                .and_then(|p| p.strip_suffix(".json"))
+                .ok_or("invalid_scene_path")?;
+            crate::ui::scene::Scene::parse(text, name)?;
+        }
+        "display_dictionary" => {
+            let values: BTreeMap<String, u32> = crate::serialization::json::parse(text)?;
+            for id in values.keys() {
+                crate::serialization::json::canonical_u32(id)?;
+            }
+        }
         "gacha_json" => match crate::serialization::json::parse(text) {
             Ok(table) => {
                 result.gacha_tables.insert(entry.path.clone(), table);
