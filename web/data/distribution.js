@@ -23,11 +23,11 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
   onProgress("配布目録を確認中", 0, null);
   const downloaded = await fetchBytes("distribution.json", {networkOnly});
   if (!downloaded.ok) return downloaded;
-  const parsed = await boundary(() => JSON.parse(new TextDecoder().decode(downloaded.value)));
+  const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return corruptData("manifest", "distribution.json", "invalid_json");
-  const manifest = parsed.value;
-  const planned = assetPolicy("manifest", manifest);
+  const planned = assetPolicy("manifest", parsed.value);
   if (!planned.ok) return corruptData("manifest", "distribution.json", planned.error);
+  const manifest = JSON.parse(parsed.value);
   if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
   const calculated = await boundary(() => digest(new TextEncoder().encode(JSON.stringify(manifest.files))));
   if (!calculated.ok || calculated.value !== manifest.version) return corruptData("manifest", "distribution.json", "hash_mismatch");

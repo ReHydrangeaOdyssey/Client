@@ -224,7 +224,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
-        "manifest" => manifest(&a[0]),
+        "manifest" => {
+            let text = a[0].as_str().ok_or("invalid_manifest")?;
+            let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+            manifest(&value)
+        }
         "resolve" => resolve(
             a[0].as_str().ok_or("Invalid dependency reference")?,
             a[1].as_str().ok_or("Invalid dependency base")?,

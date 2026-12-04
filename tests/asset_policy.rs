@@ -117,3 +117,12 @@ fn release_source_pins_identity_and_ignores_supplied_urls() {
         assert!(metadata_url(&invalid).is_err());
     }
 }
+#[test]
+fn distribution_wire_validation_rejects_duplicate_keys() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let hash = "a".repeat(64);
+    let text = format!(
+        r#"{{"version":"{hash}","files":[{{"path":"a.js","path":"b.js","size_bytes":1,"sha256":"{hash}"}}]}}"#
+    );
+    assert_eq!(dispatch("manifest", &json!([text])), Err("invalid_json"));
+}
