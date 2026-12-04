@@ -40,6 +40,7 @@ struct Character {
     attack: Option<Attack>,
     damage: Option<Damage>,
     previous_voice: i64,
+    display: super::character_motion::Motion,
 }
 
 #[derive(Default)]
@@ -107,6 +108,7 @@ impl Characters {
                 attack: None,
                 damage: None,
                 previous_voice: -1,
+                display: super::character_motion::Motion::default(),
             },
         );
         Ok(Value::Null)
@@ -123,6 +125,7 @@ impl Characters {
         character.movement = None;
         character.attack = None;
         character.damage = None;
+        character.display.cancel();
         Ok(Value::Null)
     }
     pub fn reset_voices(&mut self) {
@@ -224,7 +227,7 @@ impl Characters {
         Ok(
             json!({"base":c.base,"home":c.home,"destination":c.destination,"current":c.current,
             "center":c.center,"head":c.head,"centerY":c.center_y,"headY":c.head_y,"scale":c.scale,
-            "motion":c.attack.as_ref().map(|a|a.phase)}),
+            "motion":c.attack.as_ref().map(|a|a.phase),"display":c.display.snapshot()}),
         )
     }
     pub fn hit(&self, id: &Value, pointer: &Value) -> Outcome {
@@ -233,6 +236,34 @@ impl Characters {
             .get(&id.to_string())
             .ok_or("unknown character")?;
         geometry::body_hit(pointer, &json!(c.current), &json!(c.center))
+    }
+    pub fn motion_command(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        operation: &str,
+        input: &Value,
+    ) -> Outcome {
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown character")?;
+        if Some(c.request) != safe_integer(request) {
+            return Err("Stale character motion request");
+        }
+        let result = c.display.call(operation, input)?;
+        if operation == "revive" {
+            c.current = c.home;
+            c.destination = c.home;
+            c.movement = None;
+            c.attack = None;
+            c.damage = None;
+        } else if result["visible"] == false || (operation == "victory" && result["name"] == "win")
+        {
+            c.movement = None;
+            c.attack = None;
+        }
+        Ok(result)
     }
     pub fn draw_order(&self, id: &Value, flags: &Value) -> Outcome {
         let c = self
@@ -300,6 +331,7 @@ impl Characters {
             destination,
             remaining: 0.0,
         });
+        c.display.lock_attack();
         Ok(Value::Null)
     }
     pub fn cancel(&mut self, id: &Value, request: &Value) -> Outcome {
@@ -315,6 +347,7 @@ impl Characters {
         c.damage = None;
         c.request = 0.0;
         c.consumed = true;
+        c.display.cancel();
         Ok(Value::Null)
     }
     pub fn movement_event(
@@ -368,6 +401,9 @@ impl Characters {
             _ => attack.phase = "attack_out",
         }
         let completed = matches!(attack.phase, "complete" | "wait");
+        if completed {
+            c.display.cancel();
+        }
         c.attack = Some(attack);
         Ok(json!({"completed":completed}))
     }
@@ -410,7 +446,7 @@ impl Characters {
         if Some(c.request) != number(request) {
             return Err(error);
         }
-        let locked = motion_locked.as_bool().ok_or(error)?;
+        let locked = motion_locked.as_bool().ok_or(error)? || c.display.locked();
         if c.damage
             .as_ref()
             .is_none_or(|damage| !damage.ready || (locked && damage.options & 8 == 0))

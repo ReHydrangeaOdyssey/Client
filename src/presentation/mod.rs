@@ -3,6 +3,7 @@ pub mod animation_assets;
 pub mod animation_source;
 pub mod atlas;
 pub mod camera;
+pub mod character_motion;
 pub mod characters;
 pub mod clock;
 pub mod geometry;

@@ -72,6 +72,16 @@ impl QuestPresentation {
             "beginRequest" => self.characters.begin_request(&a[0], &a[1]),
             "jump" => self.characters.jump(&a[0], &a[1], &a[2]),
             "character" => self.characters.snapshot(&a[0]),
+            "motionCommand" => {
+                let operation = a[2].as_str().ok_or("Character motion operation required")?;
+                let result = self
+                    .characters
+                    .motion_command(&a[0], &a[1], operation, &a[3])?;
+                if operation == "endSkill" {
+                    self.camera.return_camera()?;
+                }
+                Ok(result)
+            }
             "hitCharacter" => self.characters.hit(&a[0], &a[1]),
             "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
             "setHome" => self.characters.set_home(&a[0], &a[1]),

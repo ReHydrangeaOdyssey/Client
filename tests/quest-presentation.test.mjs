@@ -84,6 +84,43 @@ test("normal attack Voice uses pre-hit combo before tray type", () => {
   }
 });
 
+test("character display locks, idle priorities and death callbacks follow resolved Battle state",()=>{
+  const view=new QuestPresentation();view.addCharacter(1,origin);view.beginRequest(1,1);
+  const call=(operation,input)=>view.motionCommand(1,1,operation,input);
+  const conditions={hp:20,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  assert.equal(call("conditions",conditions).value.name,"flatline");
+  assert.equal(call("ride",true).value.name,"def_wait");
+  assert.equal(call("conditions",{...conditions,statuses:[0]}).value.name,"def_wait");
+  assert.equal(call("conditions",{...conditions,statuses:[4]}).value.name,"flatline");
+  call("conditions",{...conditions,hp:100});call("ride",false);
+  assert.equal(call("damage",128).value.name,"wait");
+  const hit=call("damage",256).value;
+  assert.equal(hit.name,"escape");assert.equal(hit.locked,true);
+  assert.deepEqual(call("damage",0).value,hit);
+  call("conditions",{...conditions,hp:0,incapacitated:true});call("pendingReaction",1);
+  assert.equal(call("complete",{serial:hit.serial,name:"escape",event:0}).value.locked,true);
+  assert.equal(call("complete",{serial:hit.serial,name:"escape",event:1}).value.name,"flatline");
+  call("pendingReaction",-1);
+  const dead=call("checkLife").value;
+  assert.equal(dead.name,"dead");assert.equal(dead.visible,true);
+  assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).value.visible,false);
+  assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).ok,false);
+  call("conditions",{...conditions,hp:50});
+  const revived=call("revive").value;
+  assert.equal(revived.name,"wait");assert.equal(revived.visible,true);assert.equal(revived.occupied,true);
+  assert.deepEqual(view.character(1).value.current,origin);
+  const skill=call("useSkill").value;
+  assert.equal(call("complete",{serial:skill.serial,name:"skill_in",event:1}).ok,false);
+  assert.equal(call("endSkill",true).value.name,"skill_in");
+  const ending=call("endSkill",false).value;
+  assert.equal(ending.name,"skill_out");
+  assert.equal(call("complete",{serial:ending.serial,name:"skill_out",event:2}).value.name,"wait");
+  const win=call("victory").value;
+  assert.equal(win.name,"win");assert.equal(win.loop,false);
+  assert.equal(call("complete",{serial:win.serial,name:"win",event:1}).ok,false);
+  view.beginRequest(1,2);assert.equal(call("ride",true).ok,false);
+});
+
 test("attack Voice suppression is per character and survives subsequent requests", () => {
   const view=new QuestPresentation();
   const input={side:"RIGHT",characterId:7,comboCount:0,trayType:4,prologue:true};
