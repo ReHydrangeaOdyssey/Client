@@ -74,15 +74,18 @@ export class GameAssets {
     const revision = await digest(received.value);
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
     const files = {};
+    const failures = [];
     for (const entry of parsed.value.files) {
       if (!redownload) {
         const saved = await this.#readEntry(stage, entry, files);
         if (saved.ok) continue;
       }
       const prepared = await boundary(() => this.#stageFile(entry, stage, files));
-      if (!prepared.ok) return {...prepared, path: entry.path};
-      if (!prepared.value.ok) return {...prepared.value, path: entry.path};
+      const outcome = prepared.ok ? prepared.value : prepared;
+      if (!outcome.ok) failures.push({...outcome, path: entry.path});
     }
+    // Keep verified files available for staging recovery while the collection is incomplete.
+    if (failures.length) return {...failures[0], failures};
     const candidate = new this.#wasm.GameAssetsCore();
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
