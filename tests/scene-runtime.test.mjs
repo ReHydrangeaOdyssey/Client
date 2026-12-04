@@ -16,6 +16,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const location = new URL("https://client.invalid/sw.js");
   const handlers = new Map();
   const activeName = "reorsg-static-" + "a".repeat(64);
+  let activePointer = activeName;
   let markerVersion = "a".repeat(64);
   const network = [];
   runInNewContext(worker, {
@@ -23,7 +24,8 @@ test("Service Worker refuses a missing Active file without disabling explicit re
     URL, Response,
     caches: {open: async name => ({
       match: async url => {
-        if (name === "reorsg-active" && url.endsWith("/active")) return new Response(activeName);
+        if (name === "reorsg-active" && url.endsWith("/active") && activePointer)
+          return new Response(activePointer);
         if (name === activeName && url.endsWith("/distribution.json"))
           return Response.json({version: markerVersion, files: [{path: "pkg/game.wasm"}]});
         if (name === activeName && url.endsWith("/index.html"))
@@ -54,6 +56,9 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal((await request("/distribution.json")).type, "error");
   assert.equal((await request("/pkg/game.wasm")).type, "error");
   assert.equal(network.length, 2);
+  activePointer = null;
+  assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
+  assert.equal(network.length, 3);
 });
 
 test("runtime scene reads reject missing and modified entries in the active cache", async () => {

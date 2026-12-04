@@ -8,13 +8,10 @@ async function cachedManifest(cache, name) {
   return manifest?.version === name.slice(PREFIX.length) && Array.isArray(manifest.files)
     ? manifest : null;
 }
-let activeName = null;
 async function activeCache() {
-  if (activeName) return activeName;
   const control = await caches.open("reorsg-active");
   const response = await control.match(new URL("./active", self.location).href);
-  if (response) activeName = await response.text();
-  return activeName;
+  return response ? response.text() : null;
 }
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
@@ -26,7 +23,6 @@ self.addEventListener("message", event => {
     if (!await cachedManifest(cache, name)) { event.ports[0]?.postMessage({ok: false}); return; }
     const control = await caches.open("reorsg-active");
     await control.put(new URL("./active", self.location).href, new Response(name));
-    activeName = name;
     event.ports[0]?.postMessage({ok: true});
   })());
 });
