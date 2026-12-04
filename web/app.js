@@ -17,6 +17,7 @@ import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
+const startupLoadingImage = document.querySelector("#startup-loading-image");
 const startupProgressCount = document.querySelector("#startup-progress-count");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
@@ -33,9 +34,11 @@ async function initialize(networkOnly = false) {
   if (starting) return;
   starting = true;
   document.querySelector("#startup").hidden = false;
+  if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
   message.textContent = "起動用データを確認しています…";
   const result = await boundary(() => start(networkOnly));
+  if (startupLoadingImage) startupLoadingImage.hidden = true;
   if (startupProgress) startupProgress.hidden = true;
   if (startupProgressCount) startupProgressCount.hidden = true;
   const outcome = result.ok ? result.value : result;
