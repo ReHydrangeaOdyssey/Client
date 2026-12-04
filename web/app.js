@@ -106,7 +106,7 @@ async function start(networkOnly) {
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  runtime.gameAssets = new GameAssets(wasm, source);
+  runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const dataTask = document.querySelector("#game-data-task");

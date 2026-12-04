@@ -45,8 +45,14 @@ export class GameAssets {
   #wasm;
   #source;
   #core;
-  #hasCatalog = false;
-  constructor(wasm, source) { this.#wasm = wasm; this.#source = source; this.#core = new wasm.GameAssetsCore(); }
+  #published = null;
+  #build;
+  constructor(wasm, source, build) {
+    this.#wasm = wasm;
+    this.#source = source;
+    this.#build = build;
+    this.#core = new wasm.GameAssetsCore();
+  }
   get status() { return JSON.parse(this.#core.status()); }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
@@ -60,7 +66,7 @@ export class GameAssets {
       () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
         const prepared = await boundary(() => this.#prepare(redownload, onProgress));
         const status = prepared.ok ? prepared.value : prepared;
-        if (!this.#hasCatalog) this.#core.set_status(JSON.stringify(status));
+        if (!this.#published) this.#core.set_status(JSON.stringify(status));
         return status;
       })));
     return result.ok ? result.value : result;
@@ -112,7 +118,14 @@ export class GameAssets {
       }
     }
     // Keep verified files available for staging recovery while the collection is incomplete.
-    if (failures.length && (sharedFailure || this.#hasCatalog)) return {...failures[0], failures};
+    const previous = this.#published;
+    const unavailable = failures.map(failure => failure.path);
+    const extendsPrevious = previous?.revision === revision && previous.build === this.#build
+      && previous.source.release_id === this.#source.release_id
+      && previous.source.release_tag === this.#source.release_tag
+      && unavailable.length < previous.unavailable.length
+      && unavailable.every(path => previous.unavailable.includes(path));
+    if (failures.length && (sharedFailure || (previous && !extendsPrevious))) return {...failures[0], failures};
     const candidate = new this.#wasm.GameAssetsCore();
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
@@ -122,12 +135,12 @@ export class GameAssets {
       await writeFile(stage, MANIFEST, received.value);
       if (!failures.length) await recordStage("verified");
       const control = await opfsDirectory(["cache", "game_assets"], true);
-      await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source,
-        unavailable: failures.map(failure => failure.path)}));
-      const previous = this.#core;
+      const marker = {revision, source: this.#source, build: this.#build, unavailable};
+      await writeFile(control, "candidate.json", JSON.stringify(marker));
+      const previousCore = this.#core;
       this.#core = candidate;
-      this.#hasCatalog = true;
-      previous.free();
+      this.#published = marker;
+      previousCore.free();
       return result;
     } finally {
       if (this.#core !== candidate) candidate.free();
@@ -168,7 +181,7 @@ export class GameAssets {
     const saved = await boundary(() => this.#readStage(marker, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage({source, revision, unavailable = []}, onProgress) {
+  async #readStage({source, revision, build, unavailable = []}, onProgress) {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
@@ -198,14 +211,14 @@ export class GameAssets {
       }
       onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
-    return this.#validate(text, files, failures);
+    return this.#validate(text, files, failures, {source, revision, build, unavailable});
   }
-  #validate(manifest, files, failures) {
+  #validate(manifest, files, failures, marker) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
       this.#core.set_status(JSON.stringify(result));
-      this.#hasCatalog = true;
+      this.#published = marker;
     }
     return result;
   }
