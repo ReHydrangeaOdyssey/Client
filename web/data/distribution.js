@@ -74,20 +74,29 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     };
     const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
     if (!reuseActive) await recordStage("staging");
+    const stagingName = "reorsg-staging-" + manifestHash;
+    const stagingCache = reuseActive ? null : await caches.open(stagingName);
     const staged = new Map();
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
     onProgress(task, 0, manifest.files.length);
     for (const entry of manifest.files) {
+      const url = new URL("./" + entry.path, baseUrl);
       let bytes;
       if (reuseActive) {
-        const cached = await cache.match(new URL("./" + entry.path, baseUrl));
+        const cached = await cache.match(url);
         if (!cached) return corruptData("static", entry.path, "missing_cached_file");
         bytes = await verifiedBytes(await cached.blob(), entry, "static");
       } else {
-        bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
-        if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
-        if (bytes.ok && (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256))
-          return corruptData("static", entry.path, "size_or_hash_mismatch");
+        const cached = networkOnly ? null : await stagingCache.match(url);
+        if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
+        if (!bytes?.ok) {
+          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
+          if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
+          if (!bytes.ok) return bytes;
+          if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+            return corruptData("static", entry.path, "size_or_hash_mismatch");
+          await stagingCache.put(url, new Response(bytes.value));
+        }
       }
       if (!bytes.ok) return bytes;
       staged.set(entry.path, bytes.value);
@@ -169,6 +178,7 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     });
     if (!activated) return fail("オフライン保存の確定に失敗しました");
     await recordStage("committed");
+    await caches.delete(stagingName);
     return ok(distribution);
   });
   return result.ok ? result.value : result;
