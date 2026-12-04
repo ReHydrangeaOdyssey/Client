@@ -16,6 +16,7 @@ export function dictionaryPaths(data, extension) {
   return new Set(result.value);
 }
 export class SceneAssets {
+  #dictionaryEpoch = 0;
   constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -38,6 +39,7 @@ export class SceneAssets {
   }
   async paths(extension,optional=false) {
     if(!this.dictionaries.has(extension)) {
+      const epoch = this.#dictionaryEpoch;
       const path=["assets","dict",extension.toLowerCase(),"assets_dict.json"];
       let dictionary;
       try {dictionary=await this.readFile(path);}
@@ -53,6 +55,7 @@ export class SceneAssets {
         const text = await dictionaryText(dictionary);
         const result = assetPolicy("dictionaryText", text, extension);
         if (!result.ok) throw new Error(result.error);
+        if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の検証中に保存状態が変更されました。");
         if (!this.dictionaries.has(extension)) {
           this.dictionaries.set(extension, {paths: new Set(result.value), voiceText: extension === "hca" ? text : null});
         }
@@ -63,6 +66,10 @@ export class SceneAssets {
   }
   async prepareDictionaries() {
     for (const extension of EXTENSIONS) await this.paths(extension);
+  }
+  invalidateDictionaries() {
+    this.#dictionaryEpoch++;
+    this.dictionaries.clear();
   }
   async file(file) {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");

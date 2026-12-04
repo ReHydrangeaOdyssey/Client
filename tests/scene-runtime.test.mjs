@@ -290,6 +290,18 @@ test("Voice lookup uses the same validated dictionary as permitted asset paths",
   assert.equal(reads, 1);
 });
 
+test("a pending dictionary read cannot restore data after invalidation", async () => {
+  const assets = new SceneAssets();
+  let finish;
+  assets.readFile = () => new Promise(resolve => { finish = resolve; });
+  const pending = assets.paths("png");
+  assets.invalidateDictionaries();
+  finish(new Blob(["{}"]));
+  await assert.rejects(pending);
+  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/sample.png","paths":{}}}']);
+  assert.deepEqual([...await assets.paths("png")], ["images/sample.png"]);
+});
+
 test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
   const previous=globalThis.fetch, requests=[];
   globalThis.fetch=async path=>{

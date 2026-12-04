@@ -225,7 +225,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
   deletionChannel.onmessage = () => location.reload();
   const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
-    runtime.questVoice.stop();view.assets.dictionaries.clear();
+    runtime.questVoice.stop();view.assets.invalidateDictionaries();
     deletionChannel.postMessage({changed:true});
   });
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
