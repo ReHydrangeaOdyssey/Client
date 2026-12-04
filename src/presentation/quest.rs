@@ -24,10 +24,14 @@ impl QuestPresentation {
     pub fn camera(&self) -> Value {
         json!(self.camera.transform)
     }
-    fn advance(&mut self, seconds: f64) {
+    fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
+        if !self.visible {
+            return Ok(());
+        }
         self.camera.advance(seconds);
-        self.characters.advance(seconds);
+        self.characters.advance(seconds)?;
         self.voice.advance(seconds, &mut self.characters);
+        Ok(())
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         match method {
@@ -47,14 +51,14 @@ impl QuestPresentation {
             "advance" => {
                 let now = number(&a[0]).ok_or("invalid animation timestamp")?;
                 let seconds = self.clock.sample(now)?;
-                self.advance(seconds);
+                self.advance(seconds)?;
                 Ok(self.camera())
             }
             "changeSpeed" => {
                 let now = number(&a[0]).ok_or("invalid animation timestamp")?;
                 let speed = number(&a[1]).ok_or("invalid quest speed")?;
                 let seconds = self.clock.change_speed(now, speed)?;
-                self.advance(seconds);
+                self.advance(seconds)?;
                 Ok(Value::Null)
             }
             "zoom" => self.camera.zoom(&a[0], &a[1]),
@@ -71,6 +75,7 @@ impl QuestPresentation {
             "addCharacter" => self.characters.add(&a[0], &a[1], &a[2]),
             "beginRequest" => self.characters.begin_request(&a[0], &a[1]),
             "jump" => self.characters.jump(&a[0], &a[1], &a[2]),
+            "run" => self.characters.run(&a[0], &a[1], &a[2]),
             "character" => self.characters.snapshot(&a[0]),
             "motionCommand" => {
                 let operation = a[2].as_str().ok_or("Character motion operation required")?;

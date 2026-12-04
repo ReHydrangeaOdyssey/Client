@@ -73,6 +73,22 @@ impl Default for Motion {
     }
 }
 impl Motion {
+    pub fn start_run(&mut self, exiting: bool) -> Result<bool, &'static str> {
+        if self.dead()? {
+            if !exiting {
+                self.visible = false;
+                self.occupied = false;
+            }
+            return Ok(false);
+        }
+        self.play("run", false, None)?;
+        self.occupied = false;
+        Ok(true)
+    }
+    pub fn finish_run(&mut self) -> Result<(), &'static str> {
+        self.occupied = true;
+        self.select_idle()
+    }
     pub fn locked(&self) -> bool {
         self.locked
     }

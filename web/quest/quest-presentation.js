@@ -24,6 +24,7 @@ export class QuestPresentation {
   addCharacter(...args) { return JSON.parse(this.#core.call("addCharacter", JSON.stringify(args))); }
   beginRequest(...args) { return JSON.parse(this.#core.call("beginRequest", JSON.stringify(args))); }
   jump(...args) { return JSON.parse(this.#core.call("jump", JSON.stringify(args))); }
+  run(...args) { return JSON.parse(this.#core.call("run", JSON.stringify(args))); }
   character(...args) { return JSON.parse(this.#core.call("character", JSON.stringify(args))); }
   motionCommand(...args) { return JSON.parse(this.#core.call("motionCommand", JSON.stringify(args))); }
   hitCharacter(...args) { return JSON.parse(this.#core.call("hitCharacter", JSON.stringify(args))); }

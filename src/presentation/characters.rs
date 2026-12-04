@@ -6,10 +6,21 @@ use std::collections::BTreeMap;
 const JUMP_SECONDS: f64 = 0.20;
 const JUMP_HEIGHT: f64 = 120.0;
 const FINISH_SECONDS: f64 = 0.25;
+const RUN_SECONDS: f64 = 1.0;
+const EXIT_SECONDS: f64 = 2.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MovementKind {
+    Jump,
+    Run,
+    Exit,
+}
 
 struct Movement {
     start: Point,
     elapsed: f64,
+    delay: f64,
+    kind: MovementKind,
 }
 struct Damage {
     remaining: f64,
@@ -229,6 +240,52 @@ impl Characters {
             "center":c.center,"head":c.head,"centerY":c.center_y,"headY":c.head_y,"scale":c.scale,
             "motion":c.attack.as_ref().map(|a|a.phase),"display":c.display.snapshot()}),
         )
+    }
+    pub fn run(&mut self, id: &Value, request: &Value, input: &Value) -> Outcome {
+        let error = "Invalid run request";
+        let exiting = input["exiting"].as_bool().ok_or(error)?;
+        let delay = number(&input["delaySeconds"])
+            .filter(|v| *v >= 0.0 && *v <= if exiting { 0.25 } else { 0.5 })
+            .ok_or(error)?;
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        if Some(c.request) != safe_integer(request) || c.consumed {
+            return Err("Stale run request");
+        }
+        let destination = if exiting {
+            Point {
+                x: c.current.x - 1280.0,
+                y: c.current.y + 720.0,
+            }
+        } else {
+            point(&input["destination"]).ok_or(error)?
+        };
+        if !destination.x.is_finite() || !destination.y.is_finite() {
+            return Err(error);
+        }
+        if !c.display.start_run(exiting)? {
+            c.consumed = true;
+            if !exiting {
+                c.current = destination;
+                c.destination = destination;
+                c.movement = None;
+                c.attack = None;
+            }
+            return Ok(json!({"started":false}));
+        }
+        c.attack = None;
+        c.consumed = true;
+        c.destination = destination;
+        c.movement = Some(Movement {
+            start: c.current,
+            elapsed: 0.0,
+            delay: if delay < 0.016 { 0.0 } else { delay },
+            kind: if exiting {
+                MovementKind::Exit
+            } else {
+                MovementKind::Run
+            },
+        });
+        Ok(json!({"started":true,"se":if exiting { None } else { Some(57) }}))
     }
     pub fn hit(&self, id: &Value, pointer: &Value) -> Outcome {
         let c = self
@@ -459,7 +516,7 @@ impl Characters {
     pub fn clear(&mut self) {
         self.values.clear();
     }
-    pub fn advance(&mut self, seconds: f64) {
+    pub fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
         for c in self.values.values_mut() {
             if let Some(delay) = c.damage.as_mut() {
                 // Positive timers only subtract this update; eligibility starts on the next update.
@@ -477,15 +534,36 @@ impl Characters {
             let Some(m) = c.movement.as_mut() else {
                 continue;
             };
-            m.elapsed += seconds;
-            let p = (m.elapsed / JUMP_SECONDS).min(1.0);
-            // Jump = linear destination interpolation + 4*height*p*(1-p).
+            let elapsed = (seconds - m.delay).max(0.0);
+            m.delay = (m.delay - seconds).max(0.0);
+            m.elapsed += elapsed;
+            let duration = match m.kind {
+                MovementKind::Jump => JUMP_SECONDS,
+                MovementKind::Run => RUN_SECONDS,
+                MovementKind::Exit => EXIT_SECONDS,
+            };
+            let p = (m.elapsed / duration).min(1.0);
+            // Normal run P=S+(D-S)*u^(1/8); exit is linear. Jump adds 4*height*u*(1-u).
+            let ratio = if m.kind == MovementKind::Run {
+                p.powf(1.0 / 8.0)
+            } else {
+                p
+            };
+            let height = if m.kind == MovementKind::Jump {
+                4.0 * JUMP_HEIGHT * p * (1.0 - p)
+            } else {
+                0.0
+            };
             c.current = Point {
-                x: lerp(m.start.x, c.destination.x, p),
-                y: lerp(m.start.y, c.destination.y, p) + 4.0 * JUMP_HEIGHT * p * (1.0 - p),
+                x: lerp(m.start.x, c.destination.x, ratio),
+                y: lerp(m.start.y, c.destination.y, ratio) + height,
             };
             if p == 1.0 {
+                let kind = m.kind;
                 c.movement = None;
+                if kind == MovementKind::Run {
+                    c.display.finish_run()?;
+                }
                 if let Some(a) = c.attack.as_mut() {
                     a.phase = match a.phase {
                         "outbound" => "await_attack",
@@ -495,6 +573,7 @@ impl Characters {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -504,5 +583,7 @@ fn start_jump(character: &mut Character, destination: Point) {
     character.movement = Some(Movement {
         start: character.current,
         elapsed: 0.0,
+        delay: 0.0,
+        kind: MovementKind::Jump,
     });
 }

@@ -121,6 +121,28 @@ test("character display locks, idle priorities and death callbacks follow resolv
   view.beginRequest(1,2);assert.equal(call("ride",true).ok,false);
 });
 
+test("run completion restores idle while clear exit stays relative and dead actors never run",()=>{
+  const view=new QuestPresentation();view.addCharacter(1,origin);view.beginRequest(1,1);
+  const alive={hp:100,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  view.motionCommand(1,1,"conditions",alive);view.advance(0);
+  const run={exiting:false,delaySeconds:0.25,destination:{x:100,y:0}};
+  assert.deepEqual(view.run(1,1,run).value,{started:true,se:57});
+  assert.equal(view.run(1,1,run).ok,false);
+  view.advance(250);assert.deepEqual(view.character(1).value.current,origin);
+  view.advance(750);near(view.character(1).value.current.x,100*Math.pow(0.5,1/8));
+  view.setForeground(false);view.advance(10000);view.setForeground(true);view.advance(20000);
+  view.advance(20500);
+  const arrived=view.character(1).value;
+  assert.deepEqual(arrived.current,{x:100,y:0});assert.equal(arrived.display.name,"wait");assert.equal(arrived.display.occupied,true);
+  view.beginRequest(1,2);assert.equal(view.run(1,2,{exiting:true,delaySeconds:0}).value.se,null);
+  view.advance(22500);
+  const exited=view.character(1).value;
+  assert.deepEqual(exited.current,{x:-1180,y:720});assert.equal(exited.display.name,"run");assert.equal(exited.display.occupied,false);
+  view.motionCommand(1,2,"conditions",{...alive,hp:0,incapacitated:true});view.beginRequest(1,3);
+  assert.equal(view.run(1,3,{...run,destination:{x:5,y:6}}).value.started,false);
+  assert.deepEqual(view.character(1).value.current,{x:5,y:6});assert.equal(view.character(1).value.display.visible,false);
+});
+
 test("attack Voice suppression is per character and survives subsequent requests", () => {
   const view=new QuestPresentation();
   const input={side:"RIGHT",characterId:7,comboCount:0,trayType:4,prologue:true};
@@ -274,6 +296,9 @@ test("damage delay is independent, pauses hidden, and can defer display", () => 
   assert.equal(view.takeDamage(1, 1, false).value, false);
   view.advance(20500);
   assert.equal(view.takeDamage(1, 1, false).value, false);
+  view.setForeground(false);view.advance(20500.5);
+  assert.equal(view.takeDamage(1,1,false).value,false);
+  view.setForeground(true);
   view.advance(20501);
   assert.equal(view.takeDamage(1, 1, true).value, false);
   assert.equal(view.takeDamage(1, 1, false).value, true);
