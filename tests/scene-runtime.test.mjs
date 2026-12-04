@@ -9,7 +9,65 @@ import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {readVerifiedScene} from "../web/data/distribution.js";
+import {prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
+
+test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
+  const sha256 = value => createHash("sha256").update(value).digest("hex");
+  const bodies = {
+    "runtime_config.json": '{"entry_scene":"title"}',
+    "assets/scene/scene_index.json": '{"scenes":[]}',
+  };
+  const files = Object.entries(bodies).map(([path, body]) => ({
+    path, size_bytes: Buffer.byteLength(body), sha256: sha256(body),
+  }));
+  const version = sha256(JSON.stringify(files));
+  const manifest = JSON.stringify({version, files});
+  const record = {stage:"verified", target_identity:{unit:"client", version},
+    manifest_sha256:sha256(manifest)};
+  const records = [];
+  let opfsConfig = "{}";
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    getFileHandle: async name => ({
+      getFile: async () => new Blob([name === "runtime_config.json"
+        ? opfsConfig : bodies["assets/scene/scene_index.json"]]),
+    }),
+  };
+  const globals = {
+    location: new URL("https://client.invalid/"),
+    navigator: {locks:{request: async (_key, _options, callback) => callback({})},
+      storage:{getDirectory: async () => directory}},
+    fetch: async () => assert.fail("offline startup must not fetch"),
+    caches: {open: async name => ({
+      match: async url => {
+        const path = new URL(url).pathname.slice(1);
+        if (name === "reorsg-active") {
+          if (path === "active") return new Response("reorsg-static-" + version);
+          if (path === "static-update-journal") return Response.json(record);
+        }
+        if (path === "distribution.json") return new Response(manifest, {
+          headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
+        });
+        if (Object.hasOwn(bodies, path)) return new Response(bodies[path]);
+      },
+      put: async (url, value) => records.push([url.pathname, await value.json()]),
+    })},
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = () => prepareDistribution({validateCandidate: () => ({ok:true})});
+  assert.equal((await start()).diagnostic, "size_mismatch");
+  assert.equal(records.length, 0);
+  opfsConfig = bodies["runtime_config.json"];
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
+});
 
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
