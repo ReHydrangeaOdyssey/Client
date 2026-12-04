@@ -33,6 +33,17 @@ self.addEventListener("fetch", event => {
       if (url.pathname.endsWith("/")) url.pathname += "index.html";
       const saved = await cache.match(url.href);
       if (saved) return saved;
+      const manifestUrl = new URL("./distribution.json", self.location);
+      const marker = await cache.match(manifestUrl.href);
+      if (marker) {
+        const manifest = await marker.json();
+        const managed = manifest.files.some(entry => {
+          const expected = new URL("./" + entry.path, manifestUrl);
+          return expected.origin === url.origin && expected.pathname === url.pathname;
+        });
+        // An absent Active file must not come from a newer deployment.
+        if (managed) return Response.error();
+      }
     }
     return fetch(event.request);
   })());
