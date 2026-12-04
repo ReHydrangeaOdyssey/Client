@@ -1,6 +1,6 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
-import {guardedWrite,generation,withLocks} from "./offline-store.js";
+import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
@@ -87,7 +87,7 @@ export class GameAssets {
     const revision = await digest(received.value);
     const stage = await opfsDirectory(stagePath(this.#source, revision), true);
     const journal = {
-      operation_id: crypto.randomUUID(),
+      operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "game_assets_candidate", source: this.#source},
       manifest_sha256: revision,
       files: parsed.value.files,

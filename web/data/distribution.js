@@ -1,5 +1,5 @@
 import {corruptData} from "./data-validation.js";
-import {withLocks} from "./offline-store.js";
+import {allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
 async function verifiedBytes(body, entry, kind) {
@@ -120,7 +120,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     }
     const journalUrl = new URL("./static-update-journal", baseUrl);
     const journal = reuseActive ? null : {
-      operation_id: crypto.randomUUID(),
+      operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "client", version: manifest.version},
       base_active_revision: activeName,
       manifest_sha256: manifestHash,
@@ -176,6 +176,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;
       if (pending?.stage === "verified" &&
+          Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
           pending.target_identity?.unit === "client" &&
           pending.target_identity.version === manifest.version &&
           pending.manifest_sha256 === manifestHash) {

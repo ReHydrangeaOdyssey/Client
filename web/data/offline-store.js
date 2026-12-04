@@ -15,6 +15,32 @@ function openDatabase() {
     request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db);};
   });
 }
+export async function allocateLocalId(kind) {
+  if (!["import_id", "operation_id", "generation_id"].includes(kind))
+    throw new Error("Invalid local ID kind");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("quest", "readwrite");
+    const store = tx.objectStore("quest");
+    const key = "local-id:" + kind;
+    const read = store.get(key);
+    let id;
+    let failure;
+    read.onsuccess = () => {
+      const previous = read.result === undefined ? 0 : read.result;
+      if (!Number.isSafeInteger(previous) || previous < 0 || previous === Number.MAX_SAFE_INTEGER) {
+        failure = new Error("Invalid or exhausted local ID counter");
+        tx.abort();
+        return;
+      }
+      // The next ID is the last committed ID plus one.
+      id = previous + 1;
+      store.put(id, key);
+    };
+    tx.oncomplete = () => { db.close(); resolve(id); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Local ID allocation aborted")); };
+  });
+}
 // The callback is synchronous: state, deletion generation and journal share one IDB transaction.
 export async function offlineTransaction(change,write=false) {
   const db=await openDatabase();

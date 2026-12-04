@@ -27,7 +27,7 @@ self.addEventListener("message", event => {
     const record = journal ? await journal.json().catch(() => null) : null;
     const active = await control.match(activeUrl);
     const current = active ? await active.text() : null;
-    if (typeof operationId !== "string" || record?.operation_id !== operationId ||
+    if (!Number.isSafeInteger(operationId) || operationId < 1 || record?.operation_id !== operationId ||
         record.stage !== "verified" || record.target_identity?.unit !== "client" ||
         record.target_identity.version !== version || record.base_active_revision !== current ||
         !await cachedManifest(cache, name)) {

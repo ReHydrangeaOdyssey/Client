@@ -32,7 +32,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   }));
   const manifest = JSON.stringify({schema_version:2, client_build_id:7, files});
   const version = sha256(manifest);
-  const record = {stage:"verified", target_identity:{unit:"client", version},
+  const record = {stage:"verified", operation_id:1, target_identity:{unit:"client", version},
     manifest_sha256:sha256(manifest)};
   const records = [];
   let opfsConfig = "{}";
@@ -125,9 +125,30 @@ test("initial distribution resumes only digest-matching staged files", async t =
   const manifest = JSON.stringify({version:hash(JSON.stringify(files)), files});
   const stores = new Map();
   const requests = [];
+  let lastId;
+  const db = {close() {}, transaction() {
+    const tx = {objectStore: () => ({
+      get() {
+        const request = {};
+        queueMicrotask(() => {
+          request.result = lastId;
+          request.onsuccess();
+          tx.oncomplete();
+        });
+        return request;
+      },
+      put: value => { lastId = value; },
+    })};
+    return tx;
+  }};
   const globals = {
     location:new URL("https://client.invalid/"),
     navigator:{locks:{request:async (_name, _opts, callback) => callback({})}},
+    indexedDB:{open() {
+      const request = {result:db};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }},
     caches:{open:async name => {
       if (!stores.has(name)) stores.set(name, new Map());
       const entries = stores.get(name);
@@ -159,6 +180,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.equal((await start()).path, "b.js");
   assert.deepEqual(requests, ["./distribution.json", "./a.js", "./b.js"]);
   assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+  assert.equal(lastId, 3);
 });
 
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
@@ -169,7 +191,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   let activePointer = activeName;
   let markerVersion = "a".repeat(64);
   const journal = {
-    stage: "verified", operation_id: "current",
+    stage: "verified", operation_id: 2,
     target_identity: {unit: "client", version: markerVersion},
     base_active_revision: null,
   };
@@ -233,13 +255,13 @@ test("Service Worker refuses a missing Active file without disabling explicit re
     await pending;
     return reply;
   };
-  assert.equal(await activate("older"), false);
+  assert.equal(await activate(1), false);
   assert.equal(activePointer, null);
   journal.base_active_revision = "reorsg-static-" + "b".repeat(64);
-  assert.equal(await activate("current"), false);
+  assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
   journal.base_active_revision = null;
-  assert.equal(await activate("current"), true);
+  assert.equal(await activate(2), true);
   assert.equal(activePointer, activeName);
 });
 
