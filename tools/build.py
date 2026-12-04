@@ -173,6 +173,8 @@ def main():
                         help="Expected file list from the configured Release (required with --game-assets-config)")
     parser.add_argument("--managed-assets-root", type=pathlib.Path, default=ROOT / "assets",
                         help="Explicitly listed redistributable data inputs; unlisted files are never copied")
+    parser.add_argument("--dictionary-digests", type=pathlib.Path,
+                        help="Expected SHA-256 list for the six Client-distributed dictionaries")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
@@ -191,6 +193,9 @@ def main():
             configuration["game_assets"] = True
             managed = managed_assets.prepare(args.game_assets_manifest, args.managed_assets_root,
                                              args.scenes, unique_object)
+        if args.dictionary_digests is not None:
+            managed.extend(managed_assets.prepare_dictionaries(
+                args.dictionary_digests, args.managed_assets_root, unique_object))
         scenes(args.scenes, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)

@@ -20,6 +20,25 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_dictionary_packaging_verifies_the_raw_six_file_set(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            paths = sorted(managed.DICTIONARY_PATHS)
+            raw = b"{}"
+            for path in paths:
+                source = root / "dict" / path
+                source.parent.mkdir(parents=True)
+                source.write_bytes(raw)
+            listing = root / "expected.json"
+            listing.write_text(json.dumps({"files": [
+                {"path": path, "sha256": hashlib.sha256(raw).hexdigest()} for path in paths
+            ]}), encoding="utf-8")
+            files = managed.prepare_dictionaries(listing, root, build.unique_object)
+            self.assertEqual(files, [("assets/dict/" + path, raw) for path in paths])
+            (root / "dict" / paths[0]).write_bytes(b"{ }")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                managed.prepare_dictionaries(listing, root, build.unique_object)
+
     def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

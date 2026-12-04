@@ -5,6 +5,36 @@ import pathlib
 import re
 
 MAX_SAFE = 9007199254740991
+DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
+                    ("png", "jpg", "hca", "usm", "plist", "exportjson")}
+
+
+def prepare_dictionaries(expected_path, root, unique_object):
+    expected = json.loads(expected_path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    if not isinstance(expected, dict) or set(expected) != {"files"} or not isinstance(expected["files"], list):
+        raise ValueError("Invalid dictionary digest list")
+    digests = {}
+    for entry in expected["files"]:
+        if not isinstance(entry, dict) or set(entry) != {"path", "sha256"}:
+            raise ValueError("Invalid dictionary digest entry")
+        path, sha256 = entry["path"], entry["sha256"]
+        if (not isinstance(path, str) or path not in DICTIONARY_PATHS or path in digests
+                or not isinstance(sha256, str) or not re.fullmatch("[0-9a-f]{64}", sha256)):
+            raise ValueError("Invalid or duplicate dictionary digest")
+        digests[path] = sha256
+    if set(digests) != DICTIONARY_PATHS:
+        raise ValueError("Dictionary digest list must cover all six dictionaries")
+    source_root = (root / "dict").resolve()
+    files = []
+    for path, expected_hash in sorted(digests.items()):
+        source = (source_root / path).resolve()
+        if not source.is_relative_to(source_root):
+            raise ValueError("Dictionary source escapes dictionary root")
+        raw = source.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_hash:
+            raise ValueError("Dictionary SHA-256 mismatch: " + path)
+        files.append(("assets/dict/" + path, raw))
+    return files
 
 
 def allowed_path(kind, path):
