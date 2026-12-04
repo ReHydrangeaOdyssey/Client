@@ -522,6 +522,21 @@ fn validate_references(
         .keys()
         .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
+    for (key, rewards) in &result.rewards {
+        let id = crate::serialization::json::canonical_u32(key)?;
+        if !result.quest_paths.contains_key(&id) {
+            return Err("unknown QuestID in rewards".into());
+        }
+        if rewards.iter().any(|reward| {
+            reward.item_id == 0 || reward.count == 0 || !item_ids.contains(&reward.item_id)
+        }) {
+            result
+                .quest_blockers
+                .entry(id)
+                .or_default()
+                .insert("invalid_offline_reward".into());
+        }
+    }
     for (id, path) in &result.quest_paths {
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
         let text = files.get(path).ok_or("missing_quest")?;
@@ -539,7 +554,10 @@ fn validate_references(
                 blockers.insert("missing_quest_metadata".into());
             }
             Some(metadata)
-                if blockers.is_empty() && !metadata_matches_definition(metadata, text)? =>
+                if !blockers
+                    .iter()
+                    .any(|reason| reason.starts_with("invalid_quest_metadata:"))
+                    && !metadata_matches_definition(metadata, text)? =>
             {
                 blockers.insert("quest_metadata_definition_mismatch".into());
             }
@@ -556,8 +574,11 @@ fn validate_references(
             result.blockers.insert(format!("missing_rewards:{id}"));
         }
     }
-    crate::quest::data::RewardCatalog {
-        quest_rewards: result.rewards.clone(),
-    }
-    .validate(&result.quest_paths.keys().copied().collect(), &item_ids)
+    result.rewards.retain(|key, _| {
+        key.parse::<u32>()
+            .ok()
+            .and_then(|id| result.quest_blockers.get(&id))
+            .is_none_or(|reasons| !reasons.contains("invalid_offline_reward"))
+    });
+    Ok(())
 }
