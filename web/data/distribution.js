@@ -79,7 +79,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const cache = await caches.open("reorsg-static-" + manifest.version);
-    const readScene = name => readVerifiedScene(cache, manifest.files, baseUrl, name);
+    const unavailable = new Map();
+    const scenePaths = new Set(manifest.files.filter(entry =>
+      entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
+      !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
+      .map(entry => entry.path));
+    const readScene = name => unavailable.get("assets/scene/" + name + ".json")
+      ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
     const journalUrl = new URL("./static-update-journal", baseUrl);
     const journal = reuseActive ? null : {
       operation_id: crypto.randomUUID(),
@@ -96,6 +102,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
     onProgress(task, 0, manifest.files.length);
     for (const entry of manifest.files) {
+      const acquired = await (async () => {
       const url = new URL("./" + entry.path, baseUrl);
       let bytes;
       if (reuseActive) {
@@ -114,12 +121,18 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
           await stagingCache.put(url, new Response(bytes.value));
         }
       }
-      if (!bytes.ok) return bytes;
-      staged.set(entry.path, bytes.value);
+      return bytes;
+      })();
+      if (!acquired.ok) {
+        if (!scenePaths.has(entry.path)) return acquired;
+        unavailable.set(entry.path, acquired);
+        continue;
+      }
+      staged.set(entry.path, acquired.value);
       onProgress(task, staged.size, manifest.files.length);
     }
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
-    const validated = await validateCandidate(staged);
+    const validated = await validateCandidate(staged, unavailable, scenePaths);
     if (!validated.ok) return validated;
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");
@@ -135,6 +148,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
           pending.target_identity.version === manifest.version &&
           pending.manifest_sha256 === manifestHash) {
         for (const [index, entry] of manifest.files.entries()) {
+          if (unavailable.has(entry.path)) continue;
           const parts = planned.value.files[index].parts;
           const readback = await boundary(async () => {
             const parent = await opfsDirectory(parts.slice(0, -1));
@@ -152,6 +166,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     const directory = await opfsDirectory([], true);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
     for (const [index, entry] of manifest.files.entries()) {
+      if (unavailable.has(entry.path)) continue;
       const bytes = {value: staged.get(entry.path)};
       const parts = planned.value.files[index].parts;
       let parent = directory;

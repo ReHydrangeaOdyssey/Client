@@ -15,6 +15,9 @@ impl StaticSourcesCore {
     pub fn finish(&self) -> String {
         self.0.finish().to_string()
     }
+    pub fn declare_missing_scene(&mut self, path: &str) {
+        self.0.declare_missing_scene(path);
+    }
 }
 
 #[wasm_bindgen]

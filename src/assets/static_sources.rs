@@ -12,6 +12,12 @@ pub struct StaticSources {
     decoded: BTreeMap<String, Value>,
 }
 impl StaticSources {
+    pub fn declare_missing_scene(&mut self, path: &str) {
+        if path.starts_with("assets/scene/") && path.ends_with(".json") {
+            self.files.insert(path.to_owned());
+            self.decoded.remove(path);
+        }
+    }
     pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
         self.files.insert(path.to_owned());
         if !path.ends_with(".json") && !path.ends_with(".webmanifest") {

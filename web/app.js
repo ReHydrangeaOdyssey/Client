@@ -61,7 +61,8 @@ async function start(networkOnly) {
   setRustCore(wasm);
   const distribution = await prepareDistribution({networkOnly,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
-    validateCandidate: files => validateStaticSources(wasm, files),
+    validateCandidate: (files, unavailable, scenePaths) =>
+      validateStaticSources(wasm, files, unavailable, scenePaths),
     onProgress(task, completed, total) {
       message.textContent = task;
       startupProgress.hidden = false;
