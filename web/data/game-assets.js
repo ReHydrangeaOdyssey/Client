@@ -75,14 +75,9 @@ export class GameAssets {
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
     const files = {};
     for (const entry of parsed.value.files) {
-      const receivedFile = await download(clientDataUrl(entry.path), entry.size_bytes);
-      if (!receivedFile.ok) return receivedFile;
-      const checked = await checkedBytes(entry, receivedFile.value);
-      if (!checked.ok) return checked;
-      await writeFile(stage, entry.sha256, checked.value);
-      const saved = await checkedBytes(entry, await readFile(stage, entry.sha256));
-      if (!saved.ok) return saved;
-      await decodeFile(this.#wasm,entry,saved.value,files);
+      const prepared = await boundary(() => this.#stageFile(entry, stage, files));
+      if (!prepared.ok) return {...prepared, path: entry.path};
+      if (!prepared.value.ok) return {...prepared.value, path: entry.path};
     }
     const candidate = new this.#wasm.GameAssetsCore();
     try {
@@ -100,6 +95,17 @@ export class GameAssets {
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
+  }
+  async #stageFile(entry, stage, files) {
+    const received = await download(clientDataUrl(entry.path), entry.size_bytes);
+    if (!received.ok) return received;
+    const checked = await checkedBytes(entry, received.value);
+    if (!checked.ok) return checked;
+    await writeFile(stage, entry.sha256, checked.value);
+    const saved = await checkedBytes(entry, await readFile(stage, entry.sha256));
+    if (!saved.ok) return saved;
+    const decoded = await boundary(() => decodeFile(this.#wasm, entry, saved.value, files));
+    return decoded.ok ? ok(null) : corruptData("game_assets", entry.path, decoded.error);
   }
   async #local() {
     let marker;

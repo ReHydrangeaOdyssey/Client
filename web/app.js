@@ -93,7 +93,7 @@ async function start(networkOnly) {
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
-    status.textContent = result.ok ? "" : result.error;
+    status.textContent = result.ok ? "" : [result.error, result.path, result.diagnostic].filter(Boolean).join(" ");
     status.hidden = result.ok;
     dataRetry.hidden = result.ok || source === null;
   };
