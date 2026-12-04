@@ -223,6 +223,14 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
         }
     }
     validate_references(&mut result, files)?;
+    for entry in &manifest.files {
+        let ids = match entry.kind.as_str() {
+            "character_quest_display_json" => result.characters.keys().copied().collect(),
+            "skill_quest_display_json" => result.skills.keys().copied().collect(),
+            _ => continue,
+        };
+        validate_display_dictionary(entry, &files[&entry.path], &ids)?;
+    }
     // Source validation cannot supply the still-unconfirmed battle conversion inputs.
     result
         .blockers
@@ -232,6 +240,7 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
+        "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
             let name = entry
                 .path
@@ -289,6 +298,48 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 .insert(quest_id(&entry.path)?, entry.path.clone());
         }
         _ => return Err("unsupported_kind".into()),
+    }
+    Ok(())
+}
+
+fn validate_display_dictionary(
+    entry: &Entry,
+    text: &str,
+    ids: &BTreeSet<u32>,
+) -> Result<(), String> {
+    let skill = entry.kind == "skill_quest_display_json";
+    let (section, fields): (&str, &[&str]) = if skill {
+        ("skills", &["voice", "skillcost"])
+    } else {
+        ("characters", &["animationeffect"])
+    };
+    let document: serde_json::Value = crate::serialization::json::parse(text)?;
+    let root = document.as_object().ok_or("invalid_display_dictionary")?;
+    let records = document[section]
+        .as_object()
+        .ok_or("invalid_display_dictionary")?;
+    if root.len() != 2 || document["schema_version"].as_u64() != Some(1) {
+        return Err("invalid_display_dictionary".into());
+    }
+    for (id, record) in records {
+        let id = crate::serialization::json::canonical_u32(id)?;
+        if (skill && id == 0) || !ids.contains(&id) {
+            return Err("invalid_display_reference".into());
+        }
+        let record = record.as_object().ok_or("invalid_display_record")?;
+        if record.len() != fields.len()
+            || !fields.iter().all(|field| {
+                record.get(*field).is_some_and(|value| {
+                    value.is_null()
+                        || value
+                            .as_i64()
+                            .and_then(|v| i32::try_from(v).ok())
+                            .is_some_and(|v| !skill || v >= 0)
+                })
+            })
+        {
+            return Err("invalid_display_record".into());
+        }
     }
     Ok(())
 }
