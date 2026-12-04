@@ -62,7 +62,7 @@ export class GameAssets {
   }
   async #prepare(redownload, onProgress) {
     if (!redownload) {
-      const saved = await this.#local();
+      const saved = await this.#local(onProgress);
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.kind !== "missing") return saved;
     }
@@ -131,7 +131,8 @@ export class GameAssets {
     });
     return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
-  async #local() {
+  async #local(onProgress) {
+    onProgress("保存済みゲームデータの目録を確認中", 0, null);
     let marker;
     try {
       const control = await opfsDirectory(["cache", "game_assets"]);
@@ -142,10 +143,10 @@ export class GameAssets {
     }
     if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
     if (!assetPolicy("source", marker?.source).ok) return corruptData("game_assets", MANIFEST, "invalid_source");
-    const saved = await boundary(() => this.#readStage(marker.revision));
+    const saved = await boundary(() => this.#readStage(marker.revision, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage(revision) {
+  async #readStage(revision, onProgress) {
     const stage = await opfsDirectory(["cache", "game_assets", revision]);
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
@@ -153,9 +154,12 @@ export class GameAssets {
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const files = {};
-    for (const entry of parsed.value.files) {
+    const total = parsed.value.files.length;
+    onProgress("保存済みゲームデータを検証中", 0, total);
+    for (const [index, entry] of parsed.value.files.entries()) {
       const checked = await this.#readEntry(stage, entry, files);
       if (!checked.ok) return checked;
+      onProgress("保存済みゲームデータを検証中", index + 1, total);
     }
     return this.#validate(text, files);
   }
