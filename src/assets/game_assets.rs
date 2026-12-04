@@ -523,16 +523,23 @@ fn validate_references(
         .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
     for (id, path) in &result.quest_paths {
-        let definition =
-            crate::quest::definition(files.get(path).ok_or("missing_quest")?, &item_ids)?;
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
+        let text = files.get(path).ok_or("missing_quest")?;
+        let definition = match crate::quest::definition(text, &item_ids) {
+            Ok(definition) => definition,
+            Err(error) => {
+                blockers.insert(format!("invalid_quest_definition:{error}"));
+                result.quest_blockers.insert(*id, blockers);
+                continue;
+            }
+        };
         let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
         match files.get(&metadata_path) {
             None => {
                 blockers.insert("missing_quest_metadata".into());
             }
             Some(metadata)
-                if blockers.is_empty() && !metadata_matches_definition(metadata, &files[path])? =>
+                if blockers.is_empty() && !metadata_matches_definition(metadata, text)? =>
             {
                 blockers.insert("quest_metadata_definition_mismatch".into());
             }

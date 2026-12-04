@@ -116,6 +116,18 @@ fn unresolved_skill_blocks_only_its_quest() {
             .contains("invalid_quest_metadata:invalid_quest_metadata_identity")
     );
     assert_eq!(invalid.quest_blockers[&1], parsed.quest_blockers[&1]);
+    metadata["quest_id"] = json!(2);
+    metadata["waves"]["wave1"]["slots"] = json!({"1":{"bosstype":null}});
+    files.insert(metadata_path.into(), metadata.to_string());
+    files.insert("./assets/quest/1.json".into(), "{}".into());
+    let invalid_definition = sources(&manifest, &files).unwrap();
+    assert!(
+        invalid_definition.quest_blockers[&1]
+            .iter()
+            .any(|reason| reason.starts_with("invalid_quest_definition:"))
+    );
+    assert!(invalid_definition.quest_blockers[&2].is_empty());
+    assert!(!invalid_definition.quest_enemies.contains_key(&1));
     let sources = parsed;
     assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
     assert!(sources.quest_blockers[&2].is_empty());
