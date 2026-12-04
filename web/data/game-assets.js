@@ -40,6 +40,7 @@ export class GameAssets {
   #wasm;
   #source;
   #core;
+  #hasCatalog = false;
   constructor(wasm, source) { this.#wasm = wasm; this.#source = source; this.#core = new wasm.GameAssetsCore(); }
   get status() { return JSON.parse(this.#core.status()); }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
@@ -54,7 +55,7 @@ export class GameAssets {
       () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
         const prepared = await boundary(() => this.#prepare(redownload));
         const status = prepared.ok ? prepared.value : prepared;
-        this.#core.set_status(JSON.stringify(status));
+        if (!this.#hasCatalog) this.#core.set_status(JSON.stringify(status));
         return status;
       })));
     return result.ok ? result.value : result;
@@ -87,11 +88,13 @@ export class GameAssets {
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
       if (result.kind === "corrupt") return result;
+      candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
       const control = await opfsDirectory(["cache", "game_assets"], true);
       await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source}));
       const previous = this.#core;
       this.#core = candidate;
+      this.#hasCatalog = true;
       previous.free();
       return result;
     } finally {
@@ -127,5 +130,12 @@ export class GameAssets {
     }
     return this.#validate(text, files);
   }
-  #validate(manifest, files) { return JSON.parse(this.#core.validate(manifest, JSON.stringify(files))); }
+  #validate(manifest, files) {
+    const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
+    if (result.kind !== "corrupt") {
+      this.#core.set_status(JSON.stringify(result));
+      this.#hasCatalog = true;
+    }
+    return result;
+  }
 }
