@@ -1,7 +1,6 @@
 import {assetPolicy,fail,ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
-const LIMIT=8_000_000;
 export async function download(url,limit,{expectation=false,binary=false}={}) {
   if(!expectation&&new URL(url,location.origin).origin!==location.origin)
     return fail("Clientと異なるOriginのデータ取得を拒否しました。");
@@ -23,10 +22,11 @@ export async function download(url,limit,{expectation=false,binary=false}={}) {
 }
 export async function expectedManifest(source) {
   const planned=assetPolicy("source",source);if(!planned.ok)return planned;
-  const metadata=await download(planned.value,LIMIT,{expectation:true});if(!metadata.ok)return metadata;
+  const limit=assetPolicy("jsonByteLimit");if(!limit.ok)return limit;
+  const metadata=await download(planned.value,limit.value,{expectation:true});if(!metadata.ok)return metadata;
   const text=new TextDecoder("utf-8",{fatal:true}).decode(metadata.value);
   const asset=assetPolicy("releaseManifest",source,text);if(!asset.ok)return asset;
-  return download(asset.value,LIMIT,{expectation:true,binary:true});
+  return download(asset.value,limit.value,{expectation:true,binary:true});
 }
 export function clientDataUrl(path) {
   if(typeof path!=="string"||!path.startsWith("./assets/")||!rustCore().local_asset_path(path.slice(2)))

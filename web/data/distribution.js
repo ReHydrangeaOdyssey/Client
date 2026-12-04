@@ -21,7 +21,11 @@ export async function prepareDistribution({networkOnly = false, validateCandidat
 }
 async function prepare({networkOnly,validateCandidate,onProgress}) {
   onProgress("配布目録を確認中", 0, null);
-  const downloaded = await fetchBytes("distribution.json", {networkOnly});
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const downloaded = await fetchBytes("distribution.json", {networkOnly, limit: limit.value});
+  if (downloaded.diagnostic === "size_mismatch")
+    return corruptData("manifest", "distribution.json", "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return corruptData("manifest", "distribution.json", "invalid_json");
