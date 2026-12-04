@@ -307,6 +307,40 @@ fn quest_metadata_id(path: &str) -> Result<u32, String> {
     crate::serialization::json::canonical_u32(id)
 }
 
+fn metadata_matches_definition(metadata: &str, definition: &str) -> Result<bool, String> {
+    use serde_json::Value;
+    let metadata: Value = crate::serialization::json::parse(metadata)?;
+    let definition: Value = crate::serialization::json::parse(definition)?;
+    let same_keys = |left: &Value, right: &Value| {
+        left.as_object()
+            .zip(right.as_object())
+            .is_some_and(|(a, b)| a.len() == b.len() && a.keys().all(|key| b.contains_key(key)))
+    };
+    if !same_keys(&metadata["enemy_metadata"], &definition["enemy_status"]) {
+        return Ok(false);
+    }
+    let waves = metadata["waves"]
+        .as_object()
+        .ok_or("invalid_metadata_waves")?;
+    let source = definition.as_object().ok_or("invalid_quest_definition")?;
+    if waves.len() != source.keys().filter(|key| key.starts_with("wave")).count() {
+        return Ok(false);
+    }
+    Ok(waves.iter().all(|(key, wave)| {
+        let placement = &definition[key]["placement"];
+        match wave["mode"].as_str() {
+            Some("fixed") if placement["mode"] == "fixed" => {
+                same_keys(&wave["slots"], &placement["slots"])
+            }
+            Some("auto") if placement["mode"] == "auto" => wave["candidates"]
+                .as_array()
+                .zip(placement["candidates"].as_array())
+                .is_some_and(|(a, b)| a.len() == b.len()),
+            _ => false,
+        }
+    }))
+}
+
 fn validate_quest_metadata(id: u32, text: &str) -> Result<(), String> {
     use serde_json::Value;
     #[derive(Deserialize)]
@@ -483,6 +517,16 @@ fn validate_references(
         let definition =
             crate::quest::definition(files.get(path).ok_or("missing_quest")?, &item_ids)?;
         let mut blockers = BTreeSet::new();
+        let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
+        match files.get(&metadata_path) {
+            None => {
+                blockers.insert("missing_quest_metadata".into());
+            }
+            Some(metadata) if !metadata_matches_definition(metadata, &files[path])? => {
+                blockers.insert("quest_metadata_definition_mismatch".into());
+            }
+            Some(_) => {}
+        }
         for (enemy_id, enemy) in &definition.enemy_status {
             if !enemy.skill1.resolved(&skill_ids) || !enemy.skill2.resolved(&skill_ids) {
                 blockers.insert(format!("unresolved_enemy_skill:{enemy_id}"));
