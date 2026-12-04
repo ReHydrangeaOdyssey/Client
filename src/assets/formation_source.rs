@@ -56,6 +56,8 @@ pub struct Effect {
 
 #[derive(Clone, Serialize)]
 pub struct Formation {
+    pub name: String,
+    pub description: String,
     // None is an occupied NONE cell, not an absent position.
     pub positions: BTreeMap<u8, Option<Effect>>,
 }
@@ -88,8 +90,9 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
     let mut result = BTreeMap::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for row in crate::serialization::csv::records(text, HEADER)? {
-        if !row[1].is_empty() || !row[2].is_empty() {
-            return Err("invalid_formation: published text must be empty".into());
+        if !(1..=20).contains(&row[1].encode_utf16().count()) || row[2].encode_utf16().count() > 256
+        {
+            return Err("invalid_formation: Name or Description length".into());
         }
         let id: u32 = crate::serialization::csv::integer(&row[0])?;
         let mut positions = BTreeMap::new();
@@ -110,7 +113,19 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
             positions.insert(grid, parse_effect(&pair[1])?);
             previous = grid;
         }
-        if positions.is_empty() || result.insert(id, Formation { positions }).is_some() {
+        let [_, name, description, ..] = row;
+        if positions.is_empty()
+            || result
+                .insert(
+                    id,
+                    Formation {
+                        name,
+                        description,
+                        positions,
+                    },
+                )
+                .is_some()
+        {
             return Err("invalid_formation: empty layout or duplicate ID".into());
         }
     }

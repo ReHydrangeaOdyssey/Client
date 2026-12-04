@@ -61,3 +61,20 @@ fn published_skill_preserves_quoted_display_text() {
     assert_eq!(records[0].name, "Synthetic, skill");
     assert_eq!(records[0].description, "Text with \"quotes\"");
 }
+#[test]
+fn formation_display_text_uses_utf16_limits() {
+    use reorsg_client::assets::formation_source::parse;
+    let csv = |name: &str, description: &str| {
+        format!(
+            "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,{name},{description},1,NONE,,,,,,,,\n"
+        )
+    };
+    let name = "😀".repeat(10);
+    let description = "😀".repeat(128);
+    let catalog = parse(&csv(&name, &description)).unwrap();
+    assert_eq!(catalog[&1].name, name);
+    assert_eq!(catalog[&1].description, description);
+    assert!(parse(&csv("", "")).is_err());
+    assert!(parse(&csv(&format!("{name}x"), "")).is_err());
+    assert!(parse(&csv(&name, &format!("{description}x"))).is_err());
+}
