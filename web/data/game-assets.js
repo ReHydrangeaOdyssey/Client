@@ -49,23 +49,24 @@ export class GameAssets {
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
-  async prepare({redownload = false} = {}) {
+  async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),
       () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
-        const prepared = await boundary(() => this.#prepare(redownload));
+        const prepared = await boundary(() => this.#prepare(redownload, onProgress));
         const status = prepared.ok ? prepared.value : prepared;
         if (!this.#hasCatalog) this.#core.set_status(JSON.stringify(status));
         return status;
       })));
     return result.ok ? result.value : result;
   }
-  async #prepare(redownload) {
+  async #prepare(redownload, onProgress) {
     if (!redownload) {
       const saved = await this.#local();
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.kind !== "missing") return saved;
     }
+    onProgress("ゲームデータの目録を確認中", 0, null);
     const received = await expectedManifest(this.#source);
     if (!received.ok) return received;
     const text = DECODER.decode(received.value);
@@ -75,14 +76,21 @@ export class GameAssets {
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
     const files = {};
     const failures = [];
+    const total = parsed.value.files.length;
+    let completed = 0;
+    onProgress("ゲームデータを取得・検証中", completed, total);
     for (const entry of parsed.value.files) {
       if (!redownload) {
         const saved = await this.#readEntry(stage, entry, files);
-        if (saved.ok) continue;
+        if (saved.ok) {
+          onProgress("ゲームデータを取得・検証中", ++completed, total);
+          continue;
+        }
       }
       const prepared = await boundary(() => this.#stageFile(entry, stage, files));
       const outcome = prepared.ok ? prepared.value : prepared;
       if (!outcome.ok) failures.push({...outcome, path: entry.path});
+      else onProgress("ゲームデータを取得・検証中", ++completed, total);
     }
     // Keep verified files available for staging recovery while the collection is incomplete.
     if (failures.length) return {...failures[0], failures};

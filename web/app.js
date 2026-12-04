@@ -107,6 +107,9 @@ async function start(networkOnly) {
   runtime.gameAssets = new GameAssets(wasm, source);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
+  const dataTask = document.querySelector("#game-data-task");
+  const dataProgress = document.querySelector("#game-data-progress");
+  const dataProgressCount = document.querySelector("#game-data-progress-count");
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
@@ -120,11 +123,27 @@ async function start(networkOnly) {
   const prepareGameData = async redownload => {
     dataRetry.disabled = true;
     try {
-      showDataStatus(await runtime.gameAssets.prepare({redownload}));
+      showDataStatus(await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
+        if (activeRuntime !== runtime) return;
+        dataTask.textContent = task;
+        dataTask.hidden = dataProgress.hidden = false;
+        dataProgressCount.hidden = total === null;
+        if (total === null) dataProgress.removeAttribute("value");
+        else {
+          dataProgress.max = total;
+          dataProgress.value = completed;
+          dataProgressCount.textContent = `${completed} / ${total}`;
+        }
+      }}));
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
     }
-    finally { if (activeRuntime === runtime) dataRetry.disabled = false; }
+    finally {
+      if (activeRuntime === runtime) {
+        dataRetry.disabled = false;
+        dataTask.hidden = dataProgress.hidden = dataProgressCount.hidden = true;
+      }
+    }
   };
   dataRetry.onclick = () => prepareGameData(true);
   view.activate = (reference, activationId) => runtime.activate(reference, {
