@@ -15,11 +15,12 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
   return ok(bytes);
 }
 
-export async function prepareDistribution({networkOnly = false, validateCandidate} = {}) {
-  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,validateCandidate})));
+export async function prepareDistribution({networkOnly = false, validateCandidate, onProgress = () => {}} = {}) {
+  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,validateCandidate,onProgress})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,validateCandidate}) {
+async function prepare({networkOnly,validateCandidate,onProgress}) {
+  onProgress("配布目録を確認中", 0, null);
   const downloaded = await fetchBytes("distribution.json", {networkOnly});
   if (!downloaded.ok) return downloaded;
   const parsed = await boundary(() => JSON.parse(new TextDecoder().decode(downloaded.value)));
@@ -36,11 +37,13 @@ async function prepare({networkOnly,validateCandidate}) {
     if (active && await active.text() !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const staged = new Map();
+    onProgress("配布ファイルを取得・検証中", 0, manifest.files.length);
     for (const entry of manifest.files) {
       const bytes = await fetchBytes(entry.path, {networkOnly});
       if (!bytes.ok) return bytes;
       if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256) return corruptData("static", entry.path, "size_or_hash_mismatch");
       staged.set(entry.path, bytes.value);
+      onProgress("配布ファイルを取得・検証中", staged.size, manifest.files.length);
     }
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged);
@@ -53,6 +56,7 @@ async function prepare({networkOnly,validateCandidate}) {
     // No existing file is touched until every candidate byte sequence has been verified.
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const directory = await opfsDirectory([], true);
+    onProgress("配布ファイルを保存中", 0, manifest.files.length);
     for (const [index, entry] of manifest.files.entries()) {
       const bytes = {value: staged.get(entry.path)};
       const parts = planned.value.files[index].parts;
@@ -63,6 +67,7 @@ async function prepare({networkOnly,validateCandidate}) {
       const url = new URL("./" + entry.path, location.href);
       const type = planned.value.files[index].content_type;
       await cache.put(url, new Response(bytes.value, {headers: {"Content-Type": type}}));
+      onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
     }
     // The completion marker is published only after the entire immutable set is verified.
     await cache.put(new URL("./distribution.json", location.href), new Response(downloaded.value));

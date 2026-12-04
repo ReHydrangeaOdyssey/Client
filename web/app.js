@@ -16,6 +16,8 @@ import {LocalDeletionUI} from "./data/local-deletion-ui.js";
 import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
+const startupProgress = document.querySelector("#startup-progress");
+const startupProgressCount = document.querySelector("#startup-progress-count");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const redownload = document.querySelector("#redownload");
@@ -34,6 +36,8 @@ async function initialize(networkOnly = false) {
   recovery.hidden = true;
   message.textContent = "起動用データを確認しています…";
   const result = await boundary(() => start(networkOnly));
+  if (startupProgress) startupProgress.hidden = true;
+  if (startupProgressCount) startupProgressCount.hidden = true;
   const outcome = result.ok ? result.value : result;
   if (!outcome.ok) {
     activeRuntime?.server?.destroy();
@@ -56,7 +60,20 @@ async function start(networkOnly) {
   await wasm.default();
   setRustCore(wasm);
   const distribution = await prepareDistribution({networkOnly,
-    validateCandidate: files => validateStaticSources(wasm, files)});
+    validateCandidate: files => validateStaticSources(wasm, files),
+    onProgress(task, completed, total) {
+      message.textContent = task;
+      startupProgress.hidden = false;
+      startupProgressCount.hidden = total === null;
+      if (total === null) {
+        startupProgress.removeAttribute("value");
+      } else {
+        startupProgress.max = total;
+        startupProgress.value = completed;
+        startupProgressCount.textContent = `${completed} / ${total}`;
+      }
+    },
+  });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   document.querySelector("#asset-recovery-help").textContent=config.local_asset_source===true
