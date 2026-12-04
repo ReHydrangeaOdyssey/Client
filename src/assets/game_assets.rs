@@ -184,13 +184,13 @@ pub struct Sources {
 }
 
 pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<Sources, String> {
-    if files.len()
-        != manifest
-            .files
-            .iter()
-            .filter(|e| e.kind != "fallback_asset")
-            .count()
-    {
+    let declared: BTreeSet<_> = manifest
+        .files
+        .iter()
+        .filter(|entry| entry.kind != "fallback_asset")
+        .map(|entry| &entry.path)
+        .collect();
+    if files.keys().any(|path| !declared.contains(path)) {
         return Err("file_set_mismatch".into());
     }
     let mut result = Sources::default();
@@ -200,7 +200,36 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
         if entry.kind == "fallback_asset" {
             continue;
         }
-        let text = files.get(&entry.path).ok_or("missing_file")?;
+        let Some(text) = files.get(&entry.path) else {
+            match entry.kind.as_str() {
+                "quest_json" => {
+                    let id = quest_id(&entry.path)?;
+                    result.quest_paths.insert(id, entry.path.clone());
+                    result
+                        .quest_blockers
+                        .entry(id)
+                        .or_default()
+                        .insert("unavailable_quest_definition".into());
+                }
+                "quest_metadata_json" => {
+                    let id = quest_metadata_id(&entry.path)?;
+                    result
+                        .quest_blockers
+                        .entry(id)
+                        .or_default()
+                        .insert("unavailable_quest_metadata".into());
+                }
+                "gacha_json" => {
+                    result
+                        .gacha_blockers
+                        .entry(entry.path.clone())
+                        .or_default()
+                        .insert("unavailable_gacha_table".into());
+                }
+                _ => return Err("missing_file".into()),
+            }
+            continue;
+        };
         kinds.insert(entry.kind.as_str());
         parse_source(&mut result, entry, text)?;
     }
@@ -539,7 +568,10 @@ fn validate_references(
     }
     for (id, path) in &result.quest_paths {
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
-        let text = files.get(path).ok_or("missing_quest")?;
+        let Some(text) = files.get(path) else {
+            result.quest_blockers.insert(*id, blockers);
+            continue;
+        };
         let definition = match crate::quest::definition(text, &item_ids) {
             Ok(definition) => definition,
             Err(error) => {
@@ -551,7 +583,9 @@ fn validate_references(
         let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
         match files.get(&metadata_path) {
             None => {
-                blockers.insert("missing_quest_metadata".into());
+                if !blockers.contains("unavailable_quest_metadata") {
+                    blockers.insert("missing_quest_metadata".into());
+                }
             }
             Some(metadata)
                 if !blockers

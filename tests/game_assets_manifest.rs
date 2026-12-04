@@ -16,6 +16,9 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     let parsed = sources(&manifest(&manifest_text).unwrap(), &files).unwrap();
     assert!(parsed.gacha_blockers[path].contains("invalid_gacha_table"));
     assert!(!parsed.gacha_blockers[path].contains("missing_gacha_table"));
+    let incomplete = sources(&manifest(&manifest_text).unwrap(), &BTreeMap::new()).unwrap();
+    assert!(incomplete.gacha_blockers[path].contains("unavailable_gacha_table"));
+    assert!(!incomplete.gacha_blockers[path].contains("missing_gacha_table"));
     assert!(
         parsed.gacha_blockers["./assets/gacha/gacha_normal_0.json"].contains("missing_gacha_table")
     );
