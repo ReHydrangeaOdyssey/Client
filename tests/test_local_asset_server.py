@@ -31,6 +31,10 @@ class AssetRouting(unittest.TestCase):
         self.assertEqual(manifest["client_build_id"], 7)
         self.assertEqual([entry["path"] for entry in manifest["files"]], ["./" + path for path in paths])
         self.assertEqual([entry["required_for"] for entry in manifest["files"]], ["scene", "client", "client"])
+        build.verify_existing_build(manifest, build.static_manifest(7, files))
+        files[0]["sha256"] = "b" * 64
+        with self.assertRaisesRegex(ValueError, "different static content"):
+            build.verify_existing_build(manifest, build.static_manifest(7, files))
 
     def test_managed_packaging_checks_all_bytes_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:

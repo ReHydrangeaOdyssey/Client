@@ -1,5 +1,6 @@
 """Build the offline WASM shell. Scene inputs must be real editor outputs."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import pathlib
@@ -7,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import managed_assets
 
@@ -23,12 +25,12 @@ def unique_object(pairs):
         result[key] = value
     return result
 
-def scenes(source, *, write=True):
+def scenes(source, *, write=True, destination=DIST):
     if not source.is_dir():
         raise ValueError("Scene source directory does not exist: " + str(source))
     entries = []
     ids = set()
-    target = DIST / "assets" / "scene"
+    target = destination / "assets" / "scene"
     pending = []
     mismatches = []
     for path in sorted(source.glob("*.json")):
@@ -59,9 +61,9 @@ def scenes(source, *, write=True):
             (target / name).write_bytes(raw)
     return entries
 
-def write_json(name, value):
-    (DIST / name).parent.mkdir(parents=True, exist_ok=True)
-    (DIST / name).write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")),
+def write_json(name, value, destination=DIST):
+    (destination / name).parent.mkdir(parents=True, exist_ok=True)
+    (destination / name).write_text(json.dumps(value, ensure_ascii=False, separators=(",", ":")),
                              encoding="utf-8")
 
 def runtime_configuration(path):
@@ -125,6 +127,13 @@ def static_manifest(identifier, files):
     return {"schema_version": 2, "client_build_id": identifier, "files": entries}
 
 
+def verify_existing_build(existing, candidate):
+    if existing is None:
+        return
+    if existing["client_build_id"] == candidate["client_build_id"] and existing != candidate:
+        raise ValueError("Client Build ID already identifies different static content")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
@@ -141,8 +150,11 @@ def main():
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
+    scratch = ExitStack()
     try:
         identifier = None if args.client_version is None else client_build_id(args.client_version)
+        output = DIST if identifier is None else pathlib.Path(scratch.enter_context(
+            tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
         configuration["local_asset_source"] = args.asset_source == "submodule"
         if (args.game_assets_config is None) != (args.game_assets_manifest is None):
@@ -156,48 +168,55 @@ def main():
         scenes(args.scenes, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
-        DIST.mkdir(exist_ok=True)
+        output.mkdir(exist_ok=True)
         # Old output is not implicitly removed; only current build files enter the manifest.
         web_root = ROOT / "web"
         web_files = sorted(path for path in web_root.rglob("*") if path.is_file())
         for path in web_files:
-            target = DIST / path.relative_to(web_root)
+            target = output / path.relative_to(web_root)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
         if identifier is not None:
-            index = DIST / "index.html"
+            index = output / "index.html"
             html = index.read_text(encoding="utf-8")
             marker = '<meta name="client-build-id" content="">'
             if html.count(marker) != 1:
                 raise ValueError("Missing unique Client Build ID marker")
             index.write_text(html.replace(marker, marker.replace('content=""', f'content="{identifier}"')),
                              encoding="utf-8")
-        shutil.copyfile(ROOT / "LICENSE", DIST / "LICENSE")
+        shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
-                        "--out-dir", str(DIST / "pkg"),
+                        "--out-dir", str(output / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
-        entries = scenes(args.scenes)
-        managed_assets.write(managed, DIST)
-        write_json("assets/scene/scene_index.json", {"scenes": entries})
-        write_json("runtime_config.json", configuration)
+        entries = scenes(args.scenes, destination=output)
+        managed_assets.write(managed, output)
+        write_json("assets/scene/scene_index.json", {"scenes": entries}, output)
+        write_json("runtime_config.json", configuration, output)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   "assets/scene/scene_index.json", "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
         if args.game_assets_config is not None:
-            write_json("game_assets_source.json", source)
+            write_json("game_assets_source.json", source, output)
             paths.append("game_assets_source.json")
-        manifest = [{"path": path, "size_bytes": (DIST / path).stat().st_size, "sha256": hashlib.sha256((DIST / path).read_bytes()).hexdigest()}
+        manifest = [{"path": path, "size_bytes": (output / path).stat().st_size, "sha256": hashlib.sha256((output / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
         if identifier is not None:
-            write_json("static_manifest.json", static_manifest(identifier, manifest))
+            candidate = static_manifest(identifier, manifest)
+            marker = DIST / "static_manifest.json"
+            existing = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_object) if marker.is_file() else None
+            verify_existing_build(existing, candidate)
+            write_json("static_manifest.json", candidate, output)
+            shutil.copytree(output, DIST, dirs_exist_ok=True)
         else:
             version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
             write_json("distribution.json", {"version": version, "files": manifest})
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Build failed: {error}", file=sys.stderr)
         return 1
+    finally:
+        scratch.close()
     print("Built dist. Start: python tools/serve_https.py", file=sys.stderr)
     return 0
 
