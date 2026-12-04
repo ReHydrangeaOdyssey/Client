@@ -32,6 +32,11 @@ async function prepare({networkOnly,validateCandidate}) {
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged);
     if (!validated.ok) return validated;
+    const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
+    const runtimeConfig = readJson("runtime_config.json");
+    const sceneIndex = readJson("assets/scene/scene_index.json");
+    const sourcePath = "game_assets_source.json";
+    const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
     // No existing file is touched until every candidate byte sequence has been verified.
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const directory = await opfsDirectory([], true);
@@ -62,7 +67,9 @@ async function prepare({networkOnly,validateCandidate}) {
       };
       worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
     });
-    return activated ? ok(manifest) : fail("オフライン保存の確定に失敗しました");
+    return activated
+      ? ok({...manifest, runtimeConfig, sceneIndex, gameAssetsSource})
+      : fail("オフライン保存の確定に失敗しました");
   });
   return result.ok ? result.value : result;
 }

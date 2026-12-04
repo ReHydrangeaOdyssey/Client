@@ -5,7 +5,7 @@ import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
-import {boundary, digest, fetchBytes, fail, ok} from "./shared/io.js";
+import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
@@ -55,19 +55,15 @@ async function start(networkOnly) {
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
-  const configBytes = await fetchBytes("runtime_config.json",{networkOnly});
-  if (!configBytes.ok) return configBytes;
-  const config = JSON.parse(new TextDecoder().decode(configBytes.value));
+  const distribution = await prepareDistribution({networkOnly,
+    validateCandidate: files => validateStaticSources(wasm, files)});
+  if (!distribution.ok) return distribution;
+  const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   document.querySelector("#asset-recovery-help").textContent=config.local_asset_source===true
     ? "素材は配信PCのClient/assetsサブモジュールから読み込みます。不足する辞書・素材をその場所へ用意してタイトルを再試行してください。Sceneの変更は再ビルドが必要です。ブラウザーからの素材取込はこの構成では利用しません。"
     : "素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。";
   if (config.entry_scene !== "title")
     return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
-  const distribution = await prepareDistribution({networkOnly,
-    validateCandidate: files => validateStaticSources(wasm, files)});
-  if (!distribution.ok) return distribution;
-  const indexBytes = await fetchBytes("assets/scene/scene_index.json");
-  if (!indexBytes.ok) return indexBytes;
   activeRuntime?.server.destroy();
   activeRuntime?.disposeLocalControllers();
   activeRuntime = null;
@@ -91,14 +87,6 @@ async function start(networkOnly) {
   const runtime = new SceneRuntime(wasm, view);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  const sourceEntry = distribution.value.files.find(entry => entry.path === "game_assets_source.json");
-  const sourceBytes = sourceEntry ? await fetchBytes(sourceEntry.path) : null;
-  if (sourceBytes && !sourceBytes.ok) return sourceBytes;
-  if (sourceBytes && (sourceBytes.value.byteLength !== sourceEntry.size_bytes
-      || await digest(sourceBytes.value) !== sourceEntry.sha256)) {
-    return fail("固定Release設定が検証済みの配布目録と一致しません。");
-  }
-  const source = sourceBytes ? JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(sourceBytes.value)) : null;
   runtime.gameAssets = new GameAssets(wasm, source);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
@@ -107,7 +95,7 @@ async function start(networkOnly) {
     const status = document.querySelector("#game-data-status");
     status.textContent = result.ok ? "" : result.error;
     status.hidden = result.ok;
-    dataRetry.hidden = result.ok || !sourceEntry;
+    dataRetry.hidden = result.ok || source === null;
   };
   const prepareGameData = async redownload => {
     dataRetry.disabled = true;
@@ -130,7 +118,7 @@ async function start(networkOnly) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  const indexed = await runtime.setIndex(JSON.parse(new TextDecoder().decode(indexBytes.value)));
+  const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", distribution.value.version, 0);
   if (!entered.ok) return entered;
