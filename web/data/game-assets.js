@@ -80,13 +80,20 @@ export class GameAssets {
       if (!saved.ok) return saved;
       await decodeFile(this.#wasm,entry,saved.value,files);
     }
-    const result = this.#validate(text, files);
-    if (result.kind === "corrupt") return result;
-    await writeFile(stage, MANIFEST, received.value);
-    const control = await opfsDirectory(["cache", "game_assets"], true);
-    await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source}));
-    // Unconfirmed schemas stay in staging: do not replace root assets or an existing Active set.
-    return result;
+    const candidate = new this.#wasm.GameAssetsCore();
+    try {
+      const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
+      if (result.kind === "corrupt") return result;
+      await writeFile(stage, MANIFEST, received.value);
+      const control = await opfsDirectory(["cache", "game_assets"], true);
+      await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source}));
+      const previous = this.#core;
+      this.#core = candidate;
+      previous.free();
+      return result;
+    } finally {
+      if (this.#core !== candidate) candidate.free();
+    }
   }
   async #local() {
     let marker;
