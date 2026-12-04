@@ -131,11 +131,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                 crate::assets::gacha_source::identity(&entry.path)?;
             }
             "quest_metadata_json" => {
-                let id = path
-                    .strip_prefix("data/quest_metadata/")
-                    .and_then(|name| name.strip_suffix(".json"))
-                    .ok_or("invalid_quest_metadata_path")?;
-                crate::serialization::json::canonical_u32(id)?;
+                quest_metadata_id(&entry.path)?;
             }
             "character_quest_display_json" | "skill_quest_display_json" => {
                 let domain = entry.kind.split('_').next().unwrap_or_default();
@@ -240,6 +236,7 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
+        "quest_metadata_json" => validate_quest_metadata(quest_metadata_id(&entry.path)?, text)?,
         "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
             let name = entry
@@ -298,6 +295,78 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
                 .insert(quest_id(&entry.path)?, entry.path.clone());
         }
         _ => return Err("unsupported_kind".into()),
+    }
+    Ok(())
+}
+
+fn quest_metadata_id(path: &str) -> Result<u32, String> {
+    let id = path
+        .strip_prefix("./assets/data/quest_metadata/")
+        .and_then(|name| name.strip_suffix(".json"))
+        .ok_or("invalid_quest_metadata_path")?;
+    crate::serialization::json::canonical_u32(id)
+}
+
+fn validate_quest_metadata(id: u32, text: &str) -> Result<(), String> {
+    use serde_json::Value;
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Metadata {
+        schema_version: u32,
+        quest_id: u32,
+        enemy_metadata: BTreeMap<String, Enemy>,
+        waves: BTreeMap<String, Placement>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Enemy {
+        objecttype: u32,
+        animationeffect: Value,
+    }
+    #[derive(Deserialize)]
+    #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+    enum Placement {
+        Fixed { slots: BTreeMap<String, Slot> },
+        Auto { candidates: Vec<Slot> },
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Slot {
+        bosstype: Value,
+    }
+    let data: Metadata = crate::serialization::json::parse(text)?;
+    if data.schema_version != 1 || data.quest_id != id {
+        return Err("invalid_quest_metadata_identity".into());
+    }
+    for (key, enemy) in data.enemy_metadata {
+        crate::serialization::json::canonical_u32(&key)?;
+        let effect = enemy.animationeffect;
+        if enemy.objecttype > 2
+            || !(effect.is_null() || effect.as_i64().is_some_and(|v| i32::try_from(v).is_ok()))
+        {
+            return Err("invalid_enemy_metadata".into());
+        }
+    }
+    for (key, placement) in data.waves {
+        let wave = key.strip_prefix("wave").ok_or("invalid_metadata_wave")?;
+        if crate::serialization::json::canonical_u32(wave)? == 0 {
+            return Err("invalid_metadata_wave".into());
+        }
+        let slots = match placement {
+            Placement::Fixed { slots } => {
+                for key in slots.keys() {
+                    crate::serialization::json::canonical_u32(key)?;
+                }
+                slots.into_values().collect::<Vec<_>>()
+            }
+            Placement::Auto { candidates } => candidates,
+        };
+        if slots
+            .iter()
+            .any(|slot| !slot.bosstype.is_null() && !matches!(slot.bosstype.as_u64(), Some(0..=3)))
+        {
+            return Err("invalid_placement_metadata".into());
+        }
     }
     Ok(())
 }
