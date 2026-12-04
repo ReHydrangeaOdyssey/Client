@@ -41,7 +41,7 @@ impl Catalog {
             .filter(|blockers| !blockers.is_empty())
         {
             return json!({"ok":false,"kind":"unsupported","blockers":blockers,
-                "error":"Quest enemy Skill references are unresolved."});
+                "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"});
         }
         if id
             .as_u64()

@@ -78,7 +78,14 @@ fn unresolved_skill_blocks_only_its_quest() {
     unresolved["enemy_status"]["9"]["skill1"] = json!("named skill");
     let mut resolved = quest();
     resolved["enemy_status"]["9"]["hp"] = json!(90);
-    let files = BTreeMap::from([
+    let metadata_path = "./assets/data/quest_metadata/2.json";
+    let mut metadata = json!({
+        "schema_version":1,"quest_id":2,
+        "enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},
+        "waves":{"wave1":{"mode":"fixed","slots":{"1":{"bosstype":null}}}}
+    });
+    let mut files = BTreeMap::from([
+        (metadata_path.into(), metadata.to_string()),
         ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
         ("./assets/quest/2.json".into(), resolved.to_string()),
@@ -87,13 +94,21 @@ fn unresolved_skill_blocks_only_its_quest() {
         .iter()
         .map(|(path, text): (&String, &String)| {
             json!({
-                "path":path,"kind":if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
+                "path":path,"kind":if path == metadata_path {
+                    "quest_metadata_json"
+                } else if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
                 "sha256":"a".repeat(64),"size_bytes":text.len()
             })
         })
         .collect();
     let manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
-    let sources = sources(&manifest, &files).unwrap();
+    let parsed = sources(&manifest, &files).unwrap();
+    assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
+    metadata["waves"]["wave1"]["slots"] = json!({"2":{"bosstype":null}});
+    files.insert(metadata_path.into(), metadata.to_string());
+    let mismatched = sources(&manifest, &files).unwrap();
+    assert!(mismatched.quest_blockers[&2].contains("quest_metadata_definition_mismatch"));
+    let sources = parsed;
     assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
     assert!(sources.quest_blockers[&2].is_empty());
     assert_eq!(sources.quest_enemies.len(), 2);
