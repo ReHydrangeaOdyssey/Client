@@ -22,10 +22,16 @@ export class SceneRuntime {
   #wasm;
   #core;
   #adapters;
+  #readScene;
   #active = null;
   #bindings = new Map();
   #conditions = new Map();
-  constructor(wasm, adapters) { this.#wasm = wasm; this.#adapters = adapters; this.#core = new wasm.SceneRuntimeCore(); }
+  constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json")) {
+    this.#wasm = wasm;
+    this.#adapters = adapters;
+    this.#readScene = readScene;
+    this.#core = new wasm.SceneRuntimeCore();
+  }
   #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
   #flag(method, ...args) { return this.#call(method, ...args).value; }
   get #index() { return new Map(this.#flag("index")); }
@@ -74,7 +80,7 @@ export class SceneRuntime {
   async #prepare(ticket) {
     const ready = await this.#adapters.checkEntry(ticket.name);
     if (!ready.ok) return ready;
-    const bytes = await fetchBytes("assets/scene/" + ticket.name + ".json");
+    const bytes = await this.#readScene(ticket.name);
     if (!bytes.ok) return bytes;
     const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
     if (!result.ok) return result;

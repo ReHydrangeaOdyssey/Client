@@ -84,7 +84,7 @@ async function start(networkOnly) {
     isCurrent: ticket => ticket.version === distribution.value.version,
   });
   activeView = view;
-  const runtime = new SceneRuntime(wasm, view);
+  const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = new GameAssets(wasm, source);

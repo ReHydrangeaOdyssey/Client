@@ -67,8 +67,19 @@ async function prepare({networkOnly,validateCandidate}) {
       };
       worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
     });
+    const readScene = async name => {
+      const path = "assets/scene/" + name + ".json";
+      const entry = manifest.files.find(file => file.path === path);
+      if (!entry) return corruptData("scene", path, "unlisted_scene");
+      const response = await cache.match(new URL("./" + path, location.href));
+      if (!response) return corruptData("scene", path, "missing_file");
+      const bytes = await response.arrayBuffer();
+      if (bytes.byteLength !== entry.size_bytes || await digest(bytes) !== entry.sha256)
+        return corruptData("scene", path, "size_or_hash_mismatch");
+      return ok(bytes);
+    };
     return activated
-      ? ok({...manifest, runtimeConfig, sceneIndex, gameAssetsSource})
+      ? ok({...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene})
       : fail("オフライン保存の確定に失敗しました");
   });
   return result.ok ? result.value : result;
