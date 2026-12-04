@@ -51,10 +51,13 @@ export class GameAssets {
   async prepare({redownload = false} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),
-      () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"},
-        () => this.#prepare(redownload))));
-    this.#core.set_status(JSON.stringify(result.ok ? result.value : result));
-    return this.status;
+      () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
+        const prepared = await boundary(() => this.#prepare(redownload));
+        const status = prepared.ok ? prepared.value : prepared;
+        this.#core.set_status(JSON.stringify(status));
+        return status;
+      })));
+    return result.ok ? result.value : result;
   }
   async #prepare(redownload) {
     if (!redownload) {
