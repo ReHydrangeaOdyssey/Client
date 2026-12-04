@@ -10,16 +10,24 @@ import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
+import {validateStaticSources} from "../web/data/data-validation.js";
 
 test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
   const sha256 = value => createHash("sha256").update(value).digest("hex");
   const bodies = {
     "runtime_config.json": '{"entry_scene":"title"}',
-    "assets/scene/scene_index.json": '{"scenes":[]}',
+    "assets/scene/scene_index.json": JSON.stringify({scenes:["home", "title"].map(scene_name => ({
+      scene_name, scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
+    }))}),
+    "assets/scene/title.json": JSON.stringify({version:2, scene:"title",
+      assets:{bgm:{},se:{},background:{},animation:{},
+        ui:{image:{},button:{}, "toggle button":{},window:{}}},
+      asset_order:[],critical:[],prefetch:[]}),
+    "assets/scene/home.json": "{}",
   };
   const files = Object.keys(bodies).sort().map(path => ({
     path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
-    sha256: sha256(bodies[path]), required_for:"client",
+    sha256: sha256(bodies[path]), required_for:path.endsWith("/home.json") ? "scene" : "client",
   }));
   const manifest = JSON.stringify({schema_version:2, client_build_id:7, files});
   const version = sha256(manifest);
@@ -31,7 +39,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     getDirectoryHandle: async () => directory,
     getFileHandle: async name => ({
       getFile: async () => new Blob([name === "runtime_config.json"
-        ? opfsConfig : bodies["assets/scene/scene_index.json"]]),
+        ? opfsConfig : bodies["assets/scene/" + name]]),
     }),
   };
   const globals = {
@@ -49,7 +57,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
         if (path === "static_manifest.json") return new Response(manifest, {
           headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
         });
-        if (Object.hasOwn(bodies, path)) return new Response(bodies[path]);
+        if (Object.hasOwn(bodies, path) && !path.endsWith("/home.json")) return new Response(bodies[path]);
       },
       put: async (url, value) => records.push([url.pathname, await value.json()]),
     })},
@@ -63,13 +71,16 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     });
   }
   const start = (clientBuildId = "7") => prepareDistribution({
-    clientBuildId, validateCandidate: () => ({ok:true}),
+    clientBuildId, validateCandidate: (...args) => validateStaticSources(core, ...args),
   });
   assert.equal((await start("8")).diagnostic, "client_build_id_mismatch");
   assert.equal((await start()).diagnostic, "size_mismatch");
   assert.equal(records.length, 0);
   opfsConfig = bodies["runtime_config.json"];
-  assert.equal((await start()).ok, true);
+  const ready = await start();
+  assert.equal(ready.ok, true);
+  assert.equal((await ready.value.readScene("title")).ok, true);
+  assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
   assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
 });
 
