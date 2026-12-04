@@ -111,6 +111,10 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
     assert!(!parsed.rewards.contains_key("1"));
     assert!(parsed.rewards.contains_key("2"));
+    let mut missing_rewards = files.clone();
+    missing_rewards.insert(rewards_path.into(), json!({"quest_rewards":{}}).to_string());
+    let missing = sources(&manifest, &missing_rewards).unwrap();
+    assert!(missing.quest_blockers[&2].contains("missing_quest_rewards"));
     metadata["waves"]["wave1"]["slots"] = json!({"2":{"bosstype":null}});
     files.insert(metadata_path.into(), metadata.to_string());
     let mismatched = sources(&manifest, &files).unwrap();

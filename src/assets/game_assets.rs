@@ -568,11 +568,12 @@ fn validate_references(
                 blockers.insert(format!("unresolved_enemy_skill:{enemy_id}"));
             }
         }
-        result.quest_blockers.insert(*id, blockers);
         result.quest_enemies.insert(*id, definition.enemy_status);
         if !result.rewards.contains_key(&id.to_string()) {
+            blockers.insert("missing_quest_rewards".into());
             result.blockers.insert(format!("missing_rewards:{id}"));
         }
+        result.quest_blockers.insert(*id, blockers);
     }
     result.rewards.retain(|key, _| {
         key.parse::<u32>()
