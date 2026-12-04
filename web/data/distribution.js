@@ -1,6 +1,6 @@
 import {corruptData} from "./data-validation.js";
 import {withLocks} from "./offline-store.js";
-import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
 async function verifiedBytes(body, entry, kind) {
   if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
@@ -26,7 +26,22 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
   onProgress("配布目録を確認中", 0, null);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const downloaded = await fetchBytes("distribution.json", {networkOnly, limit: limit.value});
+  const baseUrl = location.href;
+  const control = await caches.open("reorsg-active");
+  const active = await control.match(new URL("./active", baseUrl));
+  const activeName = active ? await active.text() : null;
+  if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
+    return corruptData("manifest", "distribution.json", "invalid_active_reference");
+  const reuseActive = activeName !== null && !networkOnly;
+  let downloaded;
+  if (reuseActive) {
+    const activeCache = await caches.open(activeName);
+    const saved = await activeCache.match(new URL("./distribution.json", baseUrl));
+    if (!saved) return corruptData("manifest", "distribution.json", "missing_cached_file");
+    downloaded = await readBoundedBody(saved, limit.value);
+  } else {
+    downloaded = await fetchBytes("distribution.json", {networkOnly, limit: limit.value});
+  }
   if (downloaded.diagnostic === "size_mismatch")
     return corruptData("manifest", "distribution.json", "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;
@@ -39,13 +54,9 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
   const calculated = await boundary(() => digest(new TextEncoder().encode(JSON.stringify(manifest.files))));
   if (!calculated.ok || calculated.value !== manifest.version) return corruptData("manifest", "distribution.json", "hash_mismatch");
   const result = await boundary(async () => {
-    const control = await caches.open("reorsg-active");
-    const active = await control.match(new URL("./active", location.href));
-    if (active && await active.text() !== "reorsg-static-" + manifest.version)
+    if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const cache = await caches.open("reorsg-static-" + manifest.version);
-    const reuseActive = Boolean(active) && !networkOnly;
-    const baseUrl = location.href;
     const readScene = name => readVerifiedScene(cache, manifest.files, baseUrl, name);
     const staged = new Map();
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
