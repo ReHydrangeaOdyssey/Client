@@ -43,15 +43,28 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const active = await control.match(new URL("./active", location.href));
     if (active && await active.text() !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
+    const cache = await caches.open("reorsg-static-" + manifest.version);
+    const reuseActive = Boolean(active) && !networkOnly;
+    const baseUrl = location.href;
+    const readScene = name => readVerifiedScene(cache, manifest.files, baseUrl, name);
     const staged = new Map();
-    onProgress("配布ファイルを取得・検証中", 0, manifest.files.length);
+    const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
+    onProgress(task, 0, manifest.files.length);
     for (const entry of manifest.files) {
-      const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
-      if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
+      let bytes;
+      if (reuseActive) {
+        const cached = await cache.match(new URL("./" + entry.path, baseUrl));
+        if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+        bytes = await verifiedBytes(await cached.blob(), entry, "static");
+      } else {
+        bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
+        if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
+        if (bytes.ok && (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256))
+          return corruptData("static", entry.path, "size_or_hash_mismatch");
+      }
       if (!bytes.ok) return bytes;
-      if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256) return corruptData("static", entry.path, "size_or_hash_mismatch");
       staged.set(entry.path, bytes.value);
-      onProgress("配布ファイルを取得・検証中", staged.size, manifest.files.length);
+      onProgress(task, staged.size, manifest.files.length);
     }
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged);
@@ -61,8 +74,9 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const sceneIndex = readJson("assets/scene/scene_index.json");
     const sourcePath = "game_assets_source.json";
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
+    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene};
+    if (reuseActive) return ok(distribution);
     // No existing file is touched until every candidate byte sequence has been verified.
-    const cache = await caches.open("reorsg-static-" + manifest.version);
     const directory = await opfsDirectory([], true);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
     for (const [index, entry] of manifest.files.entries()) {
@@ -100,9 +114,8 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       };
       worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
     });
-    const readScene = name => readVerifiedScene(cache, manifest.files, location.href, name);
     return activated
-      ? ok({...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene})
+      ? ok(distribution)
       : fail("オフライン保存の確定に失敗しました");
   });
   return result.ok ? result.value : result;
