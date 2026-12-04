@@ -16,6 +16,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const location = new URL("https://client.invalid/sw.js");
   const handlers = new Map();
   const activeName = "reorsg-static-" + "a".repeat(64);
+  let markerVersion = "a".repeat(64);
   const network = [];
   runInNewContext(worker, {
     self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
@@ -24,7 +25,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
       match: async url => {
         if (name === "reorsg-active" && url.endsWith("/active")) return new Response(activeName);
         if (name === activeName && url.endsWith("/distribution.json"))
-          return Response.json({files: [{path: "pkg/game.wasm"}]});
+          return Response.json({version: markerVersion, files: [{path: "pkg/game.wasm"}]});
       },
     })},
     fetch: async request => {
@@ -45,6 +46,9 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await (await request("/__local_assets/demo.png")).text(), "network");
   const recovery = await request("/pkg/game.wasm", {headers: {"X-ReORSG-Redownload": "1"}});
   assert.equal(await recovery.text(), "network");
+  assert.equal(network.length, 2);
+  markerVersion = "b".repeat(64);
+  assert.equal((await request("/pkg/game.wasm")).type, "error");
   assert.equal(network.length, 2);
 });
 
