@@ -80,9 +80,12 @@ pub fn safe_asset(path: &str) -> bool {
         && !path.starts_with("assets/")
         && ![
             "scene",
+            "dict",
+            "asset_dictionary",
             "data",
             "formation",
             "gacha",
+            "quest",
             "master_data",
             "fallback_assets",
             ".scene_generated",

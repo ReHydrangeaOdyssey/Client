@@ -21,6 +21,13 @@ fn dictionary_cannot_grant_managed_or_traversing_paths() {
     assert!(!local_path("a%2fb"));
     assert!(!local_path("scene/ti\ttle.json"));
     assert!(!local_path("pkg/game.wasm\n"));
+    for path in [
+        "dict/sample.png",
+        "asset_dictionary/sample.png",
+        "quest/sample.png",
+    ] {
+        assert!(dictionary(&entry(path), "png").is_err());
+    }
 }
 #[test]
 fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
