@@ -8,6 +8,7 @@ const MANIFEST = "game_assets_manifest.json";
 const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
+const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
 function stagePath(source, revision) {
   return ["cache", "game_assets", String(source.release_id), revision];
@@ -89,6 +90,7 @@ export class GameAssets {
     await recordStage("staging");
     const files = {};
     const failures = [];
+    let sharedFailure = false;
     const total = parsed.value.files.length;
     let completed = 0;
     onProgress("ゲームデータを取得・検証中", completed, total);
@@ -102,20 +104,26 @@ export class GameAssets {
       }
       const prepared = await boundary(() => this.#stageFile(entry, stage, files));
       const outcome = prepared.ok ? prepared.value : prepared;
-      if (!outcome.ok) failures.push({...outcome, path: entry.path});
-      else onProgress("ゲームデータを取得・検証中", ++completed, total);
+      if (!outcome.ok) {
+        failures.push({...outcome, path: entry.path});
+        if (!FEATURE_FILES.has(entry.kind)) sharedFailure = true;
+      } else {
+        onProgress("ゲームデータを取得・検証中", ++completed, total);
+      }
     }
     // Keep verified files available for staging recovery while the collection is incomplete.
-    if (failures.length) return {...failures[0], failures};
+    if (failures.length && (sharedFailure || this.#hasCatalog)) return {...failures[0], failures};
     const candidate = new this.#wasm.GameAssetsCore();
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
       if (result.kind === "corrupt") return result;
+      if (failures.length) result.failures = failures;
       candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
-      await recordStage("verified");
+      if (!failures.length) await recordStage("verified");
       const control = await opfsDirectory(["cache", "game_assets"], true);
-      await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source}));
+      await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source,
+        unavailable: failures.map(failure => failure.path)}));
       const previous = this.#core;
       this.#core = candidate;
       this.#hasCatalog = true;
@@ -160,26 +168,42 @@ export class GameAssets {
     const saved = await boundary(() => this.#readStage(marker, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage({source, revision}, onProgress) {
+  async #readStage({source, revision, unavailable = []}, onProgress) {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
     const text = DECODER.decode(raw);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+    const featurePaths = new Set(parsed.value.files.filter(entry => FEATURE_FILES.has(entry.kind))
+      .map(entry => entry.path));
+    if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
+      return corruptData("game_assets", MANIFEST, "invalid_local_marker");
+    const skipped = new Set(unavailable);
+    const failures = [];
     const files = {};
     const total = parsed.value.files.length;
     onProgress("保存済みゲームデータを検証中", 0, total);
-    for (const [index, entry] of parsed.value.files.entries()) {
+    let completed = 0;
+    for (const entry of parsed.value.files) {
+      if (skipped.has(entry.path)) {
+        failures.push({...fail("ゲームデータを取得できませんでした。再ダウンロードしてください。"), path: entry.path});
+        continue;
+      }
       const checked = await this.#readEntry(stage, entry, files);
-      if (!checked.ok) return checked;
-      onProgress("保存済みゲームデータを検証中", index + 1, total);
+      if (!checked.ok) {
+        if (!FEATURE_FILES.has(entry.kind)) return checked;
+        failures.push(checked);
+        continue;
+      }
+      onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
-    return this.#validate(text, files);
+    return this.#validate(text, files, failures);
   }
-  #validate(manifest, files) {
+  #validate(manifest, files, failures) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
     if (result.kind !== "corrupt") {
+      if (failures.length) result.failures = failures;
       this.#core.set_status(JSON.stringify(result));
       this.#hasCatalog = true;
     }
