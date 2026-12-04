@@ -69,6 +69,50 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
 });
 
+test("initial distribution resumes only digest-matching staged files", async t => {
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const files = ["a.js", "b.js"].map(path => ({
+    path, size_bytes:path.length, sha256:hash(path),
+  }));
+  const manifest = JSON.stringify({version:hash(JSON.stringify(files)), files});
+  const stores = new Map();
+  const requests = [];
+  const globals = {
+    location:new URL("https://client.invalid/"),
+    navigator:{locks:{request:async (_name, _opts, callback) => callback({})}},
+    caches:{open:async name => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const entries = stores.get(name);
+      return {
+        match:async url => entries.get(String(url))?.clone(),
+        put:async (url, response) => entries.set(String(url), response.clone()),
+      };
+    }},
+    fetch:async path => {
+      requests.push(path);
+      if (path === "./b.js") throw new Error("interrupted fixture");
+      return new Response(path === "./distribution.json" ? manifest : path.slice(2));
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = () => prepareDistribution({validateCandidate: () => assert.fail("incomplete input")});
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./distribution.json", "./a.js", "./b.js"]);
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./distribution.json", "./b.js"]);
+  stores.get("reorsg-staging-" + hash(manifest)).set("https://client.invalid/a.js", new Response("x.js"));
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests, ["./distribution.json", "./a.js", "./b.js"]);
+  assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+});
+
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const location = new URL("https://client.invalid/sw.js");
