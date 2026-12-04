@@ -104,8 +104,30 @@ def game_assets_configuration(path):
     return settings
 
 
+def client_build_id(version):
+    if not version:
+        raise ValueError("Client version must not be empty")
+    # Client Build ID = big-endian integer of SHA-256(UTF-8(version))[0:6].
+    identifier = int.from_bytes(hashlib.sha256(version.encode("utf-8")).digest()[:6], "big")
+    if identifier == 0:
+        raise ValueError("Client Build ID must not be zero")
+    return identifier
+
+
+def static_manifest(identifier, files):
+    entries = []
+    for entry in files:
+        path = entry["path"]
+        scene = path.startswith("assets/scene/") and path not in {
+            "assets/scene/title.json", "assets/scene/scene_index.json",
+        }
+        entries.append({**entry, "path": "./" + path, "required_for": "scene" if scene else "client"})
+    return {"schema_version": 2, "client_build_id": identifier, "files": entries}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
     parser.add_argument("--scenes", type=pathlib.Path, default=ROOT / "assets" / "scene",
                         help="Scene source directory (default: Client/assets/scene)")
     parser.add_argument("--api-config", type=pathlib.Path,
@@ -120,6 +142,7 @@ def main():
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
     try:
+        identifier = None if args.client_version is None else client_build_id(args.client_version)
         configuration = runtime_configuration(args.api_config)
         configuration["local_asset_source"] = args.asset_source == "submodule"
         if (args.game_assets_config is None) != (args.game_assets_manifest is None):
@@ -161,6 +184,8 @@ def main():
                     for path in sorted(paths)]
         version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
         write_json("distribution.json", {"version": version, "files": manifest})
+        if identifier is not None:
+            write_json("static_manifest.json", static_manifest(identifier, manifest))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Build failed: {error}", file=sys.stderr)
         return 1
