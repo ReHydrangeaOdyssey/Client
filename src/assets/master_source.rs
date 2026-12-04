@@ -29,9 +29,6 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             sub,
             probability,
         ] = row;
-        if !name.is_empty() || !description.is_empty() {
-            return Err("invalid_csv: published Name/Description must be empty".into());
-        }
         records.push(SkillSource {
             id: crate::serialization::csv::integer(&id)?,
             name,

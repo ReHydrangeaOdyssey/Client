@@ -52,3 +52,12 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
     assert!(ability_source::parse(&csv("SELF_EVADE", 5)).is_ok());
     assert!(ability_source::parse(&csv("SELF_EVADE", 6)).is_err());
 }
+#[test]
+fn published_skill_preserves_quoted_display_text() {
+    let records = parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "1,\"Synthetic, skill\",\"Text with \"\"quotes\"\"\",ENEMY_ONE_ATTACK,,1,0,0\n",
+    )).unwrap();
+    assert_eq!(records[0].name, "Synthetic, skill");
+    assert_eq!(records[0].description, "Text with \"quotes\"");
+}
