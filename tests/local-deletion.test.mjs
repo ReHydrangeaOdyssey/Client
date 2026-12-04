@@ -4,6 +4,7 @@ import test from "node:test";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
+import {questBlocksDataSwitch} from "../web/quest/quest-storage.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -45,6 +46,24 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("managed data switch waits for checkpoints and unacknowledged Quest rewards", async () => {
+  const env = browser();
+  try {
+    assert.equal(await questBlocksDataSwitch(), false);
+    env.files.set(".cache/quest.json", "synthetic checkpoint");
+    assert.equal(await questBlocksDataSwitch(), true);
+    env.files.delete(".cache/quest.json");
+    const result = {quest_run_id:1, result_finalized:true, reward_receipt_acknowledged:false};
+    env.records.set("state", {initialized:true, balances:{}, results:{"1":result}});
+    assert.equal(await questBlocksDataSwitch(), true);
+    env.records.set("state", {initialized:true, balances:{},
+      results:{"1":{...result, reward_receipt_acknowledged:true}}});
+    assert.equal(await questBlocksDataSwitch(), false);
+  } finally {
+    env.restore();
+  }
+});
 
 test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
   const env=browser();
