@@ -86,6 +86,38 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       .map(entry => entry.path));
     const readScene = name => unavailable.get("assets/scene/" + name + ".json")
       ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
+    async function repairScene(name, validateScene) {
+      const path = "assets/scene/" + name + ".json";
+      if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
+      const index = manifest.files.findIndex(entry => entry.path === path);
+      const entry = manifest.files[index];
+      const result = await boundary(() => withLocks(["reorsg-data-write"], async () => {
+        const current = await control.match(activeUrl);
+        if (!current || await current.text() !== "reorsg-static-" + manifest.version)
+          return fail("使用中の配布集合が変更されました。");
+        const bytes = await fetchBytes(path, {networkOnly: true, limit: entry.size_bytes});
+        if (!bytes.ok) return bytes;
+        if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+          return corruptData("scene", path, "size_or_hash_mismatch");
+        const validated = validateScene(bytes.value, name);
+        if (!validated.ok) return corruptData("scene", path, validated.error);
+        const parts = planned.value.files[index].parts;
+        const parent = await opfsDirectory(parts.slice(0, -1), true);
+        const fileName = parts.at(-1);
+        await writeFile(parent, fileName, bytes.value);
+        const handle = await parent.getFileHandle(fileName);
+        const saved = await verifiedBytes(await handle.getFile(), entry, "scene");
+        if (!saved.ok) return saved;
+        await cache.put(new URL("./" + path, baseUrl), new Response(saved.value, {
+          headers: {"Content-Type": "application/json"},
+        }));
+        const ready = await readVerifiedScene(cache, manifest.files, baseUrl, name);
+        if (!ready.ok) return ready;
+        unavailable.delete(path);
+        return ok(null);
+      }));
+      return result.ok ? result.value : result;
+    }
     const journalUrl = new URL("./static-update-journal", baseUrl);
     const journal = reuseActive ? null : {
       operation_id: crypto.randomUUID(),
@@ -139,7 +171,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     const sceneIndex = readJson("assets/scene/scene_index.json");
     const sourcePath = "game_assets_source.json";
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
-    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene};
+    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene, repairScene};
     if (reuseActive) {
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;

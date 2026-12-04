@@ -81,7 +81,7 @@ export class SceneRuntime {
     const ready = await this.#adapters.checkEntry(ticket.name);
     if (!ready.ok) return ready;
     const bytes = await this.#readScene(ticket.name);
-    if (!bytes.ok) return bytes;
+    if (!bytes.ok) return {...bytes, retryScene: ticket.name};
     const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
     if (!result.ok) return result;
     const scene = result.value;

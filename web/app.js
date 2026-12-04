@@ -148,9 +148,39 @@ async function start(networkOnly) {
     }
   };
   dataRetry.onclick = () => prepareGameData(true);
-  view.activate = (reference, activationId) => runtime.activate(reference, {
-    activationId, version: distribution.value.version, generation: 0,
-  });
+  const sceneRetry = document.querySelector("#scene-retry");
+  const sceneVersion = distribution.value.version;
+  let sceneRequest = 0;
+  sceneRetry.hidden = true;
+  view.activate = async (reference, activationId) => {
+    const request = ++sceneRequest;
+    sceneRetry.hidden = true;
+    const result = await runtime.activate(reference, {activationId, version: sceneVersion, generation: 0});
+    const name = result.retryScene;
+    if (activeRuntime === runtime && request === sceneRequest && name &&
+        distribution.value.files.some(entry => entry.required_for === "scene" &&
+          entry.path === "assets/scene/" + name + ".json")) {
+      sceneRetry.hidden = false;
+      sceneRetry.onclick = async () => {
+        sceneRetry.disabled = true;
+        try {
+          const repaired = await distribution.value.repairScene(name, (bytes, scene) =>
+            JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
+          if (activeRuntime !== runtime || request !== sceneRequest) return;
+          if (!repaired.ok) { showError(repaired.error); return; }
+          const entered = await runtime.transition(name, sceneVersion, 0);
+          if (!entered.ok) showError(entered.error);
+          else {
+            sceneRetry.hidden = true;
+            document.querySelector("#error").hidden = true;
+          }
+        } finally {
+          sceneRetry.disabled = false;
+        }
+      };
+    }
+    return result;
+  };
   const savedDeletion = await boundary(()=>deletion.status());
   if(!savedDeletion.ok)showError(savedDeletion.error);
   if(savedDeletion.ok&&savedDeletion.value.control.pending){
