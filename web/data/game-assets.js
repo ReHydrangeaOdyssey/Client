@@ -9,6 +9,10 @@ const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 
+function stagePath(source, revision) {
+  return ["cache", "game_assets", String(source.release_id), revision];
+}
+
 async function readFile(directory, name) {
   return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
 }
@@ -73,7 +77,7 @@ export class GameAssets {
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const revision = await digest(received.value);
-    const stage = await opfsDirectory(["cache", "game_assets", revision], true);
+    const stage = await opfsDirectory(stagePath(this.#source, revision), true);
     const journal = {
       operation_id: crypto.randomUUID(),
       target_identity: {unit: "game_assets_candidate", source: this.#source},
@@ -153,11 +157,11 @@ export class GameAssets {
     }
     if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
     if (!assetPolicy("source", marker?.source).ok) return corruptData("game_assets", MANIFEST, "invalid_source");
-    const saved = await boundary(() => this.#readStage(marker.revision, onProgress));
+    const saved = await boundary(() => this.#readStage(marker, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage(revision, onProgress) {
-    const stage = await opfsDirectory(["cache", "game_assets", revision]);
+  async #readStage({source, revision}, onProgress) {
+    const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
     const text = DECODER.decode(raw);
