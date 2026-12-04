@@ -42,12 +42,11 @@ impl StaticSources {
         let Some(index) = self.decoded.get(INDEX) else {
             return failure("static", "runtime_config.json", "missing_config_or_index");
         };
-        if config["game_assets"] == true
-            && self
-                .decoded
-                .get("game_assets_source.json")
-                .is_none_or(|value| super::release_source::source(value).is_err())
-        {
+        let invalid_source = match self.decoded.get("game_assets_source.json") {
+            Some(value) => super::release_source::source(value).is_err(),
+            None => config["game_assets"] == true,
+        };
+        if invalid_source {
             return failure(
                 "static",
                 "game_assets_source.json",
