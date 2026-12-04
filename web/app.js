@@ -5,7 +5,7 @@ import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
-import {boundary, fetchBytes, fail, ok} from "./shared/io.js";
+import {boundary, digest, fetchBytes, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
@@ -91,8 +91,13 @@ async function start(networkOnly) {
   const runtime = new SceneRuntime(wasm, view);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  const sourceBytes = config.game_assets === true ? await fetchBytes("game_assets_source.json") : null;
+  const sourceEntry = distribution.value.files.find(entry => entry.path === "game_assets_source.json");
+  const sourceBytes = sourceEntry ? await fetchBytes(sourceEntry.path) : null;
   if (sourceBytes && !sourceBytes.ok) return sourceBytes;
+  if (sourceBytes && (sourceBytes.value.byteLength !== sourceEntry.size_bytes
+      || await digest(sourceBytes.value) !== sourceEntry.sha256)) {
+    return fail("固定Release設定が検証済みの配布目録と一致しません。");
+  }
   const source = sourceBytes ? JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(sourceBytes.value)) : null;
   runtime.gameAssets = new GameAssets(wasm, source);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
@@ -102,7 +107,7 @@ async function start(networkOnly) {
     const status = document.querySelector("#game-data-status");
     status.textContent = result.ok ? "" : result.error;
     status.hidden = result.ok;
-    dataRetry.hidden = result.ok || !config.game_assets;
+    dataRetry.hidden = result.ok || !sourceEntry;
   };
   const prepareGameData = async redownload => {
     dataRetry.disabled = true;
