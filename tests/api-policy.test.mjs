@@ -5,6 +5,32 @@ import {ApiSession} from "../web/api/api-session.js";
 import {PublicApi, httpsOrigin} from "../web/api/public-api.js";
 import {ProtobufCodec} from "../web/api/protobuf-codec.js";
 import {AuthorizationFlow} from "../web/api/api-authorization.js";
+import {clientDataUrl,download,expectedManifest} from "../web/data/asset-source.js";
+
+test("managed data stays on Client origin while only expectations use a pinned Release", async t => {
+  const oldFetch=globalThis.fetch,oldLocation=Object.getOwnPropertyDescriptor(globalThis,"location");
+  t.after(()=>{globalThis.fetch=oldFetch;if(oldLocation)Object.defineProperty(globalThis,"location",oldLocation);else delete globalThis.location;});
+  Object.defineProperty(globalThis,"location",{configurable:true,value:{origin:"https://client.invalid"}});
+  const requests=[];
+  globalThis.fetch=async (url,options)=>{
+    requests.push([String(url),options]);
+    const body=String(url).endsWith("/releases/42")
+      ? JSON.stringify({id:42,tag_name:"fixture",assets:[{id:73,name:"game_assets_manifest.json"}]}) : "{}";
+    const response=new Response(body);Object.defineProperty(response,"url",{value:String(url)});return response;
+  };
+  assert.equal(clientDataUrl("./assets/data/items.csv").href,"https://client.invalid/assets/data/items.csv");
+  assert.throws(()=>clientDataUrl("./assets/../secret"));
+  assert.equal((await download("https://other.invalid/data",100)).ok,false);
+  assert.equal(requests.length,0);
+  assert.equal((await expectedManifest({schema_version:1,release_id:42,release_tag:"fixture"})).ok,true);
+  assert.deepEqual(requests.map(r=>r[0]),[
+    "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/42",
+    "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/assets/73"]);
+  await download(clientDataUrl("./assets/quest/1.json"),100);
+  assert.equal(requests[2][1].redirect,"error");
+  globalThis.fetch=async()=>{const response=new Response("{}");Object.defineProperty(response,"url",{value:"https://other.invalid/data"});return response;};
+  assert.equal((await download(clientDataUrl("./assets/quest/1.json"),100)).ok,false);
+});
 
 function api(status, contentType, chunks, maxResponseBytes = 16) {
   const session = new ApiSession();

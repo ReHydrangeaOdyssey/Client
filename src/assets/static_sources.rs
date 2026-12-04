@@ -42,6 +42,18 @@ impl StaticSources {
         let Some(index) = self.decoded.get(INDEX) else {
             return failure("static", "runtime_config.json", "missing_config_or_index");
         };
+        if config["game_assets"] == true
+            && self
+                .decoded
+                .get("game_assets_source.json")
+                .is_none_or(|value| super::release_source::source(value).is_err())
+        {
+            return failure(
+                "static",
+                "game_assets_source.json",
+                "invalid_release_source",
+            );
+        }
         let Some(scenes) = index["scenes"]
             .as_array()
             .filter(|scenes| scenes.iter().all(|s| s["scene_name"].is_string()))

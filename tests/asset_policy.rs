@@ -75,3 +75,43 @@ fn voice_names_resolve_only_through_valid_dictionary_entries() {
     invalid["bad.hca"] = json!({"path":"../secret.hca","paths":{}});
     assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
 }
+#[test]
+fn release_source_pins_identity_and_ignores_supplied_urls() {
+    use reorsg_client::assets::release_source::{manifest_asset, metadata_url};
+    use serde_json::json;
+    let source = json!({"schema_version":1,"release_id":42,"release_tag":"synthetic"});
+    assert!(
+        metadata_url(&source)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .ends_with("/releases/42")
+    );
+    let metadata = json!({"id":42,"tag_name":"synthetic","assets":[{
+        "id":73,"name":"game_assets_manifest.json","url":"https://untrusted.invalid/data"}]});
+    assert_eq!(
+        manifest_asset(&source, &metadata).unwrap(),
+        "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/assets/73"
+    );
+    let mut wrong = metadata.clone();
+    wrong["tag_name"] = json!("another");
+    assert!(manifest_asset(&source, &wrong).is_err());
+    wrong = metadata.clone();
+    wrong["id"] = json!(43);
+    assert!(manifest_asset(&source, &wrong).is_err());
+    wrong = metadata.clone();
+    wrong["assets"]
+        .as_array_mut()
+        .unwrap()
+        .push(metadata["assets"][0].clone());
+    assert!(manifest_asset(&source, &wrong).is_err());
+    for invalid in [
+        json!({"base_url":"https://example.invalid/","ref":"old"}),
+        json!({"schema_version":1,"release_id":0,"release_tag":"tag"}),
+        json!({"schema_version":1,"release_id":9007199254740992u64,"release_tag":"tag"}),
+        json!({"schema_version":1,"release_id":1,"release_tag":""}),
+        json!({"schema_version":1,"release_id":1,"release_tag":"tag","url":"extra"}),
+    ] {
+        assert!(metadata_url(&invalid).is_err());
+    }
+}

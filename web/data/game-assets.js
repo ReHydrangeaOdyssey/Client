@@ -2,37 +2,12 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from 
 import {corruptData} from "./data-validation.js";
 import {guardedWrite,generation} from "./offline-store.js";
 
-import {rustCore} from "../shared/rust-core.js";
+import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
 const MANIFEST = "game_assets_manifest.json";
-const MANIFEST_LIMIT = 8_000_000;
 const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
-
-async function download(url, limit) {
-  const response = await fetch(url, {credentials: "omit", redirect: "error", cache: "no-store"});
-  if (!response.ok || !response.body) return {...fail("ゲームデータを取得できません。再ダウンロードしてください。"),
-    kind: response.status === 404 ? "missing" : "network"};
-  const reader = response.body.getReader();
-  const buffer = new (rustCore().ApiResponseBody)(limit);
-  try {
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      if (!buffer.append(value)) { await reader.cancel(); return corruptData("game_assets", url, "size_mismatch"); }
-    }
-    return ok(buffer.take());
-  } finally { reader.releaseLock(); buffer.free(); }
-}
-
-function sourceUrl(source) {
-  const checked = assetPolicy("source", source);
-  if (!checked.ok) return checked;
-  const url = new URL(source.base_url);
-  const validated = assetPolicy("sourceUrl", Object.fromEntries(["protocol","username","password","search","hash","pathname"].map(key => [key,url[key]])));
-  return validated.ok ? ok(url) : validated;
-}
 
 async function readFile(directory, name) {
   return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
@@ -70,9 +45,7 @@ export class GameAssets {
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.kind !== "missing") return saved;
     }
-    const source = sourceUrl(this.#source);
-    if (!source.ok) return source;
-    const received = await download(new URL(MANIFEST, source.value), MANIFEST_LIMIT);
+    const received = await expectedManifest(this.#source);
     if (!received.ok) return received;
     const text = DECODER.decode(received.value);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
@@ -81,7 +54,7 @@ export class GameAssets {
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
     const files = {};
     for (const entry of parsed.value.files) {
-      const receivedFile = await download(new URL(entry.path.slice(2), source.value), entry.size_bytes);
+      const receivedFile = await download(clientDataUrl(entry.path), entry.size_bytes);
       if (!receivedFile.ok) return receivedFile;
       const checked = await checkedBytes(entry, receivedFile.value);
       if (!checked.ok) return checked;
@@ -108,6 +81,7 @@ export class GameAssets {
       return corruptData("game_assets", MANIFEST, "invalid_local_marker");
     }
     if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
+    if (!assetPolicy("source", marker?.source).ok) return corruptData("game_assets", MANIFEST, "invalid_source");
     const saved = await boundary(() => this.#readStage(marker.revision));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }

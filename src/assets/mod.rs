@@ -9,6 +9,7 @@ pub mod image_source;
 pub mod master_source;
 pub mod offline_item_source;
 pub mod plist;
+pub mod release_source;
 pub mod skill_code;
 pub mod static_sources;
 pub mod tactics_source;

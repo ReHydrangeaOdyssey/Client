@@ -92,18 +92,14 @@ def runtime_configuration(path):
 
 def game_assets_configuration(path):
     settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    if not isinstance(settings, dict) or set(settings) != {"base_url", "ref"}:
-        raise ValueError("GameAssets configuration requires base_url and ref")
-    if not isinstance(settings["ref"], str) or not settings["ref"]:
-        raise ValueError("GameAssets ref must identify one fixed distribution")
-    if not isinstance(settings["base_url"], str):
-        raise ValueError("GameAssets base_url must be an HTTPS directory URL")
-    parsed = urllib.parse.urlsplit(settings["base_url"])
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
-            or parsed.password is not None or not parsed.path.endswith("/")
-            or parsed.query or parsed.fragment):
-        raise ValueError("GameAssets base_url must be an HTTPS directory URL")
-    parsed.port
+    if not isinstance(settings, dict) or set(settings) != {"schema_version", "release_id", "release_tag"}:
+        raise ValueError("GameAssets source requires schema_version, release_id and release_tag")
+    if type(settings["schema_version"]) is not int or settings["schema_version"] != 1:
+        raise ValueError("Unsupported GameAssets source schema")
+    if type(settings["release_id"]) is not int or not 0 < settings["release_id"] <= 9007199254740991:
+        raise ValueError("GameAssets release_id must be a positive JavaScript-safe integer")
+    if not isinstance(settings["release_tag"], str) or not settings["release_tag"]:
+        raise ValueError("GameAssets release_tag must not be empty")
     return settings
 
 
@@ -114,7 +110,7 @@ def main():
     parser.add_argument("--api-config", type=pathlib.Path,
                         help="Deployment API origins and request/stream budgets (optional)")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
-                        help="GameAssets HTTPS base_url pinned to a fixed ref (optional)")
+                        help="Fixed Release expectation source JSON (schema_version, release_id, release_tag)")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
@@ -122,7 +118,8 @@ def main():
         configuration = runtime_configuration(args.api_config)
         configuration["local_asset_source"] = args.asset_source == "submodule"
         if args.game_assets_config is not None:
-            configuration["game_assets"] = game_assets_configuration(args.game_assets_config)
+            source = game_assets_configuration(args.game_assets_config)
+            configuration["game_assets"] = True
         scenes(args.scenes, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
@@ -146,6 +143,9 @@ def main():
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   "assets/scene/scene_index.json", "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
+        if args.game_assets_config is not None:
+            write_json("game_assets_source.json", source)
+            paths.append("game_assets_source.json")
         manifest = [{"path": path, "size_bytes": (DIST / path).stat().st_size, "sha256": hashlib.sha256((DIST / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
         version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()

@@ -91,7 +91,10 @@ async function start(networkOnly) {
   const runtime = new SceneRuntime(wasm, view);
   const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  runtime.gameAssets = new GameAssets(wasm, config.game_assets);
+  const sourceBytes = config.game_assets === true ? await fetchBytes("game_assets_source.json") : null;
+  if (sourceBytes && !sourceBytes.ok) return sourceBytes;
+  const source = sourceBytes ? JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(sourceBytes.value)) : null;
+  runtime.gameAssets = new GameAssets(wasm, source);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const showDataStatus = result => {

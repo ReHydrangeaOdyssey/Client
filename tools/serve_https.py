@@ -119,7 +119,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
                          "style-src 'self'; img-src 'self' blob:; "
-                         "connect-src 'self'; worker-src 'self'; object-src 'none'; "
+                         "connect-src 'self' https://api.github.com https://release-assets.githubusercontent.com; "
+                         "worker-src 'self'; object-src 'none'; "
                          "base-uri 'none'; frame-ancestors 'none'")
         super().end_headers()
 

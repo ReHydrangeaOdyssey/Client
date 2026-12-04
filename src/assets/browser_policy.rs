@@ -230,30 +230,12 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[1].as_str().ok_or("Invalid dependency base")?,
             a[2].as_array().ok_or("Invalid dependency paths")?,
         ),
-        "source" => {
-            let source = a[0]
-                .as_object()
-                .ok_or("GameAssetsの配布URLと固定refが未設定です。")?;
-            if !a[0]["base_url"].is_string()
-                || a[0]["ref"].as_str().is_none_or(|s| s.is_empty())
-                || source.keys().any(|k| k != "base_url" && k != "ref")
-            {
-                return Err("GameAssetsの配布URLと固定refが未設定です。");
-            }
-            Ok(Value::Null)
-        }
-        "sourceUrl" => {
-            let url = &a[0];
-            if url["protocol"] != "https:"
-                || url["username"] != ""
-                || url["password"] != ""
-                || url["search"] != ""
-                || url["hash"] != ""
-                || !url["pathname"].as_str().is_some_and(|p| p.ends_with('/'))
-            {
-                return Err("GameAssetsの配布URLが不正です。");
-            }
-            Ok(Value::Null)
+        "source" => super::release_source::metadata_url(&a[0]),
+        "releaseManifest" => {
+            let metadata =
+                crate::serialization::json::parse(a[1].as_str().ok_or("Invalid Release response")?)
+                    .map_err(|_| "Invalid Release response")?;
+            super::release_source::manifest_asset(&a[0], &metadata)
         }
         "revision" => {
             if hash(&a[0]) {
