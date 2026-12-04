@@ -74,6 +74,15 @@ export class GameAssets {
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const revision = await digest(received.value);
     const stage = await opfsDirectory(["cache", "game_assets", revision], true);
+    const journal = {
+      operation_id: crypto.randomUUID(),
+      target_identity: {unit: "game_assets_candidate", source: this.#source},
+      manifest_sha256: revision,
+      files: parsed.value.files,
+    };
+    const recordStage = status => writeFile(stage, "update-journal.json",
+      JSON.stringify({...journal, stage: status}));
+    await recordStage("staging");
     const files = {};
     const failures = [];
     const total = parsed.value.files.length;
@@ -100,6 +109,7 @@ export class GameAssets {
       if (result.kind === "corrupt") return result;
       candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
+      await recordStage("verified");
       const control = await opfsDirectory(["cache", "game_assets"], true);
       await writeFile(control, "candidate.json", JSON.stringify({revision, source: this.#source}));
       const previous = this.#core;
