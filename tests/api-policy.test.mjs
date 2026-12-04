@@ -6,6 +6,14 @@ import {PublicApi, httpsOrigin} from "../web/api/public-api.js";
 import {ProtobufCodec} from "../web/api/protobuf-codec.js";
 import {AuthorizationFlow} from "../web/api/api-authorization.js";
 import {clientDataUrl,download,expectedManifest} from "../web/data/asset-source.js";
+import {assetPolicy} from "../web/shared/io.js";
+
+test("WASM static manifest policy uses the original JSON text", () => {
+  const hash = "a".repeat(64);
+  const valid = JSON.stringify({version:hash, files:[{path:"app.js", size_bytes:1, sha256:hash}]});
+  assert.deepEqual(assetPolicy("manifest", valid).value.files[0].parts, ["game", "app.js"]);
+  assert.equal(assetPolicy("manifest", valid.replace('"path":', '"path":"other.js","path":')).ok, false);
+});
 
 test("managed data stays on Client origin while only expectations use a pinned Release", async t => {
   const oldFetch=globalThis.fetch,oldLocation=Object.getOwnPropertyDescriptor(globalThis,"location");
