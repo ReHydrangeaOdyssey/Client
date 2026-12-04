@@ -18,11 +18,23 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 self.addEventListener("message", event => {
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
   event.waitUntil((async () => {
-    const name = PREFIX + event.data.version;
+    const {version, operationId} = event.data;
+    const name = PREFIX + version;
     const cache = await caches.open(name);
-    if (!await cachedManifest(cache, name)) { event.ports[0]?.postMessage({ok: false}); return; }
     const control = await caches.open("reorsg-active");
-    await control.put(new URL("./active", self.location).href, new Response(name));
+    const activeUrl = new URL("./active", self.location);
+    const journal = await control.match(new URL("./static-update-journal", self.location));
+    const record = journal ? await journal.json().catch(() => null) : null;
+    const active = await control.match(activeUrl);
+    const current = active ? await active.text() : null;
+    if (typeof operationId !== "string" || record?.operation_id !== operationId ||
+        record.stage !== "verified" || record.target_identity?.unit !== "client" ||
+        record.target_identity.version !== version || record.base_active_revision !== current ||
+        !await cachedManifest(cache, name)) {
+      event.ports[0]?.postMessage({ok: false});
+      return;
+    }
+    await control.put(activeUrl, new Response(name));
     event.ports[0]?.postMessage({ok: true});
   })());
 });

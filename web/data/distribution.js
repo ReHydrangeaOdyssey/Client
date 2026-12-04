@@ -174,7 +174,7 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
         channel.port1.close();
         resolve(event.data?.ok === true);
       };
-      worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
+      worker.postMessage({type: "activate", version: manifest.version, operationId: journal.operation_id}, [channel.port2]);
     });
     if (!activated) return fail("オフライン保存の確定に失敗しました");
     await recordStage("committed");
