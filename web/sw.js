@@ -38,13 +38,15 @@ self.addEventListener("fetch", event => {
     if (name) {
       if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return Response.error();
       const cache = await caches.open(name);
-      const manifest = await cachedManifest(cache, name);
-      if (!manifest) return Response.error();
       const url = new URL(event.request.url);
       if (url.pathname.endsWith("/")) url.pathname += "index.html";
+      const manifestUrl = new URL("./distribution.json", self.location);
+      const manifest = await cachedManifest(cache, name);
+      // Boot cached recovery code even if its manifest needs to be downloaded again.
+      if (!manifest && url.pathname === manifestUrl.pathname) return Response.error();
       const saved = await cache.match(url.href);
       if (saved) return saved;
-      const manifestUrl = new URL("./distribution.json", self.location);
+      if (!manifest) return Response.error();
       const managed = manifest.files.some(entry => {
         const expected = new URL("./" + entry.path, manifestUrl);
         return expected.origin === url.origin && expected.pathname === url.pathname;
