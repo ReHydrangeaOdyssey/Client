@@ -123,6 +123,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "client", version: manifest.version},
       base_active_revision: activeName,
+      manifest_path: manifestPath,
       manifest_sha256: manifestHash,
       files: manifest.files,
     };

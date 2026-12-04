@@ -8,6 +8,15 @@ async function cachedManifest(cache, name) {
   return manifest?.version === name.slice(PREFIX.length) && Array.isArray(manifest.files)
     ? manifest : null;
 }
+async function matchesJournalManifest(cache, record) {
+  if (!["distribution.json", "static_manifest.json"].includes(record.manifest_path) ||
+      !/^[a-f0-9]{64}$/.test(record.manifest_sha256)) return false;
+  const response = await cache.match(new URL("./" + record.manifest_path, self.location));
+  if (!response) return false;
+  const bytes = await response.arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") === record.manifest_sha256;
+}
 async function activeCache() {
   const control = await caches.open("reorsg-active");
   const response = await control.match(new URL("./active", self.location).href);
@@ -30,7 +39,7 @@ self.addEventListener("message", event => {
     if (!Number.isSafeInteger(operationId) || operationId < 1 || record?.operation_id !== operationId ||
         record.stage !== "verified" || record.target_identity?.unit !== "client" ||
         record.target_identity.version !== version || record.base_active_revision !== current ||
-        !await cachedManifest(cache, name)) {
+        !await cachedManifest(cache, name) || !await matchesJournalManifest(cache, record)) {
       event.ports[0]?.postMessage({ok: false});
       return;
     }
