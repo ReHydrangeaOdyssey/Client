@@ -1,10 +1,12 @@
-import "./wasm-core.mjs";
+import core from "./wasm-core.mjs";
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {questBlocksDataSwitch} from "../web/quest/quest-storage.js";
+import {GameAssets} from "../web/data/game-assets.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -46,6 +48,60 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("managed catalog resumes offline and accepts only same-build gap filling", async () => {
+  const env = browser();
+  const originalFetch = globalThis.fetch;
+  const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
+    .map(name => "./assets/gacha/" + name);
+  const bodies = paths.map((_, index) => JSON.stringify({R:[index + 1],SR:[],SSR:[],UR:[]}));
+  const manifest = JSON.stringify({schema_version:1, files:paths.map((path, index) => ({
+    path, kind:"gacha_json", size_bytes:bodies[index].length,
+    sha256:createHash("sha256").update(bodies[index]).digest("hex"),
+  }))});
+  const source = {schema_version:1, release_id:42, release_tag:"fixture"};
+  const localOrigin = "https://client.invalid";
+  let online = true;
+  const available = new Set([paths[0]]);
+  Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
+  globalThis.fetch = async input => {
+    assert.equal(online, true, "saved candidates must not trigger network requests");
+    const url = String(input);
+    let response;
+    if (url.endsWith("/releases/42")) {
+      response = Response.json({id:42, tag_name:"fixture", assets:[{id:73,name:"game_assets_manifest.json"}]});
+    } else if (url.endsWith("/releases/assets/73")) {
+      response = new Response(manifest);
+    } else {
+      const path = "." + new URL(url).pathname;
+      response = available.has(path) ? new Response(bodies[paths.indexOf(path)]) : new Response(null, {status:404});
+    }
+    Object.defineProperty(response, "url", {value:url});
+    return response;
+  };
+  try {
+    const original = new GameAssets(core, source, "fixture-build");
+    const initial = await original.prepare();
+    assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
+    online = false;
+    const resumed = new GameAssets(core, source, "fixture-build");
+    assert.equal((await resumed.prepare()).failures.length, 2);
+    assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
+    online = true;
+    available.add(paths[1]);
+    assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);
+    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+    available.delete(paths[1]);
+    assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);
+    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (locationDescriptor) Object.defineProperty(globalThis, "location", locationDescriptor);
+    else delete globalThis.location;
+    env.restore();
+  }
+});
 
 test("managed data switch waits for checkpoints and unacknowledged Quest rewards", async () => {
   const env = browser();
