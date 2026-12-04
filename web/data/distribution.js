@@ -64,6 +64,16 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const readScene = name => readVerifiedScene(cache, manifest.files, baseUrl, name);
+    const journalUrl = new URL("./static-update-journal", baseUrl);
+    const journal = reuseActive ? null : {
+      operation_id: crypto.randomUUID(),
+      target_identity: {unit: "client", version: manifest.version},
+      base_active_revision: activeName,
+      manifest_sha256: manifestHash,
+      files: manifest.files,
+    };
+    const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
+    if (!reuseActive) await recordStage("staging");
     const staged = new Map();
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
     onProgress(task, 0, manifest.files.length);
@@ -92,7 +102,6 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const sourcePath = "game_assets_source.json";
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
     const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene};
-    const journalUrl = new URL("./static-update-journal", baseUrl);
     if (reuseActive) {
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;
@@ -114,15 +123,6 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       }
       return ok(distribution);
     }
-    const journal = {
-      operation_id: crypto.randomUUID(),
-      target_identity: {unit: "client", version: manifest.version},
-      base_active_revision: activeName,
-      manifest_sha256: manifestHash,
-      files: manifest.files,
-    };
-    const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
-    await recordStage("staging");
     // No existing file is touched until every candidate byte sequence has been verified.
     const directory = await opfsDirectory([], true);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
