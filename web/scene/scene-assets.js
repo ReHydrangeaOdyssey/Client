@@ -5,6 +5,11 @@ import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
+async function dictionaryText(file) {
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
+  return new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+}
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
   if (!result.ok) throw new Error(result.error);
@@ -45,7 +50,7 @@ export class SceneAssets {
         throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
       }
       try {
-        const result = assetPolicy("dictionaryText", await dictionary.text(), extension);
+        const result = assetPolicy("dictionaryText", await dictionaryText(dictionary), extension);
         if (!result.ok) throw new Error(result.error);
         this.dictionaries.set(extension, new Set(result.value));
       }
@@ -93,7 +98,7 @@ export class SceneAssets {
     return this.audioDecoder(data,this);
   }
   async voice(reference) {
-    const dictionary=await(await this.readFile(["assets","dict","hca","assets_dict.json"])).text();
+    const dictionary=await dictionaryText(await this.readFile(["assets","dict","hca","assets_dict.json"]));
     const resolved=assetPolicy("voiceReferenceText",dictionary,reference);
     if(!resolved.ok)throw new Error(resolved.error);
     let failure;

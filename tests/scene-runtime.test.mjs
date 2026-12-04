@@ -269,7 +269,7 @@ test("runtime scene reads reject missing and modified entries in the active cach
 test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
   const assets = new SceneAssets();
   const reads = [];
-  assets.readFile = async parts => { reads.push(parts); return {text: async () => "{}"}; };
+  assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
   assert.equal((await assets.paths("ExportJson")).size, 0);
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
 });
@@ -296,10 +296,10 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
   await assert.rejects(assets.paths("png"),error=>error.message.includes("OPFS")&&error.message.includes("assets/dict/png/assets_dict.json")&&error.message.includes("Client/assets"));
   assert.equal((await assets.paths("png",true)).size,0);
-  assets.readFile=async()=>({text:async()=>"{"});
+  assets.readFile=async()=>new Blob([Uint8Array.of(0xff)]);
   await assert.rejects(assets.paths("png"),/素材辞書の内容が不正/);
   assets.readFile=async parts=>{
-    if(parts.includes("dict"))return {text:async()=>JSON.stringify({"background.png":{path:"images/background.png",paths:{}}})};
+    if(parts.includes("dict"))return new Blob([JSON.stringify({"background.png":{path:"images/background.png",paths:{}}})]);
     throw Object.assign(new Error("missing"),{name:"NotFoundError"});
   };
   await assert.rejects(assets.file("./assets/images/background.png"),/辞書で許可された素材.*assets\/images\/background.png/);
