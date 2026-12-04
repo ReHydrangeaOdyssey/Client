@@ -42,6 +42,20 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             return Err("invalid_path_or_order".into());
         }
         previous = Some(&entry.path);
+        let reserved_kind = if path.starts_with("data/quest_metadata/") {
+            Some("quest_metadata_json")
+        } else {
+            match path {
+                "data/character/character_quest_display.json" => {
+                    Some("character_quest_display_json")
+                }
+                "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
+                _ => None,
+            }
+        };
+        if reserved_kind.is_some_and(|kind| kind != entry.kind) {
+            return Err("invalid_auxiliary_kind".into());
+        }
         if entry.size_bytes == 0
             || entry.size_bytes > MAX_SAFE_INTEGER
             || entry.sha256.len() != SHA256_HEX_LENGTH

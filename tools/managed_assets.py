@@ -8,6 +8,13 @@ MAX_SAFE = 9007199254740991
 
 
 def allowed_path(kind, path):
+    reserved = {
+        "data/character/character_quest_display.json": "character_quest_display_json",
+        "data/skill/skill_quest_display.json": "skill_quest_display_json",
+    }
+    expected = "quest_metadata_json" if path.startswith("data/quest_metadata/") else reserved.get(path)
+    if expected is not None and kind != expected:
+        return False
     masters = {name + "_csv": f"data/{name}/{name}_master.csv"
                for name in ("character", "skill", "ability", "tactics")}
     masters["formation_csv"] = "data/formation/formation.csv"
