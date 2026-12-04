@@ -34,10 +34,12 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     return corruptData("manifest", "distribution.json", "invalid_active_reference");
   const reuseActive = activeName !== null && !networkOnly;
   let downloaded;
+  let savedManifestHash;
   if (reuseActive) {
     const activeCache = await caches.open(activeName);
     const saved = await activeCache.match(new URL("./distribution.json", baseUrl));
     if (!saved) return corruptData("manifest", "distribution.json", "missing_cached_file");
+    savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
     downloaded = await readBoundedBody(saved, limit.value);
   } else {
     downloaded = await fetchBytes("distribution.json", {networkOnly, limit: limit.value});
@@ -45,6 +47,9 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
   if (downloaded.diagnostic === "size_mismatch")
     return corruptData("manifest", "distribution.json", "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;
+  const manifestHash = await digest(downloaded.value);
+  if (reuseActive && savedManifestHash !== manifestHash)
+    return corruptData("manifest", "distribution.json", "raw_manifest_hash_mismatch");
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return corruptData("manifest", "distribution.json", "invalid_json");
   const planned = assetPolicy("manifest", parsed.value);
@@ -110,7 +115,9 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
     }
     // The completion marker is published only after the entire immutable set is verified.
-    await cache.put(new URL("./distribution.json", location.href), new Response(downloaded.value));
+    await cache.put(new URL("./distribution.json", baseUrl), new Response(downloaded.value, {
+      headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
+    }));
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
     await navigator.serviceWorker.ready;
     const worker = registration.active;
