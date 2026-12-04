@@ -52,6 +52,7 @@ struct Character {
     damage: Option<Damage>,
     previous_voice: i64,
     display: super::character_motion::Motion,
+    revival: Option<super::revival::Revival>,
 }
 
 #[derive(Default)]
@@ -120,6 +121,7 @@ impl Characters {
                 damage: None,
                 previous_voice: -1,
                 display: super::character_motion::Motion::default(),
+                revival: None,
             },
         );
         Ok(Value::Null)
@@ -136,6 +138,7 @@ impl Characters {
         character.movement = None;
         character.attack = None;
         character.damage = None;
+        character.revival = None;
         character.display.cancel();
         Ok(Value::Null)
     }
@@ -308,8 +311,20 @@ impl Characters {
         if Some(c.request) != safe_integer(request) {
             return Err("Stale character motion request");
         }
+        if operation == "reviveEvents" {
+            return Ok(c.revival.as_mut().map_or_else(|| json!([]), |r| r.take()));
+        }
+        let revival = if operation == "revive" {
+            Some(super::revival::Revival::new(
+                input,
+                c.display.revived_hp()?,
+            )?)
+        } else {
+            None
+        };
         let result = c.display.call(operation, input)?;
         if operation == "revive" {
+            c.revival = revival;
             c.current = c.home;
             c.destination = c.home;
             c.movement = None;
@@ -403,6 +418,7 @@ impl Characters {
         c.movement = None;
         c.damage = None;
         c.request = 0.0;
+        c.revival = None;
         c.consumed = true;
         c.display.cancel();
         Ok(Value::Null)
@@ -518,6 +534,9 @@ impl Characters {
     }
     pub fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
         for c in self.values.values_mut() {
+            if let Some(revival) = c.revival.as_mut() {
+                revival.advance(seconds);
+            }
             if let Some(delay) = c.damage.as_mut() {
                 // Positive timers only subtract this update; eligibility starts on the next update.
                 delay.ready = delay.remaining <= 0.0;

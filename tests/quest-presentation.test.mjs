@@ -4,11 +4,24 @@ import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
-  bodyHit, nearestFace, attackDestination, hitDelay} from "../web/quest/quest-geometry.js";
+  bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
+  const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};
+  assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b"});
+  for(const effect of [-1,0])for(const [side,suffix] of [["LEFT","l"],["RIGHT","r"]]){
+    assert.deepEqual(attackEffect({...input,animationEffect:effect,side}).value,
+      {reuse:false,motion:"attack2",effect:`effect_hit_11_${suffix}`});
+  }
+  assert.deepEqual(attackEffect({...input,trayType:4}).value,{reuse:false,motion:"attack",effect:"effect_hit_05_l"});
+  assert.deepEqual(attackEffect({hasTarget:true}).value,{reuse:true});
+  const {animationEffect,...unresolved}=input;
+  assert.equal(attackEffect(unresolved).ok,false);
+});
 
 test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{
   const p=new QuestPresentation(),input={side:"RIGHT",characterId:1001,prologue:false};
@@ -106,7 +119,7 @@ test("character display locks, idle priorities and death callbacks follow resolv
   assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).value.visible,false);
   assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).ok,false);
   call("conditions",{...conditions,hp:50});
-  const revived=call("revive").value;
+  const revived=call("revive",{side:"RIGHT",hasFace:true}).value;
   assert.equal(revived.name,"wait");assert.equal(revived.visible,true);assert.equal(revived.occupied,true);
   assert.deepEqual(view.character(1).value.current,origin);
   const skill=call("useSkill").value;
@@ -119,6 +132,31 @@ test("character display locks, idle priorities and death callbacks follow resolv
   assert.equal(win.name,"win");assert.equal(win.loop,false);
   assert.equal(call("complete",{serial:win.serial,name:"win",event:1}).ok,false);
   view.beginRequest(1,2);assert.equal(call("ride",true).ok,false);
+});
+
+test("revival displays Battle HP after foreground delay, truncates numbers and consumes notifications once",()=>{
+  const p=new QuestPresentation();p.advance(0);
+  const state={hp:42.75,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  for(const [id,side,hasFace] of [[1,"RIGHT",true],[2,"LEFT",true],[3,"RIGHT",false]]){
+    p.addCharacter(id,{x:10,y:20},{home:origin});p.beginRequest(id,id);
+    p.motionCommand(id,id,"conditions",state);
+    assert.equal(p.motionCommand(id,id,"revive",{side,hasFace}).ok,true);
+    assert.deepEqual(p.character(id).value.current,origin);
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,id===1?[{kind:"faceHeal",effect:true}]:[]);
+  }
+  p.advance(249);
+  assert.deepEqual(p.motionCommand(1,1,"reviveEvents").value,[]);
+  p.setForeground(false);p.advance(1000);p.setForeground(true);p.advance(2000);
+  assert.deepEqual(p.motionCommand(1,1,"reviveEvents").value,[]);
+  p.advance(2001);
+  for(const id of [1,2,3]){
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,
+      [{kind:"hpUpdate",hp:42.75},{kind:"recoveryNumber",value:42}]);
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,[]);
+  }
+  p.motionCommand(1,1,"revive",{side:"RIGHT",hasFace:false});p.cancel(1,1);p.advance(3000);
+  assert.equal(p.motionCommand(1,1,"reviveEvents").ok,false);
+  assert.deepEqual(p.motionCommand(1,0,"reviveEvents").value,[]);
 });
 
 test("run completion restores idle while clear exit stays relative and dead actors never run",()=>{

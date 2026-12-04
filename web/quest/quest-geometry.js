@@ -27,3 +27,6 @@ export function attackDestination(...args) {
 export function hitDelay(...args) {
   return JSON.parse(rustCore().quest_geometry("hitDelay", JSON.stringify(args)));
 }
+export function attackEffect(...args) {
+  return JSON.parse(rustCore().quest_geometry("attackEffect", JSON.stringify(args)));
+}

@@ -92,6 +92,16 @@ impl Motion {
     pub fn locked(&self) -> bool {
         self.locked
     }
+    pub fn revived_hp(&self) -> Result<f32, &'static str> {
+        if self.dead()? {
+            return Err("Battle has not revived this character");
+        }
+        Ok(self
+            .conditions
+            .as_ref()
+            .ok_or("Battle display conditions required")?
+            .hp)
+    }
     pub fn lock_attack(&mut self) {
         self.locked = true;
         self.completion = None;
