@@ -102,10 +102,19 @@ export class GameAssets {
     const checked = await checkedBytes(entry, received.value);
     if (!checked.ok) return checked;
     await writeFile(stage, entry.sha256, checked.value);
-    const saved = await checkedBytes(entry, await readFile(stage, entry.sha256));
-    if (!saved.ok) return saved;
-    const decoded = await boundary(() => decodeFile(this.#wasm, entry, saved.value, files));
-    return decoded.ok ? ok(null) : corruptData("game_assets", entry.path, decoded.error);
+    return this.#readEntry(stage, entry, files);
+  }
+  async #readEntry(stage, entry, files) {
+    const saved = await boundary(async () => {
+      const handle = await stage.getFileHandle(entry.sha256);
+      const file = await handle.getFile();
+      if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+      const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
+      if (!checked.ok) return checked;
+      await decodeFile(this.#wasm, entry, checked.value, files);
+      return ok(null);
+    });
+    return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
   async #local() {
     let marker;
@@ -130,9 +139,8 @@ export class GameAssets {
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const files = {};
     for (const entry of parsed.value.files) {
-      const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+      const checked = await this.#readEntry(stage, entry, files);
       if (!checked.ok) return checked;
-      await decodeFile(this.#wasm,entry,checked.value,files);
     }
     return this.#validate(text, files);
   }
