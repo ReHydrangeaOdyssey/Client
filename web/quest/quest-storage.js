@@ -21,6 +21,22 @@ async function transaction(change, mode = "readwrite") {
   return result.ok?result.value:result;
 }
 
+export async function questBlocksDataSwitch() {
+  try {
+    const directory = await opfsDirectory([".cache"]);
+    await directory.getFileHandle("quest.json");
+    return true;
+  } catch (error) {
+    if (error.name !== "NotFoundError") throw error;
+  }
+  return offlineTransaction(state => {
+    if (state === undefined) return {answer: false};
+    const pending = reduce(structuredClone(state), "pendingReward");
+    if (!pending.ok) throw new Error(pending.error);
+    return {answer: pending.value !== null};
+  });
+}
+
 export async function acquireQuestLease() {
   if (!navigator.locks) return fail("このブラウザーではQuestの排他保存を利用できません");
   return new Promise(resolve => {

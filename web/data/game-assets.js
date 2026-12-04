@@ -1,6 +1,7 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
-import {guardedWrite,generation} from "./offline-store.js";
+import {guardedWrite,generation,withLocks} from "./offline-store.js";
+import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
@@ -134,14 +135,19 @@ export class GameAssets {
       candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
       if (!failures.length) await recordStage("verified");
-      const control = await opfsDirectory(["cache", "game_assets"], true);
-      const marker = {revision, source: this.#source, build: this.#build, unavailable};
-      await writeFile(control, "candidate.json", JSON.stringify(marker));
-      const previousCore = this.#core;
-      this.#core = candidate;
-      this.#published = marker;
-      previousCore.free();
-      return result;
+      return await withLocks(["reorsg-quest-run"], async () => {
+        if (await questBlocksDataSwitch())
+          return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
+            kind: "deferred"};
+        const control = await opfsDirectory(["cache", "game_assets"], true);
+        const marker = {revision, source: this.#source, build: this.#build, unavailable};
+        await writeFile(control, "candidate.json", JSON.stringify(marker));
+        const previousCore = this.#core;
+        this.#core = candidate;
+        this.#published = marker;
+        previousCore.free();
+        return result;
+      });
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
