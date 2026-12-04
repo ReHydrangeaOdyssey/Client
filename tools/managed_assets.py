@@ -23,6 +23,12 @@ def allowed_path(kind, path):
         return re.fullmatch(r"quest/(0|[1-9][0-9]*)\.json", path)
     if kind == "gacha_json":
         return re.fullmatch(r"gacha/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json", path)
+    if kind == "quest_metadata_json":
+        match = re.fullmatch(r"data/quest_metadata/(0|[1-9][0-9]{0,9})\.json", path)
+        return match is not None and int(match[1]) <= 4294967295
+    if kind in ("character_quest_display_json", "skill_quest_display_json"):
+        domain = kind.split("_", 1)[0]
+        return path == f"data/{domain}/{domain}_quest_display.json"
     if kind == "quest_rewards_json":
         return path.endswith(".json") and not path.startswith(("scene/", "master_data/", "fallback_assets/"))
     if kind == "display_dictionary":

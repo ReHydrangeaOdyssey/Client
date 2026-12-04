@@ -116,6 +116,19 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
             "gacha_json" => {
                 crate::assets::gacha_source::identity(&entry.path)?;
             }
+            "quest_metadata_json" => {
+                let id = path
+                    .strip_prefix("data/quest_metadata/")
+                    .and_then(|name| name.strip_suffix(".json"))
+                    .ok_or("invalid_quest_metadata_path")?;
+                crate::serialization::json::canonical_u32(id)?;
+            }
+            "character_quest_display_json" | "skill_quest_display_json" => {
+                let domain = entry.kind.split('_').next().unwrap_or_default();
+                if path != format!("data/{domain}/{domain}_quest_display.json") {
+                    return Err("invalid_quest_display_path".into());
+                }
+            }
             "quest_json" => {
                 quest_id(&entry.path)?;
             }
