@@ -2,6 +2,19 @@ import {corruptData} from "./data-validation.js";
 import {withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
+export async function readVerifiedScene(cache, files, baseUrl, name) {
+  const path = "assets/scene/" + name + ".json";
+  const entry = files.find(file => file.path === path);
+  if (!entry) return corruptData("scene", path, "unlisted_scene");
+  const response = await cache.match(new URL("./" + path, baseUrl));
+  if (!response) return corruptData("scene", path, "missing_file");
+  const body = await response.blob();
+  if (body.size !== entry.size_bytes) return corruptData("scene", path, "size_mismatch");
+  const bytes = await body.arrayBuffer();
+  if (await digest(bytes) !== entry.sha256) return corruptData("scene", path, "hash_mismatch");
+  return ok(bytes);
+}
+
 export async function prepareDistribution({networkOnly = false, validateCandidate} = {}) {
   const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,validateCandidate})));
   return result.ok?result.value:result;
@@ -67,17 +80,7 @@ async function prepare({networkOnly,validateCandidate}) {
       };
       worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
     });
-    const readScene = async name => {
-      const path = "assets/scene/" + name + ".json";
-      const entry = manifest.files.find(file => file.path === path);
-      if (!entry) return corruptData("scene", path, "unlisted_scene");
-      const response = await cache.match(new URL("./" + path, location.href));
-      if (!response) return corruptData("scene", path, "missing_file");
-      const bytes = await response.arrayBuffer();
-      if (bytes.byteLength !== entry.size_bytes || await digest(bytes) !== entry.sha256)
-        return corruptData("scene", path, "size_or_hash_mismatch");
-      return ok(bytes);
-    };
+    const readScene = name => readVerifiedScene(cache, manifest.files, location.href, name);
     return activated
       ? ok({...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene})
       : fail("オフライン保存の確定に失敗しました");

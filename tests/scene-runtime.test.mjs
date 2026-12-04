@@ -7,6 +7,30 @@ import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
+import {readVerifiedScene} from "../web/data/distribution.js";
+
+test("runtime scene reads reject missing and modified entries in the active cache", async () => {
+  const source = '{"synthetic":true}';
+  const files = [{
+    path: "assets/scene/title.json",
+    size_bytes: Buffer.byteLength(source),
+    sha256: createHash("sha256").update(source).digest("hex"),
+  }];
+  let cached;
+  const cache = {match: async url => {
+    assert.equal(url.href, "https://client.invalid/assets/scene/title.json");
+    return cached;
+  }};
+  const read = (name = "title") => readVerifiedScene(cache, files, "https://client.invalid/", name);
+  assert.equal((await read("other")).diagnostic, "unlisted_scene");
+  assert.equal((await read()).diagnostic, "missing_file");
+  cached = new Response("{}");
+  assert.equal((await read()).diagnostic, "size_mismatch");
+  cached = new Response(source.replace("true", "null"));
+  assert.equal((await read()).diagnostic, "hash_mismatch");
+  cached = new Response(source);
+  assert.equal(new TextDecoder().decode((await read()).value), source);
+});
 
 test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
   const assets = new SceneAssets();
