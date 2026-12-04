@@ -6,7 +6,7 @@ export async function download(url,limit,{expectation=false,binary=false}={}) {
   if(!expectation&&new URL(url,location.origin).origin!==location.origin)
     return fail("Clientと異なるOriginのデータ取得を拒否しました。");
   const response=await fetch(url,{credentials:"omit",redirect:binary?"follow":"error",cache:"no-store",
-    headers:expectation?{Accept:binary?"application/octet-stream":"application/vnd.github+json"}:{}});
+    headers:expectation?{Accept:binary?"application/octet-stream":"application/vnd.github+json"}:{"X-ReORSG-Redownload":"1"}});
   if(!response.ok||!response.body)return {...fail("データを取得できません: "+url),kind:response.status===404?"missing":"network"};
   const final=new URL(response.url);
   const permitted=expectation
