@@ -6,10 +6,12 @@ fn csv(row: &str) -> String {
 #[test]
 fn compounds_keep_explicit_levels_and_count_max_is_finite() {
     let records = parse(&csv(
-        "1,,,100,SELF|SELF|SELF,Count,4294967295,BLOCK_SURPRISE|BUFF_ATK|EVADE_CHANCE,0|7|5,1",
+        "1,Example tactic,\"Synthetic, description\",100,SELF|SELF|SELF,Count,4294967295,BLOCK_SURPRISE|BUFF_ATK|EVADE_CHANCE,0|7|5,1",
     ))
     .unwrap();
     let record = &records[&1];
+    assert_eq!(record.name, "Example tactic");
+    assert_eq!(record.description, "Synthetic, description");
     assert_eq!(record.limit, u32::MAX);
     assert!(record.duration_seconds.is_none());
     assert_eq!(record.effects[0].level, 0);

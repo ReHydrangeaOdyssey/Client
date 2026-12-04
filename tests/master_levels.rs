@@ -39,14 +39,14 @@ fn unused_skill_levels_preserve_zero_and_blank() {
 fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
     let csv = |effect, level| {
         format!(
-            "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,{effect},ALWAYS,{level},\n"
+            "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,Example ability,\"Synthetic, description\",{effect},ALWAYS,{level},\n"
         )
     };
     for level in [0, 1, 7] {
-        assert_eq!(
-            ability_source::parse(&csv("SELF_BUFF_ATK", level)).unwrap()[&1].effect_level,
-            level
-        );
+        let records = ability_source::parse(&csv("SELF_BUFF_ATK", level)).unwrap();
+        assert_eq!(records[&1].effect_level, level);
+        assert_eq!(records[&1].name, "Example ability");
+        assert_eq!(records[&1].description, "Synthetic, description");
     }
     assert!(ability_source::parse(&csv("SELF_BUFF_ATK", 8)).is_err());
     assert!(ability_source::parse(&csv("SELF_EVADE", 5)).is_ok());
