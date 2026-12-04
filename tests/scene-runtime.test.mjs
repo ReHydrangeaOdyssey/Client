@@ -120,18 +120,30 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const activeName = "reorsg-static-" + "a".repeat(64);
   let activePointer = activeName;
   let markerVersion = "a".repeat(64);
+  const journal = {
+    stage: "verified", operation_id: "current",
+    target_identity: {unit: "client", version: markerVersion},
+    base_active_revision: null,
+  };
   const network = [];
   runInNewContext(worker, {
     self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
     URL, Response,
     caches: {open: async name => ({
       match: async url => {
-        if (name === "reorsg-active" && url.endsWith("/active") && activePointer)
+        const path = String(url);
+        if (name === "reorsg-active" && path.endsWith("/active") && activePointer)
           return new Response(activePointer);
+        if (name === "reorsg-active" && path.endsWith("/static-update-journal"))
+          return Response.json(journal);
         if (name === activeName && url.endsWith("/distribution.json"))
           return Response.json({version: markerVersion, files: [{path: "pkg/game.wasm"}]});
         if (name === activeName && url.endsWith("/index.html"))
           return new Response("<main>Recovery fixture</main>");
+      },
+      put: async (url, response) => {
+        assert.equal(String(url), "https://client.invalid/active");
+        activePointer = await response.text();
       },
     })},
     fetch: async request => {
@@ -161,6 +173,26 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   activePointer = null;
   assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
   assert.equal(network.length, 3);
+  markerVersion = journal.target_identity.version;
+  const activate = async operationId => {
+    let reply;
+    let pending;
+    handlers.get("message")({
+      data: {type: "activate", version: markerVersion, operationId},
+      ports: [{postMessage: result => { reply = result.ok; }}],
+      waitUntil: task => { pending = task; },
+    });
+    await pending;
+    return reply;
+  };
+  assert.equal(await activate("older"), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = "reorsg-static-" + "b".repeat(64);
+  assert.equal(await activate("current"), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = null;
+  assert.equal(await activate("current"), true);
+  assert.equal(activePointer, activeName);
 });
 
 test("runtime scene reads reject missing and modified entries in the active cache", async () => {
