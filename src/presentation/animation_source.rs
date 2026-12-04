@@ -158,7 +158,8 @@ fn movement(v: &Value, bones: &[Value]) -> Outcome {
         }
         timelines.push(json!([id,{"name":id,"frames":frames}]));
     }
-    let mut duration = num(v.get("dr"), 0.0)?;
+    let source_duration = num(v.get("dr"), 0.0)?;
+    let mut duration = source_duration;
     // Missing duration counts display frames: max(1, floor(latest keyframe) + 1).
     if duration <= 0.0 {
         duration = (latest.floor() + 1.0).max(1.0);
@@ -167,7 +168,7 @@ fn movement(v: &Value, bones: &[Value]) -> Outcome {
         return Err("Invalid movement duration");
     }
     Ok(
-        json!({"name":name(&v["name"])?,"duration":duration,"loop":boolean(v.get("lp"),false)?,"timelines":timelines}),
+        json!({"name":name(&v["name"])?,"duration":duration,"sourceDuration":source_duration,"loop":boolean(v.get("lp"),false)?,"timelines":timelines}),
     )
 }
 fn visit(

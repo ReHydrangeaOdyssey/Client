@@ -1,4 +1,4 @@
-import {parseExportJson,pose} from "./sprite-animation.js";
+import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
 import {loadPlistAtlas} from "./plist-sprite.js";
 import {assetPolicy} from "../shared/io.js";
@@ -47,10 +47,12 @@ async function armatureRuntime(model,key,deps) {
     Object.assign(d,plan("dimensions",t,d.image.width,d.image.height));
   }
   const armature=model.armatures.get(selected),movement=armature.movements.get(key);
-  return elapsed=>{
+  const evaluate=elapsed=>{
     const result=pose(armature,movement,elapsed);
     return {finished:result.finished,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
   };
+  evaluate.hitTiming=()=>hitTiming(armature);
+  return evaluate;
 }
 async function widgetRuntime(root,key,deps) {
   const model=parseWidgets(root),action=model.actions.get(key);if(!action)throw new Error("Unknown widget action key");
@@ -72,6 +74,6 @@ export async function decodeAnimation(data,assets) {
     for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
     for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
     const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps):await widgetRuntime(model.raw,data.key,deps);
-    return {evaluate,images:[...deps.images.values()],dispose:()=>deps.dispose()};
+    return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
 }

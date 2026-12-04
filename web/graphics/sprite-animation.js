@@ -24,6 +24,11 @@ export const multiply = (parent, local) => evaluate("multiply", [parent, local])
 export const matrix = value => evaluate("matrix", [value]);
 export const easing = (code, ratio) => evaluate("easing", [code, ratio]);
 export const sample = (frames, at) => evaluate("sample", [frames, at]);
+export function hitTiming(armature) {
+  const result=JSON.parse(rustCore().animation_assets("hitTiming",JSON.stringify([[...armature.movements.values()]])));
+  if(!result.ok)throw new Error(result.error);
+  return result.value;
+}
 export function pose(armature, movement, elapsed) {
   const result = evaluate("pose", [{ordered:armature.ordered,order:[...armature.bones.keys()]},
     {...movement,timelines:Object.fromEntries(movement.timelines)},elapsed]);

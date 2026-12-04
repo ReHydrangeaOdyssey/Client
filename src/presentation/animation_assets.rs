@@ -35,6 +35,7 @@ fn references(value: &Value) -> Result<Vec<String>, &'static str> {
 
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
+        "hitTiming" => hit_timing(&a[0]),
         "dependencies" => {
             let armature = a[0] == "armature";
             let raw = &a[1];
@@ -101,6 +102,30 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         }
         _ => Err("Unknown animation asset operation"),
     }
+}
+
+fn hit_timing(movements: &Value) -> Outcome {
+    let movements = movements.as_array().ok_or("Invalid effect movements")?;
+    let mut result = json!({});
+    for (name, field) in [
+        ("blank", "start"),
+        ("span", "span"),
+        ("span_flip", "spanFlip"),
+    ] {
+        let mut found = movements.iter().filter(|m| m["name"] == name);
+        let duration = match found.next() {
+            None => 0.0,
+            Some(movement) => number(&movement["sourceDuration"])
+                .filter(|v| *v >= 0.0 && *v <= f64::from(u32::MAX) && v.fract() == 0.0)
+                .ok_or("Invalid hit-delay movement duration")?,
+        };
+        if found.next().is_some() {
+            return Err("Ambiguous hit-delay movement");
+        }
+        // Hit timing uses raw frame count * f32(1/60), never the playback fallback duration.
+        result[field] = json!((duration as f32) * (1.0f32 / 60.0));
+    }
+    Ok(result)
 }
 
 fn sprite(a: &Value) -> Outcome {

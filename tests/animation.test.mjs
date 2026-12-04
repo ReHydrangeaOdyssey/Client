@@ -1,7 +1,7 @@
 import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {parseExportJson, pose, easing} from "../web/graphics/sprite-animation.js";
+import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
@@ -40,6 +40,15 @@ test("Rust armatures preserve parent evaluation and original draw order", () => 
   const end = pose(body, body.movements.get("walk"), 1);
   assert.equal(end.finished, true);
   assert.equal(end.draw[1].matrix[4], 190);
+  const effect=fixture();
+  effect.animation_data[0].mov_data=[{name:"blank",dr:12},{name:"span",dr:6},{name:"span_flip"}];
+  const parsed=parse(effect).armatures.get("body");
+  assert.equal(parsed.movements.get("span_flip").duration,1);
+  assert.deepEqual(hitTiming(parsed),{start:Math.fround(12*Math.fround(1/60)),span:Math.fround(6*Math.fround(1/60)),spanFlip:0});
+  effect.animation_data[0].mov_data[0].dr=-1;
+  const negative=parse(effect).armatures.get("body");
+  assert.equal(negative.movements.get("blank").duration,1);
+  assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
 });
 
 test("Rust parsing rejects cycles and duplicate frames before publication", () => {
