@@ -1,6 +1,8 @@
 import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readFile} from "node:fs/promises";
+import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
@@ -8,6 +10,43 @@ import {SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {readVerifiedScene} from "../web/data/distribution.js";
+
+test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const location = new URL("https://client.invalid/sw.js");
+  const handlers = new Map();
+  const activeName = "reorsg-static-" + "a".repeat(64);
+  const network = [];
+  runInNewContext(worker, {
+    self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
+    URL, Response,
+    caches: {open: async name => ({
+      match: async url => {
+        if (name === "reorsg-active" && url.endsWith("/active")) return new Response(activeName);
+        if (name === activeName && url.endsWith("/distribution.json"))
+          return Response.json({files: [{path: "pkg/game.wasm"}]});
+      },
+    })},
+    fetch: async request => {
+      network.push(request.url);
+      return new Response("network");
+    },
+  });
+  const request = (path, options) => {
+    let response;
+    handlers.get("fetch")({
+      request: new Request(new URL(path, location), options),
+      respondWith: value => { response = value; },
+    });
+    return response;
+  };
+  assert.equal((await request("/pkg/game.wasm?v=1")).type, "error");
+  assert.deepEqual(network, []);
+  assert.equal(await (await request("/__local_assets/demo.png")).text(), "network");
+  const recovery = await request("/pkg/game.wasm", {headers: {"X-ReORSG-Redownload": "1"}});
+  assert.equal(await recovery.text(), "network");
+  assert.equal(network.length, 2);
+});
 
 test("runtime scene reads reject missing and modified entries in the active cache", async () => {
   const source = '{"synthetic":true}';
