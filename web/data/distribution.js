@@ -28,7 +28,8 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
   if (!limit.ok) return limit;
   const baseUrl = location.href;
   const control = await caches.open("reorsg-active");
-  const active = await control.match(new URL("./active", baseUrl));
+  const activeUrl = new URL("./active", baseUrl);
+  const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;
   if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
     return corruptData("manifest", "distribution.json", "invalid_active_reference");
@@ -92,6 +93,16 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
     const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene};
     if (reuseActive) return ok(distribution);
+    const journalUrl = new URL("./static-update-journal", baseUrl);
+    const journal = {
+      operation_id: crypto.randomUUID(),
+      target_identity: {unit: "client", version: manifest.version},
+      base_active_revision: activeName,
+      manifest_sha256: manifestHash,
+      files: manifest.files,
+    };
+    const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
+    await recordStage("staging");
     // No existing file is touched until every candidate byte sequence has been verified.
     const directory = await opfsDirectory([], true);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
@@ -118,10 +129,14 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     await cache.put(new URL("./distribution.json", baseUrl), new Response(downloaded.value, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
+    await recordStage("verified");
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
     await navigator.serviceWorker.ready;
     const worker = registration.active;
     if (!worker) return fail("オフライン起動を有効にできませんでした");
+    const current = await control.match(activeUrl);
+    if ((current ? await current.text() : null) !== activeName)
+      return fail("保存済み配布の参照が変更されました。再試行してください。");
     const activated = await new Promise(resolve => {
       const channel = new MessageChannel();
       const timeout = setTimeout(() => resolve(false), 10000);
@@ -132,9 +147,9 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       };
       worker.postMessage({type: "activate", version: manifest.version}, [channel.port2]);
     });
-    return activated
-      ? ok(distribution)
-      : fail("オフライン保存の確定に失敗しました");
+    if (!activated) return fail("オフライン保存の確定に失敗しました");
+    await recordStage("committed");
+    return ok(distribution);
   });
   return result.ok ? result.value : result;
 }
