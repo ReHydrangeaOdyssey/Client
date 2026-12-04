@@ -28,6 +28,7 @@ test("managed data stays on Client origin while only expectations use a pinned R
     "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/assets/73"]);
   await download(clientDataUrl("./assets/quest/1.json"),100);
   assert.equal(requests[2][1].redirect,"error");
+  assert.equal(requests[2][1].mode,"same-origin");
   assert.equal(requests[2][1].headers["X-ReORSG-Redownload"],"1");
   globalThis.fetch=async()=>{const response=new Response("{}");Object.defineProperty(response,"url",{value:"https://other.invalid/data"});return response;};
   assert.equal((await download(clientDataUrl("./assets/quest/1.json"),100)).ok,false);
