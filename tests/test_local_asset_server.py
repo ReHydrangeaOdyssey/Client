@@ -3,6 +3,7 @@ import importlib.util
 import hashlib
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
 
@@ -14,9 +15,23 @@ data_spec = importlib.util.spec_from_file_location(
     "managed_assets", pathlib.Path(__file__).resolve().parents[1] / "tools" / "managed_assets.py")
 managed = importlib.util.module_from_spec(data_spec)
 data_spec.loader.exec_module(managed)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
+        self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
+        with self.assertRaises(ValueError):
+            build.client_build_id("")
+        paths = ["assets/scene/home.json", "assets/scene/scene_index.json", "assets/scene/title.json"]
+        files = [{"path": path, "size_bytes": 0, "sha256": "a" * 64} for path in paths]
+        manifest = build.static_manifest(7, files)
+        self.assertEqual(manifest["schema_version"], 2)
+        self.assertEqual(manifest["client_build_id"], 7)
+        self.assertEqual([entry["path"] for entry in manifest["files"]], ["./" + path for path in paths])
+        self.assertEqual([entry["required_for"] for entry in manifest["files"]], ["scene", "client", "client"])
+
     def test_managed_packaging_checks_all_bytes_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

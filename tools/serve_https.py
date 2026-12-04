@@ -165,6 +165,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Temporary local test source: assets submodule (default), or browser OPFS")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
+    parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets distribution configuration passed to --build")
     parser.add_argument("--game-assets-manifest", type=pathlib.Path,
@@ -192,7 +193,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         if root != (CLIENT_ROOT / "dist").resolve():
             parser.error("--build writes Client/dist; do not combine it with another --directory.")
         command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
-        for name in ("scenes", "api_config", "game_assets_config", "game_assets_manifest", "managed_assets_root", "asset_source"):
+        for name in ("client_version", "scenes", "api_config", "game_assets_config", "game_assets_manifest", "managed_assets_root", "asset_source"):
             value = getattr(args, name)
             if value is not None:
                 command.extend(["--" + name.replace("_", "-"), str(value)])
