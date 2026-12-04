@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 pub fn local_path(path: &str) -> bool {
     !path.is_empty()
+        && !path.chars().any(char::is_control)
         && !path.contains(['\\', '?', '#', ':', '%'])
         && path
             .split('/')
@@ -41,7 +42,6 @@ pub fn hash(value: &Value) -> bool {
 }
 pub fn safe_asset(path: &str) -> bool {
     local_path(path)
-        && !path.chars().any(char::is_control)
         && !path.starts_with("assets/")
         && ![
             "scene",

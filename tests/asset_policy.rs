@@ -19,6 +19,8 @@ fn dictionary_cannot_grant_managed_or_traversing_paths() {
     }
     assert!(!local_path("https://host.invalid/a"));
     assert!(!local_path("a%2fb"));
+    assert!(!local_path("scene/ti\ttle.json"));
+    assert!(!local_path("pkg/game.wasm\n"));
 }
 #[test]
 fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
