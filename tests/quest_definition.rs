@@ -79,6 +79,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut resolved = quest();
     resolved["enemy_status"]["9"]["hp"] = json!(90);
     let metadata_path = "./assets/data/quest_metadata/2.json";
+    let rewards_path = "./assets/data/rewards.json";
     let mut metadata = json!({
         "schema_version":1,"quest_id":2,
         "enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},
@@ -86,6 +87,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     });
     let mut files = BTreeMap::from([
         (metadata_path.into(), metadata.to_string()),
+        (rewards_path.into(), json!({"quest_rewards":{"1":[{"item_id":99,"count":1}],"2":[]}}).to_string()),
         ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
         ("./assets/quest/2.json".into(), resolved.to_string()),
@@ -96,6 +98,8 @@ fn unresolved_skill_blocks_only_its_quest() {
             json!({
                 "path":path,"kind":if path == metadata_path {
                     "quest_metadata_json"
+                } else if path == rewards_path {
+                    "quest_rewards_json"
                 } else if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
                 "sha256":"a".repeat(64),"size_bytes":text.len()
             })
@@ -104,6 +108,9 @@ fn unresolved_skill_blocks_only_its_quest() {
     let manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
     let parsed = sources(&manifest, &files).unwrap();
     assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
+    assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
+    assert!(!parsed.rewards.contains_key("1"));
+    assert!(parsed.rewards.contains_key("2"));
     metadata["waves"]["wave1"]["slots"] = json!({"2":{"bosstype":null}});
     files.insert(metadata_path.into(), metadata.to_string());
     let mismatched = sources(&manifest, &files).unwrap();
