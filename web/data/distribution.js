@@ -27,38 +27,54 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const baseUrl = location.href;
+  const manifestPath = clientBuildId === null ? "distribution.json" : "static_manifest.json";
+  const manifestUrl = new URL("./" + manifestPath, baseUrl);
   const control = await caches.open("reorsg-active");
   const activeUrl = new URL("./active", baseUrl);
   const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;
   if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
-    return corruptData("manifest", "distribution.json", "invalid_active_reference");
+    return corruptData("manifest", manifestPath, "invalid_active_reference");
   const reuseActive = activeName !== null && !networkOnly;
   let downloaded;
   let savedManifestHash;
   if (reuseActive) {
     const activeCache = await caches.open(activeName);
-    const saved = await activeCache.match(new URL("./distribution.json", baseUrl));
-    if (!saved) return corruptData("manifest", "distribution.json", "missing_cached_file");
+    const saved = await activeCache.match(manifestUrl);
+    if (!saved) return corruptData("manifest", manifestPath, "missing_cached_file");
     savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
     downloaded = await readBoundedBody(saved, limit.value);
   } else {
-    downloaded = await fetchBytes("distribution.json", {networkOnly, limit: limit.value});
+    downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value});
   }
   if (downloaded.diagnostic === "size_mismatch")
-    return corruptData("manifest", "distribution.json", "json_size_limit_exceeded");
+    return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;
   const manifestHash = await digest(downloaded.value);
   if (reuseActive && savedManifestHash !== manifestHash)
-    return corruptData("manifest", "distribution.json", "raw_manifest_hash_mismatch");
+    return corruptData("manifest", manifestPath, "raw_manifest_hash_mismatch");
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
-  if (!parsed.ok) return corruptData("manifest", "distribution.json", "invalid_json");
-  const planned = assetPolicy("manifest", parsed.value);
-  if (!planned.ok) return corruptData("manifest", "distribution.json", planned.error);
-  const manifest = JSON.parse(parsed.value);
+  if (!parsed.ok) return corruptData("manifest", manifestPath, "invalid_json");
+  let manifest;
+  let plannerInput = parsed.value;
+  if (clientBuildId !== null) {
+    const identity = assetPolicy("staticManifestV2", parsed.value);
+    if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
+    if (String(identity.value.client_build_id) !== clientBuildId)
+      return corruptData("manifest", manifestPath, "client_build_id_mismatch");
+    const {files} = JSON.parse(parsed.value);
+    manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
+    if (manifest.files.some(entry => ["static_manifest.json", "distribution.json"].includes(entry.path)))
+      return corruptData("manifest", manifestPath, "invalid_manifest_entry");
+    plannerInput = JSON.stringify(manifest);
+  }
+  const planned = assetPolicy("manifest", plannerInput);
+  if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
+  manifest ??= JSON.parse(parsed.value);
   if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
-  const calculated = await boundary(() => digest(new TextEncoder().encode(JSON.stringify(manifest.files))));
-  if (!calculated.ok || calculated.value !== manifest.version) return corruptData("manifest", "distribution.json", "hash_mismatch");
+  if (clientBuildId === null &&
+      await digest(new TextEncoder().encode(JSON.stringify(manifest.files))) !== manifest.version)
+    return corruptData("manifest", manifestPath, "hash_mismatch");
   const result = await boundary(async () => {
     if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
@@ -106,22 +122,6 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     const validated = await validateCandidate(staged);
     if (!validated.ok) return validated;
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
-    const staticPath = "static_manifest.json";
-    if (clientBuildId !== null || staged.has(staticPath)) {
-      if (!staged.has(staticPath)) return corruptData("manifest", staticPath, "missing_file");
-      const raw = new TextDecoder("utf-8", {fatal: true}).decode(staged.get(staticPath));
-      const checked = assetPolicy("staticManifestV2", raw);
-      if (!checked.ok) return corruptData("manifest", staticPath, checked.error);
-      if (String(checked.value.client_build_id) !== clientBuildId)
-        return corruptData("manifest", staticPath, "client_build_id_mismatch");
-      const files = JSON.parse(raw).files;
-      const expected = new Map(manifest.files.filter(entry => entry.path !== staticPath)
-        .map(entry => ["./" + entry.path, entry]));
-      if (files.length !== expected.size || files.some(entry =>
-        expected.get(entry.path)?.sha256 !== entry.sha256 ||
-        expected.get(entry.path)?.size_bytes !== entry.size_bytes))
-        return corruptData("manifest", staticPath, "file_set_mismatch");
-    }
     const runtimeConfig = readJson("runtime_config.json");
     const sceneIndex = readJson("assets/scene/scene_index.json");
     const sourcePath = "game_assets_source.json";
@@ -171,9 +171,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
     }
     // The completion marker is published only after the entire immutable set is verified.
-    await cache.put(new URL("./distribution.json", baseUrl), new Response(downloaded.value, {
+    await cache.put(manifestUrl, new Response(downloaded.value, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
+    if (clientBuildId !== null)
+      await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
     await recordStage("verified");
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
     await navigator.serviceWorker.ready;

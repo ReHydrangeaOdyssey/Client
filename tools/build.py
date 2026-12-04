@@ -192,12 +192,9 @@ def main():
                     for path in sorted(paths)]
         if identifier is not None:
             write_json("static_manifest.json", static_manifest(identifier, manifest))
-            raw = (DIST / "static_manifest.json").read_bytes()
-            manifest.append({"path": "static_manifest.json", "size_bytes": len(raw),
-                             "sha256": hashlib.sha256(raw).hexdigest()})
-            manifest.sort(key=lambda entry: entry["path"])
-        version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
-        write_json("distribution.json", {"version": version, "files": manifest})
+        else:
+            version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
+            write_json("distribution.json", {"version": version, "files": manifest})
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Build failed: {error}", file=sys.stderr)
         return 1
