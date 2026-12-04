@@ -134,6 +134,19 @@ def verify_existing_build(existing, candidate):
         raise ValueError("Client Build ID already identifies different static content")
 
 
+def reserve_build_identity(history, version, candidate):
+    history.mkdir(parents=True, exist_ok=True)
+    path = history / f'{candidate["client_build_id"]}.json'
+    record = {"client_version": version, "static_manifest": candidate}
+    try:
+        with path.open("x", encoding="utf-8") as stream:
+            json.dump(record, stream, ensure_ascii=False, separators=(",", ":"))
+    except FileExistsError:
+        existing = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        if existing != record:
+            raise ValueError("Client Build ID is already reserved for another version or content") from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
@@ -207,6 +220,7 @@ def main():
             marker = DIST / "static_manifest.json"
             existing = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_object) if marker.is_file() else None
             verify_existing_build(existing, candidate)
+            reserve_build_identity(ROOT / ".build-history", args.client_version, candidate)
             write_json("static_manifest.json", candidate, output)
             shutil.copytree(output, DIST, dirs_exist_ok=True)
         else:

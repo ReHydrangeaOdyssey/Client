@@ -35,6 +35,14 @@ class AssetRouting(unittest.TestCase):
         files[0]["sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "different static content"):
             build.verify_existing_build(manifest, build.static_manifest(7, files))
+        with tempfile.TemporaryDirectory() as temporary:
+            history = pathlib.Path(temporary)
+            build.reserve_build_identity(history, "version-a", manifest)
+            build.reserve_build_identity(history, "version-a", manifest)
+            with self.assertRaisesRegex(ValueError, "another version or content"):
+                build.reserve_build_identity(history, "version-b", manifest)
+            with self.assertRaisesRegex(ValueError, "another version or content"):
+                build.reserve_build_identity(history, "version-a", build.static_manifest(7, files))
 
     def test_managed_packaging_checks_all_bytes_before_writing(self):
         with tempfile.TemporaryDirectory() as temporary:
