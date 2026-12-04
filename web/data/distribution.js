@@ -92,8 +92,28 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
     const sourcePath = "game_assets_source.json";
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
     const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene};
-    if (reuseActive) return ok(distribution);
     const journalUrl = new URL("./static-update-journal", baseUrl);
+    if (reuseActive) {
+      const record = await control.match(journalUrl);
+      const pending = record ? await record.json().catch(() => null) : null;
+      if (pending?.stage === "verified" &&
+          pending.target_identity?.unit === "client" &&
+          pending.target_identity.version === manifest.version &&
+          pending.manifest_sha256 === manifestHash) {
+        for (const [index, entry] of manifest.files.entries()) {
+          const parts = planned.value.files[index].parts;
+          const readback = await boundary(async () => {
+            const parent = await opfsDirectory(parts.slice(0, -1));
+            const handle = await parent.getFileHandle(parts.at(-1));
+            return verifiedBytes(await handle.getFile(), entry, "static");
+          });
+          if (!readback.ok) return corruptData("static", entry.path, readback.error);
+          if (!readback.value.ok) return readback.value;
+        }
+        await control.put(journalUrl, Response.json({...pending, stage: "committed"}));
+      }
+      return ok(distribution);
+    }
     const journal = {
       operation_id: crypto.randomUUID(),
       target_identity: {unit: "client", version: manifest.version},
