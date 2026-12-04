@@ -276,6 +276,20 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist"]);
 });
 
+test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
+  const assets = new SceneAssets();
+  let reads = 0;
+  const name = "vo_char_1001_013_hca.hca";
+  assets.readFile = async () => {
+    reads++;
+    return new Blob([JSON.stringify({[name]:{path:"voice/" + name, paths:{}}})]);
+  };
+  assets.audio = async ({file}) => file;
+  await assets.paths("hca");
+  assert.equal(await assets.voice(name), "./assets/voice/" + name);
+  assert.equal(reads, 1);
+});
+
 test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
   const previous=globalThis.fetch, requests=[];
   globalThis.fetch=async path=>{

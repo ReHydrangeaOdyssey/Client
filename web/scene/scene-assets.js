@@ -50,13 +50,16 @@ export class SceneAssets {
         throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
       }
       try {
-        const result = assetPolicy("dictionaryText", await dictionaryText(dictionary), extension);
+        const text = await dictionaryText(dictionary);
+        const result = assetPolicy("dictionaryText", text, extension);
         if (!result.ok) throw new Error(result.error);
-        this.dictionaries.set(extension, new Set(result.value));
+        if (!this.dictionaries.has(extension)) {
+          this.dictionaries.set(extension, {paths: new Set(result.value), voiceText: extension === "hca" ? text : null});
+        }
       }
       catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
     }
-    return this.dictionaries.get(extension);
+    return this.dictionaries.get(extension).paths;
   }
   async prepareDictionaries() {
     for (const extension of EXTENSIONS) await this.paths(extension);
@@ -65,8 +68,8 @@ export class SceneAssets {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
     const path=file.slice(9), extension=path.split('.').at(-1);
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
-    await this.paths(extension);
-    if(!this.dictionaries.get(extension).has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
+    const paths = await this.paths(extension);
+    if(!paths.has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
     let blob;
     try{blob=await this.readFile(["assets",...path.split('/')]);}
     catch(error){
@@ -101,8 +104,8 @@ export class SceneAssets {
     return this.audioDecoder(data,this);
   }
   async voice(reference) {
-    const dictionary=await dictionaryText(await this.readFile(["assets","dict","hca","assets_dict.json"]));
-    const resolved=assetPolicy("voiceReferenceText",dictionary,reference);
+    await this.paths("hca");
+    const resolved=assetPolicy("voiceReferenceText",this.dictionaries.get("hca").voiceText,reference);
     if(!resolved.ok)throw new Error(resolved.error);
     let failure;
     for(const file of resolved.value){
