@@ -154,6 +154,52 @@ pub fn manifest(value: &Value) -> Result<Value, &'static str> {
     }
     Ok(json!({"files":plan}))
 }
+
+fn static_manifest_v2(text: &str) -> Result<Value, &'static str> {
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Manifest {
+        schema_version: u32,
+        client_build_id: u64,
+        files: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        size_bytes: u64,
+        sha256: String,
+        required_for: String,
+    }
+
+    let manifest: Manifest = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+    if manifest.schema_version != 2
+        || !(1..=(1 << 48) - 1).contains(&manifest.client_build_id)
+        || manifest.files.is_empty()
+    {
+        return Err("invalid_static_manifest_identity");
+    }
+    let mut previous = "";
+    for entry in &manifest.files {
+        let path = entry
+            .path
+            .strip_prefix("./")
+            .ok_or("invalid_static_manifest_path")?;
+        if !local_path(path)
+            || path <= previous
+            || entry.size_bytes > 9_007_199_254_740_991
+            || !hash(&json!(entry.sha256))
+            || !matches!(entry.required_for.as_str(), "client" | "scene" | "optional")
+        {
+            return Err("invalid_static_manifest_entry");
+        }
+        previous = path;
+    }
+    Ok(json!({"client_build_id":manifest.client_build_id}))
+}
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = reference.replace('\\', "/");
     if !local_path(&reference) || reference.chars().any(char::is_control) {
@@ -225,6 +271,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
+        "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
         "manifest" => {
             let text = a[0].as_str().ok_or("invalid_manifest")?;
             let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;

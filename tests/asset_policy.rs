@@ -126,3 +126,21 @@ fn distribution_wire_validation_rejects_duplicate_keys() {
     );
     assert_eq!(dispatch("manifest", &json!([text])), Err("invalid_json"));
 }
+#[test]
+fn schema_two_static_manifest_checks_build_id_and_root_paths() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut input = json!({"schema_version":2,"client_build_id":7,"files":[{
+        "path":"./app.js","size_bytes":0,"sha256":"a".repeat(64),"required_for":"client"
+    }]});
+    let validate =
+        |value: &serde_json::Value| dispatch("staticManifestV2", &json!([value.to_string()]));
+    assert_eq!(validate(&input).unwrap()["client_build_id"], 7);
+    input["client_build_id"] = json!(1u64 << 48);
+    assert!(validate(&input).is_err());
+    input["client_build_id"] = json!(7);
+    input["files"][0]["path"] = json!("./../app.js");
+    assert!(validate(&input).is_err());
+    input["files"][0]["path"] = json!("./app.js");
+    input["files"][0]["required_for"] = json!("quest");
+    assert!(validate(&input).is_err());
+}
