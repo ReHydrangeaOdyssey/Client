@@ -2,17 +2,20 @@ import {corruptData} from "./data-validation.js";
 import {withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
+async function verifiedBytes(body, entry, kind) {
+  if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
+  const bytes = await body.arrayBuffer();
+  if (await digest(bytes) !== entry.sha256) return corruptData(kind, entry.path, "hash_mismatch");
+  return ok(bytes);
+}
+
 export async function readVerifiedScene(cache, files, baseUrl, name) {
   const path = "assets/scene/" + name + ".json";
   const entry = files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
   const response = await cache.match(new URL("./" + path, baseUrl));
   if (!response) return corruptData("scene", path, "missing_file");
-  const body = await response.blob();
-  if (body.size !== entry.size_bytes) return corruptData("scene", path, "size_mismatch");
-  const bytes = await body.arrayBuffer();
-  if (await digest(bytes) !== entry.sha256) return corruptData("scene", path, "hash_mismatch");
-  return ok(bytes);
+  return verifiedBytes(await response.blob(), entry, "scene");
 }
 
 export async function prepareDistribution({networkOnly = false, validateCandidate, onProgress = () => {}} = {}) {
@@ -69,9 +72,16 @@ async function prepare({networkOnly,validateCandidate,onProgress}) {
       for (const part of parts.slice(0, -1))
         parent = await parent.getDirectoryHandle(part, {create: true});
       await writeFile(parent, parts.at(-1), bytes.value);
+      const handle = await parent.getFileHandle(parts.at(-1));
+      const saved = await verifiedBytes(await handle.getFile(), entry, "static");
+      if (!saved.ok) return saved;
       const url = new URL("./" + entry.path, location.href);
       const type = planned.value.files[index].content_type;
-      await cache.put(url, new Response(bytes.value, {headers: {"Content-Type": type}}));
+      await cache.put(url, new Response(saved.value, {headers: {"Content-Type": type}}));
+      const cached = await cache.match(url);
+      if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+      const verified = await verifiedBytes(await cached.blob(), entry, "static");
+      if (!verified.ok) return verified;
       onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
     }
     // The completion marker is published only after the entire immutable set is verified.
