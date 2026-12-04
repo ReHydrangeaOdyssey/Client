@@ -17,11 +17,12 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     "runtime_config.json": '{"entry_scene":"title"}',
     "assets/scene/scene_index.json": '{"scenes":[]}',
   };
-  const files = Object.entries(bodies).map(([path, body]) => ({
-    path, size_bytes: Buffer.byteLength(body), sha256: sha256(body),
+  const files = Object.keys(bodies).sort().map(path => ({
+    path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
+    sha256: sha256(bodies[path]), required_for:"client",
   }));
-  const version = sha256(JSON.stringify(files));
-  const manifest = JSON.stringify({version, files});
+  const manifest = JSON.stringify({schema_version:2, client_build_id:7, files});
+  const version = sha256(manifest);
   const record = {stage:"verified", target_identity:{unit:"client", version},
     manifest_sha256:sha256(manifest)};
   const records = [];
@@ -45,7 +46,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
           if (path === "active") return new Response("reorsg-static-" + version);
           if (path === "static-update-journal") return Response.json(record);
         }
-        if (path === "distribution.json") return new Response(manifest, {
+        if (path === "static_manifest.json") return new Response(manifest, {
           headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
         });
         if (Object.hasOwn(bodies, path)) return new Response(bodies[path]);
@@ -61,7 +62,10 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
       else delete globalThis[name];
     });
   }
-  const start = () => prepareDistribution({validateCandidate: () => ({ok:true})});
+  const start = (clientBuildId = "7") => prepareDistribution({
+    clientBuildId, validateCandidate: () => ({ok:true}),
+  });
+  assert.equal((await start("8")).diagnostic, "client_build_id_mismatch");
   assert.equal((await start()).diagnostic, "size_mismatch");
   assert.equal(records.length, 0);
   opfsConfig = bodies["runtime_config.json"];
