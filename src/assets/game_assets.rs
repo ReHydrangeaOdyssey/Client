@@ -236,7 +236,16 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
     match entry.kind.as_str() {
-        "quest_metadata_json" => validate_quest_metadata(quest_metadata_id(&entry.path)?, text)?,
+        "quest_metadata_json" => {
+            let id = quest_metadata_id(&entry.path)?;
+            if let Err(error) = validate_quest_metadata(id, text) {
+                result
+                    .quest_blockers
+                    .entry(id)
+                    .or_default()
+                    .insert(format!("invalid_quest_metadata:{error}"));
+            }
+        }
         "character_quest_display_json" | "skill_quest_display_json" => {}
         "scene_json" => {
             let name = entry
@@ -516,13 +525,15 @@ fn validate_references(
     for (id, path) in &result.quest_paths {
         let definition =
             crate::quest::definition(files.get(path).ok_or("missing_quest")?, &item_ids)?;
-        let mut blockers = BTreeSet::new();
+        let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
         let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
         match files.get(&metadata_path) {
             None => {
                 blockers.insert("missing_quest_metadata".into());
             }
-            Some(metadata) if !metadata_matches_definition(metadata, &files[path])? => {
+            Some(metadata)
+                if blockers.is_empty() && !metadata_matches_definition(metadata, &files[path])? =>
+            {
                 blockers.insert("quest_metadata_definition_mismatch".into());
             }
             Some(_) => {}

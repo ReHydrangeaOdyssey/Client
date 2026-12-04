@@ -108,6 +108,14 @@ fn unresolved_skill_blocks_only_its_quest() {
     files.insert(metadata_path.into(), metadata.to_string());
     let mismatched = sources(&manifest, &files).unwrap();
     assert!(mismatched.quest_blockers[&2].contains("quest_metadata_definition_mismatch"));
+    metadata["quest_id"] = json!(3);
+    files.insert(metadata_path.into(), metadata.to_string());
+    let invalid = sources(&manifest, &files).unwrap();
+    assert!(
+        invalid.quest_blockers[&2]
+            .contains("invalid_quest_metadata:invalid_quest_metadata_identity")
+    );
+    assert_eq!(invalid.quest_blockers[&1], parsed.quest_blockers[&1]);
     let sources = parsed;
     assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
     assert!(sources.quest_blockers[&2].is_empty());
