@@ -65,6 +65,8 @@ const CONDITIONS: &[&str] = &[
 
 #[derive(Serialize)]
 pub struct AbilitySource {
+    pub name: String,
+    pub description: String,
     pub effect: String,
     pub condition: String,
     pub effect_level: u8,
@@ -90,9 +92,6 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
             return Err("invalid_ability: reserved ID".into());
         }
         let effect_level = crate::serialization::csv::integer(&level)?;
-        if !name.is_empty() || !description.is_empty() {
-            return Err("invalid_ability: published names must be empty".into());
-        }
         if !EFFECTS.contains(&effect.as_str()) || !CONDITIONS.contains(&condition.as_str()) {
             return Err("invalid_ability: unknown classification".into());
         }
@@ -113,6 +112,8 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
             _ => return Err("invalid_ability: attribute".into()),
         };
         let value = AbilitySource {
+            name,
+            description,
             effect,
             condition,
             effect_level,

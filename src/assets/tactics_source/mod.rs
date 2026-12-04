@@ -11,6 +11,8 @@ pub struct Effect {
 }
 #[derive(Serialize)]
 pub struct TacticsSource {
+    pub name: String,
+    pub description: String,
     pub tp_cost: u8,
     pub limit_type: String,
     pub limit: u32,
@@ -49,13 +51,8 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
         let id: u32 = csv::integer(&id)?;
         let tp_cost: u8 = csv::integer(&tp)?;
         let talent: u8 = csv::integer(&talent)?;
-        if !(1..=u32::from(u16::MAX)).contains(&id)
-            || tp_cost > 100
-            || talent > 1
-            || !name.is_empty()
-            || !description.is_empty()
-        {
-            return Err("invalid published Tactics identity, TP, text or Talent".into());
+        if !(1..=u32::from(u16::MAX)).contains(&id) || tp_cost > 100 || talent > 1 {
+            return Err("invalid published Tactics identity, TP or Talent".into());
         }
         let limit: u32 = if limit.is_empty() {
             0
@@ -95,6 +92,8 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let record = TacticsSource {
+            name,
+            description,
             tp_cost,
             limit_type,
             limit,
