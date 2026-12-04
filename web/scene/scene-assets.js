@@ -58,6 +58,9 @@ export class SceneAssets {
     }
     return this.dictionaries.get(extension);
   }
+  async prepareDictionaries() {
+    for (const extension of EXTENSIONS) await this.paths(extension);
+  }
   async file(file) {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
     const path=file.slice(9), extension=path.split('.').at(-1);

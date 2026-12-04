@@ -95,8 +95,9 @@ async function start(networkOnly) {
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
   const audio = new AudioSystem(showError);
   activeAudio = audio;
-  const view = new SceneView(renderer, new SceneAssets({localAssetSource:config.local_asset_source===true,
-    audioDecoder:(data,assets)=>audio.prepare(data,assets)}), {
+  const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
+    audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const view = new SceneView(renderer, sceneAssets, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showError,
@@ -189,6 +190,7 @@ async function start(networkOnly) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
+  await sceneAssets.prepareDictionaries();
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", distribution.value.version, 0);

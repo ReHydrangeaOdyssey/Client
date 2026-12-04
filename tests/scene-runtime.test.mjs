@@ -272,6 +272,8 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
   assert.equal((await assets.paths("ExportJson")).size, 0);
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
+  await assets.prepareDictionaries();
+  assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist"]);
 });
 
 test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
