@@ -1,5 +1,40 @@
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+const DICTIONARY_EXTENSIONS: [&str; 6] = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
+
+fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct List {
+        files: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        sha256: String,
+    }
+    let list: List =
+        crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_digests")?;
+    let mut digests = BTreeMap::new();
+    for entry in list.files {
+        let extension = entry
+            .path
+            .strip_suffix("/assets_dict.json")
+            .filter(|ext| DICTIONARY_EXTENSIONS.contains(ext))
+            .ok_or("invalid_dictionary_digest_path")?;
+        if !hash(&json!(entry.sha256))
+            || digests.insert(extension.to_owned(), entry.sha256).is_some()
+        {
+            return Err("invalid_or_duplicate_dictionary_digest");
+        }
+    }
+    if digests.len() != DICTIONARY_EXTENSIONS.len() {
+        return Err("incomplete_dictionary_digests");
+    }
+    Ok(json!(digests))
+}
 
 pub fn local_path(path: &str) -> bool {
     !path.is_empty()
@@ -270,6 +305,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "dictionaryDigests" => {
+            dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
+        }
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
         "manifest" => {

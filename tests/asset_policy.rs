@@ -144,3 +144,23 @@ fn schema_two_static_manifest_checks_build_id_and_root_paths() {
     input["files"][0]["required_for"] = json!("quest");
     assert!(validate(&input).is_err());
 }
+#[test]
+fn dictionary_digest_list_covers_exactly_the_six_expected_paths() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut files: Vec<_> = ["png", "jpg", "hca", "usm", "plist", "exportjson"]
+        .into_iter()
+        .map(|ext| json!({"path":format!("{ext}/assets_dict.json"),"sha256":"a".repeat(64)}))
+        .collect();
+    let validate = |files: &[serde_json::Value]| {
+        dispatch(
+            "dictionaryDigests",
+            &json!([json!({"files":files}).to_string()]),
+        )
+    };
+    assert_eq!(validate(&files).unwrap()["png"], "a".repeat(64));
+    assert!(validate(&files[..5]).is_err());
+    files[5] = files[0].clone();
+    assert!(validate(&files).is_err());
+    files[5]["path"] = json!("../exportjson/assets_dict.json");
+    assert!(validate(&files).is_err());
+}
