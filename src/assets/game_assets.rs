@@ -189,7 +189,7 @@ pub struct Sources {
     #[serde(skip)]
     pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
     #[serde(skip)]
-    pub quest_waves: BTreeMap<u32, Vec<crate::quest::runtime::placement::Placement>>,
+    pub quest_waves: BTreeMap<u32, Vec<crate::quest::placement::Placement>>,
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,

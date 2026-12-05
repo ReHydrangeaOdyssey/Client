@@ -457,9 +457,9 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
     use reorsg_client::quest::{
         Definition,
         data::Reward,
+        placement::{Drop, Enemy, FixedEnemy, Placement},
         reward_capacity,
         reward_totals::RewardMember,
-        runtime::placement::{Drop, Enemy, FixedEnemy, Placement},
     };
     let enemy = |id, probability, count| Enemy {
         id,
@@ -487,7 +487,7 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
             Placement::Auto {
                 min_count: 1,
                 max_count: 3,
-                candidates: vec![enemy(1, 1.0, 8), enemy(2, 0.5, 5)],
+                candidates: vec![enemy(1, 1.0, 4_294_967_296), enemy(2, 0.5, 5)],
             },
         ],
     };
@@ -505,6 +505,9 @@ fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
         &members,
     )
     .unwrap();
-    assert_eq!(capacity.item_amounts, [(2, 397), (5, 32)].into());
+    assert_eq!(
+        capacity.item_amounts,
+        [(2, 397), (5, 17_179_869_184)].into()
+    );
     assert_eq!(capacity.episode_pt_by_character_id, [(1, 125)].into());
 }

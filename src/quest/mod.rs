@@ -1,5 +1,5 @@
 //! JSON adapters and lifecycle gates. Combat calculations belong to GameLogic.
-use crate::quest::runtime::placement::{Drop, Enemy, FixedEnemy, Placement};
+use self::placement::{Drop, Enemy, FixedEnemy, Placement};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,25 +25,19 @@ enum PlacementWire {
 #[serde(deny_unknown_fields)]
 struct EnemyWire {
     id: u32,
-    drop: BTreeMap<String, DropWire>,
+    drop: BTreeMap<String, Drop>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FixedWire {
     id: u32,
     multi: Vec<u8>,
-    drop: BTreeMap<String, DropWire>,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DropWire {
-    probability: f32,
-    count: u32,
+    drop: BTreeMap<String, Drop>,
 }
 
 fn enemy(
     id: u32,
-    drops: BTreeMap<String, DropWire>,
+    drops: BTreeMap<String, Drop>,
     enemies: &BTreeSet<u32>,
     items: &BTreeSet<u32>,
 ) -> Result<Enemy, String> {
@@ -56,13 +50,10 @@ fn enemy(
         if id == 0 || !items.contains(&id) {
             return Err(format!("unknown OfflineItemID {id}"));
         }
-        result.insert(
-            id,
-            Drop {
-                probability: drop.probability,
-                count: drop.count,
-            },
-        );
+        if !drop.is_valid() {
+            return Err(format!("invalid drop for OfflineItemID {id}"));
+        }
+        result.insert(id, drop);
     }
     Ok(Enemy { id, drop: result })
 }
@@ -311,6 +302,7 @@ mod gacha_storage;
 pub mod metadata;
 pub mod party;
 pub mod party_storage;
+pub mod placement;
 pub mod reward_capacity;
 pub mod reward_totals;
 pub mod start_settings;

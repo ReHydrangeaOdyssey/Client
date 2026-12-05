@@ -885,6 +885,18 @@ fn enemy_fields_and_wave_references_are_strict() {
     assert!(raw_wave_bytes(&source, 2).is_err());
     assert!(raw_wave_bytes(&source, 3).is_err());
     assert!(raw_wave_bytes(r#"{"wave1":{},"\u0077ave1":{}}"#, 1).is_err());
+    let mut large_drop = quest();
+    let path = "/wave1/placement/slots/1/drop";
+    let items = BTreeSet::from([5]);
+    for (count, valid) in [
+        (json!(4_294_967_296_u64), true),
+        (json!(9_007_199_254_740_991_u64), true),
+        (json!(9_007_199_254_740_992_u64), false),
+        (json!(1.25), false),
+    ] {
+        *large_drop.pointer_mut(path).unwrap() = json!({"5":{"probability":1,"count":count}});
+        assert_eq!(definition(&large_drop.to_string(), &items).is_ok(), valid);
+    }
 
     for field in [
         "attribute",

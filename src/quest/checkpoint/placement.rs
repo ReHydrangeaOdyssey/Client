@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod drops;
+pub use crate::quest::placement::Drop;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -22,13 +23,6 @@ pub struct EnemyIdentity {
     pub enemy_id: u32,
     pub formation_slot_id: u8,
     pub occupied_slots: Vec<u8>,
-}
-
-#[derive(Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Drop {
-    pub probability: f32,
-    pub count: u64,
 }
 
 #[derive(Deserialize, Serialize)]

@@ -1,5 +1,5 @@
 use super::{DropHistory, DropResult, EvaluatedEnemy, MAX_DROP_SLOTS, WavePlan};
-use crate::quest::{data::MAX_OFFLINE_AMOUNT, metadata::Metadata};
+use crate::quest::metadata::Metadata;
 use game_logic::{Error, pseudorandom::Random};
 
 pub(super) fn evaluate_enemy(
@@ -36,10 +36,7 @@ pub(super) fn evaluate_enemy(
     for (item, drop) in &enemy.drop {
         let item = crate::serialization::json::canonical_u32(item)
             .map_err(|_| Error::InvalidValue("Quest drop ItemID"))?;
-        if item == 0
-            || !(1..=MAX_OFFLINE_AMOUNT).contains(&drop.count)
-            || !(0.0..=1.0).contains(&drop.probability)
-        {
+        if item == 0 || !drop.is_valid() {
             return Err(Error::InvalidValue("Quest drop candidate"));
         }
         candidates.push((item, drop));

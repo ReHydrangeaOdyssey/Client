@@ -1,4 +1,4 @@
-use super::{Definition, runtime::placement::Placement};
+use super::{Definition, placement::Placement};
 use crate::serialization::json::{canonical_u32, parse};
 use serde::Deserialize;
 use std::collections::BTreeMap;

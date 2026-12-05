@@ -2,8 +2,8 @@ use super::{
     Definition,
     data::{EnemyData, MAX_OFFLINE_AMOUNT, Reward},
     party::Snapshot,
+    placement::{Enemy, Placement},
     reward_totals::{GOLD_ITEM_ID, RewardMember, calculate},
-    runtime::placement::{Enemy, Placement},
 };
 use crate::assets::game_assets::Sources;
 use serde::Serialize;
@@ -62,7 +62,7 @@ fn inspect_enemy(
         if candidate.probability > 0.0 {
             // Keep the largest possible single drop count for each Item, independent of Wave.
             let count = drop_max.entry(id).or_default();
-            *count = (*count).max(u64::from(candidate.count));
+            *count = (*count).max(candidate.count);
         }
     }
     enemy_status
