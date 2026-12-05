@@ -1,6 +1,7 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
 import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
+import {requireSettledAssetPath} from "../data/asset-operation-recovery.js";
 
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
@@ -169,6 +170,7 @@ export class SceneAssets {
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     const paths = await this.paths(extension);
     if(!paths.has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
+    if (!this.localAssetSource) await requireSettledAssetPath(file);
     let blob;
     try{blob=await this.readFile(["assets",...path.split('/')]);}
     catch(error){

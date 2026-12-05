@@ -55,7 +55,8 @@ async function rollback(journal, directory) {
   await verifyDestinations(journal, false);
 }
 
-async function recoverOperation(root, name, directory) {
+async function readOperationJournal(name, directory) {
+  if (directory.kind !== "directory") throw new Error("素材操作の保存形式が不正です。");
   const id = Number(name);
   if (!Number.isSafeInteger(id) || id < 1 || String(id) !== name)
     throw new Error("素材操作のディレクトリ名が不正です: " + name);
@@ -65,7 +66,11 @@ async function recoverOperation(root, name, directory) {
   const text = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
   const checked = assetPolicy("assetOperationJournal", text, id);
   if (!checked.ok) throw new Error(checked.error);
-  const journal = checked.value;
+  return checked.value;
+}
+
+async function recoverOperation(root, name, directory) {
+  const journal = await readOperationJournal(name, directory);
   if (journal.phase === "committed" || journal.phase === "prepared") {
     await verifyDestinations(journal, journal.phase === "committed");
   } else {
@@ -74,21 +79,40 @@ async function recoverOperation(root, name, directory) {
   await root.removeEntry(name, {recursive: true});
 }
 
-async function recoverUnderWriterLock() {
-  let root;
+async function operationRoot() {
   try {
-    root = await opfsDirectory(OPERATION_ROOT);
+    return await opfsDirectory(OPERATION_ROOT);
   } catch (error) {
-    if (error.name === "NotFoundError") return;
+    if (error.name === "NotFoundError") return null;
     throw error;
   }
+}
+
+async function recoverUnderWriterLock() {
+  const root = await operationRoot();
+  if (!root) return;
   for await (const [name, directory] of root.entries()) {
     try {
-      if (directory.kind !== "directory") throw new Error("素材操作の保存形式が不正です。");
       await recoverOperation(root, name, directory);
     } catch (error) {
       throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
     }
+  }
+}
+
+// The caller holds the shared or exclusive data writer lock.
+export async function requireSettledAssetPath(path) {
+  const root = await operationRoot();
+  if (!root) return;
+  for await (const [name, directory] of root.entries()) {
+    let journal;
+    try {
+      journal = await readOperationJournal(name, directory);
+    } catch (error) {
+      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
+    }
+    if (journal.entries.some(entry => entry.destination_path === path))
+      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${path}`);
   }
 }
 
