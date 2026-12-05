@@ -9,6 +9,7 @@ import {questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../we
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
+import {activateDictionaryGeneration} from "../web/data/dictionary-staging.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -155,6 +156,26 @@ test("enemy display selection saves preserve the previous settings on a failed s
     env.failures.clear();
     assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,true);
     assert.deepEqual((await readEnemyDisplaySettings()).selections,[replacement]);
+  } finally { env.restore(); }
+});
+
+test("initial dictionary publication and replacement have distinct Scene prerequisites", async () => {
+  const env = browser();
+  const body = "{}";
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const keys = ["png","jpg","hca","usm","plist","exportjson"];
+  const files = Object.fromEntries(keys.map(key=>[key,{sha256,sizeBytes:body.length}]));
+  const release = {releaseId:99,releaseTag:"test"};
+  const path = "assets/dict/active.json";
+  try {
+    for (const key of keys) env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`,body);
+    const first = await activateDictionaryGeneration({generationId:1,validationLevel:"schema_only",files},
+      {...release,baseActiveRevision:null});
+    assert.equal(first.active_revision,1);
+    assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
+    await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files},
+      {...release,baseActiveRevision:1}), /requires Scene validation/);
+    assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
   } finally { env.restore(); }
 });
 

@@ -271,8 +271,7 @@ async function start(networkOnly, allowSchemaOnly) {
       "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
   }
   const prepared = await prepareStartupDictionaries({
-    sceneAssets, view, source, readScene: distribution.value.readScene, wasm, allowSchemaOnly,
-    notifyDictionaryActivation,
+    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation,
   });
   if (!prepared.ok) return prepared;
   const indexed = await runtime.setIndex(sceneIndex);
@@ -515,7 +514,7 @@ async function selectRecoveryFolder() {
 }
 
 async function prepareStartupDictionaries({
-  sceneAssets, view, source, readScene, wasm, allowSchemaOnly, notifyDictionaryActivation,
+  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
@@ -528,23 +527,11 @@ async function prepareStartupDictionaries({
   if (!allowSchemaOnly) return fail("辞書の初回取得には、配布元の SHA-256 一覧が必要です。");
 
   message.textContent = "素材辞書を取得して検証しています…";
-  const title = await readScene("title");
-  if (!title.ok) return title;
-  const scene = JSON.parse(wasm.validate_scene(
-    new TextDecoder("utf-8", {fatal: true}).decode(title.value), "title",
-  ));
-  if (!scene.ok) return scene;
-
   const generation = await prepareDictionaryGeneration({validationLevel: "schema_only"});
   const activated = await activateDictionaryGeneration(generation, {
     releaseId: source.release_id,
     releaseTag: source.release_tag,
     baseActiveRevision: null,
-    async prepareActivation(record) {
-      const candidate = await sceneAssets.forDictionaryGeneration(record);
-      const critical = await view.validateCritical(scene.value, candidate);
-      if (!critical.ok) throw new Error(critical.error);
-    },
   });
   notifyDictionaryActivation(activated.generation_id);
   await sceneAssets.prepareDictionaries();

@@ -141,6 +141,8 @@ export async function activateDictionaryGeneration(generation, {
     const dictionary = await opfsDirectory(["assets", "dict"]);
     const currentRevision = await readActiveRevision(dictionary);
     if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
+    if (currentRevision !== null && typeof prepareActivation !== "function")
+      throw new Error("Dictionary replacement requires Scene validation");
     // Active revision advances once per successful publication.
     const revision = (currentRevision ?? 0) + 1;
     if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
@@ -159,7 +161,9 @@ export async function activateDictionaryGeneration(generation, {
       validation_level: generation.validationLevel, files,
     };
     const text = JSON.stringify(record);
-    await prepareActivation(policy("dictionaryGeneration", text));
+    const checked = policy("dictionaryGeneration", text);
+    // On first installation there is no displayed Scene or existing generation to replace.
+    if (prepareActivation) await prepareActivation(checked);
     await writeFile(dictionary, "active.json", text);
     return record;
   });
