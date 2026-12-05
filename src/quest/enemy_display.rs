@@ -29,6 +29,13 @@ pub struct Selections {
 }
 
 impl Selections {
+    pub(super) fn fingerprints(&self, id: u32) -> impl Iterator<Item = &str> {
+        self.selections
+            .iter()
+            .filter(move |entry| entry.structure_ref == id)
+            .map(|entry| entry.structure_sha256.as_str())
+    }
+
     pub fn parse(text: &str) -> Result<Self, String> {
         let selections: Self = crate::serialization::json::parse(text)?;
         let mut keys = BTreeSet::new();

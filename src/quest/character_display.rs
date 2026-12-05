@@ -26,7 +26,32 @@ pub(super) fn valid_fingerprint(value: &str) -> bool {
 }
 
 impl ModelRegistry {
-    pub fn register(
+    pub fn register_session(
+        &mut self,
+        id: u32,
+        model: RegisteredModel,
+        characters: &Selections,
+        enemies: &super::enemy_display::Selections,
+        restore: bool,
+    ) -> Result<(), String> {
+        let mut saved = characters
+            .selections
+            .iter()
+            .filter(|entry| entry.structure_ref == id)
+            .map(|entry| entry.structure_sha256.as_str())
+            .chain(enemies.fingerprints(id))
+            .peekable();
+        if restore {
+            if saved.peek().is_none() || saved.any(|hash| hash != model.structure_sha256) {
+                return Err("Saved display selections do not match the resupplied model".into());
+            }
+        } else if saved.peek().is_some() || self.identities.contains_key(&id) {
+            return Err("Display model registration ID is already in use".into());
+        }
+        self.register(id, &model.structure_sha256, model.armatures)
+    }
+
+    fn register(
         &mut self,
         id: u32,
         fingerprint: &str,

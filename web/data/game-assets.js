@@ -3,6 +3,7 @@ import {corruptData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
+import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
 
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
@@ -131,11 +132,7 @@ export class GameAssets {
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }
-  registerDisplayModel(id, fingerprint, armatures) {
-    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
-    return JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
-  }
-  async loadDisplayModel(id, file, assets) {
+  async loadDisplayModel(id, file, assets, {restore = false} = {}) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     const attempt = Symbol();
     this.#modelLoads.set(id, attempt);
@@ -144,9 +141,20 @@ export class GameAssets {
       if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
       if (!inspected.ok) return inspected;
       const {fingerprint, structureSha256, armatures} = inspected.value;
-      const registered = this.registerDisplayModel(id, structureSha256, armatures);
-      if (registered.ok) this.#modelFiles.set(id, {file, fingerprint, structureSha256});
-      return registered;
+      const result = await boundary(() => withLocks(["reorsg-data-write"], async () => {
+        const [characters, enemies] = await Promise.all([
+          readSettingText("character_display_selections.json"),
+          readSettingText("enemy_display_selections.json"),
+        ]);
+        if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
+        const registered = JSON.parse(this.#displayModels.register_session(id,
+          JSON.stringify({structure_sha256:structureSha256, armatures}),
+          characters ?? '{"schema_version":2,"selections":[]}',
+          enemies ?? '{"schema_version":1,"selections":[]}', restore));
+        if (registered.ok) this.#modelFiles.set(id, {file, fingerprint, structureSha256});
+        return registered;
+      }));
+      return result.ok ? result.value : result;
     } finally {
       if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);
     }

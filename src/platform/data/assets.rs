@@ -67,11 +67,23 @@ impl DisplayModelRegistry {
         Self::default()
     }
 
-    pub fn register(&mut self, id: u32, fingerprint: &str, armatures: &str) -> String {
-        let result = crate::serialization::json::parse(armatures)
-            .and_then(|names| self.0.register(id, fingerprint, names))
-            .map(|()| serde_json::Value::Null);
-        crate::platform::response(result)
+    pub fn register_session(
+        &mut self,
+        id: u32,
+        model: &str,
+        characters: &str,
+        enemies: &str,
+        restore: bool,
+    ) -> String {
+        use crate::quest::{character_display, enemy_display};
+        crate::platform::response((|| {
+            let model = crate::serialization::json::parse(model)?;
+            let characters = character_display::Selections::parse(characters)?;
+            let enemies = enemy_display::Selections::parse(enemies)?;
+            self.0
+                .register_session(id, model, &characters, &enemies, restore)?;
+            Ok(serde_json::Value::Null)
+        })())
     }
 
     pub fn invalidate(&mut self, id: u32) {

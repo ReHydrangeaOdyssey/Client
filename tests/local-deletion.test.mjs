@@ -345,12 +345,28 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual((await readCharacterMovementModel(resumed,1,"right")).value,
       {file:modelFile,armatureName:names[0],fingerprint:modelDigest,structureSha256:structureHash});
     assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
-    assert.equal(resumed.registerDisplayModel(17,"b".repeat(64),names).ok,false);
+    const changedModel = {...modelAssets,bytes:async () => ({
+      bytes:new TextEncoder().encode(new TextDecoder().decode(modelBytes)+"\n"),hash:"b".repeat(64),
+    })};
+    assert.equal((await resumed.loadDisplayModel(17,modelFile,changedModel,{restore:true})).ok,false);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal(resumed.invalidateDisplayModel(17).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     assert.equal((await readCharacterMovementModel(resumed,1,"right")).value,null);
-    assert.equal(resumed.registerDisplayModel(17,structureHash,names).ok,true);
+    const restarted = new GameAssets(core, source, "fixture-build");
+    await restarted.prepare();
+    assert.equal((await resolveCharacterDisplay(restarted,1,"right")).value,null);
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets)).ok,false);
+    const enemySettings = "settings/enemy_display_selections.json";
+    env.files.set(enemySettings,JSON.stringify({schema_version:1,selections:[{
+      quest_id:1,enemy_id:2,orientation:"left",structure_ref:17,armature_name:names[0],
+      structure_sha256:"b".repeat(64),
+    }]}));
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,false);
+    env.files.delete(enemySettings);
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
+    assert.deepEqual((await resolveCharacterDisplay(restarted,1,"right")).value,selection);
+    assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
