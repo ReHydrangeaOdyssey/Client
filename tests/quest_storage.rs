@@ -145,3 +145,33 @@ fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
     );
     assert_eq!(received["state"]["results"]["1"]["reward_applied"], true);
 }
+#[test]
+fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
+    use reorsg_client::quest::{Controller, reward_totals::RewardMember};
+    let members = [
+        RewardMember {
+            character_id: 1001,
+            episode_effect_level: Some(2),
+        },
+        RewardMember {
+            character_id: 1002,
+            episode_effect_level: None,
+        },
+    ];
+    let mut controller = Controller::default();
+    assert!(controller.reward_totals(13, &[1, 2], &members).is_err());
+    controller.begin(1, 1).unwrap();
+    controller.checkpoint_committed().unwrap();
+    controller.outcome(true, false).unwrap();
+    let rewards = controller.reward_totals(13, &[1, 2], &members).unwrap();
+    assert_eq!(rewards.gold, 16);
+    assert_eq!(
+        rewards.episode_pt_by_character_id,
+        [(1001, 150), (1002, 100)].into()
+    );
+    assert!(
+        controller
+            .reward_totals(9_007_199_254_740_991, &[1], &members)
+            .is_err()
+    );
+}

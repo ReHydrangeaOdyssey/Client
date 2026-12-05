@@ -218,6 +218,15 @@ impl Controller {
         self.phase = Phase::Reward;
         Ok(())
     }
+    pub fn reward_totals(
+        &self,
+        base_gold: u64,
+        gold_effect_levels: &[u8],
+        members: &[reward_totals::RewardMember],
+    ) -> Result<reward_totals::RewardTotals, String> {
+        self.require(Phase::Finalizing)?;
+        reward_totals::calculate(base_gold, gold_effect_levels, members)
+    }
     pub fn reward_committed(&mut self) -> Result<(), String> {
         self.require(Phase::Reward)?;
         self.phase = Phase::Acknowledging;
@@ -247,5 +256,6 @@ pub mod data;
 pub mod deletion;
 pub mod party;
 pub mod party_storage;
+pub mod reward_totals;
 pub mod storage;
 pub use game_logic::quest as runtime;
