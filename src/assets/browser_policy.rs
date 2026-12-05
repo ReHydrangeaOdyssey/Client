@@ -444,6 +444,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "assetImportDirectoryEntries" => import_directory_entries(&a[0]),
+        "addAssetAssignment" => super::import_assignments::add(
+            a[0].as_str().ok_or("Invalid asset assignments JSON")?,
+            a[1].as_u64().ok_or("Invalid asset import ID")?,
+            &a[2],
+        ),
         "assetOperationJournal" => super::import_journal::validate(
             a[0].as_str().ok_or("Invalid asset operation JSON")?,
             a[1].as_u64().ok_or("Invalid asset operation ID")?,

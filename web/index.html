@@ -37,7 +37,23 @@
 <label>候補グループ <select id="recovery-candidate-group" required></select></label>
 <p id="recovery-candidate-paths"></p>
 <button value="apply">選択した保存先に追加</button>
-<button value="skip" formnovalidate>このファイルをスキップ</button>
+<button value="skip" formnovalidate>保存先を選ばず保留へ進む</button>
+</form>
+</dialog>
+<dialog id="recovery-import-pending">
+<form method="dialog">
+<h2>未一致の素材を保留</h2>
+<p id="recovery-pending-file"></p>
+<label>区分 <select id="recovery-pending-category" required>
+<option value="">区分を選択</option>
+<option>BGM</option><option>SE</option><option>Voice</option>
+<option>Character</option><option>SD Character</option><option>Character Icon</option>
+</select></label>
+<label id="recovery-pending-target-label" hidden>Character ID
+<input id="recovery-pending-target" type="number" min="0" max="4294967294" step="1" disabled>
+</label>
+<button value="save">保留に保存</button>
+<button value="skip" formnovalidate>保存せず次へ</button>
 </form>
 </dialog>
 <div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>

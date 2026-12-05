@@ -165,7 +165,50 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
   return operationId;
 }
 
-export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null}) {
+async function savePendingAsset(file, name, hash, pending) {
+  const importId = await allocateLocalId("import_id");
+  const directory = await opfsDirectory(["cache", "unknown_resource"], true);
+  const assignments = await readFile("./cache/unknown_resource/assignments.json");
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || (assignments && assignments.size > limit.value))
+    throw new Error("素材の保留記録がサイズ上限を超えています。");
+  const text = assignments
+    ? new TextDecoder("utf-8", {fatal: true}).decode(await assignments.arrayBuffer())
+    : '{"schema_version":2,"items":{}}';
+  const updated = assetPolicy("addAssetAssignment", text, importId, {
+    original_filename: name, content_sha256: hash,
+    current_path: `cache/unknown_resource/${importId}/source`,
+    category: pending.category, target_id: pending.targetId,
+    dictionary_status: "unmatched", assigned_path: "", created_at: Date.now(),
+  });
+  if (!updated.ok) throw new Error(updated.error);
+  const next = new TextEncoder().encode(JSON.stringify(updated.value));
+  if (next.byteLength > limit.value) throw new Error("素材の保留記録がサイズ上限を超えています。");
+  const id = String(importId);
+  const target = await directory.getDirectoryHandle(id, {create: true});
+  try {
+    await writeFile(target, "source", file);
+    const saved = await (await target.getFileHandle("source")).getFile();
+    if (saved.size !== file.size || await contentHash(saved) !== hash)
+      throw new Error("保留素材の読戻し検証に失敗しました。");
+    await writeFile(target, "assignments-next.json", next);
+    const record = await (await target.getFileHandle("assignments-next.json")).getFile();
+    if (record.size !== next.byteLength || await contentHash(record) !== await digest(next))
+      throw new Error("素材の保留記録の読戻し検証に失敗しました。");
+    await target.removeEntry("assignments-next.json");
+    await writeFile(directory, "assignments.json", next);
+  } catch (error) {
+    try {
+      await directory.removeEntry(id, {recursive: true});
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], error.message);
+    }
+    throw error;
+  }
+  return {status: "unmatched_saved", importId};
+}
+
+export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null, pending = null}) {
   if (!file.size) throw new Error("空の素材は保存できません。");
   const extension = file.name.split(".").at(-1);
   return withLocks(["reorsg-data-write"], async () => {
@@ -179,11 +222,18 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
       throw new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。");
     const match = assetPolicy("dictionaryImportPlan", dictionary.text, file.name, file.size, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
+    const snapshot = new Blob([bytes]);
+    if (pending) {
+      if (pending.generationId !== dictionary.generationId || pending.hash !== hash
+          || !["unmatched", "selection_required"].includes(match.value.status))
+        throw new Error("保留の確認後に辞書または素材が変更されました。");
+      await validateImportFormat(snapshot, extension);
+      return savePendingAsset(snapshot, file.name, hash, pending);
+    }
     if (match.value.status !== "matched")
       return {...match.value, generationId: dictionary.generationId, hash};
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
-    const snapshot = new Blob([bytes]);
     await validateImportFormat(snapshot, extension);
     await replaceImportedAsset(paths.value, snapshot, new Map());
     return {status: "dictionary_matched"};

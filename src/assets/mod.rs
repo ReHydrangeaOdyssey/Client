@@ -6,6 +6,7 @@ pub mod formation_source;
 pub mod gacha_source;
 pub mod game_assets;
 pub mod image_source;
+mod import_assignments;
 mod import_journal;
 pub mod master_source;
 pub mod offline_item_source;

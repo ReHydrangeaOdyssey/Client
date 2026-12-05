@@ -276,15 +276,21 @@ async function importRecoveryFiles(selectFiles) {
       if (result.ok && result.value.status === "selection_required") {
         const {generationId, hash, groups} = result.value;
         const group = await chooseImportGroup(file.name, groups);
-        result = group === null
-          ? ok({status: "skipped"})
-          : await boundary(() => importSelectedAsset({...options, selection: {generationId, hash, group}}));
+        if (group !== null)
+          result = await boundary(() => importSelectedAsset({...options, selection: {generationId, hash, group}}));
+      }
+      if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
+        const {generationId, hash} = result.value;
+        const assignment = await choosePendingAssignment(file.name);
+        result = assignment === null ? ok({status: "skipped"}) : await boundary(() =>
+          importSelectedAsset({...options, pending: {...assignment, generationId, hash}}));
       }
       const description = !result.ok ? result.error : {
         dictionary_matched: "保存済み（Runtime 未検証）",
         unmatched: "辞書に元ファイル名が見つかりません。",
         selection_required: "保存先候補の選択が必要です。",
-        skipped: "保存先を選択しなかったため、取り込みを見送りました。",
+        unmatched_saved: "保留に保存しました（描画・再生には使用しません）。",
+        skipped: "保存を見送りました。",
       }[result.value.status] ?? result.value.status;
       results.push(`${file.name}: ${description}`);
     }
@@ -297,6 +303,30 @@ async function importRecoveryFiles(selectFiles) {
     recoveryFiles.value = "";
     importing = false;
   }
+}
+
+async function choosePendingAssignment(name) {
+  const dialog = document.querySelector("#recovery-import-pending");
+  const category = document.querySelector("#recovery-pending-category");
+  const target = document.querySelector("#recovery-pending-target");
+  const label = document.querySelector("#recovery-pending-target-label");
+  document.querySelector("#recovery-pending-file").textContent = name;
+  category.value = "";
+  target.value = "";
+  const showTarget = () => {
+    const character = category.value.includes("Character");
+    label.hidden = target.disabled = !character;
+    target.required = character;
+  };
+  category.onchange = showTarget;
+  showTarget();
+  dialog.returnValue = "";
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === "save"
+    ? {category: category.value, targetId: target.disabled ? null : target.valueAsNumber}
+    : null;
 }
 
 async function chooseImportGroup(name, groups) {
