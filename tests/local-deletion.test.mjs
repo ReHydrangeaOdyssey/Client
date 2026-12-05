@@ -169,7 +169,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const env = browser();
   t.after(() => env.restore());
   env.records.set("state", {initialized:true, balances:{}, applied_runs:[], results:{},
-    offline_balance_revision:0, next_run_id:2});
+    offline_balance_revision:0, next_run_id:3});
   const path = ".cache/quest.json";
   const hash = "a".repeat(64);
   const actor = {state:{hp:"3f800000", remaining_wait_seconds:"00000000",
@@ -190,25 +190,31 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(lease.ok, true, JSON.stringify(lease));
   const storage = lease.value;
   t.after(() => storage.release());
-  env.files.set(path, "previous checkpoint");
+  const previous = text;
+  const next = JSON.stringify({...JSON.parse(text), resume_wave_index:2});
+  env.files.set(path, previous);
   let validations = 0;
-  const rejected = await storage.saveCheckpoint(text, async () => {
+  const rejected = await storage.saveCheckpoint(next, async () => {
     await Promise.resolve();
     const ok = ++validations !== 2;
     return {ok};
   });
   assert.equal(rejected.ok, false);
-  assert.equal(env.files.get(path), "previous checkpoint");
+  assert.equal(env.files.get(path), previous);
   validations = 0;
-  const saved = await storage.saveCheckpoint(text, async read => {
+  const saved = await storage.saveCheckpoint(next, async read => {
     await Promise.resolve();
     validations++;
-    assert.equal(read, text);
+    assert.equal(read, next);
     return {ok:true};
   });
   assert.equal(saved.ok, true, JSON.stringify(saved));
   assert.equal(validations, 3);
-  assert.equal(env.files.get(path), text);
+  assert.equal(env.files.get(path), next);
+  assert.equal((await storage.saveCheckpoint(previous, async () => ({ok:true}))).ok, false);
+  const anotherRun = JSON.stringify({...JSON.parse(previous), quest_run_id:2});
+  assert.equal((await storage.saveCheckpoint(anotherRun, async () => ({ok:true}))).ok, false);
+  assert.equal(env.files.get(path), next);
 });
 
 test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {

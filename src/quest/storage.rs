@@ -393,6 +393,39 @@ fn checkpoint(text: &Value) -> Result<Value, &'static str> {
     serde_json::from_str(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
+fn check_checkpoint_successor(
+    text: &Value,
+    next: &Value,
+    previous_text: &Value,
+) -> Result<(), &'static str> {
+    let next_wave = next["resume_wave_index"]
+        .as_u64()
+        .ok_or("Invalid Wave index")?;
+    if previous_text.is_null() {
+        return if next_wave == 1 {
+            Ok(())
+        } else {
+            Err("最初のWaveの保存データがありません")
+        };
+    }
+    let previous = checkpoint(previous_text)?;
+    super::checkpoint::validate_scheduling(&previous)?;
+    if previous["schema_version"] != next["schema_version"]
+        || previous["quest_run_id"] != next["quest_run_id"]
+        || previous["quest_id"] != next["quest_id"]
+    {
+        return Err("別のQuestの再開データを保持しました");
+    }
+    let previous_wave = previous["resume_wave_index"]
+        .as_u64()
+        .ok_or("Invalid saved Wave index")?;
+    if previous_text == text || previous_wave.checked_add(1) == Some(next_wave) {
+        Ok(())
+    } else {
+        Err("保存済みのWaveから順番どおりに進んでいません")
+    }
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
@@ -477,6 +510,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             {
                 return Err("確定したQuest結果があるため戦闘データを更新できません".into());
             }
+            check_checkpoint_successor(&a[0], &snapshot, &a[1])?;
             Value::Null
         }
         "canDelete" => {
