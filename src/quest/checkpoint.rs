@@ -307,7 +307,39 @@ pub fn restore_wave_controls(snapshot: &serde_json::Value) -> Result<WaveControl
         play_time_enabled: saved.play_time_enabled,
     })
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Deserialize)]
+struct DropHistory {
+    drop_slot_count: usize,
+    drop_results: Vec<DropResult>,
+    drop_evaluated_enemies: Vec<EvaluatedEnemy>,
+    final_wave_guaranteed_drop_reserved: bool,
+    final_wave_guaranteed_drop_claimed: bool,
+}
+
+pub(super) fn validate_drop_carryover(
+    previous: &serde_json::Value,
+    next: &serde_json::Value,
+) -> Result<(), &'static str> {
+    let invalid = "Questの確定済みドロップ記録が以前の保存内容と一致しません";
+    let previous = DropHistory::deserialize(previous).map_err(|_| invalid)?;
+    let next = DropHistory::deserialize(next).map_err(|_| invalid)?;
+    if !next.drop_results.starts_with(&previous.drop_results)
+        || (previous.final_wave_guaranteed_drop_claimed && !next.final_wave_guaranteed_drop_claimed)
+    {
+        return Err(invalid);
+    }
+    let evaluated: std::collections::BTreeSet<_> = next.drop_evaluated_enemies.iter().collect();
+    if !previous
+        .drop_evaluated_enemies
+        .iter()
+        .all(|enemy| evaluated.contains(enemy))
+    {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DropResult {
     pub wave_index: u32,

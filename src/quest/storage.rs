@@ -440,7 +440,7 @@ fn check_checkpoint_successor(
             return Err("Quest開始時に固定した情報が保存済みデータと一致しません");
         }
     }
-    Ok(())
+    super::checkpoint::validate_drop_carryover(&previous, next)
 }
 
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {

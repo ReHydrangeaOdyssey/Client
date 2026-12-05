@@ -1,19 +1,10 @@
 use super::{PlannedEnemy, WavePlan};
-use crate::quest::checkpoint::{DropResult, EvaluatedEnemy, MAX_DROP_SLOTS};
+use crate::quest::checkpoint::{DropHistory, MAX_DROP_SLOTS};
 use crate::quest::data::{F32Bits, MAX_OFFLINE_AMOUNT};
 use crate::quest::metadata::Metadata;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Deserialize)]
-struct History {
-    drop_slot_count: usize,
-    drop_results: Vec<DropResult>,
-    drop_evaluated_enemies: Vec<EvaluatedEnemy>,
-    final_wave_guaranteed_drop_reserved: bool,
-    final_wave_guaranteed_drop_claimed: bool,
-}
 
 struct Enemy<'a> {
     plan: &'a PlannedEnemy,
@@ -48,7 +39,7 @@ pub(super) fn validate(
         }
     }
 
-    let history = History::deserialize(snapshot).map_err(|error| error.to_string())?;
+    let history = DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?;
     let reserved = enemies.values().any(|enemy| {
         enemy.eligible_for_reservation
             && enemy.plan.drop.values().any(|drop| drop.probability == 1.0)
@@ -92,7 +83,7 @@ fn validate_initial_zero_hp(
 }
 
 fn validate_results(
-    history: &History,
+    history: &DropHistory,
     enemies: &BTreeMap<(u32, u8), Enemy<'_>>,
     evaluated: &BTreeSet<(u32, u8)>,
     reserved: bool,
