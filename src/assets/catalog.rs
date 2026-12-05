@@ -126,6 +126,27 @@ impl Catalog {
         input.insert("animationEffect".into(), json!(animationeffect));
         crate::presentation::attack_effect::select(&display, available).map_err(str::to_owned)
     }
+    pub fn quest_skill_timing(&self, skill_id: u32) -> Result<Value, String> {
+        use super::skill_code::{AttackRange, MainEffect};
+        let source = self
+            .candidate
+            .as_ref()
+            .and_then(|candidate| candidate.skills.get(&skill_id))
+            .ok_or("Unknown Quest SkillID")?;
+        let Some(MainEffect::Attack(attack)) = MainEffect::parse(&source.main_effect) else {
+            return Err("Quest Skill has no attack timing".into());
+        };
+        let (gate, range) = match attack.range {
+            AttackRange::Random { .. } => (1, "other"),
+            AttackRange::Horizontal => (0, "horizontal_row"),
+            AttackRange::Vertical => (0, "vertical_column"),
+            AttackRange::Cross => (0, "cross_shape"),
+            AttackRange::DiagonalCross => (0, "x_shape"),
+            AttackRange::AllEnemies | AttackRange::OneEnemy => (0, "other"),
+        };
+        Ok(json!({"timingGate":gate,"range":range}))
+    }
+
     pub fn gacha_ready(&self, kind: &str, id: u32) -> Value {
         if !["rare", "normal"].contains(&kind) || id != 0 {
             return json!({"ok":false,"kind":"not_in_scope"});

@@ -429,7 +429,12 @@ fn unresolved_skill_blocks_only_its_quest() {
             "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         ).into()),
         (rewards_path.into(), json!({"quest_rewards":{"1":[{"item_id":99,"count":1}],"2":[]}}).to_string()),
-        ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
+        ("./assets/data/skill/skill_master.csv".into(), concat!(
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+            "1,,,ENEMY_ONE_ATTACK,,1,0,0\n",
+            "3,,,FLAT_RND_3,,1,0,0\n",
+            "4,,,ALL_FRIEND_HEAL_HP,,1,0,0\n"
+        ).into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
         ("./assets/quest/2.json".into(), resolved.to_string()),
     ]);
@@ -458,6 +463,16 @@ fn unresolved_skill_blocks_only_its_quest() {
         .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
         .unwrap();
     let effect_input = json!({"side":"RIGHT","bossType":2,"trayType":5,"hasTarget":false});
+    assert_eq!(
+        catalog.quest_skill_timing(1).unwrap(),
+        json!({"timingGate":0,"range":"other"})
+    );
+    assert_eq!(
+        catalog.quest_skill_timing(3).unwrap(),
+        json!({"timingGate":1,"range":"other"})
+    );
+    assert!(catalog.quest_skill_timing(4).is_err());
+    assert!(catalog.quest_skill_timing(2).is_err());
     let ally = catalog
         .quest_attack_effect(2, 9, true, effect_input.clone(), None)
         .unwrap();

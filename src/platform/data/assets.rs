@@ -139,6 +139,9 @@ impl GameAssetsCore {
         })();
         crate::platform::response(result)
     }
+    pub fn quest_skill_timing(&self, skill_id: u32) -> String {
+        crate::platform::response(self.0.quest_skill_timing(skill_id))
+    }
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }

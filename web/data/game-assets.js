@@ -75,6 +75,7 @@ export class GameAssets {
       questId, actorId, ally, JSON.stringify(display), JSON.stringify(available),
     ));
   }
+  questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   async saveDraw(kind, id, draws) {
     const marker = this.#published;
