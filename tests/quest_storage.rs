@@ -147,7 +147,10 @@ fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
 }
 #[test]
 fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
-    use reorsg_client::quest::{Controller, reward_totals::RewardMember};
+    use reorsg_client::quest::{
+        Controller,
+        reward_totals::{self, RewardLine, RewardMember},
+    };
     let members = [
         RewardMember {
             character_id: 1001,
@@ -165,6 +168,40 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
     controller.outcome(true, false).unwrap();
     let rewards = controller.reward_totals(13, &[1, 2], &members).unwrap();
     assert_eq!(rewards.gold, 16);
+    let fixed = [
+        RewardLine {
+            item_id: 2,
+            count: 30,
+        },
+        RewardLine {
+            item_id: 4,
+            count: 1,
+        },
+    ];
+    let drops = [
+        RewardLine {
+            item_id: 4,
+            count: 2,
+        },
+        RewardLine {
+            item_id: 2,
+            count: 10,
+        },
+        RewardLine {
+            item_id: 4,
+            count: 5,
+        },
+    ];
+    let finalized = reward_totals::finalize(170, &fixed, &drops, &[2, 3], &members).unwrap();
+    assert_eq!(
+        finalized.gold_reward,
+        Some(RewardLine {
+            item_id: 2,
+            count: 315
+        })
+    );
+    assert_eq!(finalized.fixed_rewards, [fixed[1]]);
+    assert_eq!(finalized.drops, [drops[0], drops[2]]);
     assert_eq!(
         rewards.episode_pt_by_character_id,
         [(1001, 150), (1002, 100)].into()
