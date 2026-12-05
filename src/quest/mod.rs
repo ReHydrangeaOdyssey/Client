@@ -233,8 +233,8 @@ impl Controller {
         plan: &runtime::placement::Plan,
         drops: &runtime::drops::Drops,
         fixed: &[reward_totals::RewardLine],
-        gold_effect_levels: &[u8],
-        members: &[reward_totals::RewardMember],
+        party: &party::Snapshot,
+        sources: &crate::assets::game_assets::Sources,
     ) -> Result<reward_totals::FinalizedRewards, String> {
         self.require(Phase::Finalizing)?;
         if plan.waves.len() != self.wave_count as usize
@@ -252,7 +252,14 @@ impl Controller {
                 count: u64::from(drop.count),
             })
             .collect();
-        reward_totals::finalize(enemy_gold, fixed, &drop_lines, gold_effect_levels, members)
+        let (gold_effect_levels, members) = reward_capacity::equipped_rewards(party, sources)?;
+        reward_totals::finalize(
+            enemy_gold,
+            fixed,
+            &drop_lines,
+            &gold_effect_levels,
+            &members,
+        )
     }
     pub fn reward_committed(&mut self) -> Result<(), String> {
         self.require(Phase::Reward)?;
@@ -284,6 +291,7 @@ pub mod deletion;
 mod gacha_storage;
 pub mod party;
 pub mod party_storage;
+pub mod reward_capacity;
 pub mod reward_totals;
 pub mod storage;
 pub use game_logic::quest as runtime;

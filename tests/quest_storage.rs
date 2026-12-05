@@ -298,3 +298,60 @@ fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
     assert!(enemy_gold(&waves, &enemy_status, &[(1, 1)].into()).is_err());
     assert!(enemy_gold(&waves, &enemy_status, &[(3, 4)].into()).is_err());
 }
+
+#[test]
+fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
+    use reorsg_client::quest::{
+        Definition,
+        data::Reward,
+        reward_capacity,
+        reward_totals::RewardMember,
+        runtime::placement::{Drop, Enemy, FixedEnemy, Placement},
+    };
+    let enemy = |id, probability, count| Enemy {
+        id,
+        drop: [(5, Drop { probability, count })].into(),
+    };
+    let status = |gold| {
+        serde_json::from_value(json!({
+            "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
+            "skill1":0,"skill2":0,"gold":gold
+        }))
+        .unwrap()
+    };
+    let definition = Definition {
+        enemy_status: [
+            ("1".to_string(), status(20)),
+            ("2".to_string(), status(100)),
+        ]
+        .into(),
+        waves: vec![
+            Placement::Fixed(vec![FixedEnemy {
+                enemy: enemy(1, 0.0, 999),
+                slot: 1,
+                multi: vec![2, 3],
+            }]),
+            Placement::Auto {
+                min_count: 1,
+                max_count: 3,
+                candidates: vec![enemy(1, 1.0, 8), enemy(2, 0.5, 5)],
+            },
+        ],
+    };
+    let members = [RewardMember {
+        character_id: 1,
+        episode_effect_level: Some(1),
+    }];
+    let capacity = reward_capacity::upper_bound(
+        &definition,
+        &[Reward {
+            item_id: 2,
+            count: 11,
+        }],
+        &[2],
+        &members,
+    )
+    .unwrap();
+    assert_eq!(capacity.item_amounts, [(2, 397), (5, 32)].into());
+    assert_eq!(capacity.episode_pt_by_character_id, [(1, 125)].into());
+}
