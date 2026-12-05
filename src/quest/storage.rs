@@ -252,6 +252,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
         "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
+        "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {
             if pending(&state)? {

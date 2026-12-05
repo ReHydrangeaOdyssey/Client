@@ -27,11 +27,12 @@ function checkedInventory(state) {
 
 async function synchronizeInventory(inventory, copy) {
   const text = JSON.stringify(inventory);
-  if (copy && await (await copy.getFile()).text() === text) return;
+  if (copy && await (await copy.getFile()).text() === text) return false;
   const directory = await opfsDirectory(INVENTORY_PATH, true);
   await writeFile(directory, INVENTORY_FILE, text);
   const saved = await (await directory.getFileHandle(INVENTORY_FILE)).getFile();
   if (await saved.text() !== text) throw new Error("所持データの保存内容を確認できません。");
+  return true;
 }
 
 function observedTimeMilliseconds() {
@@ -42,19 +43,28 @@ function observedTimeMilliseconds() {
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
     const copy = await inventoryCopy();
-    const inventory = await offlineTransaction((state, control, initialized) => {
+    const snapshot = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, null);
       if (state !== undefined)
-        return {answer: checkedInventory(state), economyInitialized: true};
+        return {answer: {
+          inventory: checkedInventory(state),
+          latestReceipt: economyOperation(state, "latestGachaReceipt").answer,
+        }, economyInitialized: true};
       if (initialized !== undefined || copy)
         throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
       const initial = initialState();
       if (!initial.ok) throw new Error(initial.error);
-      return {state: initial.value, answer: checkedInventory(initial.value), economyInitialized: true};
+      return {state: initial.value, answer: {
+        inventory: checkedInventory(initial.value), latestReceipt: null,
+      }, economyInitialized: true};
     }, true);
 
-    const synced = await boundary(() => synchronizeInventory(inventory, copy));
-    return {state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error)};
+    const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
+    return {
+      state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
+      recoveredDraw: synced.ok && synced.value ? snapshot.latestReceipt : null,
+      latestDraw: synced.ok ? snapshot.latestReceipt : null,
+    };
   });
 }
 

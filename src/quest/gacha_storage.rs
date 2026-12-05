@@ -95,6 +95,30 @@ pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> 
     Ok(state["gacha_receipts"][id.to_string()].clone())
 }
 
+pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
+    let ledger = state["gacha_receipts"]
+        .as_object()
+        .ok_or("Invalid Gacha receipt ledger")?;
+    let mut latest = None;
+    for (key, receipt) in ledger {
+        let id = receipt["gacha_operation_id"]
+            .as_u64()
+            .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id) && id.to_string() == *key)
+            .ok_or("Invalid Gacha receipt identity")?;
+        let revision = receipt["inventory_revision"]
+            .as_u64()
+            .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
+            .ok_or("Invalid Gacha receipt revision")?;
+        if latest
+            .as_ref()
+            .is_none_or(|(order, _)| (revision, id) > *order)
+        {
+            latest = Some(((revision, id), receipt));
+        }
+    }
+    Ok(latest.map_or(Value::Null, |(_, receipt)| receipt.clone()))
+}
+
 fn advance(current: &Value) -> Result<u64, &'static str> {
     // The next ID or revision is the last stored counter plus one.
     current
