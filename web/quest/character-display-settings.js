@@ -17,6 +17,10 @@ export async function resolveCharacterDisplay(gameAssets, id, orientation) {
   return gameAssets.resolveCharacterDisplay(saved, id, orientation);
 }
 
+export async function readCharacterMovementModel(gameAssets, id, orientation) {
+  return gameAssets.characterMovementModel(await readSettingText(FILE) ?? EMPTY, id, orientation);
+}
+
 export function saveCharacterDisplaySelection(gameAssets, selection, generation) {
   return update(gameAssets, selection, generation, false);
 }

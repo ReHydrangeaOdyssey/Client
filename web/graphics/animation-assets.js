@@ -75,7 +75,13 @@ async function widgetRuntime(root,key,deps) {
 }
 export async function decodeAnimation(data,assets) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
-  const loaded=await assets.bytes(data.file),model=parseExportJson(loaded.bytes),deps=new AnimationDependencies(data.file,assets);
+  const loaded=await assets.bytes(data.file);
+  if (data.fingerprint !== undefined && loaded.hash !== data.fingerprint) {
+    const error = new Error("Selected display model has changed");
+    error.name = "StaleDisplayModelError";
+    throw error;
+  }
+  const model=parseExportJson(loaded.bytes),deps=new AnimationDependencies(data.file,assets);
   let selected;
   if (data.armatureName !== undefined) {
     const armature = model.kind === "armature" ? model.armatures.get(data.armatureName) : null;

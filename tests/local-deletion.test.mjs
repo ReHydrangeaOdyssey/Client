@@ -9,7 +9,7 @@ import {discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, 
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
-import {resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
+import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
@@ -301,14 +301,23 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(funded.ok,true);
     const modelDigest = "a".repeat(64);
     const names = ["FixtureArmature"];
-    assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);
+    const modelFile = "./assets/models/fixture.ExportJson";
+    const modelBytes = new TextEncoder().encode(JSON.stringify({config_file_path:[],
+      armature_data:[{name:names[0],bone_data:[{name:"root",display_data:[]}]}],
+      animation_data:[{name:names[0],mov_data:[{name:"wait",dr:1}]}],
+    }));
+    const modelAssets = {bytes:async () => ({bytes:modelBytes,hash:modelDigest}),paths:async () => []};
+    assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,true);
     const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature"};
     const epoch = await generation();
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
+    assert.deepEqual((await readCharacterMovementModel(resumed,1,"right")).value,
+      {file:modelFile,armatureName:names[0],fingerprint:modelDigest});
     assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
     assert.equal(resumed.registerDisplayModel(17,"b".repeat(64),names).ok,false);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
+    assert.equal((await readCharacterMovementModel(resumed,1,"right")).value,null);
     assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);

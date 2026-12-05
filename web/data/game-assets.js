@@ -50,6 +50,7 @@ export class GameAssets {
   #core;
   #displayModels;
   #modelLoads = new Map();
+  #modelFiles = new Map();
   #published = null;
   #build;
   #playerId;
@@ -132,7 +133,9 @@ export class GameAssets {
   }
   registerDisplayModel(id, fingerprint, armatures) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
-    return JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
+    const result = JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
+    if (!result.ok) this.#modelFiles.delete(id);
+    return result;
   }
   async loadDisplayModel(id, file, assets) {
     const reset = this.invalidateDisplayModel(id);
@@ -144,7 +147,9 @@ export class GameAssets {
       if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
       if (!inspected.ok) return inspected;
       const {fingerprint, armatures} = inspected.value;
-      return this.registerDisplayModel(id, fingerprint, armatures);
+      const registered = this.registerDisplayModel(id, fingerprint, armatures);
+      if (registered.ok) this.#modelFiles.set(id, {file, fingerprint});
+      return registered;
     } finally {
       if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);
     }
@@ -153,6 +158,7 @@ export class GameAssets {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     this.#displayModels.invalidate(id);
     this.#modelLoads.delete(id);
+    this.#modelFiles.delete(id);
     return ok(null);
   }
   updateCharacterDisplay(saved, selection, remove = false) {
@@ -160,6 +166,13 @@ export class GameAssets {
   }
   resolveCharacterDisplay(saved, characterId, orientation) {
     return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), this.#displayModels.active()));
+  }
+  characterMovementModel(saved, characterId, orientation) {
+    const resolved = this.resolveCharacterDisplay(saved, characterId, orientation);
+    if (!resolved.ok || !resolved.value) return resolved;
+    const {structure_ref, armature_name} = resolved.value;
+    const model = this.#modelFiles.get(structure_ref);
+    return ok(model ? {...model, armatureName:armature_name} : null);
   }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");

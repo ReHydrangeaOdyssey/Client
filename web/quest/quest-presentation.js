@@ -42,13 +42,13 @@ export class QuestPresentation {
     if (!current()) return null;
     if (model) {
       try {
-        const animation = await assets.animation({file: model.file, armatureName: model.armatureName, key: name});
+        const animation = await assets.animation({...model, key: name});
         if (current()) return animation;
         animation.dispose();
         return null;
       } catch (error) {
         if (!current()) return null;
-        if (!["MissingMovementError", "NotFoundError"].includes(error.name) &&
+        if (!["MissingMovementError", "NotFoundError", "StaleDisplayModelError"].includes(error.name) &&
             error.cause?.name !== "NotFoundError") throw error;
       }
     }

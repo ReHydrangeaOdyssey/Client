@@ -5,7 +5,7 @@ import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-a
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
-import {AnimationDependencies, describeDisplayModel} from "../web/graphics/animation-assets.js";
+import {AnimationDependencies, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
@@ -43,6 +43,9 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {fingerprint:"a".repeat(64),armatures:["body"]});
   assert.deepEqual(decoded.sort(),["./assets/models/child.png","./assets/models/root.png"]);
   assert.deepEqual(closed.sort(),decoded);
+  await assert.rejects(decodeAnimation({
+    file:"./assets/models/test.ExportJson",key:"walk",armatureName:"body",fingerprint:"b".repeat(64),
+  },modelAssets),{name:"StaleDisplayModelError"});
   await assert.rejects(describeDisplayModel("./assets/models/test.ExportJson",
     {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
