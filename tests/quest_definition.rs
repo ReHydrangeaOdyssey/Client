@@ -41,7 +41,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "party_revision":7,
         "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
         "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{
-            "hp":"42c80000","speed_base":1,"skill_gauge":100,"ability_usage":[usage(15),usage(12)]
+            "hp":"42c80000","speed_base":1,"skill_gauge":100,"ability_states":[usage(15),usage(12)]
         }}],
         "enemy_states":[{"enemy_id":9,"state":{"hp":"3f000000","speed_base":1,"skill_gauge":0}}]
     });
@@ -51,11 +51,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ("/party_snapshot/members/0/ability_ids", json!([15, 99])),
         ("/ally_states/0/formation_slot_id", json!(2)),
         (
-            "/ally_states/0/state/ability_usage",
+            "/ally_states/0/state/ability_states",
             json!([usage(12), usage(15)]),
         ),
         (
-            "/ally_states/0/state/ability_usage/0/activation_count",
+            "/ally_states/0/state/ability_states/0/activation_count",
             json!(-1),
         ),
     ] {
@@ -120,12 +120,10 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
     });
     assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
-    let resume =
+    assert!(
         reorsg_client::quest::checkpoint::verify_resume(&snapshot.to_string(), &quest, &metadata)
-            .unwrap();
-    assert_eq!(resume["ok"], false);
-    assert_eq!(resume["kind"], "blocked_spec");
-    assert_eq!(resume["diagnostic"], "N-14");
+            .is_err()
+    );
     for (path, invalid) in [
         ("/wave_plans/1/enemies/0/source_candidate_index", json!(0)),
         ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),
@@ -567,4 +565,31 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(sources.quest_enemies[&2]["9"].hp, 90.0);
     assert_eq!(sources.quest_enemies[&1]["9"].gold, u32::MAX);
     assert!(!sources.blockers.contains("missing_enemy_json"));
+}
+
+#[test]
+fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
+    use reorsg_client::quest::checkpoint::validate_combatant_states;
+    let state = json!({
+        "hp":"3f800000","individual_turn_count":0,"remaining_wait_seconds":"00000000",
+        "remaining_wait_max_seconds":"00000000","speed_base":1,"speed_current":1,
+        "order_score":"00000000","act_time_enabled":true,"skill_gauge":0,
+        "buff_debuff_state":1,"buff_debuff_effect":{"attack_buff":"3f000000",
+        "attack_debuff":"00000000","defense_buff":"00000000","defense_debuff":"00000000"},
+        "status_abnormalities":[],"skill_state":{"skill_id":1,"activation_count":0},
+        "uf_skill_state":null,"ability_states":[],"skill_temporary_effects":[],
+        "skill_next_attack_damage":[{"source_skill_id":1,"damage_multiplier":"3f800000"}]
+    });
+    let mut ally = state.clone();
+    let slot = json!({"ability_id":0,"activation_count":0,"activated_this_turn":false,"ally_ko_stack_count":0});
+    ally["ability_states"] = json!([slot, slot]);
+    let both =
+        |enemy: Value| json!({"ally_states":[{"state":ally}],"enemy_states":[{"state":enemy}]});
+    assert!(validate_combatant_states(&both(state.clone())).is_ok());
+    let mut removed = state.clone();
+    removed["transient_flags"] = json!({});
+    assert!(validate_combatant_states(&both(removed)).is_err());
+    let mut wrong_flags = state;
+    wrong_flags["buff_debuff_state"] = json!(0);
+    assert!(validate_combatant_states(&both(wrong_flags)).is_err());
 }

@@ -20,7 +20,7 @@ struct Ally {
 
 #[derive(Deserialize)]
 struct AllyState {
-    ability_usage: Vec<AbilityUsage>,
+    ability_states: [AbilityUsage; 2],
 }
 
 #[derive(Deserialize)]
@@ -54,10 +54,10 @@ pub fn validate_saved_party(snapshot: &Value, sources: &Sources) -> Result<(), S
             .get(&member.character_id)
             .filter(|ally| ally.formation_slot_id == member.position_no)
             .ok_or("Saved Quest party position does not match ally state")?;
-        let expected = member.ability_ids.into_iter().filter(|&id| id != 0);
+        let expected = member.ability_ids.into_iter();
         let actual = ally
             .state
-            .ability_usage
+            .ability_states
             .iter()
             .map(|ability| ability.ability_id);
         if !actual.eq(expected) {

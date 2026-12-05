@@ -5,9 +5,11 @@ use crate::quest::runtime::{PANEL_COUNT, Panel};
 use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 
+mod combatant_state;
 mod placement;
 mod saved_party;
 mod saved_stats;
+pub use combatant_state::validate_combatant_states;
 pub use placement::validate_wave_plans;
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
@@ -18,12 +20,13 @@ pub fn verify_resume(
     metadata: &str,
 ) -> Result<serde_json::Value, String> {
     validate_wave_plans(checkpoint, quest_json, metadata)?;
-    // N-14 leaves the complete battle-state wire contract open.
+    let snapshot = crate::serialization::json::parse(checkpoint)?;
+    validate_combatant_states(&snapshot)?;
     Ok(serde_json::json!({
         "ok": false,
-        "kind": "blocked_spec",
-        "diagnostic": "N-14",
-        "error": "Questの戦闘状態の保存形式が未確定のため、再開を保留しています。"
+        "kind": "unsupported",
+        "diagnostic": "battle_runtime_restore_unavailable",
+        "error": "Questの戦闘状態を再開する処理は準備中です。"
     }))
 }
 
