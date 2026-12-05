@@ -81,7 +81,7 @@ pub struct DropResult {
     pub wave_index: u32,
     pub enemy_position: u8,
     pub item_id: u32,
-    pub count: u32,
+    pub count: u64,
 }
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
@@ -219,7 +219,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         }
         for drop in &self.drop_results {
             if drop.item_id == 0
-                || drop.count == 0
+                || !(1..=super::data::MAX_OFFLINE_AMOUNT).contains(&drop.count)
                 || !evaluated.contains(&EvaluatedEnemy {
                     wave_index: drop.wave_index,
                     enemy_position: drop.enemy_position,
