@@ -1,5 +1,5 @@
 import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
-import {withLocks} from "./offline-store.js";
+import {allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -73,7 +73,7 @@ async function recoverOperation(root, name, directory) {
   await root.removeEntry(name, {recursive: true});
 }
 
-export async function recoverAssetOperations() {
+async function recoverUnderWriterLock() {
   let root;
   try {
     root = await opfsDirectory(OPERATION_ROOT);
@@ -81,14 +81,98 @@ export async function recoverAssetOperations() {
     if (error.name === "NotFoundError") return;
     throw error;
   }
-  await withLocks(["reorsg-data-write"], async () => {
-    for await (const [name, directory] of root.entries()) {
-      try {
-        if (directory.kind !== "directory") throw new Error("素材操作の保存形式が不正です。");
-        await recoverOperation(root, name, directory);
-      } catch (error) {
-        throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
-      }
+  for await (const [name, directory] of root.entries()) {
+    try {
+      if (directory.kind !== "directory") throw new Error("素材操作の保存形式が不正です。");
+      await recoverOperation(root, name, directory);
+    } catch (error) {
+      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
     }
+  }
+}
+
+export function recoverAssetOperations() {
+  return withLocks(["reorsg-data-write"], recoverUnderWriterLock);
+}
+
+async function prepareEntries(paths, operationId, file, approvedHashes) {
+  const sha256 = await contentHash(file);
+  const entries = [];
+  const previousFiles = [];
+  for (const path of paths) {
+    const previous = await readFile(path);
+    const previousHash = await contentHash(previous);
+    if (previous && previousHash !== sha256 && approvedHashes.get(path) !== previousHash)
+      throw new Error(`既存素材の上書き確認が必要です: ${path}`);
+    entries.push({
+      destination_path: path, new_sha256: sha256, new_size_bytes: file.size,
+      previous_existed: previous !== null,
+      backup_path: previous ? `./cache/temp/asset_ops/${operationId}/backup/${entries.length}` : null,
+      previous_sha256: previousHash,
+    });
+    previousFiles.push(previous);
+  }
+  return {entries, previousFiles};
+}
+
+async function replaceImportedAsset(paths, file, approvedHashes) {
+  const operationId = await allocateLocalId("operation_id");
+  const {entries, previousFiles} = await prepareEntries(paths, operationId, file, approvedHashes);
+  const journal = {schema_version: 2, operation_id: operationId, kind: "multi_path_import", phase: "prepared", entries};
+  const root = await opfsDirectory(OPERATION_ROOT, true);
+  const name = String(operationId);
+  const directory = await root.getDirectoryHandle(name, {create: true});
+  const persist = async phase => {
+    const text = JSON.stringify({...journal, phase});
+    const checked = assetPolicy("assetOperationJournal", text, operationId);
+    if (!checked.ok) throw new Error(checked.error);
+    await writeFile(directory, JOURNAL, text);
+  };
+  let prepared = false;
+  try {
+    await persist("prepared");
+    prepared = true;
+    const backup = await directory.getDirectoryHandle("backup", {create: true});
+    for (const [index, previous] of previousFiles.entries()) {
+      if (!previous) continue;
+      await writeFile(backup, String(index), previous);
+      if (await contentHash(await readFile(entries[index].backup_path)) !== entries[index].previous_sha256)
+        throw new Error(`旧素材の退避検証に失敗しました: ${entries[index].destination_path}`);
+    }
+    await writeFile(directory, "staged", file);
+    const staged = await (await directory.getFileHandle("staged")).getFile();
+    if (staged.size !== file.size || await contentHash(staged) !== entries[0].new_sha256)
+      throw new Error("新素材の一時保存を検証できませんでした。");
+    await persist("staged");
+    for (const path of paths) {
+      const parts = path.slice(2).split("/");
+      await writeFile(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), staged);
+    }
+    await persist("installed");
+    await verifyDestinations(journal, true);
+    await persist("committed");
+  } catch (error) {
+    try {
+      if (prepared) await recoverOperation(root, name, directory);
+      else await root.removeEntry(name, {recursive: true});
+    } catch (recoveryError) {
+      throw new AggregateError([error, recoveryError], `素材操作 ${name} の復元が必要です（recovery_required）: ${recoveryError.message}`);
+    }
+    throw error;
+  }
+  await root.removeEntry(name, {recursive: true});
+  return operationId;
+}
+
+export async function saveMatchedImport({
+  paths, validatedFile, deletionGeneration, allowOverride = false, approvedHashes = new Map(),
+}) {
+  const checked = assetPolicy("assetOperationDestinations", paths);
+  if (!checked.ok) throw new Error(checked.error);
+  if (!validatedFile.size) throw new Error("空の素材は保存できません。");
+  return withLocks(["reorsg-data-write"], async () => {
+    await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
+    await recoverUnderWriterLock();
+    return replaceImportedAsset(checked.value, validatedFile, allowOverride === true ? approvedHashes : new Map());
   });
 }

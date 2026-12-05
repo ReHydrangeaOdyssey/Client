@@ -425,6 +425,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str().ok_or("Invalid asset operation JSON")?,
             a[1].as_u64().ok_or("Invalid asset operation ID")?,
         ),
+        "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
         "manifest" => {

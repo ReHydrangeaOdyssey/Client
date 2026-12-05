@@ -4,6 +4,24 @@ use std::collections::BTreeSet;
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
+pub fn destinations(value: &Value) -> Result<Value, &'static str> {
+    let paths = value
+        .as_array()
+        .filter(|paths| !paths.is_empty())
+        .ok_or("Asset operation has no destinations")?;
+    let mut sorted = BTreeSet::new();
+    for path in paths {
+        let path = path
+            .as_str()
+            .filter(|path| path.strip_prefix("./assets/").is_some_and(safe_asset))
+            .ok_or("Invalid asset operation destination")?;
+        if !sorted.insert(path) {
+            return Err("Duplicate asset operation destination");
+        }
+    }
+    Ok(serde_json::json!(sorted))
+}
+
 pub fn validate(text: &str, directory_id: u64) -> Result<Value, &'static str> {
     let journal: Value =
         crate::serialization::json::parse(text).map_err(|_| "Invalid asset operation JSON")?;
