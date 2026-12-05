@@ -99,59 +99,78 @@ pub struct RestoredCombatant {
 /// Restores saved battle state into an actor built from the verified static inputs.
 pub fn restore_combatant(
     state: &serde_json::Value,
-    mut actor: CharacterBattle,
+    actor: CharacterBattle,
     ally: bool,
     wave: u32,
 ) -> Result<RestoredCombatant, String> {
-    let timing = super::restore_timing(state)?;
     let state = CombatantState::deserialize(state).map_err(|error| error.to_string())?;
-    state.validate(ally, wave)?;
-    let hp = state.hp.value();
-    if wave == 0 || !actor.hp.max_hp.is_finite() || hp > actor.hp.max_hp {
-        return Err("Invalid saved Quest combatant HP or Wave".into());
-    }
-    actor.hp.current_hp = hp;
-    actor.buff_debuff_state = BuffDebuffState::try_from(u32::from(state.buff_debuff_state))
-        .map_err(|error| error.to_string())?;
-    let correction = state.buff_debuff_effect;
-    actor.buff_debuff_effect = BuffDebuffEffectState {
-        attack_buff: correction.attack_buff.value(),
-        attack_debuff: correction.attack_debuff.value(),
-        defense_buff: correction.defense_buff.value(),
-        defense_debuff: correction.defense_debuff.value(),
-    };
-    actor.status_abnormalities = state
-        .status_abnormalities
-        .into_iter()
-        .map(|status| {
-            Ok(StatusAbnormalityState {
-                status_id: StatusAbnormalityID::try_from(u32::from(status.status_id))
-                    .map_err(|error| error.to_string())?,
-                elapsed_turns: status.elapsed_turns,
-                poison_cycle_turns: status.poison_cycle_turns,
+    state.restore(actor, ally, wave)
+}
+
+impl CombatantState {
+    pub(super) fn restore(
+        self,
+        mut actor: CharacterBattle,
+        ally: bool,
+        wave: u32,
+    ) -> Result<RestoredCombatant, String> {
+        let state = self;
+        state.validate(ally, wave)?;
+        let hp = state.hp.value();
+        if wave == 0 || !actor.hp.max_hp.is_finite() || hp > actor.hp.max_hp {
+            return Err("Invalid saved Quest combatant HP or Wave".into());
+        }
+        actor.hp.current_hp = hp;
+        actor.buff_debuff_state = BuffDebuffState::try_from(u32::from(state.buff_debuff_state))
+            .map_err(|error| error.to_string())?;
+        let correction = state.buff_debuff_effect;
+        actor.buff_debuff_effect = BuffDebuffEffectState {
+            attack_buff: correction.attack_buff.value(),
+            attack_debuff: correction.attack_debuff.value(),
+            defense_buff: correction.defense_buff.value(),
+            defense_debuff: correction.defense_debuff.value(),
+        };
+        actor.status_abnormalities = state
+            .status_abnormalities
+            .into_iter()
+            .map(|status| {
+                Ok(StatusAbnormalityState {
+                    status_id: StatusAbnormalityID::try_from(u32::from(status.status_id))
+                        .map_err(|error| error.to_string())?,
+                    elapsed_turns: status.elapsed_turns,
+                    poison_cycle_turns: status.poison_cycle_turns,
+                })
             })
+            .collect::<Result<_, String>>()?;
+        actor.skill_state = state.skill_state.into();
+        actor.uf_skill_state = state.uf_skill_state.map(Into::into);
+        actor.ability_states = state
+            .ability_states
+            .into_iter()
+            .map(|ability| AbilityBattleState {
+                ability_id: ability.ability_id,
+                activation_count: ability.activation_count,
+                activated_this_turn: ability.activated_this_turn,
+                ally_ko_stack_count: ability.ally_ko_stack_count,
+            })
+            .collect();
+        let timing = crate::quest::runtime::order::Timing {
+            speed_base: state.speed_base,
+            speed_current: state.speed_current,
+            remaining: state.remaining_wait_seconds.value(),
+            maximum: state.remaining_wait_max_seconds.value(),
+            score: state.order_score.value(),
+            enabled: state.act_time_enabled,
+        };
+        Ok(RestoredCombatant {
+            actor,
+            timing,
+            individual_turn_count: state.individual_turn_count,
+            skill_gauge: state.skill_gauge,
+            temporary_skills: state.skill_temporary_effects,
+            next_normal_attack: state.skill_next_attack_damage,
         })
-        .collect::<Result<_, String>>()?;
-    actor.skill_state = state.skill_state.into();
-    actor.uf_skill_state = state.uf_skill_state.map(Into::into);
-    actor.ability_states = state
-        .ability_states
-        .into_iter()
-        .map(|ability| AbilityBattleState {
-            ability_id: ability.ability_id,
-            activation_count: ability.activation_count,
-            activated_this_turn: ability.activated_this_turn,
-            ally_ko_stack_count: ability.ally_ko_stack_count,
-        })
-        .collect();
-    Ok(RestoredCombatant {
-        actor,
-        timing,
-        individual_turn_count: state.individual_turn_count,
-        skill_gauge: state.skill_gauge,
-        temporary_skills: state.skill_temporary_effects,
-        next_normal_attack: state.skill_next_attack_damage,
-    })
+    }
 }
 
 impl Corrections {

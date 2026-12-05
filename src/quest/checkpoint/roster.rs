@@ -1,0 +1,125 @@
+use super::{RestoredCombatant, combatant_state::CombatantState};
+use crate::assets::game_assets::Sources;
+use game_logic::model::{CharacterAttribute, CharacterBattle, HitPoints, PartyCharacterStatus};
+use serde::Deserialize;
+use serde_json::Value;
+
+pub struct PlacedCombatant {
+    pub instance_id: u32,
+    pub formation_slot: u8,
+    pub occupied_slots: Vec<u8>,
+    pub battle: RestoredCombatant,
+}
+
+pub struct RestoredRoster {
+    pub allies: Vec<PlacedCombatant>,
+    pub enemies: Vec<PlacedCombatant>,
+}
+
+#[derive(Deserialize)]
+struct SavedActor {
+    character_instance_id: u32,
+    formation_slot_id: u8,
+    occupied_slots: Option<Vec<u8>>,
+    state: CombatantState,
+}
+
+impl SavedActor {
+    fn restore(
+        self,
+        stats: PartyCharacterStatus,
+        attribute: u8,
+        bp: u16,
+        owner_player_id: u64,
+        ally: bool,
+        wave: u32,
+    ) -> Result<PlacedCombatant, String> {
+        let actor = CharacterBattle {
+            id: stats.id,
+            attribute: CharacterAttribute::try_from(u32::from(attribute))
+                .map_err(|error| error.to_string())?,
+            hp: HitPoints {
+                max_hp: stats.max_hp,
+                current_hp: 0.0,
+            },
+            attack: stats.attack,
+            defense: stats.defense,
+            speed: stats.speed,
+            bp,
+            owner_player_id,
+            ..CharacterBattle::default()
+        };
+        Ok(PlacedCombatant {
+            instance_id: self.character_instance_id,
+            formation_slot: self.formation_slot_id,
+            occupied_slots: self
+                .occupied_slots
+                .unwrap_or_else(|| vec![self.formation_slot_id]),
+            battle: self.state.restore(actor, ally, wave)?,
+        })
+    }
+}
+
+/// Assembles the saved roster after the caller verifies raw inputs and the Wave plan.
+pub fn restore_roster(
+    snapshot: &Value,
+    sources: &Sources,
+    ally_owner_id: u64,
+    enemy_owner_id: u64,
+) -> Result<RestoredRoster, String> {
+    super::validate_saved_party(snapshot, sources)?;
+    super::validate_saved_stats(snapshot, sources)?;
+    let wave =
+        u32::deserialize(&snapshot["resume_wave_index"]).map_err(|error| error.to_string())?;
+    let quest = u32::deserialize(&snapshot["quest_id"]).map_err(|error| error.to_string())?;
+    let enemy_sources = sources
+        .quest_enemies
+        .get(&quest)
+        .ok_or("Missing Quest enemy definitions")?;
+    let allies = snapshot["ally_states"]
+        .as_array()
+        .ok_or("Missing saved allies")?
+        .iter()
+        .map(|record| {
+            let id =
+                u32::deserialize(&record["character_id"]).map_err(|error| error.to_string())?;
+            let source = sources
+                .characters
+                .get(&id)
+                .ok_or("Unknown saved Quest Character")?;
+            let stats = source.battle_stats().map_err(|error| error.to_string())?;
+            SavedActor::deserialize(record)
+                .map_err(|error| error.to_string())?
+                .restore(
+                    stats,
+                    source.attribute,
+                    u16::from(source.bp),
+                    ally_owner_id,
+                    true,
+                    wave,
+                )
+        })
+        .collect::<Result<_, String>>()?;
+    let enemies = snapshot["enemy_states"]
+        .as_array()
+        .ok_or("Missing saved enemies")?
+        .iter()
+        .map(|record| {
+            let id = u32::deserialize(&record["enemy_id"]).map_err(|error| error.to_string())?;
+            let source = enemy_sources
+                .get(&id.to_string())
+                .ok_or("Unknown saved Quest enemy")?;
+            SavedActor::deserialize(record)
+                .map_err(|error| error.to_string())?
+                .restore(
+                    source.battle_stats(id)?,
+                    source.attribute,
+                    0,
+                    enemy_owner_id,
+                    false,
+                    wave,
+                )
+        })
+        .collect::<Result<_, String>>()?;
+    Ok(RestoredRoster { allies, enemies })
+}

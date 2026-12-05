@@ -52,11 +52,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })
     };
     let snapshot = json!({
-        "quest_id":23,
+        "quest_id":23,"resume_wave_index":1,
         "party_revision":7,
         "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
-        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
-        "enemy_states":[{"enemy_id":9,"state":state("3f000000",0,0,json!([]))}]
+        "ally_states":[{"character_instance_id":1,"character_id":9,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
+        "enemy_states":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"state":state("3f000000",0,0,json!([]))}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
     for (path, invalid) in [
@@ -77,6 +77,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         assert!(validate_saved_party(&changed, &sources).is_err(), "{path}");
     }
     assert!(validate_saved_stats(&snapshot, &sources).is_ok());
+    let roster =
+        reorsg_client::quest::checkpoint::restore_roster(&snapshot, &sources, 11, 22).unwrap();
+    assert_eq!(roster.allies[0].battle.actor.owner_player_id, 11);
+    assert_eq!(roster.allies[0].battle.skill_gauge, 100);
+    assert_eq!(roster.enemies[0].instance_id, 2);
+    assert_eq!(roster.enemies[0].occupied_slots, [4, 5]);
+    assert_eq!(roster.enemies[0].battle.actor.hp.current_hp, 0.5);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
