@@ -82,8 +82,8 @@ class QuestStorage {
   }
   allocateRun() { return this.#exclusive(() => transaction(state => reduce(state, "allocateRun"))); }
   results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
-  finalize(runId, questId, fixedRewards, drops) {
-    return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops)));
+  finalize(runId, questId, fixedRewards, drops, episodePoints = {}) {
+    return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints)));
   }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
   acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }

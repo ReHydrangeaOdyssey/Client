@@ -28,7 +28,7 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
     Ok(
         json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
         "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
-        "episode_points":{},"gacha_receipts":{},"owned_characters":owned,
+        "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":0}),
     )
@@ -38,6 +38,17 @@ fn integer(v: &Value) -> Option<u64> {
 }
 fn count(v: &Value) -> Option<u64> {
     integer(v).filter(|v| *v > 0)
+}
+fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    let points = value.as_object().ok_or("Invalid Episode Pt details")?;
+    if points.iter().any(|(key, value)| {
+        !key.parse::<u32>()
+            .is_ok_and(|id| id != u32::MAX && id.to_string() == *key)
+            || integer(value).is_none()
+    }) {
+        return Err("Invalid Episode Pt details");
+    }
+    Ok(points)
 }
 fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     state["results"].as_object().ok_or("保存データが不正です")
@@ -64,11 +75,15 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
         return Err("不正なQuest結果です");
     }
     let key = run.to_string();
+    let empty = json!({});
+    let episode = a.get(4).unwrap_or(&empty);
+    episode_points(episode)?;
     let existing = &state["results"][&key];
     if !existing.is_null() {
         if existing["quest_id"] != a[1]
             || existing["fixed_rewards"] != a[2]
             || existing["drops"] != a[3]
+            || existing.get("episode_pt_by_character_id").unwrap_or(&empty) != episode
         {
             return Err("確定済み結果と一致しません");
         }
@@ -89,7 +104,7 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
             return Err("不正な報酬明細です");
         }
     }
-    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,"fixed_rewards":fixed,"drops":drops});
+    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,"fixed_rewards":fixed,"drops":drops,"episode_pt_by_character_id":episode});
     state["results"][&key] = result.clone();
     Ok(result)
 }
@@ -128,6 +143,24 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
             .filter(|n| *n <= MAX_SAFE)
             .ok_or("所持数の上限です")?;
         state["balances"][&id] = json!(balance);
+    }
+    if let Some(points) = result.get("episode_pt_by_character_id") {
+        let awarded = episode_points(points)?;
+        if !awarded.is_empty() {
+            episode_points(&state["episode_pt_by_character_id"])?;
+            for (id, amount) in awarded {
+                let before = state["episode_pt_by_character_id"]
+                    .get(id)
+                    .and_then(integer)
+                    .unwrap_or(0);
+                // Character total = previous Episode Pt + this run's finalized Episode Pt.
+                let total = before
+                    .checked_add(integer(amount).ok_or("Invalid Episode Pt details")?)
+                    .filter(|total| *total <= MAX_SAFE)
+                    .ok_or("Episode Pt exceeds the safe integer limit")?;
+                state["episode_pt_by_character_id"][id] = json!(total);
+            }
+        }
     }
     let revision = integer(&state["offline_balance_revision"])
         .filter(|n| *n < MAX_SAFE)

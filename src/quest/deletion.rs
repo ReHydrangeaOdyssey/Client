@@ -205,14 +205,14 @@ fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> V
                     .as_array()
                     .map_or(0, |a| a.iter().filter(|v| !v.is_null()).count()),
                 "history" => state["results"].as_object().map_or(0, |o| o.len()),
-                "episode" => state["episode_points"].as_object().map_or(0, |o| o.len()),
+                "episode" => state["episode_pt_by_character_id"].as_object().map_or(0, |o| o.len()),
                 s if s.starts_with("currency:") => 1,
                 _ => confirmed.iter().filter(|f| f["category"] == kind).count(),
             };
             let targets = match kind {
                 "ownership" => json!(state["owned_characters"].as_array().unwrap().iter().filter(|v| !v.is_null()).map(|v|json!({"instance":v["owned_instance_id"],"character":v["character_id"]})).collect::<Vec<_>>()),
                 "history" => json!(state["results"].as_object().unwrap().keys().collect::<Vec<_>>()),
-                "episode" => json!(state["episode_points"].as_object().unwrap().keys().collect::<Vec<_>>()),
+                "episode" => json!(state["episode_pt_by_character_id"].as_object().unwrap().keys().collect::<Vec<_>>()),
                 s if s.starts_with("currency:") => json!([s.strip_prefix("currency:").unwrap()]),
                 _ => json!([]),
             };
@@ -252,7 +252,7 @@ fn apply_economy(state: &mut Value, selected: &BTreeSet<String>) -> Result<(), &
         }
     }
     if selected.contains("episode") {
-        let points = state["episode_points"]
+        let points = state["episode_pt_by_character_id"]
             .as_object()
             .ok_or("Invalid Episode Pt")?;
         if points.iter().any(|(id, v)| {
@@ -262,7 +262,7 @@ fn apply_economy(state: &mut Value, selected: &BTreeSet<String>) -> Result<(), &
             return Err("Invalid Episode Pt entry");
         }
         balance_changed |= !points.is_empty();
-        state["episode_points"] = json!({});
+        state["episode_pt_by_character_id"] = json!({});
     }
     if balance_changed {
         bump(state, "offline_balance_revision")?;
