@@ -380,8 +380,12 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   documents.exportjson="[]";
   await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
   assert.equal(assets.dictionaries.size,0);
+  assert.equal(assets.dictionaryGenerationId,null);
   documents.exportjson="{}";
   await assert.rejects(assets.file("./assets/images/background.png"),/辞書で許可された素材.*assets\/images\/background.png/);
+  assert.equal(assets.dictionaryGenerationId,12);
+  assets.invalidateDictionaries();
+  assert.equal(assets.dictionaryGenerationId,null);
 });
 
 test("pointer release activates once and releases browser capture", async () => {

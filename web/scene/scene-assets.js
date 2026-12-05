@@ -26,11 +26,15 @@ export function dictionaryPaths(data, extension) {
 }
 export class SceneAssets {
   #dictionaryEpoch = 0;
+  #dictionaryGenerationId = null;
   #dictionaryPreparation = null;
   constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
     this.localAssetSource=localAssetSource;
+  }
+  get dictionaryGenerationId() {
+    return this.#dictionaryGenerationId;
   }
   async readFile(parts) {
     if(this.localAssetSource) {
@@ -128,9 +132,11 @@ export class SceneAssets {
     if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
+    this.#dictionaryGenerationId = active?.generation_id ?? 0;
   }
   invalidateDictionaries() {
     this.#dictionaryEpoch++;
+    this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
   }

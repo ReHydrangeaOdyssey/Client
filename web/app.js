@@ -107,7 +107,8 @@ async function start(networkOnly, allowSchemaOnly) {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showError,
-    isCurrent: ticket => ticket.version === distribution.value.version,
+    isCurrent: ticket => ticket.version === distribution.value.version
+      && ticket.generation === sceneAssets.dictionaryGenerationId,
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
@@ -162,7 +163,9 @@ async function start(networkOnly, allowSchemaOnly) {
   view.activate = async (reference, activationId) => {
     const request = ++sceneRequest;
     sceneRetry.hidden = true;
-    const result = await runtime.activate(reference, {activationId, version: sceneVersion, generation: 0});
+    const result = await runtime.activate(reference, {
+      activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
+    });
     const name = result.retryScene;
     if (activeRuntime === runtime && request === sceneRequest && name &&
         distribution.value.files.some(entry => entry.required_for === "scene" &&
@@ -175,7 +178,7 @@ async function start(networkOnly, allowSchemaOnly) {
             JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!repaired.ok) { showError(repaired.error); return; }
-          const entered = await runtime.transition(name, sceneVersion, 0);
+          const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
           if (!entered.ok) showError(entered.error);
           else {
             sceneRetry.hidden = true;
@@ -202,7 +205,7 @@ async function start(networkOnly, allowSchemaOnly) {
   if (!prepared.ok) return prepared;
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
-  const entered = await runtime.transition("title", distribution.value.version, 0);
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
   if (!entered.ok) return entered;
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
