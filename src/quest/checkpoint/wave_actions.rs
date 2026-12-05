@@ -6,6 +6,7 @@ use crate::quest::runtime::{
 use game_logic::{
     Error,
     model::{CharacterBattle, StatusAbnormalityID},
+    status_abnormality,
 };
 
 #[derive(Debug, PartialEq)]
@@ -13,6 +14,13 @@ pub struct NormalAction {
     pub instance_id: u32,
     pub side: Side,
     pub panel: Panel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkillReservation {
+    pub instance_id: u32,
+    pub skill_id: u32,
+    pub uf: bool,
 }
 
 pub(super) fn can_act(actor: &CharacterBattle) -> bool {
@@ -24,6 +32,113 @@ pub(super) fn can_act(actor: &CharacterBattle) -> bool {
 }
 
 impl RestoredWave {
+    pub fn reserve_ally_skill(
+        &mut self,
+        instance_id: u32,
+        mut eligible: impl FnMut(&Self, u32, u32) -> bool,
+    ) -> Result<Option<SkillReservation>, Error> {
+        use crate::quest::runtime::queue::{SKILL_ONE_GAUGE, SKILL_TWO_GAUGE};
+        let source = self
+            .roster
+            .allies
+            .iter()
+            .find(|placed| placed.instance_id == instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let actor = &source.battle.actor;
+        let gauge = source.battle.skill_gauge;
+        let silenced = status_abnormality::contains(actor, StatusAbnormalityID::Silence);
+        if !can_act(actor) || silenced || self.reserved_skills.contains_key(&instance_id) {
+            return Ok(None);
+        }
+        let main = actor.skill_state.skill_id;
+        let uf = actor
+            .uf_skill_state
+            .as_ref()
+            .map_or(0, |slot| slot.skill_id);
+        let threshold = if main == 0 {
+            SKILL_ONE_GAUGE
+        } else {
+            SKILL_TWO_GAUGE
+        };
+        let (skill_id, uf) = if uf != 0 && gauge >= threshold && eligible(self, instance_id, uf) {
+            (uf, true)
+        } else if main != 0 && gauge >= SKILL_ONE_GAUGE && eligible(self, instance_id, main) {
+            (main, false)
+        } else {
+            return Ok(None);
+        };
+        self.queues
+            .request_skill(instance_id, true, true, false, gauge)?;
+        let reservation = SkillReservation {
+            instance_id,
+            skill_id,
+            uf,
+        };
+        self.reserved_skills.insert(instance_id, reservation);
+        Ok(Some(reservation))
+    }
+
+    pub fn take_ally_skill(
+        &mut self,
+        mut eligible: impl FnMut(&Self, u32, u32) -> bool,
+    ) -> Result<Option<SkillReservation>, Error> {
+        use crate::quest::runtime::{gauge, queue::SKILL_ONE_GAUGE};
+        while let Some(instance_id) = self.queues.next_skill() {
+            let reservation =
+                *self
+                    .reserved_skills
+                    .get(&instance_id)
+                    .ok_or(Error::InvalidValue(
+                        "Quest reservation missing frozen Skill",
+                    ))?;
+            let index = self
+                .roster
+                .allies
+                .iter()
+                .position(|placed| placed.instance_id == instance_id)
+                .ok_or(Error::InvalidFormation)?;
+            let source = &self.roster.allies[index].battle;
+            let actor = &source.actor;
+            let slot = if reservation.uf {
+                actor.uf_skill_state.as_ref()
+            } else {
+                Some(&actor.skill_state)
+            };
+            let count = slot
+                .filter(|slot| slot.skill_id == reservation.skill_id)
+                .filter(|_| {
+                    source.skill_gauge >= SKILL_ONE_GAUGE
+                        && can_act(actor)
+                        && !status_abnormality::contains(actor, StatusAbnormalityID::Silence)
+                        && eligible(self, instance_id, reservation.skill_id)
+                })
+                .map(|slot| {
+                    slot.activation_count
+                        .checked_add(1)
+                        .ok_or(Error::ArithmeticOverflow)
+                })
+                .transpose()?;
+            let started = self.queues.start_skill(count.is_some())?;
+            self.reserved_skills.remove(&instance_id);
+            if let (Some(_), Some(count)) = (started, count) {
+                let source = &mut self.roster.allies[index].battle;
+                if reservation.uf {
+                    let slot = source
+                        .actor
+                        .uf_skill_state
+                        .as_mut()
+                        .ok_or(Error::InvalidValue("Quest UF slot"))?;
+                    slot.activation_count = count;
+                } else {
+                    source.actor.skill_state.activation_count = count;
+                }
+                source.skill_gauge = gauge::consume(source.skill_gauge, reservation.uf);
+                return Ok(Some(reservation));
+            }
+        }
+        Ok(None)
+    }
+
     /// Runs normal action selection after the caller has tried manual Skill registration.
     pub fn register_normal_action(&mut self, manual: Option<u32>) -> Result<Option<u32>, Error> {
         if !self.controls.play_time_enabled {

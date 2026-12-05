@@ -22,7 +22,7 @@ pub use placement::{
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
-pub use wave_actions::NormalAction;
+pub use wave_actions::{NormalAction, SkillReservation};
 
 pub struct RestoredWave {
     pub wave_index: u32,
@@ -31,6 +31,7 @@ pub struct RestoredWave {
     pub queues: crate::quest::runtime::queue::Queues,
     pub roster: RestoredRoster,
     pub drops: DropHistory,
+    reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
 }
 
 impl RestoredWave {
@@ -104,6 +105,7 @@ pub fn restore_wave(
         queues,
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
+        reserved_skills: Default::default(),
     })
 }
 

@@ -229,6 +229,34 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.queues.normal().is_empty());
     assert_eq!(restored.controls.panels, *restored.queues.panels());
+    let ally = &mut restored.roster.allies[0].battle;
+    ally.actor.uf_skill_state = Some(game_logic::model::SkillBattleState {
+        skill_id: 2,
+        activation_count: 0,
+    });
+    ally.skill_gauge = 200;
+    let reservation = restored
+        .reserve_ally_skill(1, |_, _, _| true)
+        .unwrap()
+        .unwrap();
+    assert_eq!((reservation.skill_id, reservation.uf), (2, true));
+    assert_eq!(restored.roster.allies[0].battle.skill_gauge, 200);
+    restored.roster.allies[0].battle.skill_gauge = 150;
+    assert_eq!(
+        restored.take_ally_skill(|_, _, id| id == 2).unwrap(),
+        Some(reservation)
+    );
+    assert_eq!(restored.roster.allies[0].battle.skill_gauge, 0);
+    assert_eq!(
+        restored.roster.allies[0]
+            .battle
+            .actor
+            .uf_skill_state
+            .as_ref()
+            .unwrap()
+            .activation_count,
+        1
+    );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
