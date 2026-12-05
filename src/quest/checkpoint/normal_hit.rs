@@ -1,4 +1,5 @@
 use super::{NormalAction, RestoredWave};
+use crate::assets::game_assets::Sources;
 use crate::quest::runtime::{Panel, gauge, queue::Side};
 use game_logic::{
     Error,
@@ -20,6 +21,38 @@ fn gauge_limit(actor: &CharacterBattle) -> u16 {
     100 * (u16::from(actor.skill_state.skill_id != 0) + u16::from(actor.uf_skill_state.is_some()))
 }
 
+fn resolves_lethal_survival(
+    actor: &mut CharacterBattle,
+    sources: &Sources,
+    random: &mut Random,
+) -> Result<bool, Error> {
+    for state in &mut actor.ability_states {
+        if state.ability_id == 0 || state.activation_count != 0 || state.activated_this_turn {
+            continue;
+        }
+        let source = sources
+            .abilities
+            .get(&state.ability_id)
+            .ok_or(Error::InvalidValue("missing Quest Ability"))?;
+        if source.effect != "SELF_SURVIVE_HP1" || source.condition != "ON_LETHAL_DAMAGE" {
+            continue;
+        }
+        let rate = source
+            .battle_values()
+            .and_then(|values| values.probability_if_required)
+            .ok_or(Error::InvalidValue(
+                "missing Quest lethal survival probability",
+            ))?;
+        let activated = random.probability(rate);
+        if activated {
+            state.activation_count = 1;
+            state.activated_this_turn = true;
+        }
+        return Ok(activated);
+    }
+    Ok(false)
+}
+
 impl RestoredWave {
     /// Executes one landed normal hit with the resolved attack and defense modifiers.
     pub fn apply_normal_hit(
@@ -27,7 +60,7 @@ impl RestoredWave {
         action: &NormalAction,
         target_instance: u32,
         mut input: Normal,
-        survival: impl FnOnce(&mut CharacterBattle, &mut Random) -> Result<bool, Error>,
+        sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
         let (attackers, defenders, target_side) = match action.side {
             Side::Ally => (
@@ -77,7 +110,8 @@ impl RestoredWave {
         };
         let damage = damage::normal(input, &mut random)?;
         let mut defender = target.battle.actor.clone();
-        let survived = damage >= before_hp && survival(&mut defender, &mut random)?;
+        let survived =
+            damage >= before_hp && resolves_lethal_survival(&mut defender, sources, &mut random)?;
         // Survival fixes HP at min(before, 1); otherwise HP drops by at most its current value.
         let next_hp = if survived {
             before_hp.min(1.0)

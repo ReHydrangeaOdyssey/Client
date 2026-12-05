@@ -29,7 +29,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         formations: [(7, Formation {
             name: String::new(), description: String::new(), positions: [(3, None)].into(),
         })].into(),
-        abilities: [(12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE"))].into(),
+        abilities: [
+            (12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE")),
+            (16, AbilitySource { condition:"ON_LETHAL_DAMAGE".into(), effect_level:5,
+                ..ability("SELF_SURVIVE_HP1") }),
+        ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
         })).unwrap())].into())].into(),
@@ -668,6 +672,43 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition.advance_wait(0.25).unwrap();
     assert_eq!(transition.roster.allies[0].battle.timing.remaining, 0.75);
     transition.advance_wait(0.75).unwrap();
+    transition.advance_wait(0.5).unwrap();
+    assert_eq!(transition.register_normal_action(None).unwrap(), Some(3));
+    let enemy_action = transition.take_normal_action().unwrap().unwrap();
+    let input = game_logic::damage::Normal {
+        attack: 1000.0,
+        defense: 0.0,
+        hp_bonus: 0.0,
+        multipliers: [1.0; 6],
+        tray: 1.0,
+        reduction: 0.0,
+    };
+    let mut chosen = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| {
+            let mut rng = seed.clone();
+            game_logic::damage::normal(input, &mut rng).unwrap();
+            rng.probability(0.625)
+        })
+        .unwrap();
+    transition.controls.random = chosen.clone();
+    game_logic::damage::normal(input, &mut chosen).unwrap();
+    assert!(chosen.probability(0.625));
+    transition.roster.allies[0].battle.actor.ability_states[0] =
+        game_logic::model::AbilityBattleState {
+            ability_id: 16,
+            ..Default::default()
+        };
+    let landed = transition
+        .apply_normal_hit(&enemy_action, 1, input, &sources)
+        .unwrap();
+    assert!(!landed.knocked_out);
+    assert_eq!(transition.roster.allies[0].battle.actor.hp.current_hp, 1.0);
+    assert_eq!(
+        transition.roster.allies[0].battle.actor.ability_states[0].activation_count,
+        1
+    );
+    assert_eq!(transition.controls.random.state(), chosen.state());
     assert_eq!(transition.register_normal_action(Some(1)).unwrap(), Some(1));
     let action = transition.take_normal_action().unwrap().unwrap();
     let hit = transition
@@ -682,7 +723,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 tray: 1.0,
                 reduction: 0.0,
             },
-            |_, _| Ok(false),
+            &sources,
         )
         .unwrap();
     assert!(hit.knocked_out);
