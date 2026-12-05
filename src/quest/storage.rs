@@ -419,11 +419,28 @@ fn check_checkpoint_successor(
     let previous_wave = previous["resume_wave_index"]
         .as_u64()
         .ok_or("Invalid saved Wave index")?;
-    if previous_text == text || previous_wave.checked_add(1) == Some(next_wave) {
-        Ok(())
-    } else {
-        Err("保存済みのWaveから順番どおりに進んでいません")
+    if previous_text == text {
+        return Ok(());
     }
+    if previous_wave.checked_add(1) != Some(next_wave) {
+        return Err("保存済みのWaveから順番どおりに進んでいません");
+    }
+    for key in [
+        "quest_initial_seed",
+        "formation_fingerprint_sha256",
+        "quest_definition_fingerprint_sha256",
+        "calculation_master_fingerprints",
+        "display_metadata_fingerprints",
+        "party_snapshot",
+        "party_revision",
+        "wave_plans",
+        "final_wave_guaranteed_drop_reserved",
+    ] {
+        if previous.get(key).is_none() || previous[key] != next[key] {
+            return Err("Quest開始時に固定した情報が保存済みデータと一致しません");
+        }
+    }
+    Ok(())
 }
 
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {

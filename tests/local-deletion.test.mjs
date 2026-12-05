@@ -185,7 +185,9 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     opening_abilities_applied:true, quest_auto_mode:"manual", quest_speed_multiplier:1,
     enemy_registration_remaining_seconds:"3fc00000", play_time_enabled:true,
     panel_slots:Array.from({length:5}, (_, index) => ({index,effect:null})),
-    current_turn:0, last_ally_attacker_character_id:null, ally_states:[actor], enemy_states:[actor]});
+    current_turn:0, last_ally_attacker_character_id:null, ally_states:[actor], enemy_states:[actor],
+    party_snapshot:{formation_id:1,members:[]}, party_revision:1,
+    wave_plans:[{wave_index:1},{wave_index:2}], final_wave_guaranteed_drop_reserved:false});
   const lease = await acquireQuestLease();
   assert.equal(lease.ok, true, JSON.stringify(lease));
   const storage = lease.value;
@@ -193,6 +195,11 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const previous = text;
   const next = JSON.stringify({...JSON.parse(text), resume_wave_index:2});
   env.files.set(path, previous);
+  for (const change of [{quest_initial_seed:"3"}, {party_revision:2}, {wave_plans:[]}]) {
+    const altered = JSON.stringify({...JSON.parse(next), ...change});
+    assert.equal((await storage.saveCheckpoint(altered, async () => ({ok:true}))).ok, false);
+    assert.equal(env.files.get(path), previous);
+  }
   let validations = 0;
   const rejected = await storage.saveCheckpoint(next, async () => {
     await Promise.resolve();
