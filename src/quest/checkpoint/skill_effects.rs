@@ -7,10 +7,44 @@ use crate::quest::runtime::{healing, order, queue::Side};
 use game_logic::{
     Error,
     model::{
-        SkillMasterDataEffectData as Data, SkillTargetRange, SkillTargetSide, StatusAbnormalityID,
+        BuffDebuffEffectState, SkillEffectID, SkillMasterDataEffectData as Data, SkillStatTarget,
+        SkillTargetConditionID, SkillTargetRange, SkillTargetSide, StatusAbnormalityID,
     },
     status_abnormality,
 };
+
+fn stat_correction(
+    mut state: BuffDebuffEffectState,
+    stat: SkillStatTarget,
+    effect: SkillEffectID,
+    bonus: f32,
+) -> Result<BuffDebuffEffectState, Error> {
+    let (attack, defense) = match effect {
+        SkillEffectID::Buff => (&mut state.attack_buff, &mut state.defense_buff),
+        SkillEffectID::Debuff => (&mut state.attack_debuff, &mut state.defense_debuff),
+        _ => return Err(Error::InvalidValue("Quest stat Skill effect")),
+    };
+    if !bonus.is_finite() || bonus < 0.0 || stat == SkillStatTarget::None {
+        return Err(Error::InvalidValue("Quest stat Skill magnitude or target"));
+    }
+    // New correction = existing correction + (authored magnitude × Skill power).
+    if matches!(
+        stat,
+        SkillStatTarget::Attack | SkillStatTarget::AttackDefense
+    ) {
+        *attack += bonus;
+    }
+    if matches!(
+        stat,
+        SkillStatTarget::Defense | SkillStatTarget::AttackDefense
+    ) {
+        *defense += bonus;
+    }
+    if !attack.is_finite() || !defense.is_finite() {
+        return Err(Error::ArithmeticOverflow);
+    }
+    Ok(state)
+}
 
 fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedCombatant) -> bool {
     let actor = &target.battle.actor;
@@ -35,6 +69,77 @@ fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedComb
 }
 
 impl RestoredWave {
+    pub fn apply_primary_stat(
+        &mut self,
+        caster: u32,
+        side: Side,
+        main: &QuestMainComponent,
+        skill_power: f32,
+    ) -> Result<Vec<u32>, Error> {
+        let skill = &main.component.effect;
+        let Some(Data::StatCorrection(data)) = &skill.effect_data else {
+            return Err(Error::InvalidValue("Quest stat Skill"));
+        };
+        if !matches!(
+            skill.target_range,
+            SkillTargetRange::Single | SkillTargetRange::All
+        ) || skill.target_condition.condition_id != SkillTargetConditionID::None
+        {
+            return Err(Error::InvalidValue("Quest stat Skill target selection"));
+        }
+        let (friends, enemies) = match side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
+        };
+        if !friends.iter().any(|target| target.instance_id == caster) {
+            return Err(Error::InvalidFormation);
+        }
+        let targets = if skill.target_side == SkillTargetSide::Enemy {
+            enemies
+        } else {
+            friends
+        };
+        let mut candidates: Vec<_> = targets
+            .iter_mut()
+            .filter(|target| primary_candidate(main, caster, target))
+            .collect();
+        candidates.sort_by_key(|target| {
+            target
+                .occupied_slots
+                .iter()
+                .min()
+                .copied()
+                .unwrap_or(target.formation_slot)
+        });
+        let mut next_random = self.controls.random.clone();
+        if skill.target_range == SkillTargetRange::Single {
+            game_logic::pseudorandom::shuffle(&mut candidates, &mut next_random);
+            candidates.truncate(1);
+        }
+        let bonus = skill.correction_value * skill_power;
+        let changes = candidates
+            .into_iter()
+            .map(|target| {
+                let state = stat_correction(
+                    target.battle.actor.buff_debuff_effect.clone(),
+                    data.stat_target,
+                    skill.effect_id,
+                    bonus,
+                )?;
+                Ok((target, state))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        self.controls.random = next_random;
+        Ok(changes
+            .into_iter()
+            .map(|(target, state)| {
+                target.battle.actor.buff_debuff_effect = state;
+                status_abnormality::update_buff_state(&mut target.battle.actor);
+                target.instance_id
+            })
+            .collect())
+    }
+
     /// Resolves one status Skill in occupied-slot order. The caller checks resistance
     /// through the same Ability path as other status applications.
     pub fn apply_primary_status(
@@ -281,20 +386,17 @@ impl RestoredWave {
             }
             SelfBuff { stat, magnitude } if source.battle.actor.hp.current_hp > 0.0 => {
                 let actor = &mut source.battle.actor;
-                let buffs = &mut actor.buff_debuff_effect;
-                // Each affected correction increases by the base magnitude × Skill power.
-                let bonus = magnitude * skill_power;
-                let attack = buffs.attack_buff + bonus;
-                let defense = buffs.defense_buff + bonus;
-                if !attack.is_finite() || !defense.is_finite() || bonus < 0.0 {
-                    return Err(Error::InvalidValue("Quest Skill buff magnitude"));
-                }
-                if matches!(stat, Stats::Attack | Stats::AttackAndDefense) {
-                    buffs.attack_buff = attack;
-                }
-                if matches!(stat, Stats::Defense | Stats::AttackAndDefense) {
-                    buffs.defense_buff = defense;
-                }
+                let stat = match stat {
+                    Stats::Attack => SkillStatTarget::Attack,
+                    Stats::Defense => SkillStatTarget::Defense,
+                    Stats::AttackAndDefense => SkillStatTarget::AttackDefense,
+                };
+                actor.buff_debuff_effect = stat_correction(
+                    actor.buff_debuff_effect.clone(),
+                    stat,
+                    SkillEffectID::Buff,
+                    magnitude * skill_power,
+                )?;
                 status_abnormality::update_buff_state(actor);
             }
             HealSelf { max_hp_rate } if source.battle.actor.hp.current_hp > 0.0 => {

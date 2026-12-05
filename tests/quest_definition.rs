@@ -201,6 +201,26 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.roster.allies[0].battle.actor.buff_debuff_state,
         game_logic::model::BuffDebuffState::None
     );
+    assert_eq!(
+        restored.apply_primary_stat(1, side, skill, 2.0).unwrap(),
+        [1]
+    );
+    assert_eq!(
+        restored.roster.allies[0]
+            .battle
+            .actor
+            .buff_debuff_effect
+            .attack_buff,
+        0.30
+    );
+    assert_eq!(
+        restored.roster.enemies[0]
+            .battle
+            .actor
+            .buff_debuff_effect
+            .attack_buff,
+        0.0
+    );
     restored.controls.play_time_enabled = false;
     restored.advance_wait(0.25).unwrap();
     assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
