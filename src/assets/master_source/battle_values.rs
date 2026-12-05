@@ -1,5 +1,5 @@
 use super::SkillSource;
-use crate::assets::skill_code::{AttackRange, MainEffect, SubEffect};
+use crate::assets::skill_code::{AttackRange, MainEffect, Stats, SubEffect};
 
 const ATTACK_RATE: [f32; 7] = [1.25, 1.5, 1.85, 2.2, 2.65, 3.1, 3.65];
 const RANDOM_HIT_RATE: [f32; 7] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0];
@@ -15,7 +15,17 @@ pub struct BattleValues {
     pub main: MainEffect,
     pub main_value: Option<f32>,
     pub status_probability: Option<f32>,
-    pub sub_effects: Vec<(SubEffect, Option<f32>)>,
+    pub sub_effects: Vec<AdditionalEffect>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum AdditionalEffect {
+    DoubleDamagePerHit { probability: f32 },
+    CancelEnemyBuff,
+    CancelFriendAbnormality,
+    CancelFriendDebuff,
+    SelfBuff { stat: Stats, magnitude: f32 },
+    HealSelf { max_hp_rate: f32 },
 }
 
 fn level_index(level: Option<u8>) -> usize {
@@ -54,17 +64,21 @@ impl SkillSource {
             .iter()
             .map(|code| {
                 let effect = SubEffect::parse(code).ok_or("Invalid Skill sub effect")?;
-                let value = match effect {
-                    SubEffect::DoubleDamage => {
-                        Some(DOUBLE_DAMAGE_PROBABILITY[level_index(self.probability_level)])
-                    }
-                    SubEffect::SelfBuff(_) => {
-                        Some(STAT_CORRECTION[level_index(self.sub_effect_level)])
-                    }
-                    SubEffect::HealSelf => Some(RECOVERY_RATE[level_index(self.sub_effect_level)]),
-                    _ => None,
-                };
-                Ok::<_, String>((effect, value))
+                Ok::<_, String>(match effect {
+                    SubEffect::DoubleDamage => AdditionalEffect::DoubleDamagePerHit {
+                        probability: DOUBLE_DAMAGE_PROBABILITY[level_index(self.probability_level)],
+                    },
+                    SubEffect::SelfBuff(stat) => AdditionalEffect::SelfBuff {
+                        stat,
+                        magnitude: STAT_CORRECTION[level_index(self.sub_effect_level)],
+                    },
+                    SubEffect::HealSelf => AdditionalEffect::HealSelf {
+                        max_hp_rate: RECOVERY_RATE[level_index(self.sub_effect_level)],
+                    },
+                    SubEffect::CancelEnemyBuff => AdditionalEffect::CancelEnemyBuff,
+                    SubEffect::CancelFriendAbnormality => AdditionalEffect::CancelFriendAbnormality,
+                    SubEffect::CancelFriendDebuff => AdditionalEffect::CancelFriendDebuff,
+                })
             })
             .collect::<Result<_, _>>()?;
         Ok(BattleValues {
