@@ -403,6 +403,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
+        "gachaSeed" => super::gacha_storage::seed(&a[0], &a[1])?,
         "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
         "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,

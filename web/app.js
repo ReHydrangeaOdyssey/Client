@@ -135,7 +135,8 @@ async function start(networkOnly, allowSchemaOnly) {
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
   const {deletion,deletionUI,notifyDictionaryActivation}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version);
+  runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version,
+    () => runtime.server?.session.state.player_id ?? null);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const dataTask = document.querySelector("#game-data-task");

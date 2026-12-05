@@ -271,7 +271,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
     online = false;
-    const resumed = new GameAssets(core, source, "fixture-build");
+    let playerId = null;
+    const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
     assert.equal((await resumed.prepare()).failures.length, 2);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
     assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
@@ -280,16 +281,25 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const funded = resumed.initialEconomyState();
     assert.equal(funded.ok,true);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
-    const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs}) =>
-      ({seed:timeUs,player_id:"0",character_ids:[999]}));
+    const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs, seed, playerId}) => {
+      assert.equal(playerId,"0");
+      assert.equal(seed,timeUs);
+      return {character_ids:[999]};
+    });
     assert.equal(rejected.ok,false);
     assert.equal(env.records.get("state").next_gacha_operation_id,1);
     assert.equal(env.records.get("state").balances[3],300);
-    const saved = await resumed.saveDraw("normal", 0, 1, ({timeUs}, selectedTable) => {
+    const originalPlayerId = "9223372036854775808";
+    playerId = originalPlayerId;
+    const saved = await resumed.saveDraw("normal", 0, 1, (admitted, selectedTable) => {
       assert.deepEqual(selectedTable,JSON.parse(table));
-      return {seed:timeUs,player_id:"0",character_ids:[2]};
+      assert.equal(admitted.playerId,originalPlayerId);
+      assert.equal(admitted.seed,(BigInt(admitted.timeUs) ^ BigInt(originalPlayerId)).toString());
+      playerId = null;
+      return {character_ids:[2]};
     });
     assert.equal(saved.ok,true,JSON.stringify(saved));
+    assert.equal(saved.value.player_id,originalPlayerId);
     assert.equal(saved.value.table_sha256,createHash("sha256").update(table).digest("hex"));
     assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
     assert.equal(env.records.get("state").balances[3],0);

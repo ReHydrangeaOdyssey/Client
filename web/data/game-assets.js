@@ -49,10 +49,12 @@ export class GameAssets {
   #core;
   #published = null;
   #build;
-  constructor(wasm, source, build) {
+  #playerId;
+  constructor(wasm, source, build, playerId = () => null) {
     this.#wasm = wasm;
     this.#source = source;
     this.#build = build;
+    this.#playerId = playerId;
     this.#core = new wasm.GameAssetsCore();
   }
   get status() { return JSON.parse(this.#core.status()); }
@@ -70,6 +72,7 @@ export class GameAssets {
     const saved = await boundary(() => saveOfflineDraw({
       currency: input.value.currency,
       draws,
+      playerId: this.#playerId() ?? "0",
       prepareDraw: async admission => {
         if (this.#published !== marker) throw new Error("抽選データが更新されました。");
         const proposal = await prepareDraw(admission, input.value.table);
@@ -77,8 +80,6 @@ export class GameAssets {
         const verified = JSON.parse(this.#core.gacha_draw_input(kind, id, JSON.stringify(proposal.character_ids) ?? "null"));
         if (!verified.ok) throw new Error(verified.error);
         return {
-          seed: proposal.seed,
-          player_id: proposal.player_id,
           character_ids: proposal.character_ids,
           gacha_id: id,
           manifest_sha256: marker.revision,
