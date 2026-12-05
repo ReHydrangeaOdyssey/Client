@@ -26,6 +26,7 @@ struct Enemy {
 struct State {
     hp: F32Bits,
     skill_gauge: u16,
+    speed_base: u8,
 }
 
 pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), String> {
@@ -42,6 +43,12 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             ));
         }
         let stats = source.battle_stats().map_err(|error| error.to_string())?;
+        if u32::from(ally.state.speed_base) != stats.speed as u32 {
+            return Err(format!(
+                "Saved Quest Character {} base speed does not match its master",
+                ally.character_id
+            ));
+        }
         if !(0.0..=stats.max_hp).contains(&ally.state.hp.value()) {
             return Err(format!(
                 "Saved Quest Character {} HP exceeds its valid range",
@@ -68,6 +75,12 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             ));
         }
         let stats = source.battle_stats(enemy.enemy_id)?;
+        if u32::from(enemy.state.speed_base) != stats.speed as u32 {
+            return Err(format!(
+                "Saved Quest enemy {} base speed does not match its definition",
+                enemy.enemy_id
+            ));
+        }
         if !(0.0..=stats.max_hp).contains(&enemy.state.hp.value()) {
             return Err(format!(
                 "Saved Quest enemy {} HP exceeds its valid range",

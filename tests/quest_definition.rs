@@ -41,9 +41,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "party_revision":7,
         "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
         "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{
-            "hp":"42c80000","skill_gauge":100,"ability_usage":[usage(15),usage(12)]
+            "hp":"42c80000","speed_base":1,"skill_gauge":100,"ability_usage":[usage(15),usage(12)]
         }}],
-        "enemy_states":[{"enemy_id":9,"state":{"hp":"3f000000","skill_gauge":0}}]
+        "enemy_states":[{"enemy_id":9,"state":{"hp":"3f000000","speed_base":1,"skill_gauge":0}}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
     for (path, invalid) in [
@@ -65,6 +65,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     }
     assert!(validate_saved_stats(&snapshot, &sources).is_ok());
     for (path, invalid) in [
+        ("/ally_states/0/state/speed_base", json!(2)),
+        ("/enemy_states/0/state/speed_base", json!(2)),
         ("/ally_states/0/state/skill_gauge", json!(101)),
         ("/ally_states/0/state/hp", json!("42c80001")),
         ("/enemy_states/0/state/skill_gauge", json!(1)),
