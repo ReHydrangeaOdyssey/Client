@@ -34,7 +34,7 @@ export class QuestRewardView {
     this.button.onclick = async () => {
       this.button.disabled = true;
       try {
-        const saved = await boundary(() => updateQuestReward(result.quest_run_id, received));
+        const saved = await boundary(() => this.apply(result.quest_run_id, received));
         if (this.destroyed) return;
         const outcome = saved.ok ? saved.value : saved;
         if (!outcome.ok) this.status.textContent = outcome.error;
@@ -46,6 +46,22 @@ export class QuestRewardView {
         if (!this.destroyed) this.button.disabled = false;
       }
     };
+  }
+
+  async apply(runId, received) {
+    const result = await updateQuestReward(runId, received);
+    if (this.destroyed || result.kind !== "capacity") return result;
+    const {plan} = result;
+    const changes = [
+      ...plan.items.map(({item_id, before, reduction}) => `Item #${item_id}（残高 ${before}）: ${reduction} 減少`),
+      ...plan.episode.map(({character_id, before, reduction}) =>
+        `Character ID ${character_id} の Episode Pt（累計 ${before}）: ${reduction} 減少`),
+    ];
+    this.status.textContent = result.error;
+    const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。",
+      ...changes].join("\n");
+    if (!window.confirm(confirmation)) return result;
+    return updateQuestReward(runId, false, plan);
   }
 
   destroy() {

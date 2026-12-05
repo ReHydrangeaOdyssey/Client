@@ -101,7 +101,7 @@ test("Quest recovery preserves unacknowledged results and clears only the acknow
   const path = ".cache/quest.json";
   const result = {quest_run_id:1,result_finalized:true,reward_applied:false,
     reward_receipt_acknowledged:false,fixed_rewards:[],drops:[],gold_reward:{item_id:2,count:30}};
-  const state = {initialized:true,balances:{2:0},applied_runs:[],offline_balance_revision:0,
+  const state = {initialized:true,balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
     next_run_id:3,results:{1:result}};
   try {
     env.records.set("state",state);
@@ -109,10 +109,14 @@ test("Quest recovery preserves unacknowledged results and clears only the acknow
     assert.deepEqual((await readQuestRecovery()).value,{kind:"reward",result});
     assert.equal(env.files.has(path),true);
     assert.equal((await updateQuestReward(2,false)).ok,false);
-    assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
+    const blocked = await updateQuestReward(1,false);
+    assert.equal(blocked.kind,"capacity");
+    assert.deepEqual(blocked.plan.items,[{item_id:2,before:Number.MAX_SAFE_INTEGER - 20,reduction:10}]);
+    assert.deepEqual(env.records.get("state"),state);
+    assert.equal((await updateQuestReward(1,false,blocked.plan)).value.reward_applied,true);
     assert.equal((await readQuestRecovery()).value.result.reward_applied,true);
     assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
-    assert.equal(env.records.get("state").balances[2],30);
+    assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
     assert.equal((await updateQuestReward(1,true)).value.reward_receipt_acknowledged,true);
     env.files.set(path,'{"quest_run_id":2,"schema_version":4}');
     assert.equal((await readQuestRecovery()).kind,"corrupt");

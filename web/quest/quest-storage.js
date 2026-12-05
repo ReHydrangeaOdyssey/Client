@@ -82,7 +82,7 @@ export async function readQuestRecovery() {
   }
 }
 
-export async function updateQuestReward(runId, acknowledge) {
+export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
@@ -91,7 +91,17 @@ export async function updateQuestReward(runId, acknowledge) {
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
       return fail("このQuest報酬は既に更新されました。");
-    return acknowledge ? await storage.acknowledge(runId) : await storage.receive(runId);
+    if (acknowledge) return await storage.acknowledge(runId);
+    if (recovery.value.result.reward_applied === true) return await storage.receive(runId);
+    if (confirmedRecovery !== null) return await storage.receiveRecovered(runId, confirmedRecovery);
+    const plan = await storage.rewardRecoveryPlan(runId);
+    if (!plan.ok) return plan;
+    if (plan.value !== null) return {
+      ...fail("報酬を受け取るための空き容量が不足しています。"),
+      kind: "capacity",
+      plan: plan.value,
+    };
+    return await storage.receive(runId);
   } finally {
     await storage.release();
   }
@@ -118,6 +128,12 @@ class QuestStorage {
     return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints, goldReward)));
   }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
+  rewardRecoveryPlan(runId) {
+    return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
+  }
+  receiveRecovered(runId, plan) {
+    return this.#exclusive(() => transaction(state => reduce(state, "receiveRecovered", runId, plan)));
+  }
   acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }
   readCheckpoint() {
     return this.#exclusive(async () => {
