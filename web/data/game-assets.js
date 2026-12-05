@@ -70,6 +70,11 @@ export class GameAssets {
   get questIds() { return JSON.parse(this.#core.ids(true)); }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
+  questAttackEffect(questId, actorId, ally, display, available = null) {
+    return JSON.parse(this.#core.quest_attack_effect(
+      questId, actorId, ally, JSON.stringify(display), JSON.stringify(available),
+    ));
+  }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   async saveDraw(kind, id, draws) {
     const marker = this.#published;

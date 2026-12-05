@@ -91,6 +91,41 @@ impl Catalog {
             json!({"ok":false,"error":"指定されたQuestデータがありません。"})
         }
     }
+    pub fn quest_attack_effect(
+        &self,
+        quest_id: u32,
+        actor_id: u32,
+        ally: bool,
+        mut display: Value,
+        available: Option<&Value>,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let animationeffect = if ally {
+            if !sources.characters.contains_key(&actor_id) {
+                return Err("Unknown Quest CharacterID".into());
+            }
+            sources
+                .character_attack_effects
+                .get(&actor_id)
+                .copied()
+                .flatten()
+        } else {
+            sources
+                .quest_metadata
+                .get(&quest_id)
+                .and_then(|metadata| metadata.enemy(actor_id))
+                .ok_or("Verified Quest enemy metadata is unavailable")?
+                .animationeffect
+        };
+        let input = display
+            .as_object_mut()
+            .ok_or("Invalid attack display input")?;
+        input.insert("animationEffect".into(), json!(animationeffect));
+        crate::presentation::attack_effect::select(&display, available).map_err(str::to_owned)
+    }
     pub fn gacha_ready(&self, kind: &str, id: u32) -> Value {
         if !["rare", "normal"].contains(&kind) || id != 0 {
             return json!({"ok":false,"kind":"not_in_scope"});

@@ -122,6 +122,23 @@ impl GameAssetsCore {
             .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
             .to_string()
     }
+    pub fn quest_attack_effect(
+        &self,
+        quest_id: u32,
+        actor_id: u32,
+        ally: bool,
+        display: &str,
+        available: &str,
+    ) -> String {
+        let result = (|| {
+            let display = crate::serialization::json::parse(display)?;
+            let available: Option<serde_json::Value> =
+                crate::serialization::json::parse(available)?;
+            self.0
+                .quest_attack_effect(quest_id, actor_id, ally, display, available.as_ref())
+        })();
+        crate::platform::response(result)
+    }
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }

@@ -181,6 +181,8 @@ pub struct Sources {
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
     #[serde(skip)]
     pub skill_battle_values: BTreeMap<u32, crate::assets::master_source::BattleValues>,
+    #[serde(skip)]
+    pub character_attack_effects: BTreeMap<u32, Option<i32>>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
     #[serde(skip)]
     pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
@@ -276,7 +278,10 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
             "skill_quest_display_json" => result.skills.keys().copied().collect(),
             _ => continue,
         };
-        validate_display_dictionary(entry, &files[&entry.path], &ids)?;
+        let effects = validate_display_dictionary(entry, &files[&entry.path], &ids)?;
+        if entry.kind == "character_quest_display_json" {
+            result.character_attack_effects = effects;
+        }
     }
     // Source validation cannot supply the still-unconfirmed battle conversion inputs.
     result
@@ -403,7 +408,7 @@ fn validate_display_dictionary(
     entry: &Entry,
     text: &str,
     ids: &BTreeSet<u32>,
-) -> Result<(), String> {
+) -> Result<BTreeMap<u32, Option<i32>>, String> {
     let skill = entry.kind == "skill_quest_display_json";
     let (section, fields): (&str, &[&str]) = if skill {
         ("skills", &["voice", "skillcost"])
@@ -418,6 +423,7 @@ fn validate_display_dictionary(
     if root.len() != 2 || document["schema_version"].as_u64() != Some(1) {
         return Err("invalid_display_dictionary".into());
     }
+    let mut effects = BTreeMap::new();
     for (id, record) in records {
         let id = crate::serialization::json::canonical_u32(id)?;
         if (skill && id == 0) || !ids.contains(&id) {
@@ -437,8 +443,14 @@ fn validate_display_dictionary(
         {
             return Err("invalid_display_record".into());
         }
+        if !skill {
+            let effect = record["animationeffect"]
+                .as_i64()
+                .and_then(|value| i32::try_from(value).ok());
+            effects.insert(id, effect);
+        }
     }
-    Ok(())
+    Ok(effects)
 }
 
 fn validate_references(

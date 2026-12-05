@@ -390,6 +390,8 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut resolved = quest();
     resolved["enemy_status"]["9"]["hp"] = json!(90);
     let metadata_path = "./assets/data/quest_metadata/2.json";
+    let display_path = "./assets/data/character/character_quest_display.json";
+    let character_path = "./assets/data/character/character_master.csv";
     let rewards_path = "./assets/data/rewards.json";
     let mut metadata = json!({
         "schema_version":1,"quest_id":2,
@@ -398,6 +400,11 @@ fn unresolved_skill_blocks_only_its_quest() {
     });
     let mut files = BTreeMap::from([
         (metadata_path.into(), metadata.to_string()),
+        (display_path.into(), json!({"schema_version":1,"characters":{"9":{"animationeffect":17}}}).to_string()),
+        (character_path.into(), concat!(
+            "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
+            "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
+        ).into()),
         (rewards_path.into(), json!({"quest_rewards":{"1":[{"item_id":99,"count":1}],"2":[]}}).to_string()),
         ("./assets/data/skill/skill_master.csv".into(), "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
         ("./assets/quest/1.json".into(), unresolved.to_string()),
@@ -409,6 +416,10 @@ fn unresolved_skill_blocks_only_its_quest() {
             json!({
                 "path":path,"kind":if path == metadata_path {
                     "quest_metadata_json"
+                } else if path == display_path {
+                    "character_quest_display_json"
+                } else if path == character_path {
+                    "character_csv"
                 } else if path == rewards_path {
                     "quest_rewards_json"
                 } else if path.ends_with(".csv") {"skill_csv"} else {"quest_json"},
@@ -423,6 +434,20 @@ fn unresolved_skill_blocks_only_its_quest() {
     catalog
         .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
         .unwrap();
+    let effect_input = json!({"side":"RIGHT","bossType":2,"trayType":5,"hasTarget":false});
+    let ally = catalog
+        .quest_attack_effect(2, 9, true, effect_input.clone(), None)
+        .unwrap();
+    assert_eq!(ally["effect"], "effect_hit_17_b");
+    let enemy = catalog
+        .quest_attack_effect(2, 9, false, effect_input.clone(), None)
+        .unwrap();
+    assert_eq!(enemy["effect"], "effect_hit_11_r");
+    assert!(
+        catalog
+            .quest_attack_effect(1, 9, false, effect_input, None)
+            .is_err()
+    );
     let ready = catalog.quest_ready(&json!(2));
     assert_eq!(ready["kind"], "unsupported");
     assert!(

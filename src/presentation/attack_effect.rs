@@ -7,10 +7,10 @@ pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
         // An existing individual target retains the already selected motion/effect/timing.
         return Ok(json!({"reuse":true}));
     }
-    let effect = input["animationEffect"]
-        .as_i64()
-        .and_then(|v| i32::try_from(v).ok())
-        .ok_or(error)?;
+    let effect = match input.get("animationEffect").ok_or(error)? {
+        Value::Null => None,
+        value => Some(i32::try_from(value.as_i64().ok_or(error)?).map_err(|_| error)?),
+    };
     let boss = input["bossType"]
         .as_u64()
         .and_then(|v| u32::try_from(v).ok())
@@ -25,8 +25,13 @@ pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
         _ => return Err(error),
     };
     let special = boss > 1 && tray > 4;
-    let suffix = if effect > 0 && special { "b" } else { side };
-    let effect = if effect > 0 { effect } else { 11 };
+    let effect = effect.filter(|value| *value > 0);
+    let suffix = if effect.is_some() && special {
+        "b"
+    } else {
+        side
+    };
+    let effect = effect.unwrap_or(11);
     let name = format!("effect_hit_{effect:02}_{suffix}");
     let motion = if special { "attack2" } else { "attack" };
     let Some(resolved) = resolved else {
