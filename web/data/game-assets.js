@@ -62,6 +62,7 @@ export class GameAssets {
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
+  itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }

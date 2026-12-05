@@ -1,6 +1,16 @@
 use crate::quest::data::OfflineItem;
 use std::collections::BTreeMap;
 
+pub fn known_name(id: u32) -> Option<&'static str> {
+    match id {
+        1 => Some("聖王石"),
+        2 => Some("ゴールド"),
+        3 => Some("騎士ポイント"),
+        4 => Some("騎士メダル"),
+        _ => None,
+    }
+}
+
 pub fn parse(text: &str) -> Result<BTreeMap<String, OfflineItem>, String> {
     let mut result = BTreeMap::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -11,13 +21,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<String, OfflineItem>, String> {
         if value == 0 {
             return Err("invalid_offline_item: zero ID".into());
         }
-        let expected = match value {
-            1 => Some("聖王石"),
-            2 => Some("ゴールド"),
-            3 => Some("騎士ポイント"),
-            4 => Some("騎士メダル"),
-            _ => None,
-        };
+        let expected = known_name(value);
         if expected.is_some_and(|expected| name != expected) {
             return Err("invalid_offline_item: known item name mismatch".into());
         }

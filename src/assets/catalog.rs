@@ -98,6 +98,47 @@ impl Catalog {
             .ok_or("Validated masters are unavailable")?;
         crate::quest::storage::initial_state(sources).map_err(str::to_owned)
     }
+    pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
+        use crate::quest::data::MAX_OFFLINE_AMOUNT;
+        use std::collections::BTreeSet;
+
+        crate::quest::storage::economy_inventory(state)?;
+        let master = self.candidate.as_ref().map(|sources| &sources.items);
+        let balances = state["balances"]
+            .as_object()
+            .ok_or("不正なItem残高です。")?;
+        let ids = balances
+            .keys()
+            .chain(master.into_iter().flat_map(|items| items.keys()))
+            .map(|key| crate::serialization::json::canonical_u32(key))
+            .chain((1..=4).map(Ok))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let mut display = Vec::new();
+        for id in ids {
+            if id == 0 {
+                return Err("不正なItem IDです。".into());
+            }
+            let key = id.to_string();
+            let amount = balances
+                .get(&key)
+                .map_or(Some(0), |amount| amount.as_u64())
+                .filter(|amount| *amount <= MAX_OFFLINE_AMOUNT)
+                .ok_or("不正なItem残高です。")?;
+            let label = if let Some(name) = super::offline_item_source::known_name(id) {
+                name.to_owned()
+            } else if let Some(item) = master.and_then(|items| items.get(&key)) {
+                if item.name.trim().is_empty() {
+                    format!("Item #{id}")
+                } else {
+                    item.name.clone()
+                }
+            } else {
+                format!("Item #{id}（Master未収録）")
+            };
+            display.push(json!({"item_id":id,"name":label,"amount":amount}));
+        }
+        Ok(json!(display))
+    }
     pub fn quest_reward_capacity(&self, id: u32, party_text: &str) -> Result<Value, String> {
         use crate::quest::reward_capacity::{equipped_rewards, upper_bound_for};
 

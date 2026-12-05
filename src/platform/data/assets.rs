@@ -85,6 +85,11 @@ impl GameAssetsCore {
     pub fn initial_economy_state(&self) -> String {
         crate::platform::response(self.0.initial_economy_state())
     }
+    pub fn item_balances(&self, state: &str) -> String {
+        let result =
+            crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
+        crate::platform::response(result)
+    }
     pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
         let result = serde_json::from_str::<u32>(id)
             .map_err(|_| "不正なQuestIDです。".to_owned())

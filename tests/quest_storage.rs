@@ -30,6 +30,27 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!({"owned_instance_id":2,"character_id":9})
     );
     assert_eq!(initial["next_owned_instance_id"], 3);
+    let mut catalog = reorsg_client::assets::catalog::Catalog::default();
+    let path = "./assets/data/offline_items.csv";
+    let csv =
+        "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n";
+    catalog
+        .validate(
+            &json!({"schema_version":1,"files":[{
+                "path":path,"kind":"offline_item_csv","size_bytes":csv.len(),"sha256":"a".repeat(64)
+            }]})
+            .to_string(),
+            &json!({(path):csv}).to_string(),
+        )
+        .unwrap();
+    let mut balances = initial.clone();
+    balances["balances"]["8"] = json!(42);
+    let rows = catalog.item_balances(&balances).unwrap();
+    assert_eq!(
+        rows[4],
+        json!({"item_id":8,"name":"Item #8（Master未収録）","amount":42})
+    );
+    assert_eq!(rows[5], json!({"item_id":10,"name":"Item #10","amount":0}));
     assert!(
         initial["owned_characters"].as_array().unwrap()[2..]
             .iter()

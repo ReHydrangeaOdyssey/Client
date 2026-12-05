@@ -11,7 +11,7 @@ import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
-import {generation as deletionGeneration} from "./data/offline-store.js";
+import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
 import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
@@ -141,6 +141,12 @@ async function start(networkOnly, allowSchemaOnly) {
   const dataProgress = document.querySelector("#game-data-progress");
   const dataProgressCount = document.querySelector("#game-data-progress-count");
   const drawResult = document.querySelector("#offline-draw-result");
+  const itemBalances = document.querySelector("#offline-item-balances");
+  itemBalances.open = false;
+  itemBalances.hidden = true;
+  itemBalances.ontoggle = () => {
+    if (itemBalances.open && activeRuntime === runtime) void showOfflineItemBalances(runtime);
+  };
   drawResult.hidden = true;
   drawResult.open = false;
   const showDataStatus = result => {
@@ -175,6 +181,7 @@ async function start(networkOnly, allowSchemaOnly) {
         if (!economy.ok) showError(economy.error);
         else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
         showOfflineDraw(drawResult, economy);
+        if (itemBalances.open) void showOfflineItemBalances(runtime);
       }
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
@@ -273,6 +280,7 @@ async function start(networkOnly, allowSchemaOnly) {
   if (!entered.ok) return entered;
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
+  itemBalances.hidden = false;
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
@@ -281,6 +289,25 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   return ok(runtime);
 
+}
+
+async function showOfflineItemBalances(runtime) {
+  const status = document.querySelector("#offline-item-balance-status");
+  const list = document.querySelector("#offline-item-balance-list");
+  status.textContent = "残高を確認しています…";
+  list.replaceChildren();
+  const read = await boundary(() => offlineTransaction(state => ({
+    answer: state === undefined ? fail("オフライン経済は未初期化です。") : runtime.gameAssets.itemBalances(state),
+  })));
+  if (activeRuntime !== runtime) return;
+  const result = read.ok ? read.value : read;
+  status.textContent = result.ok ? "" : result.error;
+  if (!result.ok) return;
+  list.replaceChildren(...result.value.map(({name, amount}) => {
+    const item = document.createElement("li");
+    item.textContent = `${name}：${amount}`;
+    return item;
+  }));
 }
 
 function showOfflineDraw(panel, economy) {
