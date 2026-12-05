@@ -1,4 +1,4 @@
-import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
@@ -82,6 +82,16 @@ export async function readQuestRecovery() {
   }
 }
 
+export async function discardUnavailableCheckpoint(expectedDigest) {
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  try {
+    return await acquired.value.discardUnavailableCheckpoint(expectedDigest);
+  } finally {
+    await acquired.value.release();
+  }
+}
+
 export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
@@ -156,16 +166,20 @@ class QuestStorage {
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");
       if (!pending.ok || pending.value !== null) return pending;
-      let directory, text;
+      let directory, file;
       try {
         directory = await opfsDirectory([".cache"]);
-        text = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+        file = await (await directory.getFileHandle("quest.json")).getFile();
       } catch (error) {
         if (error.name === "NotFoundError") return ok({kind: "home"});
         return fail(error.message);
       }
-      const recovered = reduce(state.value, "recovery", text);
-      if (!recovered.ok) return {...recovered, kind:"corrupt"};
+      const recovered = reduce(state.value, "recovery", await file.text());
+      if (!recovered.ok || recovered.value.kind === "resume_confirmation") {
+        const checkpointDigest = await digest(await file.arrayBuffer());
+        return recovered.ok ? {...recovered, checkpointDigest} :
+          {...recovered, kind:"corrupt", checkpointDigest};
+      }
       if (recovered.value.kind !== "completed") return recovered;
       const result = recovered.value.result;
       if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
@@ -213,6 +227,22 @@ class QuestStorage {
         return ok(null);
       });
       return removed.ok ? removed.value : removed;
+    });
+  }
+  discardUnavailableCheckpoint(expectedDigest) {
+    return this.#exclusive(async () => {
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const pending = reduce(state.value, "pendingReward");
+      if (!pending.ok) return pending;
+      if (pending.value !== null) return fail("受け取り確認待ちの Quest 報酬があります。");
+      const directory = await opfsDirectory([".cache"]);
+      const handle = await directory.getFileHandle("quest.json");
+      if (typeof expectedDigest !== "string" ||
+          await digest(await (await handle.getFile()).arrayBuffer()) !== expectedDigest)
+        return fail("保存データが更新されました。再試行して確認してください。");
+      await directory.removeEntry("quest.json");
+      return ok(null);
     });
   }
 }

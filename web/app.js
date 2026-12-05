@@ -14,7 +14,7 @@ import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
 import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
-import {readQuestRecovery} from "./quest/quest-storage.js";
+import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
@@ -151,13 +151,26 @@ async function start(networkOnly, allowSchemaOnly) {
   drawResult.hidden = true;
   drawResult.open = false;
   let resumeCandidate = null;
+  const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
+  const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
+  const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
+  const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
+  questRecoveryPanel.hidden = true;
+  questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+  const showQuestRecovery = result => {
+    runtime.questRecovery = result;
+    questRecoveryPanel.hidden = result?.kind !== "corrupt";
+    questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.error;
+    questRecoveryDelete.hidden = typeof result?.checkpointDigest !== "string";
+  };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
     if (!candidate) return;
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
-    runtime.questRecovery = verified.ok ? candidate : {...verified, kind: "corrupt"};
-    if (!verified.ok) showError(verified.error);
+    showQuestRecovery(verified.ok ? candidate : {
+      ...verified, kind: "corrupt", checkpointDigest: candidate.checkpointDigest,
+    });
   };
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
@@ -211,20 +224,48 @@ async function start(networkOnly, allowSchemaOnly) {
     });
   });
   const disposeLocal = runtime.disposeLocalControllers;
-  runtime.disposeLocalControllers = () => { rewardView.destroy(); disposeLocal(); };
+  runtime.disposeLocalControllers = () => {
+    questRecoveryPanel.hidden = true;
+    questRecoveryRetry.onclick = questRecoveryDelete.onclick = null;
+    rewardView.destroy();
+    disposeLocal();
+  };
   pendingDispose = runtime.disposeLocalControllers;
   const restoreQuest = async () => {
     const recovery = await readQuestRecovery();
     if (activeRuntime !== runtime) return false;
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
-    runtime.questRecovery = resumeCandidate ? null : recovery;
+    showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
-      showError(recovery.error);
+      if (recovery.kind !== "corrupt") showError(recovery.error);
       return false;
     }
     rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
     return recovery.value.kind !== "reward";
   };
+  let questRecoveryBusy = false;
+  const runQuestRecovery = async work => {
+    if (questRecoveryBusy || activeRuntime !== runtime) return;
+    questRecoveryBusy = true;
+    questRecoveryRetry.disabled = questRecoveryDelete.disabled = true;
+    try {
+      await work();
+    } finally {
+      questRecoveryBusy = false;
+      if (activeRuntime === runtime) questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+    }
+  };
+  questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
+    if (await restoreQuest()) await prepareGameData(false);
+  });
+  questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
+    const failed = runtime.questRecovery;
+    if (failed?.kind !== "corrupt" || !window.confirm("Quest の再開データを削除しますか？")) return;
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
+    if (activeRuntime !== runtime) return;
+    if (!removed.ok) { questRecoveryStatus.textContent = removed.error; return; }
+    if (await restoreQuest()) await prepareGameData(false);
+  });
   const sceneRetry = document.querySelector("#scene-retry");
   const sceneVersion = distribution.value.version;
   let sceneRequest = 0;
