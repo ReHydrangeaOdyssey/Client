@@ -13,6 +13,7 @@ mod saved_party;
 mod saved_stats;
 mod skill_effects;
 mod special_skill;
+mod turn_update;
 mod wave_actions;
 pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
@@ -24,6 +25,7 @@ pub use placement::{
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
+pub use turn_update::PendingTurnReaction;
 pub use wave_actions::{NormalAction, SkillReservation};
 
 pub struct RestoredWave {

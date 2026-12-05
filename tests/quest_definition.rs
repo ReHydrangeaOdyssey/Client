@@ -423,6 +423,24 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(actor.temporary_skills[0].remaining_turns, 10);
     assert_eq!(actor.next_normal_attack[0].damage_multiplier.value(), 1.35);
     assert_eq!(restored.controls.random.state(), rng);
+    restored.roster.allies[0]
+        .battle
+        .actor
+        .status_abnormalities
+        .push(game_logic::model::StatusAbnormalityState {
+            status_id: game_logic::model::StatusAbnormalityID::Poison,
+            elapsed_turns: 12,
+            poison_cycle_turns: 11,
+        });
+    assert!(restored.begin_turn_update(None).unwrap().is_empty());
+    assert_eq!(
+        restored.roster.allies[0].battle.temporary_skills[0].remaining_turns,
+        10
+    );
+    assert!(restored.begin_turn_update(Some(1)).unwrap().is_empty());
+    let actor = &restored.roster.allies[0].battle;
+    assert_eq!(actor.individual_turn_count, 2);
+    assert_eq!(actor.temporary_skills[0].remaining_turns, 9);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
