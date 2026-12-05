@@ -101,7 +101,7 @@ async function recoverUnderWriterLock() {
 }
 
 // The caller holds the shared or exclusive data writer lock.
-export async function requireSettledAssetPath(path) {
+export async function requireSettledAssetOperations(path = null) {
   const root = await operationRoot();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
@@ -111,8 +111,10 @@ export async function requireSettledAssetPath(path) {
     } catch (error) {
       throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
     }
-    if (journal.entries.some(entry => entry.destination_path === path))
-      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${path}`);
+    if (path === null || journal.entries.some(entry => entry.destination_path === path)) {
+      const detail = path === null ? "" : `: ${path}`;
+      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）${detail}`);
+    }
   }
 }
 

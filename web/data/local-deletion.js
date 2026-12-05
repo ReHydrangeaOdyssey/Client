@@ -1,5 +1,6 @@
 import {opfsDirectory,writeFile,digest} from "../shared/io.js";
 import {deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
+import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party","reorsg-data-write"];
 const INVENTORY="settings/gacha/owned_characters.json";
@@ -49,10 +50,12 @@ export class LocalDeletion {
     return files.filter(f=>deletionPolicy("category",f.path,allowed)==="assets").map(f=>f.path);
   });}
   async preview(selection){return withLocks(LOCKS,async()=>{
+    await requireSettledAssetOperations();
     const allowed=selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed),{state,control}=await snapshot();
     return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,allowed);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
+    await requireSettledAssetOperations();
     const allowed=confirmed.selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed);
     await offlineTransaction((state,control)=>{
       const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,allowed);

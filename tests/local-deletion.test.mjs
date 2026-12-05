@@ -302,6 +302,17 @@ test("changed confirmation and competing Quest lease do not delete anything",asy
     const plan=await deletion.preview({categories:["settings"],assetPaths:[]});
     env.files.set("config.cnf","new");await assert.rejects(deletion.execute(plan),/confirm.*again/);
     assert.equal(env.records.has("deletion-control"),false);assert.equal(env.files.get("config.cnf"),"new");
+    const cache = {categories:["cache"],assetPaths:[]};
+    env.files.set("cache/temp/fixture","data");
+    const cachePlan = await deletion.preview(cache);
+    const journal = "cache/temp/asset_ops/1/journal.json";
+    env.files.set(journal,JSON.stringify({schema_version:2,operation_id:1,kind:"multi_path_import",
+      phase:"restoring",entries:[{destination_path:"./assets/sample.png",new_sha256:"a".repeat(64),
+        new_size_bytes:2,previous_existed:false,backup_path:null,previous_sha256:null}]}));
+    await assert.rejects(deletion.preview(cache), /recovery_required/);
+    await assert.rejects(deletion.execute(cachePlan), /recovery_required/);
+    assert.equal(env.files.has(journal),true);
+    assert.equal(env.files.has("cache/temp/fixture"),true);
     env.held.add("reorsg-quest-run");await assert.rejects(deletion.preview({categories:["settings"],assetPaths:[]}));
     assert.deepEqual(env.removed,[]);
   }finally{env.restore();}
