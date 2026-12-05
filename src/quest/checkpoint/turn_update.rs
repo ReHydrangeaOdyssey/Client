@@ -1,6 +1,6 @@
 use super::RestoredWave;
-use crate::quest::runtime::{order, status};
-use game_logic::Error;
+use crate::quest::runtime::{order, queue::Side, status};
+use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
 
 pub struct PendingTurnReaction {
     pub instance_id: u32,
@@ -8,7 +8,110 @@ pub struct PendingTurnReaction {
     pub poison_damage: f32,
 }
 
+#[derive(Debug, PartialEq)]
+pub struct PoisonOutcome {
+    pub instance_id: u32,
+    pub side: Side,
+    pub damage: f32,
+    pub knocked_out: bool,
+}
+
 impl RestoredWave {
+    pub fn resolve_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {
+        if !reaction.woke {
+            return Ok(false);
+        }
+        let living = self
+            .roster
+            .allies
+            .iter()
+            .chain(&self.roster.enemies)
+            .filter(|target| target.battle.actor.hp.current_hp > 0.0)
+            .count();
+        let battle = &mut self
+            .roster
+            .allies
+            .iter_mut()
+            .chain(&mut self.roster.enemies)
+            .find(|target| target.instance_id == reaction.instance_id)
+            .ok_or(Error::InvalidFormation)?
+            .battle;
+        if battle.actor.hp.current_hp == 0.0
+            || status_abnormality::contains(&battle.actor, StatusAbnormalityID::Coma)
+        {
+            reaction.woke = false;
+            return Ok(false);
+        }
+        let mut random = self.controls.random.clone();
+        let wait = order::rewait(
+            battle.timing.speed_current,
+            living,
+            battle.actor.attack,
+            &mut random,
+        )?;
+        battle.timing.set(wait)?;
+        battle.timing.enabled = true;
+        reaction.woke = false;
+        self.controls.random = random;
+        Ok(true)
+    }
+
+    /// Re-evaluates a pending tick against the target's state when the reaction runs.
+    /// Enemy KO outcomes enter the reward ledger through the caller.
+    pub fn resolve_turn_poison(
+        &mut self,
+        reaction: &mut PendingTurnReaction,
+        retired: bool,
+    ) -> Result<Option<PoisonOutcome>, Error> {
+        if reaction.poison_damage == 0.0 || retired {
+            reaction.poison_damage = 0.0;
+            return Ok(None);
+        }
+        let (side, target) = self
+            .roster
+            .allies
+            .iter_mut()
+            .map(|target| (Side::Ally, target))
+            .chain(
+                self.roster
+                    .enemies
+                    .iter_mut()
+                    .map(|target| (Side::Enemy, target)),
+            )
+            .find(|(_, target)| target.instance_id == reaction.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let actor = &mut target.battle.actor;
+        if actor.hp.current_hp == 0.0
+            || !status_abnormality::contains(actor, StatusAbnormalityID::Poison)
+        {
+            reaction.poison_damage = 0.0;
+            return Ok(None);
+        }
+        if !actor.hp.current_hp.is_finite()
+            || !(0.0..=actor.hp.max_hp).contains(&actor.hp.current_hp)
+        {
+            return Err(Error::InvalidValue("Quest poison target HP"));
+        }
+        // Applied poison = min(current HP, poison damage recomputed from maximum HP).
+        let damage = game_logic::damage::poison(actor.hp.max_hp)?.min(actor.hp.current_hp);
+        let knocked_out = actor.hp.current_hp == damage;
+        if knocked_out {
+            self.queues
+                .remove_incapacitated(target.instance_id, &mut self.controls.random)?;
+            self.reserved_skills.remove(&target.instance_id);
+            self.controls.panels = *self.queues.panels();
+            target.battle.timing.enabled = false;
+        }
+        actor.hp.current_hp -= damage;
+        reaction.poison_damage = 0.0;
+        Ok(Some(PoisonOutcome {
+            instance_id: target.instance_id,
+            side,
+            damage,
+            knocked_out,
+        }))
+    }
+
     /// Starts a normal turn update, or forced elapsed turn if there is no acting instance.
     /// The caller resolves the returned reactions before committing the global turn.
     pub fn begin_turn_update(

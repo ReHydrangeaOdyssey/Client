@@ -25,7 +25,7 @@ pub use placement::{
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
-pub use turn_update::PendingTurnReaction;
+pub use turn_update::{PendingTurnReaction, PoisonOutcome};
 pub use wave_actions::{NormalAction, SkillReservation};
 
 pub struct RestoredWave {

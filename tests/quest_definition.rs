@@ -441,6 +441,29 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let actor = &restored.roster.allies[0].battle;
     assert_eq!(actor.individual_turn_count, 2);
     assert_eq!(actor.temporary_skills[0].remaining_turns, 9);
+    let ally = &mut restored.roster.allies[0].battle;
+    ally.actor.hp.current_hp = 5.0;
+    ally.actor
+        .status_abnormalities
+        .push(game_logic::model::StatusAbnormalityState {
+            status_id: game_logic::model::StatusAbnormalityID::Poison,
+            elapsed_turns: 3,
+            poison_cycle_turns: 2,
+        });
+    let mut pending = restored.begin_turn_update(None).unwrap();
+    let damage = restored
+        .resolve_turn_poison(&mut pending[0], false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(damage.instance_id, 1);
+    assert_eq!(damage.damage, 5.0);
+    assert!(damage.knocked_out);
+    assert!(
+        restored
+            .resolve_turn_poison(&mut pending[0], false)
+            .unwrap()
+            .is_none()
+    );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
