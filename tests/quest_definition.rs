@@ -149,6 +149,18 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         &[AdditionalEffect::DoubleDamagePerHit { probability: 0.5 }]
     ));
     assert_eq!(restored.controls.random.state(), 42);
+    let recovery = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "4,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
+    )).unwrap()[0].quest_main_component(0.0).unwrap();
+    assert_eq!(
+        restored
+            .apply_primary_recovery(1, side, &recovery, 1.0)
+            .unwrap(),
+        [1]
+    );
+    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 50.0);
+    assert_eq!(restored.controls.random.state(), 42);
     restored
         .apply_post_skill_effect(
             1,
@@ -157,7 +169,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             1.2,
         )
         .unwrap();
-    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 70.0);
+    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 80.0);
     restored
         .apply_post_skill_effect(
             1,

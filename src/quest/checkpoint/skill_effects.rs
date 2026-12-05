@@ -1,10 +1,38 @@
-use super::{RestoredWave, wave_actions::can_act};
+use super::{PlacedCombatant, RestoredWave, wave_actions::can_act};
 use crate::assets::{
     master_source::{AdditionalEffect, QuestMainComponent},
     skill_code::Stats,
 };
 use crate::quest::runtime::{healing, order, queue::Side};
-use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
+use game_logic::{
+    Error,
+    model::{
+        SkillMasterDataEffectData as Data, SkillTargetRange, SkillTargetSide, StatusAbnormalityID,
+    },
+    status_abnormality,
+};
+
+fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedCombatant) -> bool {
+    let actor = &target.battle.actor;
+    let skill = &main.component.effect;
+    if (skill.target_side == SkillTargetSide::SelfTarget && target.instance_id != caster)
+        || !main.matches_attribute(actor.attribute)
+    {
+        return false;
+    }
+    match &skill.effect_data {
+        Some(Data::Heal(data)) if data.can_heal_incapacitated => {
+            data.heal_rate > 0.0 && actor.hp.current_hp == 0.0 && actor.hp.max_hp > 0.0
+        }
+        Some(Data::Heal(_)) => actor.hp.current_hp > 0.0 && actor.hp.current_hp < actor.hp.max_hp,
+        Some(Data::StatusAbnormality(data)) => {
+            actor.hp.current_hp > 0.0
+                && (data.status_abnormality_id == StatusAbnormalityID::Coma
+                    || !status_abnormality::contains(actor, data.status_abnormality_id))
+        }
+        _ => actor.hp.current_hp > 0.0,
+    }
+}
 
 impl RestoredWave {
     /// Evaluates primary candidates without consuming target-selection PRNG.
@@ -16,7 +44,6 @@ impl RestoredWave {
         main: &QuestMainComponent,
         mut allowed: impl FnMut(u32) -> bool,
     ) -> bool {
-        use game_logic::model::{SkillMasterDataEffectData as Data, SkillTargetSide};
         let (friends, enemies) = match side {
             Side::Ally => (&self.roster.allies, &self.roster.enemies),
             Side::Enemy => (&self.roster.enemies, &self.roster.allies),
@@ -27,29 +54,84 @@ impl RestoredWave {
         } else {
             friends
         };
-        targets.iter().any(|target| {
-            let actor = &target.battle.actor;
-            if (skill.target_side == SkillTargetSide::SelfTarget && target.instance_id != caster)
-                || !main.matches_attribute(actor.attribute)
-                || !allowed(target.instance_id)
-            {
-                return false;
-            }
-            match &skill.effect_data {
-                Some(Data::Heal(data)) if data.can_heal_incapacitated => {
-                    data.heal_rate > 0.0 && actor.hp.current_hp == 0.0 && actor.hp.max_hp > 0.0
-                }
-                Some(Data::Heal(_)) => {
-                    actor.hp.current_hp > 0.0 && actor.hp.current_hp < actor.hp.max_hp
-                }
-                Some(Data::StatusAbnormality(data)) => {
-                    actor.hp.current_hp > 0.0
-                        && (data.status_abnormality_id == StatusAbnormalityID::Coma
-                            || !status_abnormality::contains(actor, data.status_abnormality_id))
-                }
-                _ => actor.hp.current_hp > 0.0,
-            }
-        })
+        targets
+            .iter()
+            .any(|target| primary_candidate(main, caster, target) && allowed(target.instance_id))
+    }
+
+    /// Applies a normal recovery Skill and returns the healed instance IDs in effect order.
+    pub fn apply_primary_recovery(
+        &mut self,
+        caster: u32,
+        side: Side,
+        main: &QuestMainComponent,
+        skill_power: f32,
+    ) -> Result<Vec<u32>, Error> {
+        let skill = &main.component.effect;
+        let Some(Data::Heal(data)) = &skill.effect_data else {
+            return Err(Error::InvalidValue("Quest recovery Skill"));
+        };
+        if data.can_heal_incapacitated || skill.target_side != SkillTargetSide::Ally {
+            return Err(Error::InvalidValue("Quest normal recovery Skill"));
+        }
+        // Recovery = target maximum HP × (authored recovery rate × Skill power).
+        let rate = data.heal_rate * skill_power;
+        if !rate.is_finite() || rate < 0.0 {
+            return Err(Error::InvalidValue("Quest recovery rate"));
+        }
+        let targets = match side {
+            Side::Ally => &mut self.roster.allies,
+            Side::Enemy => &mut self.roster.enemies,
+        };
+        if !targets.iter().any(|target| target.instance_id == caster) {
+            return Err(Error::InvalidFormation);
+        }
+        let mut candidates: Vec<_> = targets
+            .iter()
+            .enumerate()
+            .filter(|(_, target)| primary_candidate(main, caster, target))
+            .map(|(index, target)| {
+                (
+                    index,
+                    *target
+                        .occupied_slots
+                        .iter()
+                        .min()
+                        .unwrap_or(&target.formation_slot),
+                )
+            })
+            .collect();
+        candidates.sort_by_key(|(_, slot)| *slot);
+        let mut next_random = self.controls.random.clone();
+        if skill.target_range == SkillTargetRange::Single {
+            let positions: Vec<_> = candidates
+                .iter()
+                .map(|&(index, slot)| (slot, targets[index].battle.actor.hp.clone()))
+                .collect();
+            let selected = healing::most_damaged(&positions, &mut next_random)?;
+            candidates = selected
+                .map(|index| vec![candidates[index]])
+                .unwrap_or_default();
+        } else if skill.target_range != SkillTargetRange::All {
+            return Err(Error::InvalidValue("Quest recovery range"));
+        }
+        let changes = candidates
+            .into_iter()
+            .map(|(index, _)| {
+                let mut hp = targets[index].battle.actor.hp.clone();
+                let amount = hp.max_hp * rate;
+                healing::heal(&mut hp, amount)?;
+                Ok((index, hp))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        self.controls.random = next_random;
+        Ok(changes
+            .into_iter()
+            .map(|(index, hp)| {
+                targets[index].battle.actor.hp = hp;
+                targets[index].instance_id
+            })
+            .collect())
     }
 
     /// Checks a frozen Skill against the current roster without choosing targets or drawing RNG.
