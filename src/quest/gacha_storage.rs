@@ -11,7 +11,10 @@ struct DrawCommit {
     operation_id: u64,
     currency: Currency,
     time_us: U64Decimal,
-    seed: String,
+    seed: U64Decimal,
+    player_id: U64Decimal,
+    gacha_id: u32,
+    manifest_sha256: String,
     table_sha256: String,
     character_ids: Vec<u32>,
 }
@@ -170,10 +173,11 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     if super::storage::pending(state)? {
         return Err("先にQuestの報酬を確認してください");
     }
-    if !draw
-        .seed
-        .parse::<u64>()
-        .is_ok_and(|seed| seed.to_string() == draw.seed)
+    if draw.player_id.0 == u64::MAX
+        || draw.gacha_id != 0
+        // The recorded seed must equal the bitwise XOR of the recorded time and player ID.
+        || draw.seed.0 != (draw.time_us.0 ^ draw.player_id.0)
+        || !crate::assets::browser_policy::hash(&data["manifest_sha256"])
         || !crate::assets::browser_policy::hash(&data["table_sha256"])
         || draw.time_us.0 <= stored_time(&state["last_gacha_time_us"])?
         || draw.character_ids.contains(&u32::MAX)
@@ -199,6 +203,8 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         awarded.push(instance);
     }
     let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,
+        "currency":draw.currency,"gacha_id":draw.gacha_id,"player_id":draw.player_id,
+        "manifest_sha256":draw.manifest_sha256,
         "table_sha256":draw.table_sha256,"time_us":draw.time_us,"awarded":awarded,
         "offline_balance_revision":balance_revision,"inventory_revision":inventory_revision});
     state["balances"][item] = json!(balance);

@@ -68,9 +68,21 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     let issued = apply(funded, "allocateGacha", &json!([])).unwrap();
     let draw = json!([{
         "operation_id": issued["answer"], "currency":"HolyStone", "time_us":"1234",
-        "seed":"42", "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
+        "seed":"9223372036854777042", "player_id":"9223372036854775808",
+        "gacha_id":0, "manifest_sha256":"b".repeat(64),
+        "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
     }]);
     assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
+    for (field, invalid) in [
+        ("player_id", json!(u64::MAX.to_string())),
+        ("seed", json!("43")),
+        ("manifest_sha256", json!("bad")),
+        ("gacha_id", json!(1)),
+    ] {
+        let mut invalid_draw = draw.clone();
+        invalid_draw[0][field] = invalid;
+        assert!(apply(issued["state"].clone(), "commitGacha", &invalid_draw).is_err());
+    }
     let mut future = initial.clone();
     future["last_gacha_time_us"] = json!("9007199254740992");
     assert_eq!(
@@ -87,6 +99,10 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     full["next_owned_instance_id"] = json!(992);
     assert!(apply(full, "commitGacha", &draw).is_err());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    assert_eq!(committed["answer"]["player_id"], "9223372036854775808");
+    assert_eq!(committed["answer"]["manifest_sha256"], "b".repeat(64));
+    assert_eq!(committed["answer"]["gacha_id"], 0);
+    assert_eq!(committed["answer"]["currency"], "HolyStone");
     assert_eq!(committed["state"]["balances"]["1"], 0);
     assert_eq!(
         committed["state"]["owned_characters"][2],

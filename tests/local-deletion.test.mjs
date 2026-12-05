@@ -85,7 +85,8 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       assert.equal(id,1);
       assert.match(timeUs,/^[1-9][0-9]+$/);
       env.failures.add(copy);
-      return {seed:"42",table_sha256:"a".repeat(64),character_ids:[1001]};
+      return {seed:timeUs,player_id:"0",gacha_id:0,manifest_sha256:"b".repeat(64),
+        table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
     assert.equal(draw.kind,"recovery_required");
     assert.equal(env.records.get("state").balances[1],0);
