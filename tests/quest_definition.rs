@@ -51,6 +51,16 @@ fn quest() -> Value {
 
 #[test]
 fn enemy_fields_and_wave_references_are_strict() {
+    use reorsg_client::quest::checkpoint::raw_wave_bytes;
+
+    let wave = "{\n \"placement\" : { \"note\" : \"}\\\"{\" } \n}";
+    let source = format!("{{\"wave10\":{{}},\"\\u0077ave1\":  {wave} ,\"wave2\":[]}}");
+    assert_eq!(raw_wave_bytes(&source, 1).unwrap(), wave.as_bytes());
+    assert!(raw_wave_bytes(&source, 0).is_err());
+    assert!(raw_wave_bytes(&source, 2).is_err());
+    assert!(raw_wave_bytes(&source, 3).is_err());
+    assert!(raw_wave_bytes(r#"{"wave1":{},"\u0077ave1":{}}"#, 1).is_err());
+
     for field in [
         "attribute",
         "hp",

@@ -99,6 +99,26 @@ fn valid_sha256(hash: &str) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+/// Extracts the exact UTF-8 object bytes, including internal JSON whitespace.
+pub fn raw_wave_bytes(quest_json: &str, wave_index: u32) -> Result<&[u8], String> {
+    use serde_json::value::RawValue;
+    use std::collections::BTreeMap;
+
+    if wave_index == 0 {
+        return Err("wave numbers start at 1".into());
+    }
+    // Check duplicate keys before selecting a byte range from the original input.
+    crate::serialization::json::parse::<serde_json::Value>(quest_json)?;
+    let source: BTreeMap<String, &RawValue> =
+        serde_json::from_str(quest_json).map_err(|error| error.to_string())?;
+    let wave = source
+        .get(&format!("wave{wave_index}"))
+        .map(|value| value.get())
+        .filter(|value| value.starts_with('{'))
+        .ok_or("missing or invalid wave object")?;
+    Ok(wave.as_bytes())
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Combatant<State> {
