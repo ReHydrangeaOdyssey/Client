@@ -1,7 +1,7 @@
 use super::reward_totals::GOLD_ITEM_ID;
 use serde_json::{Value, json};
 
-const MAX_SAFE: u64 = 9_007_199_254_740_991;
+const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
 
 pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
     if sources.characters.is_empty()
@@ -182,13 +182,16 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
         &result["drops"],
         &result["gold_reward"],
     )? {
-        let id = count(&item["item_id"])
+        let item_id = count(&item["item_id"])
             .filter(|v| *v <= u64::from(u32::MAX))
-            .ok_or("所持数または報酬データが不正です")?
-            .to_string();
+            .ok_or("所持数または報酬データが不正です")?;
+        let id = item_id.to_string();
         let amount = count(&item["count"]).ok_or("所持数または報酬データが不正です")?;
-        let before = integer(&state["balances"][&id])
-            .ok_or("Offline balance is missing or invalid; initial balances are not specified")?;
+        let before = match state["balances"].get(&id) {
+            Some(value) => integer(value).ok_or("Offline balance is invalid")?,
+            None if item_id > 4 => 0,
+            None => return Err("Required offline balance is missing"),
+        };
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
         let balance = before
             .checked_add(amount)

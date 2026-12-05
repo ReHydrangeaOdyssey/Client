@@ -557,7 +557,9 @@ fn validate_references(
             return Err("unknown QuestID in rewards".into());
         }
         if rewards.iter().any(|reward| {
-            reward.item_id == 0 || reward.count == 0 || !item_ids.contains(&reward.item_id)
+            reward.item_id == 0
+                || !(1..=crate::quest::data::MAX_OFFLINE_AMOUNT).contains(&reward.count)
+                || !item_ids.contains(&reward.item_id)
         }) {
             result
                 .quest_blockers

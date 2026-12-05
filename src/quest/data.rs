@@ -211,8 +211,10 @@ pub struct RewardCatalog {
 #[serde(deny_unknown_fields)]
 pub struct Reward {
     pub item_id: u32,
-    pub count: u32,
+    pub count: u64,
 }
+
+pub const MAX_OFFLINE_AMOUNT: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -228,7 +230,10 @@ impl RewardCatalog {
                 return Err("unknown QuestID in rewards".into());
             }
             for reward in rewards {
-                if reward.item_id == 0 || reward.count == 0 || !items.contains(&reward.item_id) {
+                if reward.item_id == 0
+                    || !(1..=MAX_OFFLINE_AMOUNT).contains(&reward.count)
+                    || !items.contains(&reward.item_id)
+                {
                     return Err("invalid offline reward".into());
                 }
             }

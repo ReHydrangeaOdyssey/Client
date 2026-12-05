@@ -128,7 +128,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     state["balances"]["4"] = json!(0);
     state["balances"]["2"] = json!(10);
     state["episode_pt_by_character_id"] = json!({"1001":75});
-    let args = json!([1,7,[{"item_id":4,"count":3}],[{"item_id":4,"count":2}],
+    let args = json!([1,7,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
         {"1001":125,"1002":100},{"item_id":2,"count":315}]);
     let finalized = apply(state, "finalize", &args).unwrap();
     let state = finalized["state"].clone();
@@ -149,6 +149,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(first, again);
     assert_eq!(again["state"]["balances"]["4"], 5);
     assert_eq!(again["state"]["balances"]["2"], 325);
+    assert_eq!(again["state"]["balances"]["5"], 4294967296u64);
     assert_eq!(
         again["state"]["episode_pt_by_character_id"],
         json!({"1001":200,"1002":100})
