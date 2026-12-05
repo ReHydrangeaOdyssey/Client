@@ -271,8 +271,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const url = String(input);
     let response;
     if (url.endsWith("/releases/42")) {
-      response = Response.json({id:42, tag_name:"fixture", assets:[{id:73,name:"game_assets_manifest.json"}]});
-    } else if (url.endsWith("/releases/assets/73")) {
+      response = Response.json({id:42, tag_name:"fixture", assets:[{
+        name:"game_assets_manifest.json",
+        browser_download_url:"https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/fixture/game_assets_manifest.json",
+      }]});
+    } else if (url.endsWith("/fixture/game_assets_manifest.json")) {
       response = new Response(manifest);
     } else {
       const path = "." + new URL(url).pathname;

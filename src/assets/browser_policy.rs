@@ -474,11 +474,15 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[2].as_array().ok_or("Invalid dependency paths")?,
         ),
         "source" => super::release_source::metadata_url(&a[0]),
-        "releaseManifest" => {
+        "releaseManifest" | "releaseDictionaryDigests" => {
             let metadata =
                 crate::serialization::json::parse(a[1].as_str().ok_or("Invalid Release response")?)
                     .map_err(|_| "Invalid Release response")?;
-            super::release_source::manifest_asset(&a[0], &metadata)
+            if method == "releaseManifest" {
+                super::release_source::manifest_asset(&a[0], &metadata)
+            } else {
+                super::release_source::dictionary_asset(&a[0], &metadata)
+            }
         }
         "revision" => {
             if hash(&a[0]) {

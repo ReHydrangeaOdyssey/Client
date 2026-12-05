@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const API: &str = "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets";
+const DOWNLOAD_PREFIX: &str = "https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +28,14 @@ pub fn metadata_url(value: &Value) -> Result<Value, &'static str> {
     Ok(json!(format!("{API}/releases/{}", source.release_id)))
 }
 pub fn manifest_asset(value: &Value, metadata: &Value) -> Result<Value, &'static str> {
+    release_asset(value, metadata, "game_assets_manifest.json")
+}
+
+pub fn dictionary_asset(value: &Value, metadata: &Value) -> Result<Value, &'static str> {
+    release_asset(value, metadata, "asset_dictionary_sha256.json")
+}
+
+fn release_asset(value: &Value, metadata: &Value, name: &str) -> Result<Value, &'static str> {
     let source = source(value)?;
     if metadata["id"].as_u64() != Some(source.release_id)
         || metadata["tag_name"] != source.release_tag
@@ -37,17 +46,22 @@ pub fn manifest_asset(value: &Value, metadata: &Value) -> Result<Value, &'static
         .as_array()
         .ok_or("Missing Release assets")?
         .iter()
-        .filter(|asset| asset["name"] == "game_assets_manifest.json");
+        .filter(|asset| asset["name"] == name);
     let asset = matches
         .next()
-        .ok_or("GameAssets expected manifest is unavailable")?;
+        .ok_or("GameAssets expectation asset is unavailable")?;
     if matches.next().is_some() {
-        return Err("Ambiguous GameAssets expected manifest");
+        return Err("Ambiguous GameAssets expectation asset");
     }
-    let id = asset["id"]
-        .as_u64()
-        .filter(|id| (1..=MAX_SAFE).contains(id))
-        .ok_or("Invalid Release asset ID")?;
-    // Use the fixed repository's API, never a URL supplied in a manifest or asset description.
-    Ok(json!(format!("{API}/releases/assets/{id}")))
+    let url = asset["browser_download_url"]
+        .as_str()
+        .filter(|url| {
+            url.strip_prefix(DOWNLOAD_PREFIX)
+                .is_some_and(|suffix| !suffix.is_empty())
+                && !url
+                    .chars()
+                    .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
+        })
+        .ok_or("Invalid GameAssets Release download URL")?;
+    Ok(json!(url))
 }

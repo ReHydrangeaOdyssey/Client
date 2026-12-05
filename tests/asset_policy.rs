@@ -113,8 +113,8 @@ fn voice_names_resolve_only_through_valid_dictionary_entries() {
     assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
 }
 #[test]
-fn release_source_pins_identity_and_ignores_supplied_urls() {
-    use reorsg_client::assets::release_source::{manifest_asset, metadata_url};
+fn release_source_pins_identity_and_download_urls() {
+    use reorsg_client::assets::release_source::{dictionary_asset, manifest_asset, metadata_url};
     use serde_json::json;
     let source = json!({"schema_version":1,"release_id":42,"release_tag":"synthetic"});
     assert!(
@@ -124,14 +124,23 @@ fn release_source_pins_identity_and_ignores_supplied_urls() {
             .unwrap()
             .ends_with("/releases/42")
     );
-    let metadata = json!({"id":42,"tag_name":"synthetic","assets":[{
-        "id":73,"name":"game_assets_manifest.json","url":"https://untrusted.invalid/data"}]});
+    let base = "https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/synthetic";
+    let manifest_url = format!("{base}/game_assets_manifest.json");
+    let dictionary_url = format!("{base}/asset_dictionary_sha256.json");
+    let metadata = json!({"id":42,"tag_name":"synthetic","assets":[
+        {"name":"game_assets_manifest.json","browser_download_url":manifest_url},
+        {"name":"asset_dictionary_sha256.json","browser_download_url":dictionary_url}
+    ]});
+    assert_eq!(manifest_asset(&source, &metadata).unwrap(), manifest_url);
     assert_eq!(
-        manifest_asset(&source, &metadata).unwrap(),
-        "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/assets/73"
+        dictionary_asset(&source, &metadata).unwrap(),
+        dictionary_url
     );
     let mut wrong = metadata.clone();
     wrong["tag_name"] = json!("another");
+    assert!(manifest_asset(&source, &wrong).is_err());
+    wrong = metadata.clone();
+    wrong["assets"][0]["browser_download_url"] = json!("https://untrusted.invalid/data");
     assert!(manifest_asset(&source, &wrong).is_err());
     wrong = metadata.clone();
     wrong["id"] = json!(43);
