@@ -14,22 +14,10 @@ async function dictionaryText(file, expected) {
   if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
   return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
 }
-function positiveId(value) {
-  return Number.isSafeInteger(value) && value > 0;
-}
-function dictionaryMetadata(record) {
-  if (!positiveId(record?.generation_id) || !positiveId(record.active_revision)
-      || !positiveId(record.release_id) || typeof record.release_tag !== "string" || !record.release_tag
-      || !["schema_only", "digest_verified"].includes(record.validation_level)
-      || !record.files || Object.keys(record.files).length !== EXTENSIONS.length) {
-    throw new Error("素材辞書の有効世代の情報が不正です。");
-  }
-  for (const extension of EXTENSIONS) {
-    const file = record.files[extension.toLowerCase()];
-    if (!positiveId(file?.size_bytes) || typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(file.sha256))
-      throw new Error("素材辞書の検証情報が不正です: " + extension);
-  }
-  return record;
+function dictionaryMetadata(text) {
+  const result = assetPolicy("dictionaryGeneration", text);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
 }
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
@@ -114,7 +102,7 @@ export class SceneAssets {
   async #readActiveDictionary() {
     try {
       const file = await this.readFile(ACTIVE_DICTIONARY);
-      return dictionaryMetadata(JSON.parse(await dictionaryText(file)));
+      return dictionaryMetadata(await dictionaryText(file));
     } catch (error) {
       const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + ACTIVE_DICTIONARY.join("/") + "（" + error.message + "）", {cause: error});
       failure.name = error.name;
@@ -127,7 +115,7 @@ export class SceneAssets {
       animationDecoder: this.animationDecoder,
       audioDecoder: this.audioDecoder,
     });
-    await candidate.#prepareDictionarySnapshot(dictionaryMetadata(record));
+    await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
     return candidate;
   }
   async #prepareDictionarySnapshot(candidate = null) {

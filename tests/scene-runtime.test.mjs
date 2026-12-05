@@ -365,14 +365,18 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   }]));
   const record = {generation_id:12, active_revision:3, release_id:9, release_tag:"test",
     validation_level:"schema_only", files};
+  let activeText = JSON.stringify(record);
   assets.readFile=async parts=>{
-    if(parts.at(-1)==="active.json")return new Blob([JSON.stringify(record)]);
+    if(parts.at(-1)==="active.json")return new Blob([activeText]);
     if(parts.includes("dict")){
       assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
       return new Blob([documents[parts[4]]]);
     }
     throw Object.assign(new Error("missing"),{name:"NotFoundError"});
   };
+  activeText = '{"generation_id":99,' + activeText.slice(1);
+  await assert.rejects(assets.paths("png"), /Invalid dictionary generation JSON/);
+  activeText = JSON.stringify(record);
   documents.exportjson="[]";
   await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
   assert.equal(assets.dictionaries.size,0);

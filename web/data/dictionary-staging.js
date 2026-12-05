@@ -117,9 +117,7 @@ async function readActiveRevision(directory) {
   }
   const file = await handle.getFile();
   if (file.size > policy("jsonByteLimit")) throw new Error("Dictionary active record exceeds the size limit");
-  const record = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
-  if (!Number.isSafeInteger(record?.active_revision) || record.active_revision < 1)
-    throw new Error("Invalid dictionary active revision");
+  const record = policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
   return record.active_revision;
 }
 
@@ -152,8 +150,9 @@ export async function activateDictionaryGeneration(generation, {
       release_id: releaseId, release_tag: releaseTag,
       validation_level: generation.validationLevel, files,
     };
-    await prepareActivation(structuredClone(record));
-    await writeFile(dictionary, "active.json", JSON.stringify(record));
+    const text = JSON.stringify(record);
+    await prepareActivation(policy("dictionaryGeneration", text));
+    await writeFile(dictionary, "active.json", text);
     return record;
   });
 }

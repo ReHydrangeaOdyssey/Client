@@ -2,6 +2,47 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 const DICTIONARY_EXTENSIONS: [&str; 6] = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
+    let record: Value = crate::serialization::json::parse(text)
+        .map_err(|_| "Invalid dictionary generation JSON")?;
+    for key in ["generation_id", "active_revision", "release_id"] {
+        if !record[key]
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+        {
+            return Err("Invalid dictionary generation identity");
+        }
+    }
+    if record["release_tag"].as_str().is_none_or(str::is_empty)
+        || !matches!(
+            record["validation_level"].as_str(),
+            Some("schema_only" | "digest_verified")
+        )
+        || record
+            .get("manifest_sha256")
+            .is_some_and(|value| !hash(value))
+    {
+        return Err("Invalid dictionary generation metadata");
+    }
+    let files = record["files"]
+        .as_object()
+        .filter(|files| files.len() == DICTIONARY_EXTENSIONS.len())
+        .ok_or("Incomplete dictionary generation")?;
+    for extension in DICTIONARY_EXTENSIONS {
+        let file = files
+            .get(extension)
+            .ok_or("Incomplete dictionary generation")?;
+        if !file["size_bytes"].as_u64().is_some_and(|size| {
+            (1..=crate::serialization::json::MAX_JSON_BYTES as u64).contains(&size)
+        }) || !hash(&file["sha256"])
+        {
+            return Err("Invalid dictionary file metadata");
+        }
+    }
+    Ok(record)
+}
 
 fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
     #[derive(serde::Deserialize)]
@@ -323,6 +364,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryDigests" => {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
+        }
+        "dictionaryGeneration" => {
+            dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
