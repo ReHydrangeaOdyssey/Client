@@ -28,6 +28,7 @@ export class SceneAssets {
   #dictionaryEpoch = 0;
   #dictionaryGenerationId = null;
   #dictionaryPreparation = null;
+  #activationCandidate = false;
   constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -119,6 +120,7 @@ export class SceneAssets {
       animationDecoder: this.animationDecoder,
       audioDecoder: this.audioDecoder,
     });
+    candidate.#activationCandidate = true;
     await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
     return candidate;
   }
@@ -157,6 +159,11 @@ export class SceneAssets {
     this.dictionaries.clear();
   }
   async file(file) {
+    if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file);
+    if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
+    return navigator.locks.request("reorsg-data-write", {mode: "shared"}, () => this.#readSceneAsset(file));
+  }
+  async #readSceneAsset(file) {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
     const path=file.slice(9), extension=path.split('.').at(-1);
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);

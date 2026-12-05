@@ -384,7 +384,24 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(assets.dictionaries.size,0);
   assert.equal(assets.dictionaryGenerationId,null);
   documents.exportjson="{}";
-  await assert.rejects(assets.file("./assets/images/background.png"),/辞書で許可された素材.*assets\/images\/background.png/);
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let releaseWriter;
+  const writer = new Promise(resolve => { releaseWriter = resolve; });
+  Object.defineProperty(globalThis, "navigator", {configurable:true,value:{locks:{request(name, options, work){
+    assert.equal(name, "reorsg-data-write");
+    assert.deepEqual(options, {mode:"shared"});
+    return writer.then(work);
+  }}}});
+  try {
+    const waiting = assets.file("./assets/images/background.png");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(assets.dictionaryGenerationId,null);
+    releaseWriter();
+    await assert.rejects(waiting,/辞書で許可された素材.*assets\/images\/background.png/);
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
   assert.equal(assets.dictionaryGenerationId,12);
   assets.invalidateDictionaries();
   assert.equal(assets.dictionaryGenerationId,null);
