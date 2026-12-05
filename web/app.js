@@ -160,7 +160,10 @@ async function start(networkOnly, allowSchemaOnly) {
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
     economyRefresh = (async () => {
-      const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
+      const initializeEconomy = runtime.gameAssets.hasPublishedCandidate
+        ? () => runtime.gameAssets.initialEconomyState() : null;
+      const economy = await boundary(() => prepareOfflineEconomy(initializeEconomy));
+      if (economy.ok && economy.value === null) return;
       if (activeRuntime !== runtime) return;
       runtime.offlineEconomy = economy;
       if (!economy.ok) showError(economy.error);
@@ -360,7 +363,7 @@ async function start(networkOnly, allowSchemaOnly) {
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
-  void restoreQuest().then(() => {
+  void refreshOfflineEconomy().then(restoreQuest).then(() => {
     if (activeRuntime === runtime) return prepareGameData(false);
   });
   return ok(runtime);

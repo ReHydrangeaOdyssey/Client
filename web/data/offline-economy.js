@@ -55,6 +55,7 @@ export async function prepareOfflineEconomy(initialState) {
         }, economyInitialized: true};
       if (initialized !== undefined || copy)
         throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
+      if (!initialState) return {answer: null};
       const initial = initialState();
       if (!initial.ok) throw new Error(initial.error);
       return {state: initial.value, answer: {
@@ -62,6 +63,7 @@ export async function prepareOfflineEconomy(initialState) {
       }, economyInitialized: true};
     }, true);
 
+    if (!snapshot) return null;
     const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
     return {
       state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
