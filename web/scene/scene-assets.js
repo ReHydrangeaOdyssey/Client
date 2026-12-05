@@ -4,11 +4,32 @@ import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
+const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
-async function dictionaryText(file) {
+async function dictionaryText(file, expected) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
-  return new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+  if (expected && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
+  const bytes = await file.arrayBuffer();
+  if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
+  return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+}
+function positiveId(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+function dictionaryMetadata(record) {
+  if (!positiveId(record?.generation_id) || !positiveId(record.active_revision)
+      || !positiveId(record.release_id) || typeof record.release_tag !== "string" || !record.release_tag
+      || !["schema_only", "digest_verified"].includes(record.validation_level)
+      || !record.files || Object.keys(record.files).length !== EXTENSIONS.length) {
+    throw new Error("素材辞書の有効世代の情報が不正です。");
+  }
+  for (const extension of EXTENSIONS) {
+    const file = record.files[extension.toLowerCase()];
+    if (!positiveId(file?.size_bytes) || typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(file.sha256))
+      throw new Error("素材辞書の検証情報が不正です: " + extension);
+  }
+  return record;
 }
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
@@ -17,6 +38,7 @@ export function dictionaryPaths(data, extension) {
 }
 export class SceneAssets {
   #dictionaryEpoch = 0;
+  #dictionaryPreparation = null;
   constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -37,8 +59,11 @@ export class SceneAssets {
     const directory=await opfsDirectory(parts.slice(0,-1));
     return (await directory.getFileHandle(parts.at(-1))).getFile();
   }
-  async #readDictionary(extension, optional = false) {
-    const path=["assets","dict",extension.toLowerCase(),"assets_dict.json"];
+  async #readDictionary(extension, optional = false, active = null) {
+    const key = extension.toLowerCase();
+    const path = ["assets", "dict"];
+    if (active) path.push("generations", String(active.generation_id));
+    path.push(key, "assets_dict.json");
     let dictionary;
     try {dictionary=await this.readFile(path);}
     catch(error){
@@ -50,7 +75,7 @@ export class SceneAssets {
       throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
     }
     try {
-      const text = await dictionaryText(dictionary);
+      const text = await dictionaryText(dictionary, active?.files[key]);
       const result = assetPolicy("dictionaryText", text, extension);
       if (!result.ok) throw new Error(result.error);
       return {paths: new Set(result.value), voiceText: extension === "hca" ? text : null};
@@ -58,6 +83,17 @@ export class SceneAssets {
     catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
   }
   async paths(extension, optional = false) {
+    if (!this.localAssetSource) {
+      try {
+        if (!this.dictionaries.has(extension)) await this.prepareDictionaries();
+      } catch (error) {
+        if (optional && error.name === "NotFoundError") return new Set();
+        throw error;
+      }
+      const dictionary = this.dictionaries.get(extension);
+      if (!dictionary) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      return dictionary.paths;
+    }
     if (!this.dictionaries.has(extension)) {
       const epoch = this.#dictionaryEpoch;
       const dictionary = await this.#readDictionary(extension, optional);
@@ -67,11 +103,30 @@ export class SceneAssets {
     }
     return this.dictionaries.get(extension).paths;
   }
-  async prepareDictionaries() {
+  prepareDictionaries() {
+    if (this.#dictionaryPreparation) return this.#dictionaryPreparation;
+    const preparation = this.#prepareDictionarySnapshot().finally(() => {
+      if (this.#dictionaryPreparation === preparation) this.#dictionaryPreparation = null;
+    });
+    this.#dictionaryPreparation = preparation;
+    return preparation;
+  }
+  async #readActiveDictionary() {
+    try {
+      const file = await this.readFile(ACTIVE_DICTIONARY);
+      return dictionaryMetadata(JSON.parse(await dictionaryText(file)));
+    } catch (error) {
+      const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + ACTIVE_DICTIONARY.join("/") + "（" + error.message + "）", {cause: error});
+      failure.name = error.name;
+      throw failure;
+    }
+  }
+  async #prepareDictionarySnapshot() {
     const epoch = this.#dictionaryEpoch;
+    const active = this.localAssetSource ? null : await this.#readActiveDictionary();
     const dictionaries = new Map();
     for (const extension of EXTENSIONS) {
-      dictionaries.set(extension, await this.#readDictionary(extension));
+      dictionaries.set(extension, await this.#readDictionary(extension, false, active));
     }
     if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
     this.#dictionaryEpoch++;
@@ -79,6 +134,7 @@ export class SceneAssets {
   }
   invalidateDictionaries() {
     this.#dictionaryEpoch++;
+    this.#dictionaryPreparation = null;
     this.dictionaries.clear();
   }
   async file(file) {

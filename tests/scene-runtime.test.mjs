@@ -297,7 +297,7 @@ test("runtime scene reads reject missing and modified entries in the active cach
 });
 
 test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
-  const assets = new SceneAssets();
+  const assets = new SceneAssets({localAssetSource:true});
   const reads = [];
   assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
   assert.equal((await assets.paths("ExportJson")).size, 0);
@@ -311,7 +311,7 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
-  const assets = new SceneAssets();
+  const assets = new SceneAssets({localAssetSource:true});
   let reads = 0;
   const name = "vo_char_1001_013_hca.hca";
   assets.readFile = async () => {
@@ -325,7 +325,7 @@ test("Voice lookup uses the same validated dictionary as permitted asset paths",
 });
 
 test("a pending dictionary read cannot restore data after invalidation", async () => {
-  const assets = new SceneAssets();
+  const assets = new SceneAssets({localAssetSource:true});
   let finish;
   assets.readFile = () => new Promise(resolve => { finish = resolve; });
   const pending = assets.paths("png");
@@ -356,14 +356,27 @@ test("local test assets resolve through the submodule endpoint and retain dictio
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
   const assets=new SceneAssets();
   assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
-  await assert.rejects(assets.paths("png"),error=>error.message.includes("OPFS")&&error.message.includes("assets/dict/png/assets_dict.json")&&error.message.includes("Client/assets"));
+  await assert.rejects(assets.paths("png"), /OPFS.*assets\/dict\/active\.json/);
   assert.equal((await assets.paths("png",true)).size,0);
-  assets.readFile=async()=>new Blob([Uint8Array.of(0xff)]);
-  await assert.rejects(assets.paths("png"),/素材辞書の内容が不正/);
+  const png = '{"background.png":{"path":"images/background.png","paths":{}}}';
+  const documents = {png, jpg:"{}", hca:"{}", usm:"{}", plist:"{}", exportjson:"{}"};
+  const files = Object.fromEntries(Object.entries(documents).map(([key,text])=>[key,{
+    size_bytes:Buffer.byteLength(text),sha256:createHash("sha256").update(text).digest("hex"),
+  }]));
+  const record = {generation_id:12, active_revision:3, release_id:9, release_tag:"test",
+    validation_level:"schema_only", files};
   assets.readFile=async parts=>{
-    if(parts.includes("dict"))return new Blob([JSON.stringify({"background.png":{path:"images/background.png",paths:{}}})]);
+    if(parts.at(-1)==="active.json")return new Blob([JSON.stringify(record)]);
+    if(parts.includes("dict")){
+      assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
+      return new Blob([documents[parts[4]]]);
+    }
     throw Object.assign(new Error("missing"),{name:"NotFoundError"});
   };
+  documents.exportjson="[]";
+  await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
+  assert.equal(assets.dictionaries.size,0);
+  documents.exportjson="{}";
   await assert.rejects(assets.file("./assets/images/background.png"),/辞書で許可された素材.*assets\/images\/background.png/);
 });
 
