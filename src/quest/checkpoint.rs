@@ -10,6 +10,7 @@ mod placement;
 mod roster;
 mod saved_party;
 mod saved_stats;
+mod wave_actions;
 pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
     validate_combatant_states,
@@ -39,9 +40,7 @@ impl RestoredWave {
         let play = self.controls.play_time_enabled;
         self.queues
             .advance_registration(foreground_seconds, speed, play)?;
-        self.controls.enemy_registration_remaining_seconds =
-            F32Bits::new(self.queues.enemy_registration_remaining())
-                .map_err(|_| game_logic::Error::InvalidValue("enemy registration timer"))?;
+        self.sync_registration_timer()?;
         for (enemy, side) in [
             (false, &mut self.roster.allies),
             (true, &mut self.roster.enemies),
@@ -66,6 +65,13 @@ impl RestoredWave {
                 )?;
             }
         }
+        Ok(())
+    }
+
+    fn sync_registration_timer(&mut self) -> Result<(), game_logic::Error> {
+        self.controls.enemy_registration_remaining_seconds =
+            F32Bits::new(self.queues.enemy_registration_remaining())
+                .map_err(|_| game_logic::Error::InvalidValue("enemy registration timer"))?;
         Ok(())
     }
 }

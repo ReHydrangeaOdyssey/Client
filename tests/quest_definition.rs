@@ -143,6 +143,24 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(restored.roster.allies[0].battle.timing.remaining, 0.5);
     assert_eq!(restored.controls.random.state(), 42);
+    assert_eq!(restored.register_normal_action(Some(1)).unwrap(), None);
+    restored.advance_wait(0.25).unwrap();
+    assert_eq!(restored.register_normal_action(None).unwrap(), None);
+    assert_eq!(restored.register_normal_action(Some(1)).unwrap(), Some(1));
+    assert!(!restored.roster.allies[0].battle.timing.enabled);
+    assert_eq!(restored.register_normal_action(Some(1)).unwrap(), None);
+    restored.advance_wait(0.25).unwrap();
+    assert_eq!(restored.register_normal_action(None).unwrap(), Some(2));
+    assert!(!restored.roster.enemies[0].battle.timing.enabled);
+    assert_eq!(
+        restored
+            .queues
+            .normal()
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
