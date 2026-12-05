@@ -188,7 +188,14 @@ class QuestStorage {
       return ok({kind:"home"});
     });
   }
-  saveCheckpoint(text, validate) {
+  async savePreparedWave(wave, waveDigest, validate) {
+    const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
+    if (!encoded.ok) return encoded;
+    return this.saveCheckpoint(encoded.value, validate, committed => {
+      wave.confirm_checkpoint(waveDigest, committed);
+    });
+  }
+  saveCheckpoint(text, validate, confirm = null) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
       if (!validated.ok) return validated;
@@ -204,7 +211,10 @@ class QuestStorage {
         }
         const permitted = reduce(state.value, "canSave", text, previous);
         if (!permitted.ok) return permitted;
-        if (text === previous) return ok(null);
+        if (text === previous) {
+          confirm?.(previous);
+          return ok(null);
+        }
         await writeFile(directory, "quest.pending.json", text);
         const handle = await directory.getFileHandle("quest.pending.json");
         const saved = await (await handle.getFile()).text();
@@ -214,6 +224,7 @@ class QuestStorage {
         await writeFile(directory, "quest.json", saved);
         const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
         if (committed !== saved || !(await validate(committed)).ok) return fail("再開データの読戻し検証に失敗しました");
+        confirm?.(committed);
         return ok(null);
       });
       return result.ok ? result.value : result;

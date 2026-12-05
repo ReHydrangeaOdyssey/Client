@@ -2,7 +2,8 @@ use super::RestoredWave;
 use crate::quest::runtime::queue::Queues;
 use game_logic::Error;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum WaveEndDecision {
     Continue,
     Wait,
@@ -14,6 +15,8 @@ pub enum WaveEndDecision {
     Defeat,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WaveEndReadiness {
     pub turn_update_pending: bool,
     pub reactions_pending: bool,

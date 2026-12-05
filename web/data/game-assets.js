@@ -105,7 +105,7 @@ export class GameAssets {
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }
-  async verifyQuestCheckpoint(checkpoint) {
+  async verifyQuestCheckpoint(checkpoint, {restore = false} = {}) {
     const marker = this.#published;
     if (!marker) return fail("再開に必要な検証済みゲームデータがありません。");
     const verified = await boundary(async () => {
@@ -130,6 +130,7 @@ export class GameAssets {
         }
       }
       if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
+      if (restore) return ok(this.#core.restore_quest_wave(checkpoint, quest, metadata));
       return JSON.parse(this.#core.verify_quest_resume(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;

@@ -24,8 +24,22 @@ impl Catalog {
         quest: &str,
         metadata: &str,
     ) -> Result<Value, String> {
-        use crate::quest::{checkpoint, runtime};
+        self.restore_quest_wave(checkpoint, quest, metadata)?;
+        Ok(json!({
+            "ok": false,
+            "kind": "unsupported",
+            "diagnostic": "battle_runtime_restore_unavailable",
+            "error": "Questの戦闘状態を再開する処理は準備中です。"
+        }))
+    }
 
+    pub fn restore_quest_wave(
+        &self,
+        checkpoint: &str,
+        quest: &str,
+        metadata: &str,
+    ) -> Result<crate::quest::checkpoint::RestoredWave, String> {
+        use crate::quest::{checkpoint, runtime};
         let sources = self
             .candidate
             .as_ref()
@@ -38,13 +52,19 @@ impl Catalog {
             sources,
             u64::from(runtime::ALLY_PLAYER_ID),
             u64::from(runtime::ENEMY_PLAYER_ID),
-        )?;
-        Ok(json!({
-            "ok": false,
-            "kind": "unsupported",
-            "diagnostic": "battle_runtime_restore_unavailable",
-            "error": "Questの戦闘状態を再開する処理は準備中です。"
-        }))
+        )
+    }
+
+    pub fn prepare_next_quest_wave(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+    ) -> Result<(), String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        wave.prepare_next_wave(sources)
+            .map_err(|error| error.to_string())
     }
 
     pub fn quest_checkpoint_inputs(

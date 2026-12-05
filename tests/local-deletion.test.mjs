@@ -204,16 +204,27 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     assert.equal((await storage.saveCheckpoint(altered, async () => ({ok:true}))).ok, false);
     assert.equal(env.files.get(path), previous);
   }
+  let confirmed = 0;
+  const wave = {
+    encode_checkpoint(digest) { assert.equal(digest, hash); return next; },
+    confirm_checkpoint(digest, committed) {
+      assert.equal(digest, hash);
+      assert.equal(committed, next);
+      assert.equal(env.files.get(path), next);
+      confirmed++;
+    },
+  };
   let validations = 0;
-  const rejected = await storage.saveCheckpoint(next, async () => {
+  const rejected = await storage.savePreparedWave(wave, hash, async () => {
     await Promise.resolve();
     const ok = ++validations !== 2;
     return {ok};
   });
   assert.equal(rejected.ok, false);
+  assert.equal(confirmed, 0);
   assert.equal(env.files.get(path), previous);
   validations = 0;
-  const saved = await storage.saveCheckpoint(next, async read => {
+  const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();
     validations++;
     assert.equal(read, next);
@@ -221,6 +232,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   });
   assert.equal(saved.ok, true, JSON.stringify(saved));
   assert.equal(validations, 3);
+  assert.equal(confirmed, 1);
   assert.equal(env.files.get(path), next);
   assert.equal((await storage.saveCheckpoint(previous, async () => ({ok:true}))).ok, false);
   const anotherRun = JSON.stringify({...JSON.parse(previous), quest_run_id:2});

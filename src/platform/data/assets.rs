@@ -57,6 +57,51 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 pub struct GameAssetsCore(crate::assets::catalog::Catalog);
 
 #[wasm_bindgen]
+pub struct QuestWaveCore(crate::quest::checkpoint::RestoredWave);
+
+#[wasm_bindgen]
+impl QuestWaveCore {
+    pub fn wave_index(&self) -> u32 {
+        self.0.wave_index
+    }
+    pub fn evaluate_wave_end(&mut self, readiness: &str) -> String {
+        crate::platform::response((|| {
+            let readiness = crate::serialization::json::parse(readiness)?;
+            let decision = self
+                .0
+                .evaluate_wave_end(readiness)
+                .map_err(|error| error.to_string())?;
+            serde_json::to_value(decision).map_err(|error| error.to_string())
+        })())
+    }
+
+    pub fn retire_remaining_objects(&mut self) -> String {
+        crate::platform::response(
+            self.0
+                .retire_remaining_objects()
+                .map(|objects| serde_json::json!(objects))
+                .map_err(|error| error.to_string()),
+        )
+    }
+
+    pub fn encode_checkpoint(&self, wave_digest: &str) -> Result<String, JsValue> {
+        self.0
+            .encode_next_checkpoint(wave_digest)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+
+    pub fn confirm_checkpoint(
+        &mut self,
+        wave_digest: &str,
+        committed: &str,
+    ) -> Result<(), JsValue> {
+        self.0
+            .confirm_next_checkpoint(wave_digest, committed)
+            .map_err(|error| JsValue::from_str(&error))
+    }
+}
+
+#[wasm_bindgen]
 #[derive(Default)]
 pub struct DisplayModelRegistry(crate::quest::character_display::ModelRegistry);
 
@@ -97,6 +142,11 @@ impl DisplayModelRegistry {
 
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn prepare_next_quest_wave(&self, wave: &mut QuestWaveCore) -> Result<(), JsValue> {
+        self.0
+            .prepare_next_quest_wave(&mut wave.0)
+            .map_err(|error| JsValue::from_str(&error))
+    }
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
@@ -105,6 +155,17 @@ impl GameAssetsCore {
             Ok(status) => status.to_string(),
             Err(error) => crate::platform::response(Err(error)),
         }
+    }
+    pub fn restore_quest_wave(
+        &self,
+        checkpoint: &str,
+        quest: &str,
+        metadata: &str,
+    ) -> Result<QuestWaveCore, JsValue> {
+        self.0
+            .restore_quest_wave(checkpoint, quest, metadata)
+            .map(QuestWaveCore)
+            .map_err(|error| JsValue::from_str(&error))
     }
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
