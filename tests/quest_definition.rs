@@ -111,7 +111,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let definition =
         r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{}}}}}}"#;
     let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
-    let restored = reorsg_client::quest::checkpoint::restore_wave(
+    resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
+    resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
+    let mut restored = reorsg_client::quest::checkpoint::restore_wave(
         &resumable, definition, metadata, &sources, 11, 22,
     )
     .unwrap();
@@ -124,6 +126,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.roster.enemies[0].instance_id
     );
     assert!(restored.drops.drop_results.is_empty());
+    restored.controls.play_time_enabled = false;
+    restored.advance_wait(0.25).unwrap();
+    assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
+    assert_eq!(restored.roster.allies[0].battle.timing.remaining, 1.0);
+    restored.controls.play_time_enabled = true;
+    restored.controls.speed_multiplier = 2;
+    restored.advance_wait(0.25).unwrap();
+    assert_eq!(restored.queues.enemy_registration_remaining(), 1.0);
+    assert_eq!(
+        restored
+            .controls
+            .enemy_registration_remaining_seconds
+            .value(),
+        1.0
+    );
+    assert_eq!(restored.roster.allies[0].battle.timing.remaining, 0.5);
+    assert_eq!(restored.controls.random.state(), 42);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

@@ -30,6 +30,46 @@ pub struct RestoredWave {
     pub drops: DropHistory,
 }
 
+impl RestoredWave {
+    /// Applies foreground time before processing an input or a speed change.
+    pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), game_logic::Error> {
+        use game_logic::model::StatusAbnormalityID;
+
+        let speed = self.controls.speed_multiplier;
+        let play = self.controls.play_time_enabled;
+        self.queues
+            .advance_registration(foreground_seconds, speed, play)?;
+        self.controls.enemy_registration_remaining_seconds =
+            F32Bits::new(self.queues.enemy_registration_remaining())
+                .map_err(|_| game_logic::Error::InvalidValue("enemy registration timer"))?;
+        for (enemy, side) in [
+            (false, &mut self.roster.allies),
+            (true, &mut self.roster.enemies),
+        ] {
+            for placed in side {
+                let battle = &mut placed.battle;
+                let actor = &battle.actor;
+                if actor.hp.current_hp == 0.0 {
+                    continue;
+                }
+                let coma = actor
+                    .status_abnormalities
+                    .iter()
+                    .any(|status| status.status_id == StatusAbnormalityID::Coma);
+                battle.timing.advance(
+                    foreground_seconds,
+                    speed,
+                    play,
+                    coma,
+                    enemy,
+                    actor.attack,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Builds the Wave state after the caller verifies the fingerprints from the active catalog.
 pub fn restore_wave(
     snapshot: &serde_json::Value,
