@@ -73,10 +73,18 @@ fn validate_initial_zero_hp(
         let hp = F32Bits::deserialize(&enemy["state"]["hp"]).map_err(|error| error.to_string())?;
         let position =
             u8::deserialize(&enemy["formation_slot_id"]).map_err(|error| error.to_string())?;
-        if hp.value() == 0.0 && !evaluated.contains(&(resume, position)) {
-            return Err(format!(
-                "Missing initial HP-zero reward entry for Wave {resume}, slot {position}"
-            ));
+        match (hp.value() == 0.0, evaluated.contains(&(resume, position))) {
+            (true, false) => {
+                return Err(format!(
+                    "Missing initial HP-zero reward entry for Wave {resume}, slot {position}"
+                ));
+            }
+            (false, true) => {
+                return Err(format!(
+                    "Unexpected reward entry for a living initial enemy in Wave {resume}, slot {position}"
+                ));
+            }
+            _ => {}
         }
     }
     Ok(())

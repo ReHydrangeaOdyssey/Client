@@ -90,6 +90,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ("/enemy_states/0/state/skill_gauge", json!(1)),
         ("/enemy_states/0/state/hp", json!("3f000001")),
         ("/enemy_states/0/enemy_id", json!(10)),
+        ("/enemy_states/0/state/hp", json!("3f800000")),
     ] {
         let mut changed = snapshot.clone();
         *changed.pointer_mut(path).unwrap() = invalid;
