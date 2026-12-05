@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 mod combatant_state;
 mod placement;
+mod revival;
 mod roster;
 mod saved_party;
 mod saved_stats;

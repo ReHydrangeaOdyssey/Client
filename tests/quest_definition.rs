@@ -294,6 +294,29 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.queues.normal().is_empty());
     assert_eq!(restored.controls.panels, *restored.queues.panels());
+    let before_revive = restored.controls.random.state();
+    assert!(
+        restored
+            .revive_target(2, game_logic::quest::queue::Side::Enemy, 0.05)
+            .unwrap()
+    );
+    assert_eq!(restored.roster.enemies[0].battle.actor.hp.current_hp, 0.5);
+    assert!(
+        restored.roster.enemies[0]
+            .battle
+            .actor
+            .status_abnormalities
+            .is_empty()
+    );
+    assert!(restored.roster.enemies[0].battle.timing.enabled);
+    assert_ne!(restored.controls.random.state(), before_revive);
+    let after_revive = restored.controls.random.state();
+    assert!(
+        !restored
+            .revive_target(2, game_logic::quest::queue::Side::Enemy, 0.05)
+            .unwrap()
+    );
+    assert_eq!(restored.controls.random.state(), after_revive);
     let ally = &mut restored.roster.allies[0].battle;
     ally.actor.uf_skill_state = Some(game_logic::model::SkillBattleState {
         skill_id: 2,
