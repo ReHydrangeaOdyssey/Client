@@ -224,15 +224,32 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "location");
   const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
     .map(name => "./assets/gacha/" + name);
-  const bodies = paths.map((_, index) => JSON.stringify({R:[index + 1],SR:[],SSR:[],UR:[]}));
-  const manifest = JSON.stringify({schema_version:1, files:paths.map((path, index) => ({
-    path, kind:"gacha_json", size_bytes:bodies[index].length,
-    sha256:createHash("sha256").update(bodies[index]).digest("hex"),
+  const table = JSON.stringify({R:[1],SR:[2],SSR:[3],UR:[4]});
+  const itemNames = ["聖王石", "ゴールド", "騎士ポイント", "騎士メダル"];
+  const masterEntries = [
+    ["./assets/data/character/character_master.csv", "character_csv",
+      "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
+      [1,2,3,4].map(id => `${id},0,1,100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
+    ["./assets/data/items.csv", "offline_item_csv",
+      "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
+    ["./assets/data/skill/skill_master.csv", "skill_csv",
+      "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n"],
+  ];
+  const distinctTables = [
+    table,
+    JSON.stringify({R:[2],SR:[3],SSR:[4],UR:[1]}),
+    JSON.stringify({R:[3],SR:[4],SSR:[1],UR:[2]}),
+  ];
+  const entries = [...masterEntries, ...paths.map((path,index) => [path,"gacha_json",distinctTables[index]])];
+  const bodies = new Map(entries.map(([path,,body]) => [path,body]));
+  const manifest = JSON.stringify({schema_version:1, files:entries.map(([path,kind,body]) => ({
+    path, kind, size_bytes:Buffer.byteLength(body),
+    sha256:createHash("sha256").update(body).digest("hex"),
   }))});
   const source = {schema_version:1, release_id:42, release_tag:"fixture"};
   const localOrigin = "https://client.invalid";
   let online = true;
-  const available = new Set([paths[0]]);
+  const available = new Set([...masterEntries.map(([path]) => path), paths[0]]);
   Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
   globalThis.fetch = async input => {
     assert.equal(online, true, "saved candidates must not trigger network requests");
@@ -244,7 +261,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       response = new Response(manifest);
     } else {
       const path = "." + new URL(url).pathname;
-      response = available.has(path) ? new Response(bodies[paths.indexOf(path)]) : new Response(null, {status:404});
+      response = available.has(path) ? new Response(bodies.get(path)) : new Response(null, {status:404});
     }
     Object.defineProperty(response, "url", {value:url});
     return response;
@@ -260,6 +277,24 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
       assert.fail("must reject an unavailable table before preparing a draw");
     })).ok, false);
+    const funded = resumed.initialEconomyState();
+    assert.equal(funded.ok,true);
+    env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
+    const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs}) =>
+      ({seed:timeUs,player_id:"0",character_ids:[999]}));
+    assert.equal(rejected.ok,false);
+    assert.equal(env.records.get("state").next_gacha_operation_id,1);
+    assert.equal(env.records.get("state").balances[3],300);
+    const saved = await resumed.saveDraw("normal", 0, 1, ({timeUs}, selectedTable) => {
+      assert.deepEqual(selectedTable,JSON.parse(table));
+      return {seed:timeUs,player_id:"0",character_ids:[2]};
+    });
+    assert.equal(saved.ok,true,JSON.stringify(saved));
+    assert.equal(saved.value.table_sha256,createHash("sha256").update(table).digest("hex"));
+    assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
+    assert.equal(env.records.get("state").balances[3],0);
+    assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],
+      {owned_instance_id:1,character_id:2});
     online = true;
     available.add(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);
