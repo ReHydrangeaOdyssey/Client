@@ -96,8 +96,17 @@ fn party_edits_require_the_current_revision() {
 #[test]
 fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
-    let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,"balances":{"4":0},"results":{}});
-    let mut state = apply(initialized, "allocateRun", &json!([])).unwrap()["state"].clone();
+    let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
+        "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
+    let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
+    let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
+    assert!(
+        apply(initialized.clone(), "allocateRun", &excess)
+            .unwrap_err()
+            .contains("Item #4")
+    );
+    let mut state = apply(initialized, "allocateRun", &capacity).unwrap()["state"].clone();
+    assert_eq!(state["next_run_id"], 2);
     let actor = json!({"state":{"hp":"3f000000","remaining_wait_seconds":"00000000",
         "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
         "order_score":"00000000","act_time_enabled":true}});
@@ -136,7 +145,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         apply(state.clone(), "finalize", &args).unwrap()["answer"],
         finalized["answer"]
     );
-    assert!(apply(state.clone(), "allocateRun", &json!([])).is_err());
+    assert!(apply(state.clone(), "allocateRun", &capacity).is_err());
     assert!(apply(state.clone(), "canSave", &current).is_err());
     let mut missing_balance = state.clone();
     missing_balance["balances"] = json!({});
@@ -157,7 +166,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     assert_eq!(again["state"]["offline_balance_revision"], 1);
     let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
     assert_eq!(
-        apply(acknowledged["state"].clone(), "allocateRun", &json!([])).unwrap()["answer"],
+        apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap()["answer"],
         2
     );
     let mut erased = acknowledged["state"].clone();
@@ -175,7 +184,7 @@ fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
         "fixed_rewards":[{"item_id":1,"count":2}],"drops":[],"gold_reward":{"item_id":2,"count":1}}}});
     assert_eq!(
         apply(state.clone(), "receive", &json!([1])),
-        Err("所持数の上限です")
+        Err("所持数の上限です".into())
     );
     let plan = apply(state.clone(), "rewardRecoveryPlan", &json!([1])).unwrap()["answer"].clone();
     assert_eq!(plan["items"][0]["reduction"], 1);

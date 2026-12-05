@@ -155,6 +155,47 @@ fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
     }
 }
 
+fn check_reward_capacity(state: &Value, bounds: &Value) -> Result<(), String> {
+    if integer(&state["offline_balance_revision"]).is_none_or(|revision| revision >= MAX_SAFE) {
+        return Err("保存世代の上限です".into());
+    }
+    let items = bounds["item_amounts"]
+        .as_object()
+        .ok_or("Quest報酬の上界がありません")?;
+    for (key, amount) in items {
+        let id = crate::serialization::json::canonical_u32(key)?;
+        if id == 0 {
+            return Err("Invalid reward Item ID".into());
+        }
+        let amount = integer(amount).ok_or("不正なQuest報酬の上界です")?;
+        let before = offline_balance(state, u64::from(id))?;
+        // Required extra headroom = max(0, current amount + reward bound - the amount limit).
+        let missing = (before + amount).saturating_sub(MAX_SAFE);
+        if missing > 0 {
+            return Err(format!(
+                "Item #{id} の報酬容量が不足しています。必要な追加容量: {missing}"
+            ));
+        }
+    }
+    let episode = episode_points(&bounds["episode_pt_by_character_id"])?;
+    if episode.is_empty() {
+        return Err("Quest編成のEpisode Pt上界がありません".into());
+    }
+    let saved = episode_points(&state["episode_pt_by_character_id"])?;
+    for (id, amount) in episode {
+        let amount = integer(amount).ok_or("不正なEpisode Pt上界です")?;
+        let before = saved.get(id).and_then(integer).unwrap_or(0);
+        // Episode Pt uses the same headroom calculation as Item balances.
+        let missing = (before + amount).saturating_sub(MAX_SAFE);
+        if missing > 0 {
+            return Err(format!(
+                "Character ID {id} のEpisode Pt容量が不足しています。必要な追加容量: {missing}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
     if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
@@ -352,9 +393,9 @@ fn checkpoint(text: &Value) -> Result<Value, &'static str> {
     serde_json::from_str(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
-pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'static str> {
+pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
-        return Err("保存データが不正です");
+        return Err("保存データが不正です".into());
     }
     results(&state)?;
     let answer = match operation {
@@ -367,13 +408,18 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {
             if pending(&state)? {
-                return Err("先にQuestの報酬を確認してください");
+                return Err("先にQuestの報酬を確認してください".into());
             }
+            check_reward_capacity(&state, &a[0])?;
             let id = count(&state["next_run_id"])
                 .filter(|v| *v < MAX_SAFE)
                 .ok_or("QuestRunIDの上限です")?;
             state["next_run_id"] = json!(id + 1);
             json!(id)
+        }
+        "checkRewardCapacity" => {
+            check_reward_capacity(&state, &a[0])?;
+            Value::Null
         }
         "results" => state.clone(),
         "finalize" => finalize(&mut state, a)?,
@@ -385,7 +431,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
                 .ok_or("先に報酬を受け取ってください")?
                 .to_string();
             if state["results"][&key]["reward_applied"] != true {
-                return Err("先に報酬を受け取ってください");
+                return Err("先に報酬を受け取ってください".into());
             }
             state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
             state["results"][&key].clone()
@@ -397,13 +443,13 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
                 .ok_or("再開データが破損しています。保存データを保持しました。")?;
             let result = &state["results"][run.to_string()];
             if result.is_null() && applied(&state, run)? {
-                return Err("Deleted completed Quest cannot resume");
+                return Err("Deleted completed Quest cannot resume".into());
             }
             if result["result_finalized"] == true {
                 json!({"kind":"completed","result":result})
             } else {
                 if snapshot["schema_version"].as_u64() != Some(4) {
-                    return Err("Unsupported checkpoint schema; saved data was preserved");
+                    return Err("Unsupported checkpoint schema; saved data was preserved".into());
                 }
                 super::checkpoint::validate_scheduling(&snapshot)?;
                 json!({"kind":"resume_confirmation","checkpoint":a[0]})
@@ -412,7 +458,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
         "canSave" => {
             let snapshot = checkpoint(&a[0])?;
             if snapshot["schema_version"].as_u64() != Some(4) {
-                return Err("Unsupported checkpoint schema; saved data was preserved");
+                return Err("Unsupported checkpoint schema; saved data was preserved".into());
             }
             super::checkpoint::validate_scheduling(&snapshot)?;
             let run = count(&snapshot["quest_run_id"])
@@ -422,24 +468,24 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
                 || applied(&state, run)?
                 || state["results"][run.to_string()]["result_finalized"] == true
             {
-                return Err("確定したQuest結果があるため戦闘データを更新できません");
+                return Err("確定したQuest結果があるため戦闘データを更新できません".into());
             }
             Value::Null
         }
         "canDelete" => {
             let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
             if a[1] != true && state["results"][key]["reward_applied"] != true {
-                return Err("報酬の保存が完了していません");
+                return Err("報酬の保存が完了していません".into());
             }
             Value::Null
         }
         "matchesCheckpoint" => {
             if checkpoint(&a[0])?["quest_run_id"] != a[1] {
-                return Err("別のQuestの保存データです");
+                return Err("別のQuestの保存データです".into());
             }
             Value::Null
         }
-        _ => return Err("不正なQuest保存操作です"),
+        _ => return Err("不正なQuest保存操作です".into()),
     };
     Ok(json!({"state":state,"answer":answer}))
 }

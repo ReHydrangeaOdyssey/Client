@@ -30,9 +30,9 @@ pub fn local_deletion(method: &str, input: &str) -> String {
 pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
     let result = serde_json::from_str(state)
         .and_then(|state| serde_json::from_str(args).map(|args| (state, args)))
-        .map_err(|_| "不正なQuest保存データです")
+        .map_err(|_| "不正なQuest保存データです".to_owned())
         .and_then(|(state, args)| crate::quest::storage::apply(state, operation, &args));
-    crate::serialization::value::response(result)
+    crate::platform::response(result)
 }
 
 #[wasm_bindgen]
