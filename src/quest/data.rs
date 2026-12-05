@@ -10,34 +10,16 @@ pub struct EnemyData {
     pub attack: f64,
     pub defense: f64,
     pub speed: u8,
-    pub skill1: EnemySkill,
-    pub skill2: EnemySkill,
+    pub skill1: u32,
+    pub skill2: u32,
     pub gold: u32,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(untagged)]
-pub enum EnemySkill {
-    Id(u32),
-    Name(String),
-}
-
-impl EnemySkill {
-    pub fn resolved(&self, skills: &BTreeSet<u32>) -> bool {
-        match self {
-            Self::Id(id) => *id == 0 || (*id != u32::MAX && skills.contains(id)),
-            Self::Name(_) => false,
-        }
-    }
 }
 
 const MAX_ATTRIBUTE_ID: u8 = 3;
 const MAX_SPEED_RANK: u8 = 32;
 impl EnemyData {
     pub fn validate(&self) -> Result<(), String> {
-        if matches!((&self.skill1, &self.skill2), (EnemySkill::Id(first), EnemySkill::Id(second))
-            if *first != 0 && first == second)
-        {
+        if self.skill1 != 0 && self.skill1 == self.skill2 {
             return Err("duplicate enemy SkillID".into());
         }
         if self.attribute > MAX_ATTRIBUTE_ID
@@ -45,12 +27,7 @@ impl EnemyData {
             || [self.hp, self.attack, self.defense]
                 .iter()
                 .any(|value| *value < 0.0 || !(*value as f32).is_finite())
-            || [&self.skill1, &self.skill2]
-                .iter()
-                .any(|skill| match skill {
-                    EnemySkill::Id(id) => *id == u32::MAX,
-                    EnemySkill::Name(name) => name.is_empty(),
-                })
+            || [self.skill1, self.skill2].contains(&u32::MAX)
         {
             return Err("invalid enemy status".into());
         }

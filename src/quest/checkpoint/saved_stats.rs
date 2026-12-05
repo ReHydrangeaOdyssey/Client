@@ -1,5 +1,5 @@
 use crate::assets::game_assets::Sources;
-use crate::quest::data::{EnemySkill, F32Bits, SkillMapping};
+use crate::quest::data::{F32Bits, SkillMapping};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -57,8 +57,8 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             .get(&enemy.enemy_id.to_string())
             .ok_or("Unknown saved Quest EnemyID")?;
         let skills = SkillMapping {
-            skill1_id: enemy_skill_id(&source.skill1)?,
-            skill2_id: enemy_skill_id(&source.skill2)?,
+            skill1_id: (source.skill1 != 0).then_some(source.skill1),
+            skill2_id: (source.skill2 != 0).then_some(source.skill2),
         };
         if enemy.state.skill_gauge > skills.gauge_limit() {
             return Err(format!(
@@ -74,12 +74,4 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
         }
     }
     Ok(())
-}
-
-fn enemy_skill_id(skill: &EnemySkill) -> Result<Option<u32>, String> {
-    match skill {
-        EnemySkill::Id(0) => Ok(None),
-        EnemySkill::Id(id) if *id != u32::MAX => Ok(Some(*id)),
-        _ => Err("Saved Quest enemy has an unresolved Skill reference".into()),
-    }
 }

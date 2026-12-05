@@ -468,7 +468,6 @@ fn validate_references(
             return Err("invalid_reference: Character Tactics".into());
         }
     }
-    let skill_ids = result.skills.keys().copied().collect();
     let item_ids = result
         .items
         .keys()
@@ -500,7 +499,7 @@ fn validate_references(
         let definition = match crate::quest::definition(text, &item_ids) {
             Ok(definition) => definition,
             Err(error) => {
-                blockers.insert(format!("invalid_quest_definition:{error}"));
+                blockers.insert(format!("invalid_quest_definition:QuestID {id}: {error}"));
                 result.quest_blockers.insert(*id, blockers);
                 continue;
             }
@@ -524,8 +523,10 @@ fn validate_references(
             Some(_) => {}
         }
         for (enemy_id, enemy) in &definition.enemy_status {
-            if !enemy.skill1.resolved(&skill_ids) || !enemy.skill2.resolved(&skill_ids) {
-                blockers.insert(format!("unresolved_enemy_skill:{enemy_id}"));
+            for (slot, skill) in [("skill1", enemy.skill1), ("skill2", enemy.skill2)] {
+                if skill != 0 && !result.skills.contains_key(&skill) {
+                    blockers.insert(format!("unresolved_enemy_skill:QuestID {id} EnemyID {enemy_id} {slot}={skill}: not in Skill Master"));
+                }
             }
         }
         result.quest_enemies.insert(*id, definition.enemy_status);

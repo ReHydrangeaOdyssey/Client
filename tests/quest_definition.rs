@@ -1,4 +1,4 @@
-use reorsg_client::quest::{data::EnemySkill, definition};
+use reorsg_client::quest::definition;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -336,19 +336,27 @@ fn enemy_fields_and_wave_references_are_strict() {
 }
 
 #[test]
-fn skill_strings_are_retained_without_guessing_ids() {
+fn published_skill_slots_require_json_integers_and_keep_uf_only() {
     let mut value = quest();
     value["enemy_status"]["9"]["skill1"] = json!("1");
-    let parsed = definition(&value.to_string(), &BTreeSet::new()).unwrap();
-    let skills = BTreeSet::from([1]);
-    assert!(!parsed.enemy_status["9"].skill1.resolved(&skills));
-    assert!(EnemySkill::Id(1).resolved(&skills));
-    assert!(EnemySkill::Id(0).resolved(&skills));
-    assert!(!EnemySkill::Id(2).resolved(&skills));
+    assert!(
+        definition(&value.to_string(), &BTreeSet::new())
+            .err()
+            .unwrap()
+            .contains("EnemyID 9 skill1")
+    );
     value["enemy_status"]["9"]["skill1"] = json!(1);
     value["enemy_status"]["9"]["skill2"] = json!(1);
     assert!(definition(&value.to_string(), &BTreeSet::new()).is_err());
     value["enemy_status"]["9"]["skill1"] = json!(0);
+    let parsed = definition(&value.to_string(), &BTreeSet::new()).unwrap();
+    assert_eq!(
+        (
+            parsed.enemy_status["9"].skill1,
+            parsed.enemy_status["9"].skill2
+        ),
+        (0, 1)
+    );
     value["enemy_status"]["9"]["skill2"] = json!(0);
     assert!(definition(&value.to_string(), &BTreeSet::new()).is_ok());
 }
@@ -358,7 +366,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     use reorsg_client::assets::game_assets::{manifest, sources};
     use std::collections::BTreeMap;
     let mut unresolved = quest();
-    unresolved["enemy_status"]["9"]["skill1"] = json!("named skill");
+    unresolved["enemy_status"]["9"]["skill1"] = json!(2);
     let mut resolved = quest();
     resolved["enemy_status"]["9"]["hp"] = json!(90);
     let metadata_path = "./assets/data/quest_metadata/2.json";
@@ -427,7 +435,10 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert!(!invalid_definition.quest_enemies.contains_key(&1));
     assert!(!invalid_definition.quest_waves.contains_key(&1));
     let sources = parsed;
-    assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
+    assert!(
+        sources.quest_blockers[&1]
+            .contains("unresolved_enemy_skill:QuestID 1 EnemyID 9 skill1=2: not in Skill Master")
+    );
     assert!(sources.quest_blockers[&2].is_empty());
     assert_eq!(sources.quest_enemies.len(), 2);
     assert_eq!(sources.quest_waves[&2].len(), 1);

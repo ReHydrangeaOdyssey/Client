@@ -74,13 +74,30 @@ pub struct Definition {
 
 pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, String> {
     let mut wire: BTreeMap<String, serde_json::Value> = crate::serialization::json::parse(text)?;
-    let enemy_status: BTreeMap<String, data::EnemyData> =
+    let records: BTreeMap<String, serde_json::Value> =
         serde_json::from_value(wire.remove("enemy_status").ok_or("missing enemy_status")?)
             .map_err(|e| e.to_string())?;
     let mut enemies = BTreeSet::new();
-    for (id, data) in &enemy_status {
-        enemies.insert(crate::serialization::json::canonical_u32(id)?);
+    let mut enemy_status = BTreeMap::new();
+    for (id, record) in records {
+        enemies.insert(crate::serialization::json::canonical_u32(&id)?);
+        for field in ["skill1", "skill2"] {
+            let value = &record[field];
+            if value.as_u64().is_none_or(|id| id >= u64::from(u32::MAX)) {
+                return Err(format!(
+                    "EnemyID {id} {field}={value}: expected a JSON integer in 0..u32::MAX"
+                ));
+            }
+        }
+        if record["skill1"] != 0 && record["skill1"] == record["skill2"] {
+            return Err(format!(
+                "EnemyID {id} skill2={}: duplicates skill1",
+                record["skill2"]
+            ));
+        }
+        let data: data::EnemyData = serde_json::from_value(record).map_err(|e| e.to_string())?;
         data.validate()?;
+        enemy_status.insert(id, data);
     }
     if wire.is_empty() {
         return Err("quest has no waves".into());
