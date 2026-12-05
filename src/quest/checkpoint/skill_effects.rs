@@ -1,9 +1,63 @@
-use super::RestoredWave;
+use super::{RestoredWave, wave_actions::can_act};
 use crate::assets::{master_source::AdditionalEffect, skill_code::Stats};
 use crate::quest::runtime::{healing, order, queue::Side};
 use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
 
 impl RestoredWave {
+    /// Checks a frozen Skill against the current roster without choosing targets or drawing RNG.
+    /// The caller resolves the primary effect's range and target conditions.
+    pub fn can_activate_skill(
+        &self,
+        caster: u32,
+        side: Side,
+        skill: &game_logic::model::SkillMasterData,
+        main_has_target: bool,
+        additional: &[AdditionalEffect],
+    ) -> bool {
+        use AdditionalEffect::*;
+        let (friends, enemies) = match side {
+            Side::Ally => (&self.roster.allies, &self.roster.enemies),
+            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
+        };
+        let Some(source) = friends.iter().find(|placed| placed.instance_id == caster) else {
+            return false;
+        };
+        let actor = &source.battle.actor;
+        if skill.id == 0
+            || !can_act(actor)
+            || status_abnormality::contains(actor, StatusAbnormalityID::Silence)
+            || !std::iter::once(&actor.skill_state)
+                .chain(actor.uf_skill_state.iter())
+                .any(|slot| {
+                    slot.skill_id == skill.id && slot.activation_count < skill.max_activation_count
+                })
+        {
+            return false;
+        }
+        main_has_target
+            || additional.iter().any(|effect| match effect {
+                DoubleDamagePerHit { .. } => false,
+                SelfBuff { magnitude, .. } => *magnitude > 0.0,
+                HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
+                CancelEnemyBuff => enemies.iter().any(|target| {
+                    let actor = &target.battle.actor;
+                    actor.hp.current_hp > 0.0
+                        && (actor.buff_debuff_effect.attack_buff > 0.0
+                            || actor.buff_debuff_effect.defense_buff > 0.0)
+                }),
+                CancelFriendDebuff => friends.iter().any(|target| {
+                    let actor = &target.battle.actor;
+                    actor.hp.current_hp > 0.0
+                        && (actor.buff_debuff_effect.attack_debuff > 0.0
+                            || actor.buff_debuff_effect.defense_debuff > 0.0)
+                }),
+                CancelFriendAbnormality => friends.iter().any(|target| {
+                    let actor = &target.battle.actor;
+                    actor.hp.current_hp > 0.0 && !actor.status_abnormalities.is_empty()
+                }),
+            })
+    }
+
     /// Applies one effect in CSV order after the main effect finishes.
     pub fn apply_post_skill_effect(
         &mut self,

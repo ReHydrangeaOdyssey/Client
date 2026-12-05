@@ -15,7 +15,7 @@ pub struct NormalAction {
     pub panel: Panel,
 }
 
-fn can_act(actor: &CharacterBattle) -> bool {
+pub(super) fn can_act(actor: &CharacterBattle) -> bool {
     actor.hp.current_hp > 0.0
         && !actor
             .status_abnormalities

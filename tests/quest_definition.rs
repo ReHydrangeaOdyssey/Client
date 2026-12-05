@@ -129,7 +129,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(restored.drops.drop_results.is_empty());
     use reorsg_client::assets::{master_source::AdditionalEffect, skill_code::Stats};
     let side = game_logic::quest::queue::Side::Ally;
+    let skill = &sources.skills[&1]
+        .quest_main_component(0.0)
+        .unwrap()
+        .component
+        .effect;
+    let heal = AdditionalEffect::HealSelf { max_hp_rate: 0.25 };
+    assert!(!restored.can_activate_skill(1, side, skill, false, std::slice::from_ref(&heal)));
     restored.roster.allies[0].battle.actor.hp.current_hp = 40.0;
+    assert!(restored.can_activate_skill(1, side, skill, false, std::slice::from_ref(&heal)));
+    assert!(!restored.can_activate_skill(
+        1,
+        side,
+        skill,
+        false,
+        &[AdditionalEffect::DoubleDamagePerHit { probability: 0.5 }]
+    ));
+    assert_eq!(restored.controls.random.state(), 42);
     restored
         .apply_post_skill_effect(
             1,
