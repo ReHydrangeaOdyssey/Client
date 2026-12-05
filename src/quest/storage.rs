@@ -401,6 +401,12 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
+        "gachaInventory" => {
+            if pending(&state)? {
+                return Err("先にQuestの報酬を確認してください".into());
+            }
+            economy_inventory(&state)?.clone()
+        }
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
         "gachaSeed" => super::gacha_storage::seed(&a[0], &a[1])?,

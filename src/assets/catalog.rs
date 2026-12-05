@@ -95,13 +95,12 @@ impl Catalog {
         if !["rare", "normal"].contains(&kind) || id != 0 {
             return json!({"ok":false,"kind":"not_in_scope"});
         }
-        let Some(candidate) = &self.candidate else {
-            return json!({"ok":false,"kind":"missing"});
-        };
         let path = format!("./assets/gacha/gacha_{kind}_0.json");
-        json!({"ok":false,"kind":"unsupported","path":path,
-            "blockers":candidate.gacha_blockers.get(&path),
-            "error":"Gacha persistence integration is unavailable."})
+        match self.gacha_table(kind, id) {
+            Ok(_) => json!({"ok":true,"path":path}),
+            Err(error) => json!({"ok":false,"kind":"unavailable","path":path,"error":error,
+                "blockers":self.candidate.as_ref().and_then(|candidate| candidate.gacha_blockers.get(&path))}),
+        }
     }
     pub fn gacha_draw_input(
         &self,
@@ -146,10 +145,7 @@ impl Catalog {
             .gacha_blockers
             .get(&path)
             .ok_or("Offline draw table is unavailable")?;
-        if let Some(reason) = blockers
-            .iter()
-            .find(|reason| reason.as_str() != "gacha_ownership_commit_unavailable")
-        {
+        if let Some(reason) = blockers.first() {
             return Err(format!("Offline draw table is unavailable: {reason}"));
         }
         let table = sources

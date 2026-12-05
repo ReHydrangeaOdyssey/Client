@@ -73,6 +73,18 @@ export async function prepareOfflineEconomy(initialState) {
   });
 }
 
+export async function checkOfflineDrawStorage() {
+  return withLocks(["reorsg-quest-run", "offline-economy-write", "reorsg-data-write"], async () => {
+    const inventory = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      return {answer: economyOperation(state, "gachaInventory").answer};
+    });
+    const copy = await inventoryCopy();
+    if (!copy || await (await copy.getFile()).text() !== JSON.stringify(inventory))
+      throw new Error("所持データの同期が必要です。");
+  });
+}
+
 export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null}) {
   const locks = ["offline-economy-write", "reorsg-data-write"];
   if (operationId === null) locks.unshift("reorsg-quest-run");

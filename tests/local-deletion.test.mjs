@@ -7,7 +7,7 @@ import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
-import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
+import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
@@ -73,6 +73,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.failures.delete(copy);
     assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    await checkOfflineDrawStorage();
     env.held.add("reorsg-quest-run");
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
     env.held.delete("reorsg-quest-run");
@@ -113,6 +114,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
         table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
     assert.equal(draw.kind,"recovery_required");
+    await assert.rejects(checkOfflineDrawStorage(), /同期/);
     assert.equal(env.records.get("state").balances[1],0);
     env.failures.delete(copy);
     const afterRestart = await prepareOfflineEconomy(null);
@@ -401,10 +403,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     online = true;
     available.add(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);
-    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+    assert.equal(resumed.gachaReady("rare", 0).ok, true);
     available.delete(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);
-    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+    assert.equal(resumed.gachaReady("rare", 0).ok, true);
   } finally {
     globalThis.fetch = originalFetch;
     if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);

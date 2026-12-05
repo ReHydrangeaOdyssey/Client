@@ -93,9 +93,8 @@ impl Table {
         .any(|entries| entries.contains(&id))
     }
 
-    pub fn validate(&self, characters: &BTreeSet<u32>) -> Result<BTreeSet<String>, String> {
+    pub fn validate(&self, characters: &BTreeSet<u32>) -> Result<(), String> {
         let mut seen = BTreeSet::new();
-        let mut blockers = BTreeSet::new();
         for entries in [
             &self.rare,
             &self.super_rare,
@@ -115,7 +114,6 @@ impl Table {
                 }
             }
         }
-        blockers.insert("gacha_ownership_commit_unavailable".into());
-        Ok(blockers)
+        Ok(())
     }
 }

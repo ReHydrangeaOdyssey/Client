@@ -434,9 +434,10 @@ fn validate_references(
     let character_ids = result.characters.keys().copied().collect();
     for (path, table) in &result.gacha_tables {
         let (kind, id) = crate::assets::gacha_source::identity(path)?;
-        let mut blockers = table
-            .validate(&character_ids)
-            .unwrap_or_else(|error| BTreeSet::from([error]));
+        let mut blockers = BTreeSet::new();
+        if let Err(error) = table.validate(&character_ids) {
+            blockers.insert(error);
+        }
         let (item, _) = kind.cost(1)?;
         if !result.items.contains_key(&item.to_string()) {
             blockers.insert(format!("missing_offline_item:{item}"));

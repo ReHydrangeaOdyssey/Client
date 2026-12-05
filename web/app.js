@@ -14,7 +14,7 @@ import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveD
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
-import {prepareOfflineEconomy} from "./data/offline-economy.js";
+import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -175,7 +175,13 @@ async function start(networkOnly, allowSchemaOnly) {
     });
     return economyRefresh;
   };
-  inventoryRetry.onclick = refreshOfflineEconomy;
+  const drawControls = installOfflineDrawControls(
+    runtime, drawResult, refreshOfflineEconomy, () => activeRuntime === runtime,
+  );
+  inventoryRetry.onclick = async () => {
+    await refreshOfflineEconomy();
+    await drawControls.refresh();
+  };
   let resumeCandidate = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
@@ -226,6 +232,7 @@ async function start(networkOnly, allowSchemaOnly) {
       if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
         await refreshOfflineEconomy();
+        await drawControls.refresh();
       }
       if (activeRuntime !== runtime) return;
       runtime.questPartyState = await runtime.questParty.read();
@@ -360,6 +367,7 @@ async function start(networkOnly, allowSchemaOnly) {
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   itemBalances.hidden = false;
+  drawControls.panel.hidden = false;
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
@@ -387,6 +395,53 @@ async function showOfflineItemBalances(runtime) {
     item.textContent = `${name}：${amount}`;
     return item;
   }));
+}
+
+function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, current) {
+  const panel = document.querySelector("#offline-draw");
+  const status = panel.querySelector("[role=status]");
+  const buttons = [...panel.querySelectorAll("button")];
+  let busy = false;
+  let revision = 0;
+  panel.hidden = true;
+  panel.open = false;
+
+  async function refresh() {
+    const request = ++revision;
+    for (const button of buttons) button.disabled = true;
+    if (!current() || !panel.open || busy) return;
+    const tables = new Map(["rare", "normal"].map(kind => [kind, runtime.gameAssets.gachaReady(kind, 0)]));
+    const storage = [...tables.values()].some(table => table.ok)
+      ? await boundary(checkOfflineDrawStorage)
+      : fail("検証済みの抽選データがありません。");
+    if (!current() || revision !== request) return;
+    status.textContent = storage.ok ? [...new Set([...tables.values()]
+      .filter(table => !table.ok).map(table => table.path).filter(Boolean))].join(" / ") : storage.error;
+    for (const button of buttons) button.disabled = !storage.ok || !tables.get(button.dataset.kind).ok;
+  }
+
+  panel.ontoggle = refresh;
+  for (const button of buttons) button.onclick = async () => {
+    if (!current() || busy || button.disabled) return;
+    busy = true;
+    let result;
+    try {
+      await refresh();
+      result = await runtime.gameAssets.saveDraw(button.dataset.kind, 0, Number(button.dataset.draws));
+      if (!current()) return;
+      await refreshEconomy();
+      if (!current()) return;
+      if (result.ok) {
+        showOfflineDraw(resultPanel, ok({latestDraw: result.value, inventory: ok(null), recoveredDraw: null}));
+        resultPanel.open = true;
+      }
+    } finally {
+      busy = false;
+      await refresh();
+      if (current() && result && !result.ok) status.textContent = result.error;
+    }
+  };
+  return {panel, refresh};
 }
 
 function showOfflineDraw(panel, economy) {
