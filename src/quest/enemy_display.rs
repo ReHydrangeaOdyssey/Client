@@ -1,3 +1,4 @@
+use super::character_display::{RegisteredModel, valid_fingerprint};
 use crate::assets::game_assets::Sources;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +17,7 @@ pub struct Selection {
     pub enemy_id: u32,
     pub orientation: Orientation,
     pub structure_ref: u32,
+    pub structure_sha256: String,
     pub armature_name: String,
 }
 
@@ -33,6 +35,7 @@ impl Selections {
         if selections.schema_version != 1
             || selections.selections.iter().any(|selection| {
                 selection.armature_name.is_empty()
+                    || !valid_fingerprint(&selection.structure_sha256)
                     || !keys.insert((
                         selection.quest_id,
                         selection.enemy_id,
@@ -49,15 +52,15 @@ impl Selections {
         &mut self,
         selection: Selection,
         sources: &Sources,
-        models: &BTreeMap<u32, BTreeSet<String>>,
+        models: &BTreeMap<u32, RegisteredModel>,
     ) -> Result<(), String> {
         let valid_enemy = sources
             .quest_enemies
             .get(&selection.quest_id)
             .is_some_and(|enemies| enemies.contains_key(&selection.enemy_id.to_string()));
-        let valid_model = models
-            .get(&selection.structure_ref)
-            .is_some_and(|names| names.contains(&selection.armature_name));
+        let valid_model = models.get(&selection.structure_ref).is_some_and(|model| {
+            model.matches(&selection.structure_sha256, &selection.armature_name)
+        });
         if !valid_enemy || !valid_model || selection.armature_name.is_empty() {
             return Err("敵または表示モデルの参照を確認できません。".into());
         }
@@ -77,7 +80,7 @@ impl Selections {
     pub fn resolve<'a>(
         &'a self,
         sources: &Sources,
-        models: &BTreeMap<u32, BTreeSet<String>>,
+        models: &BTreeMap<u32, RegisteredModel>,
         quest_id: u32,
         enemy_id: u32,
         orientation: Orientation,
@@ -93,7 +96,7 @@ impl Selections {
         })?;
         models
             .get(&selection.structure_ref)?
-            .contains(&selection.armature_name)
+            .matches(&selection.structure_sha256, &selection.armature_name)
             .then_some(selection)
     }
 }

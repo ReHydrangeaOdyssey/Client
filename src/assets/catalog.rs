@@ -321,8 +321,8 @@ impl Catalog {
 
 fn registered_models(
     text: &str,
-) -> Result<BTreeMap<u32, std::collections::BTreeSet<String>>, String> {
-    let models: BTreeMap<String, std::collections::BTreeSet<String>> =
+) -> Result<BTreeMap<u32, crate::quest::character_display::RegisteredModel>, String> {
+    let models: BTreeMap<String, crate::quest::character_display::RegisteredModel> =
         crate::serialization::json::parse(text)?;
     models
         .into_iter()

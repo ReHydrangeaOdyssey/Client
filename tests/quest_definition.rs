@@ -246,11 +246,19 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
     let mut sources = Sources::default();
     sources.quest_enemies.insert(10, enemy.clone());
     sources.quest_enemies.insert(11, enemy);
-    let entry = json!({"quest_id":10,"enemy_id":9,"orientation":"left","structure_ref":123,"armature_name":"EnemyA"});
+    let hash = "a".repeat(64);
+    let entry = json!({"quest_id":10,"enemy_id":9,"orientation":"left","structure_ref":123,"armature_name":"EnemyA","structure_sha256":hash});
     let document = |data| json!({"schema_version":1,"selections":data}).to_string();
     assert!(Selections::parse(&document(json!([entry, entry]))).is_err());
     let selections = Selections::parse(&document(json!([entry]))).unwrap();
-    let models = [(123, ["EnemyA".to_owned()].into())].into();
+    let models = [(
+        123,
+        reorsg_client::quest::character_display::RegisteredModel {
+            structure_sha256: hash,
+            armatures: ["EnemyA".to_owned()].into(),
+        },
+    )]
+    .into();
     assert_eq!(
         selections
             .resolve(&sources, &models, 10, 9, Orientation::Left)
@@ -413,9 +421,11 @@ fn unresolved_skill_blocks_only_its_quest() {
     catalog
         .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
         .unwrap();
-    let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture"});
+    let hash = "a".repeat(64);
+    let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture","structure_sha256":hash});
     let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();
-    let models = r#"{"17":["Fixture"]}"#;
+    let model_document = json!({"17":{"armatures":["Fixture"],"structure_sha256":hash}});
+    let models = &model_document.to_string();
     assert_eq!(
         catalog
             .resolve_enemy_display(&saved, r#"[2,9,"right"]"#, models)
@@ -431,6 +441,13 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(
         catalog
             .resolve_enemy_display(&saved, r#"[2,9,"right"]"#, "{}")
+            .unwrap(),
+        Value::Null
+    );
+    let wrong_model = json!({"17":{"armatures":["Fixture"],"structure_sha256":"b".repeat(64)}});
+    assert_eq!(
+        catalog
+            .resolve_enemy_display(&saved, r#"[2,9,"right"]"#, &wrong_model.to_string())
             .unwrap(),
         Value::Null
     );

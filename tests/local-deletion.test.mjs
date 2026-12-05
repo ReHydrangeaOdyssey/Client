@@ -176,7 +176,8 @@ test("Quest recovery preserves unacknowledged results and clears only the acknow
 test("enemy display selection saves preserve the previous settings on a failed staged write", async () => {
   const env = browser();
   const path = "settings/enemy_display_selections.json";
-  const entry = {quest_id:10,enemy_id:9,orientation:"left",structure_ref:123,armature_name:"EnemyA"};
+  const entry = {quest_id:10,enemy_id:9,orientation:"left",structure_ref:123,armature_name:"EnemyA",
+    structure_sha256:"a".repeat(64)};
   const initial = {schema_version:1,selections:[entry]};
   const replacement = {...entry,armature_name:"EnemyB"};
   const gameAssets = {updateEnemyDisplay(raw,selection) {
@@ -334,7 +335,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     }));
     const modelAssets = {bytes:async () => ({bytes:modelBytes,hash:modelDigest}),paths:async () => []};
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,true);
-    const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature"};
+    const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature",
+      structure_sha256:modelDigest};
     const epoch = await generation();
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
@@ -342,6 +344,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       {file:modelFile,armatureName:names[0],fingerprint:modelDigest});
     assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
     assert.equal(resumed.registerDisplayModel(17,"b".repeat(64),names).ok,false);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
+    assert.equal(resumed.invalidateDisplayModel(17).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     assert.equal((await readCharacterMovementModel(resumed,1,"right")).value,null);
     assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);

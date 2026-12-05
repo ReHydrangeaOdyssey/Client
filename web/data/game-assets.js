@@ -133,13 +133,10 @@ export class GameAssets {
   }
   registerDisplayModel(id, fingerprint, armatures) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
-    const result = JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
-    if (!result.ok) this.#modelFiles.delete(id);
-    return result;
+    return JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
   }
   async loadDisplayModel(id, file, assets) {
-    const reset = this.invalidateDisplayModel(id);
-    if (!reset.ok) return reset;
+    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     const attempt = Symbol();
     this.#modelLoads.set(id, attempt);
     try {

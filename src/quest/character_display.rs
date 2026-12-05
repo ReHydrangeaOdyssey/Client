@@ -5,7 +5,24 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub struct ModelRegistry {
     identities: BTreeMap<u32, String>,
-    active: BTreeMap<u32, BTreeSet<String>>,
+    active: BTreeMap<u32, RegisteredModel>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisteredModel {
+    pub structure_sha256: String,
+    pub armatures: BTreeSet<String>,
+}
+
+impl RegisteredModel {
+    pub(super) fn matches(&self, fingerprint: &str, armature: &str) -> bool {
+        self.structure_sha256 == fingerprint && self.armatures.contains(armature)
+    }
+}
+
+pub(super) fn valid_fingerprint(value: &str) -> bool {
+    crate::assets::browser_policy::hash(&serde_json::json!(value))
 }
 
 impl ModelRegistry {
@@ -15,7 +32,7 @@ impl ModelRegistry {
         fingerprint: &str,
         armatures: BTreeSet<String>,
     ) -> Result<(), String> {
-        if !crate::assets::browser_policy::hash(&serde_json::json!(fingerprint))
+        if !valid_fingerprint(fingerprint)
             || armatures.is_empty()
             || armatures.iter().any(String::is_empty)
         {
@@ -26,13 +43,18 @@ impl ModelRegistry {
             .get(&id)
             .is_some_and(|previous| previous != fingerprint)
         {
-            self.active.remove(&id);
             return Err("Display model registration ID is bound to different content".into());
         }
         self.identities
             .entry(id)
             .or_insert_with(|| fingerprint.to_owned());
-        self.active.insert(id, armatures);
+        self.active.insert(
+            id,
+            RegisteredModel {
+                structure_sha256: fingerprint.to_owned(),
+                armatures,
+            },
+        );
         Ok(())
     }
 
@@ -40,7 +62,7 @@ impl ModelRegistry {
         self.active.remove(&id);
     }
 
-    pub fn active(&self) -> &BTreeMap<u32, BTreeSet<String>> {
+    pub fn active(&self) -> &BTreeMap<u32, RegisteredModel> {
         &self.active
     }
 }
@@ -51,6 +73,7 @@ pub struct Selection {
     pub character_id: u32,
     pub orientation: Orientation,
     pub structure_ref: u32,
+    pub structure_sha256: String,
     pub armature_name: String,
 }
 
@@ -69,6 +92,7 @@ impl Selections {
             || document.selections.iter().any(|entry| {
                 entry.character_id == u32::MAX
                     || entry.armature_name.is_empty()
+                    || !valid_fingerprint(&entry.structure_sha256)
                     || !keys.insert((entry.character_id, entry.orientation))
             })
         {
@@ -81,7 +105,7 @@ impl Selections {
         &mut self,
         selection: Selection,
         sources: &crate::assets::game_assets::Sources,
-        models: &BTreeMap<u32, BTreeSet<String>>,
+        models: &BTreeMap<u32, RegisteredModel>,
     ) -> Result<(), String> {
         if selection.armature_name.is_empty()
             || !sources.characters.contains_key(&selection.character_id)
@@ -105,7 +129,7 @@ impl Selections {
         &self,
         character_id: u32,
         orientation: Orientation,
-        models: &BTreeMap<u32, BTreeSet<String>>,
+        models: &BTreeMap<u32, RegisteredModel>,
     ) -> Option<&Selection> {
         self.selections.iter().find(|entry| {
             entry.character_id == character_id
@@ -117,9 +141,9 @@ impl Selections {
 
 fn matches_registered_model(
     selection: &Selection,
-    models: &BTreeMap<u32, BTreeSet<String>>,
+    models: &BTreeMap<u32, RegisteredModel>,
 ) -> bool {
     models
         .get(&selection.structure_ref)
-        .is_some_and(|names| names.contains(&selection.armature_name))
+        .is_some_and(|model| model.matches(&selection.structure_sha256, &selection.armature_name))
 }
