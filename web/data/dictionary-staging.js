@@ -1,8 +1,10 @@
 import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
-import {allocateLocalId} from "./offline-store.js";
+import {allocateLocalId, withLocks} from "./offline-store.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
+const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
+const GENERATIONS_PATH = ["assets", "dict", "generations"];
 
 function policy(method, ...args) {
   const result = assetPolicy(method, ...args);
@@ -26,7 +28,7 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
 
   const limit = policy("jsonByteLimit");
   const generationId = await allocateLocalId("generation_id");
-  const staging = await opfsDirectory(["cache", "temp", "asset_dictionary"], true);
+  const staging = await opfsDirectory(STAGING_PATH, true);
   const name = String(generationId);
   const directory = await staging.getDirectoryHandle(name, {create: true});
   const files = {};
@@ -57,4 +59,50 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
     throw error;
   }
   return {generationId, validationLevel, files};
+}
+
+async function readVerifiedDictionary(directory, extension, metadata) {
+  const source = await directory.getDirectoryHandle(extension);
+  const file = await (await source.getFileHandle(FILENAME)).getFile();
+  if (file.size !== metadata.sizeBytes)
+    throw new Error(`Dictionary generation size mismatch: ${extension}`);
+  const bytes = await file.arrayBuffer();
+  if (await digest(bytes) !== metadata.sha256)
+    throw new Error(`Dictionary generation SHA-256 mismatch: ${extension}`);
+  return bytes;
+}
+
+async function placeDictionaryGeneration(generation) {
+  const name = String(generation.generationId);
+  const staging = await opfsDirectory(STAGING_PATH);
+  const source = await staging.getDirectoryHandle(name);
+  const generations = await opfsDirectory(GENERATIONS_PATH, true);
+  // Each call owns a newly allocated IndexedDB ID, including on retry.
+  const target = await generations.getDirectoryHandle(name, {create: true});
+  try {
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const metadata = generation.files[key];
+      const bytes = await readVerifiedDictionary(source, key, metadata);
+      const directory = await target.getDirectoryHandle(key, {create: true});
+      await writeFile(directory, FILENAME, bytes);
+      await readVerifiedDictionary(target, key, metadata);
+    }
+  } catch (error) {
+    try {
+      await generations.removeEntry(name, {recursive: true});
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], error.message);
+    }
+    throw error;
+  }
+  await staging.removeEntry(name, {recursive: true});
+}
+
+export async function prepareDictionaryGeneration(options) {
+  return withLocks(["reorsg-data-write"], async () => {
+    const generation = await stageDictionaryGeneration(options);
+    await placeDictionaryGeneration(generation);
+    return generation;
+  });
 }
