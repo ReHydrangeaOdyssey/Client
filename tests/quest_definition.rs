@@ -240,6 +240,36 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(action.instance_id, 1);
     assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
     assert_ne!(restored.controls.random.state(), 42);
+    let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"
+    )).unwrap()[0].quest_main_component(0.0).unwrap();
+    let mut expected = restored.controls.random.clone();
+    let expected_targets = if expected.probability(0.99) {
+        vec![2]
+    } else {
+        vec![]
+    };
+    assert_eq!(
+        restored
+            .apply_primary_status(1, side, &status, |_, _, _| false)
+            .unwrap(),
+        expected_targets
+    );
+    assert_eq!(restored.controls.random.state(), expected.state());
+    game_logic::quest::status::apply(
+        &mut restored.roster.enemies[0].battle.actor,
+        game_logic::model::StatusAbnormalityID::Blindness,
+    );
+    assert!(
+        restored
+            .apply_primary_status(1, side, &status, |_, _, _| panic!(
+                "duplicate status must not roll"
+            ))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(restored.controls.random.state(), expected.state());
     restored.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.queues.normal().is_empty());

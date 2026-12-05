@@ -35,6 +35,65 @@ fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedComb
 }
 
 impl RestoredWave {
+    /// Resolves one status Skill in occupied-slot order. The caller checks resistance
+    /// through the same Ability path as other status applications.
+    pub fn apply_primary_status(
+        &mut self,
+        caster: u32,
+        side: Side,
+        main: &QuestMainComponent,
+        mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        let skill = &main.component.effect;
+        let Some(Data::StatusAbnormality(data)) = &skill.effect_data else {
+            return Err(Error::InvalidValue("Quest status Skill"));
+        };
+        if skill.target_side != SkillTargetSide::Enemy
+            || skill.target_range != SkillTargetRange::All
+        {
+            return Err(Error::InvalidValue("Quest status Skill range"));
+        }
+        let (friends, enemies) = match side {
+            Side::Ally => (&self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&self.roster.enemies, &mut self.roster.allies),
+        };
+        if !friends.iter().any(|target| target.instance_id == caster) {
+            return Err(Error::InvalidFormation);
+        }
+        let mut candidates: Vec<_> = enemies
+            .iter_mut()
+            .filter(|target| primary_candidate(main, caster, target))
+            .collect();
+        candidates.sort_by_key(|target| {
+            target
+                .occupied_slots
+                .iter()
+                .min()
+                .copied()
+                .unwrap_or(target.formation_slot)
+        });
+        let mut applied = Vec::new();
+        for target in candidates {
+            let status = data.status_abnormality_id;
+            if !self.controls.random.probability(data.application_rate)
+                || resists(target.instance_id, status, &mut self.controls.random)
+            {
+                continue;
+            }
+            if crate::quest::runtime::status::apply(&mut target.battle.actor, status) {
+                if status == StatusAbnormalityID::Coma {
+                    self.queues
+                        .remove_incapacitated(target.instance_id, &mut self.controls.random)?;
+                    self.reserved_skills.remove(&target.instance_id);
+                    self.controls.panels = *self.queues.panels();
+                    target.battle.timing.enabled = false;
+                }
+                applied.push(target.instance_id);
+            }
+        }
+        Ok(applied)
+    }
+
     /// Evaluates primary candidates without consuming target-selection PRNG.
     /// The caller supplies any action-specific board or revival restrictions.
     pub fn has_primary_skill_target(
