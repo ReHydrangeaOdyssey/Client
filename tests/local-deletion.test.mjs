@@ -70,6 +70,15 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.failures.delete(copy);
     assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    env.held.add("reorsg-quest-run");
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
+    env.held.delete("reorsg-quest-run");
+    const pending = structuredClone(initial);
+    pending.results["1"] = {result_finalized:true,reward_receipt_acknowledged:false};
+    env.records.set("state",pending);
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}), /Quest/);
+    assert.deepEqual(env.records.get("state"),pending);
+    env.records.set("state",initial);
     const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,timeUs}) {
       assert.equal(id,1);
       assert.match(timeUs,/^[1-9][0-9]+$/);

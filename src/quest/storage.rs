@@ -90,7 +90,7 @@ fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'st
 fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     state["results"].as_object().ok_or("保存データが不正です")
 }
-fn pending(state: &Value) -> Result<bool, &'static str> {
+pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
     Ok(results(state)?
         .values()
         .any(|v| v["reward_receipt_acknowledged"] != true))

@@ -52,6 +52,9 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
 }
 
 pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static str> {
+    if super::storage::pending(state)? {
+        return Err("先にQuestの報酬を確認してください");
+    }
     let currency = serde_json::from_value(args[0].clone()).map_err(|_| "Invalid Gacha currency")?;
     let draws = args[1]
         .as_u64()
@@ -163,6 +166,9 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     let key = draw.operation_id.to_string();
     if let Some(receipt) = state["gacha_receipts"].get(&key) {
         return Ok(receipt.clone());
+    }
+    if super::storage::pending(state)? {
+        return Err("先にQuestの報酬を確認してください");
     }
     if !draw
         .seed

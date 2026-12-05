@@ -69,7 +69,9 @@ export async function prepareOfflineEconomy(initialState) {
 }
 
 export async function saveOfflineDraw({currency, draws, prepareDraw, operationId = null}) {
-  return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
+  const locks = ["offline-economy-write", "reorsg-data-write"];
+  if (operationId === null) locks.unshift("reorsg-quest-run");
+  return withLocks(locks, async () => {
     const snapshot = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       const inventory = checkedInventory(state);
