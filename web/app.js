@@ -10,6 +10,7 @@ import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
 import {importSelectedAsset, recoverAssetOperations} from "./data/asset-operation-recovery.js";
+import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration} from "./data/offline-store.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
@@ -27,6 +28,7 @@ const recovery = document.querySelector("#recovery");
 const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
+const recoveryFolder = document.querySelector("#recovery-asset-folder");
 const importResult = document.querySelector("#recovery-import-result");
 let starting = false;
 let activeView = null;
@@ -43,6 +45,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   starting = true;
   recoveryAssets = null;
   recoveryFiles.disabled = true;
+  recoveryFolder.disabled = true;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
@@ -63,6 +66,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     message.textContent = [outcome.error,outcome.path,outcome.diagnostic].filter(Boolean).join("\n");
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     recoveryFiles.disabled = recoveryAssets === null;
+    recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
     recovery.hidden = false;
   }
   starting = false;
@@ -241,14 +245,20 @@ async function start(networkOnly, allowSchemaOnly) {
 
 }
 
-async function importRecoveryFiles(files) {
-  if (!recoveryAssets || importing || starting || files.length === 0) return;
+async function importRecoveryFiles(selectFiles) {
+  if (!recoveryAssets || importing || starting) return;
   importing = true;
-  const buttons = [recoveryFiles, retry, redownload, dictionaryUnverified];
+  const buttons = [recoveryFiles, recoveryFolder, retry, redownload, dictionaryUnverified];
   const previouslyDisabled = buttons.map(button => button.disabled);
   for (const button of buttons) button.disabled = true;
-  importResult.hidden = false;
   try {
+    const files = await selectFiles();
+    if (files === null) return;
+    importResult.hidden = false;
+    if (files.length === 0) {
+      importResult.textContent = "取り込み対象のファイルがありません。";
+      return;
+    }
     const expected = await deletionGeneration();
     const counts = new Map();
     for (const {name, size} of files) {
@@ -273,11 +283,29 @@ async function importRecoveryFiles(files) {
     }
     importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
   } catch (error) {
+    importResult.hidden = false;
     importResult.textContent = error.message;
   } finally {
     buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
     recoveryFiles.value = "";
     importing = false;
+  }
+}
+
+async function selectRecoveryFolder() {
+  let directory;
+  try {
+    directory = await window.showDirectoryPicker({mode: "read"});
+  } catch (error) {
+    if (error.name === "AbortError") return null;
+    throw error;
+  }
+  importResult.hidden = false;
+  importResult.textContent = "件数集計中…";
+  try {
+    return await countImportDirectory(directory);
+  } catch (error) {
+    throw new Error(`件数を集計できませんでした（count_failed）。フォルダを再選択してください。 ${error.message}`, {cause: error});
   }
 }
 
@@ -367,7 +395,8 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
-recoveryFiles.addEventListener("change", () => void importRecoveryFiles([...recoveryFiles.files]));
+recoveryFiles.addEventListener("change", () => void importRecoveryFiles(() => [...recoveryFiles.files]));
+recoveryFolder.addEventListener("click", () => void importRecoveryFiles(selectRecoveryFolder));
 redownload.addEventListener("click", () => initialize(true));
 dictionaryUnverified.addEventListener("click", () => {
   if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {

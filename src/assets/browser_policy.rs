@@ -191,6 +191,37 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(paths))
 }
 
+fn import_extension(name: &str) -> Option<&str> {
+    let (_, extension) = name.rsplit_once('.')?;
+    matches!(
+        extension,
+        "png" | "jpg" | "hca" | "usm" | "plist" | "ExportJson"
+    )
+    .then_some(extension)
+}
+
+fn import_directory_entries(entries: &Value) -> Result<Value, &'static str> {
+    let entries = entries
+        .as_array()
+        .ok_or("Invalid import directory entries")?;
+    let mut ordered = BTreeMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let name = entry[0]
+            .as_str()
+            .filter(|name| !name.is_empty() && !matches!(*name, "." | "..") && !name.contains('/'))
+            .ok_or("Invalid import directory entry name")?;
+        match entry[1].as_str() {
+            Some("file") if import_extension(name).is_none() => continue,
+            Some("directory" | "file") => {}
+            _ => return Err("Invalid import directory entry kind"),
+        }
+        if ordered.insert(name, index).is_some() {
+            return Err("Duplicate import directory entry");
+        }
+    }
+    Ok(json!(ordered.into_values().collect::<Vec<_>>()))
+}
+
 fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
     let size = arguments[2]
         .as_u64()
@@ -200,16 +231,7 @@ fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
         return Ok(json!({"status": "invalid", "reason": "empty_file"}));
     }
     let name = arguments[1].as_str().ok_or("Invalid asset import name")?;
-    let Some(extension) = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension)
-        .filter(|extension| {
-            matches!(
-                *extension,
-                "png" | "jpg" | "hca" | "usm" | "plist" | "ExportJson"
-            )
-        })
-    else {
+    let Some(extension) = import_extension(name) else {
         return Ok(json!({"status": "invalid", "reason": "unsupported_extension"}));
     };
     let content_hash = arguments[3]
@@ -421,6 +443,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
+        "assetImportDirectoryEntries" => import_directory_entries(&a[0]),
         "assetOperationJournal" => super::import_journal::validate(
             a[0].as_str().ok_or("Invalid asset operation JSON")?,
             a[1].as_u64().ok_or("Invalid asset operation ID")?,
