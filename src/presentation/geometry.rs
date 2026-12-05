@@ -182,11 +182,39 @@ pub fn attack_destination(options: &Value) -> Outcome {
 }
 
 pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
-    if let Some(skill) = options.get("skillTiming") {
-        let skill: SkillTiming =
-            serde::Deserialize::deserialize(skill).map_err(|_| "invalid attack Skill timing")?;
+    if let Some(skill) = skill_timing(options)? {
         return skill.delay().map(f64::from);
     }
+    normal_hit_delay(options)
+}
+
+pub(super) const BYPASS_DAMAGE_LOCK: u32 = 8;
+
+pub(super) fn damage_timing(timing: &Value) -> Result<(f64, u32), &'static str> {
+    let mut options = timing["options"]
+        .as_u64()
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or("damage options required")?;
+    let Some(skill) = skill_timing(timing)? else {
+        return Ok((normal_hit_delay(timing)?, options));
+    };
+    let damage = number(&timing["damage"]).ok_or("confirmed Skill damage required")?;
+    if skill.timing_gate == 0 && damage >= 0.0 {
+        options |= BYPASS_DAMAGE_LOCK;
+    }
+    Ok((f64::from(skill.delay()?), options))
+}
+
+fn skill_timing(timing: &Value) -> Result<Option<SkillTiming>, &'static str> {
+    timing
+        .get("skillTiming")
+        .map(|skill| {
+            serde::Deserialize::deserialize(skill).map_err(|_| "invalid attack Skill timing")
+        })
+        .transpose()
+}
+
+fn normal_hit_delay(options: &Value) -> Result<f64, &'static str> {
     let error = "hit timing inputs required";
     let kind = integer(&options["type"]).ok_or(error)?;
     let side = options["sideFlag"].as_bool().ok_or(error)?;

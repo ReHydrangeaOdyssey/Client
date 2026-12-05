@@ -565,12 +565,10 @@ impl Characters {
         if c.damage.is_some() {
             return Err("damage display already pending");
         }
+        let (remaining, options) = geometry::damage_timing(timing)?;
         c.damage = Some(Damage {
-            remaining: geometry::hit_delay(timing)?,
-            options: timing["options"]
-                .as_u64()
-                .and_then(|v| u32::try_from(v).ok())
-                .ok_or("damage options required")?,
+            remaining,
+            options,
             ready: false,
         });
         Ok(Value::Null)
@@ -582,10 +580,9 @@ impl Characters {
             return Err(error);
         }
         let locked = motion_locked.as_bool().ok_or(error)? || c.display.locked();
-        if c.damage
-            .as_ref()
-            .is_none_or(|damage| !damage.ready || (locked && damage.options & 8 == 0))
-        {
+        if c.damage.as_ref().is_none_or(|damage| {
+            !damage.ready || (locked && damage.options & geometry::BYPASS_DAMAGE_LOCK == 0)
+        }) {
             return Ok(json!(false));
         }
         c.damage = None;

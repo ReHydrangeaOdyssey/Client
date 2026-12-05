@@ -24,6 +24,39 @@ fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
     assert_eq!(hit_delay(&timing), Ok(2.25));
     timing["skillTiming"]["hitGroupIndex"] = json!(2);
     assert!(hit_delay(&timing).is_err());
+
+    timing["skillTiming"]["hitGroupIndex"] = json!(0);
+    timing["skillTiming"]["movements"] = json!([]);
+    let mut view = QuestPresentation::default();
+    view.call("addCharacter", &json!([1,{"x":0,"y":0}]))
+        .unwrap();
+    view.call("advance", &json!([0])).unwrap();
+    view.call("beginRequest", &json!([1, 1])).unwrap();
+    for (index, (gate, damage, options, bypass)) in [
+        (0, 0, 0, true),
+        (0, -1, 0, false),
+        (1, 0, 0, false),
+        (1, 0, 8, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        timing["skillTiming"]["timingGate"] = json!(gate);
+        timing["damage"] = json!(damage);
+        timing["options"] = json!(options);
+        view.call("scheduleDamage", &json!([1, 1, timing])).unwrap();
+        view.call("advance", &json!([index + 1])).unwrap();
+        assert_eq!(
+            view.call("takeDamage", &json!([1, 1, true])).unwrap(),
+            json!(bypass)
+        );
+        if !bypass {
+            assert_eq!(
+                view.call("takeDamage", &json!([1, 1, false])).unwrap(),
+                json!(true)
+            );
+        }
+    }
 }
 
 #[test]
