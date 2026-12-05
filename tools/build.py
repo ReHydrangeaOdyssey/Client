@@ -175,6 +175,8 @@ def main():
                         help="Explicitly listed redistributable data inputs; unlisted files are never copied")
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
+    parser.add_argument("--package-dictionaries", action="store_true",
+                        help="Package the six fixed dictionary files without a digest list")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
                         help="Read test materials through serve_https.py from assets (default), or OPFS")
     args = parser.parse_args()
@@ -193,7 +195,7 @@ def main():
             configuration["game_assets"] = True
             managed = managed_assets.prepare(args.game_assets_manifest, args.managed_assets_root,
                                              args.scenes, unique_object)
-        if args.dictionary_digests is not None:
+        if args.package_dictionaries or args.dictionary_digests is not None:
             managed.extend(managed_assets.prepare_dictionaries(
                 args.dictionary_digests, args.managed_assets_root, unique_object))
         scenes(args.scenes, write=False)
