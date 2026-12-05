@@ -66,6 +66,9 @@ export class GameAssets {
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }
+  updateEnemyDisplay(saved, selection, models) {
+    return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
+  }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),

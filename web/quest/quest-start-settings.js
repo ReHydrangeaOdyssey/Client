@@ -1,6 +1,7 @@
-import {boundary, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {generation, guardedWrite} from "../data/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../data/settings-file.js";
 
 const FILE = "quest_start.json";
 const TEMPORARY = "quest_start.pending.json";
@@ -12,14 +13,7 @@ function settings(text, strict = false) {
 }
 
 export async function readQuestStartSettings() {
-  try {
-    const directory = await opfsDirectory(["settings"]);
-    const file = await (await directory.getFileHandle(FILE)).getFile();
-    return settings(await file.text());
-  } catch (error) {
-    if (error.name === "NotFoundError") return settings("");
-    throw error;
-  }
+  return settings(await readSettingText(FILE) ?? "");
 }
 
 export class QuestStartSettings {
@@ -57,13 +51,7 @@ export class QuestStartSettings {
       speed_multiplier:Number(this.form.elements.speed_multiplier.value)};
     const result = await guardedWrite(this.epoch, async () => {
       const text = JSON.stringify(settings(JSON.stringify(candidate), true));
-      const directory = await opfsDirectory(["settings"], true);
-      await writeFile(directory, TEMPORARY, text);
-      const saved = await (await (await directory.getFileHandle(TEMPORARY)).getFile()).text();
-      settings(saved, true);
-      if (saved !== text) throw new Error("Quest開始設定の読戻しが一致しません。");
-      await directory.removeEntry(TEMPORARY);
-      await writeFile(directory, FILE, saved);
+      await writeValidatedSetting(FILE, TEMPORARY, text, saved => settings(saved, true));
     });
     this.status.textContent = result?.ok === false ? result.error : "保存しました。";
     this.submit.disabled = false;

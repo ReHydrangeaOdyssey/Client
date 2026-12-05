@@ -45,6 +45,35 @@ impl Selections {
         Ok(selections)
     }
 
+    pub fn replace(
+        &mut self,
+        selection: Selection,
+        sources: &Sources,
+        models: &BTreeMap<u32, BTreeSet<String>>,
+    ) -> Result<(), String> {
+        let valid_enemy = sources
+            .quest_enemies
+            .get(&selection.quest_id)
+            .is_some_and(|enemies| enemies.contains_key(&selection.enemy_id.to_string()));
+        let valid_model = models
+            .get(&selection.structure_ref)
+            .is_some_and(|names| names.contains(&selection.armature_name));
+        if !valid_enemy || !valid_model || selection.armature_name.is_empty() {
+            return Err("敵または表示モデルの参照を確認できません。".into());
+        }
+        let existing = self.selections.iter_mut().find(|existing| {
+            existing.quest_id == selection.quest_id
+                && existing.enemy_id == selection.enemy_id
+                && existing.orientation == selection.orientation
+        });
+        if let Some(existing) = existing {
+            *existing = selection;
+        } else {
+            self.selections.push(selection);
+        }
+        Ok(())
+    }
+
     pub fn resolve<'a>(
         &'a self,
         sources: &Sources,

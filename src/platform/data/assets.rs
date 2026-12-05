@@ -96,6 +96,9 @@ impl GameAssetsCore {
             .and_then(|id| self.0.quest_reward_capacity(id, party_text));
         crate::platform::response(result)
     }
+    pub fn update_enemy_display(&self, saved: &str, selection: &str, models: &str) -> String {
+        crate::platform::response(self.0.update_enemy_display(saved, selection, models))
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         match self.0.validate(manifest,files) {
             Ok(value)=>value,

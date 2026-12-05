@@ -8,6 +8,7 @@ import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
+import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -133,6 +134,27 @@ test("Quest recovery preserves unacknowledged results and clears only the acknow
     env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
     assert.equal(env.files.has(path),false);
+  } finally { env.restore(); }
+});
+
+test("enemy display selection saves preserve the previous settings on a failed staged write", async () => {
+  const env = browser();
+  const path = "settings/enemy_display_selections.json";
+  const entry = {quest_id:10,enemy_id:9,orientation:"left",structure_ref:123,armature_name:"EnemyA"};
+  const initial = {schema_version:1,selections:[entry]};
+  const replacement = {...entry,armature_name:"EnemyB"};
+  const gameAssets = {updateEnemyDisplay(raw,selection) {
+    assert.deepEqual(JSON.parse(raw),initial);
+    return {ok:true,value:{schema_version:1,selections:[selection]}};
+  }};
+  try {
+    env.files.set(path,JSON.stringify(initial));
+    env.failures.add("settings/enemy_display_selections.pending.json");
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,false);
+    assert.deepEqual(await readEnemyDisplaySettings(),initial);
+    env.failures.clear();
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,true);
+    assert.deepEqual((await readEnemyDisplaySettings()).selections,[replacement]);
   } finally { env.restore(); }
 });
 

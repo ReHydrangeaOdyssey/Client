@@ -166,4 +166,26 @@ impl Catalog {
         let capacity = upper_bound_for(waves, enemies, fixed, &levels, &members)?;
         serde_json::to_value(capacity).map_err(|error| error.to_string())
     }
+    pub fn update_enemy_display(
+        &self,
+        saved: &str,
+        selection: &str,
+        models: &str,
+    ) -> Result<Value, String> {
+        use crate::quest::enemy_display::Selections;
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("検証済みのQuestデータがありません。")?;
+        let mut saved = Selections::parse(saved)?;
+        let selection = crate::serialization::json::parse(selection)?;
+        let models: BTreeMap<String, std::collections::BTreeSet<String>> =
+            crate::serialization::json::parse(models)?;
+        let models = models
+            .into_iter()
+            .map(|(id, names)| crate::serialization::json::canonical_u32(&id).map(|id| (id, names)))
+            .collect::<Result<_, _>>()?;
+        saved.replace(selection, sources, &models)?;
+        serde_json::to_value(saved).map_err(|error| error.to_string())
+    }
 }
