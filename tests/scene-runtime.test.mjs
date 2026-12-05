@@ -454,6 +454,15 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   assert.equal(renderer.nodes[1].image,image);
   assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
   assert.equal(renderer.nodes[1].interactive,false);
+  const displayed = view.current;
+  let released = 0;
+  const candidate = {image:async()=>({width:16,height:16,close(){released++;}})};
+  const required = {...scene,critical:[refs[0]]};
+  assert.equal((await view.validateCritical(required,candidate)).ok,true);
+  assert.equal(released,2);
+  candidate.image=async()=>{throw new Error("candidate image missing");};
+  assert.match((await view.validateCritical(required,candidate)).error,/candidate image missing/);
+  assert.equal(view.current,displayed);
   await view.dispose(view.current);
   await view.dispose(view.current);
 });

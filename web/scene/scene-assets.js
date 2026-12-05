@@ -121,9 +121,18 @@ export class SceneAssets {
       throw failure;
     }
   }
-  async #prepareDictionarySnapshot() {
+  async forDictionaryGeneration(record) {
+    const candidate = new SceneAssets({
+      spriteDecoder: this.spriteDecoder,
+      animationDecoder: this.animationDecoder,
+      audioDecoder: this.audioDecoder,
+    });
+    await candidate.#prepareDictionarySnapshot(dictionaryMetadata(record));
+    return candidate;
+  }
+  async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
-    const active = this.localAssetSource ? null : await this.#readActiveDictionary();
+    const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());
     const dictionaries = new Map();
     for (const extension of EXTENSIONS) {
       dictionaries.set(extension, await this.#readDictionary(extension, false, active));

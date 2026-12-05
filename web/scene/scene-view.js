@@ -51,23 +51,33 @@ export class SceneView {
     state.overrides = new Map(Object.entries(snapshot.overrides));
     state.order = snapshot.order.map(ref => state.models.get(ref));
   }
-  async prepare(scene,ticket) {
+  async validateCritical(scene, assets) {
+    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true});
+    if (!prepared.ok) return prepared;
+    await this.dispose(prepared.value);
+    return ok(null);
+  }
+  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false}={}) {
     const state={scene,ticket,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
     try {
       this.sync(state, this.logic(state, "initialize", scene));
-      for(const model of state.models.values())model.pending=this.load(state,model);
+      const critical = criticalOnly ? new Set(scene.critical) : null;
+      for(const model of state.models.values()){
+        if(!critical||critical.has(model.ref))model.pending=this.load(state,model,assets);
+      }
       for(const kind of ["bgm","se"])for(const [name,data] of Object.entries(scene.assets[kind])) {
         const ref=kind+"."+name;
-        state.audio.set(ref,this.assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error.message);}));
+        if(critical&&!critical.has(ref))continue;
+        state.audio.set(ref,assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error.message);}));
       }
       for(const ref of scene.critical){await(state.models.get(ref)?.pending??state.audio.get(ref));if(!state.ready.has(ref))throw new Error(ref+": "+(state.models.get(ref)?.error??state.audioErrors?.get(ref)??"resource unavailable"));}
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
-  async load(state,model) {
+  async load(state,model,assets) {
     try {
       if(model.kind==="animation"){
-        const animation=await this.assets.animation(model.data);
+        const animation=await assets.animation(model.data);
         if(state.disposed){animation.dispose();return;}
         state.animations.add(animation);this.renderer.prepareImages(animation.images);
         model.animation=animation;state.ready.add(model.ref);
@@ -78,7 +88,7 @@ export class SceneView {
       for(const key of definitions) {
         const source=key==="normal"?model.data:model.data.state?.[key];
         if(!source|| (key!=="normal"&&!source.source&&!source.uv))throw new Error("Missing image state: "+key);
-        const image=await this.assets.image(source);
+        const image=await assets.image(source);
         if(state.disposed){image.close?.();return;}
         state.images.add(image);
         const geometry=model.kind==="window"?windowGeometry(image,model.data):imageGeometry(image,source);
