@@ -336,9 +336,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await resumed.readCharacterFallbackImage()).diagnostic,"hash_mismatch");
     env.files.set(fallbackPathInOpfs,savedImage);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
-    assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
-      assert.fail("must reject an unavailable table before preparing a draw");
-    })).ok, false);
+    assert.equal((await resumed.saveDraw("rare", 0, 1)).ok, false);
     const funded = resumed.initialEconomyState();
     assert.equal(funded.ok,true);
     const modelDigest = "a".repeat(64);
@@ -386,30 +384,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
-    const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs, seed, playerId}) => {
-      assert.equal(playerId,"0");
-      assert.equal(seed,timeUs);
-      return {character_ids:[999]};
-    });
-    assert.equal(rejected.ok,false);
-    assert.equal(env.records.get("state").next_gacha_operation_id,2);
-    assert.equal(env.records.get("state").balances[3],300);
+    assert.equal((await resumed.saveDraw("normal", 0, 10)).ok, false);
+    assert.equal(env.records.get("state").next_gacha_operation_id, 1);
+    assert.equal(env.records.get("state").balances[3], 300);
     const originalPlayerId = "9223372036854775808";
     playerId = originalPlayerId;
-    const saved = await resumed.saveDraw("normal", 0, 1, (admitted, selectedTable) => {
-      assert.deepEqual(selectedTable,JSON.parse(table));
-      assert.equal(admitted.playerId,originalPlayerId);
-      assert.equal(admitted.seed,(BigInt(admitted.timeUs) ^ BigInt(originalPlayerId)).toString());
-      playerId = null;
-      return {character_ids:[2]};
-    });
+    const saved = await resumed.saveDraw("normal", 0, 1);
     assert.equal(saved.ok,true,JSON.stringify(saved));
     assert.equal(saved.value.player_id,originalPlayerId);
+    assert.equal(saved.value.seed, (BigInt(saved.value.time_us) ^ BigInt(originalPlayerId)).toString());
     assert.equal(saved.value.table_sha256,createHash("sha256").update(table).digest("hex"));
     assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
     assert.equal(env.records.get("state").balances[3],0);
     assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],
-      {owned_instance_id:1,character_id:2});
+      saved.value.awarded[0]);
     online = true;
     available.add(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);

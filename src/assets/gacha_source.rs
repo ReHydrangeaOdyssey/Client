@@ -1,4 +1,5 @@
 //! Validated draw tables; persistence adapters must commit the whole operation atomically.
+use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -58,6 +59,29 @@ pub fn identity(path: &str) -> Result<(Currency, u32), String> {
 }
 
 impl Table {
+    pub fn draw(&self, currency: Currency, count: u32, seed: u64) -> Result<Vec<u32>, String> {
+        currency.cost(count)?;
+        let mut random = Random::new(seed);
+        (1..=count)
+            .map(|slot| {
+                let guaranteed = matches!(currency, Currency::HolyStone) && slot == TEN_DRAWS;
+                // Each rarity occupies a percent interval; the second roll is uniform over its candidates.
+                let candidates = match (guaranteed, random.next_bounded(100)) {
+                    (false, 0..=80) => &self.rare,
+                    (false, 81..=93) | (true, 0..=87) => &self.super_rare,
+                    (false, 94..=97) | (true, 88..=95) => &self.super_super_rare,
+                    _ => &self.ultra_rare,
+                };
+                let bound =
+                    u32::try_from(candidates.len()).map_err(|_| "Too many draw candidates")?;
+                candidates
+                    .get(random.next_bounded(bound) as usize)
+                    .copied()
+                    .ok_or_else(|| "Empty draw rarity".into())
+            })
+            .collect()
+    }
+
     pub fn contains_character(&self, id: u32) -> bool {
         [
             &self.rare,

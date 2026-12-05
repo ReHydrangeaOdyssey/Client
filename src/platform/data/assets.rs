@@ -130,6 +130,14 @@ impl GameAssetsCore {
             .and_then(|awards| self.0.gacha_draw_input(kind, id, awards.as_deref()));
         crate::platform::response(result)
     }
+    pub fn gacha_draw(&self, kind: &str, id: u32, count: u32, seed: &str) -> String {
+        let result = serde_json::from_value::<crate::quest::data::U64Decimal>(
+            serde_json::Value::String(seed.into()),
+        )
+        .map_err(|error| error.to_string())
+        .and_then(|seed| self.0.gacha_draw(kind, id, count, seed.0));
+        crate::platform::response(result)
+    }
     pub fn initial_economy_state(&self) -> String {
         crate::platform::response(self.0.initial_economy_state())
     }

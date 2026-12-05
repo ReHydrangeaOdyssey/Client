@@ -109,6 +109,31 @@ impl Catalog {
         id: u32,
         awards: Option<&[u32]>,
     ) -> Result<Value, String> {
+        let (table, hash, currency) = self.gacha_table(kind, id)?;
+        if awards.is_some_and(|ids| ids.iter().any(|id| !table.contains_character(*id))) {
+            return Err("Offline draw includes a CharacterID outside the verified table".into());
+        }
+        Ok(json!({"table":table,"table_sha256":hash,"currency":currency}))
+    }
+
+    pub fn gacha_draw(&self, kind: &str, id: u32, count: u32, seed: u64) -> Result<Value, String> {
+        let (table, hash, currency) = self.gacha_table(kind, id)?;
+        let awards = table.draw(currency, count, seed)?;
+        Ok(json!({"character_ids":awards,"table_sha256":hash}))
+    }
+
+    fn gacha_table(
+        &self,
+        kind: &str,
+        id: u32,
+    ) -> Result<
+        (
+            &super::gacha_source::Table,
+            &str,
+            super::gacha_source::Currency,
+        ),
+        String,
+    > {
         if !matches!(kind, "rare" | "normal") || id != 0 {
             return Err("Offline draw table is outside the supported scope".into());
         }
@@ -131,15 +156,12 @@ impl Catalog {
             .gacha_tables
             .get(&path)
             .ok_or("Offline draw table is unavailable")?;
-        if awards.is_some_and(|ids| ids.iter().any(|id| !table.contains_character(*id))) {
-            return Err("Offline draw includes a CharacterID outside the verified table".into());
-        }
         let hash = sources
             .gacha_table_fingerprints
             .get(&path)
             .ok_or("Offline draw table fingerprint is unavailable")?;
         let (currency, _) = super::gacha_source::identity(&path)?;
-        Ok(json!({"table":table,"table_sha256":hash,"currency":currency}))
+        Ok((table, hash, currency))
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
         let manifest = game_assets::manifest(manifest)?;

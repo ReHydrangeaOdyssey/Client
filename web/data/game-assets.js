@@ -71,7 +71,7 @@ export class GameAssets {
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
-  async saveDraw(kind, id, draws, prepareDraw) {
+  async saveDraw(kind, id, draws) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
@@ -80,17 +80,14 @@ export class GameAssets {
       currency: input.value.currency,
       draws,
       playerId: this.#playerId() ?? "0",
-      prepareDraw: async admission => {
+      prepareDraw: admission => {
         if (this.#published !== marker) throw new Error("抽選データが更新されました。");
-        const proposal = await prepareDraw(admission, input.value.table);
-        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
-        const verified = JSON.parse(this.#core.gacha_draw_input(kind, id, JSON.stringify(proposal.character_ids) ?? "null"));
-        if (!verified.ok) throw new Error(verified.error);
+        const proposal = JSON.parse(this.#core.gacha_draw(kind, id, draws, admission.seed));
+        if (!proposal.ok) throw new Error(proposal.error);
         return {
-          character_ids: proposal.character_ids,
+          ...proposal.value,
           gacha_id: id,
           manifest_sha256: marker.revision,
-          table_sha256: verified.value.table_sha256,
         };
       },
     }));

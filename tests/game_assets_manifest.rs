@@ -67,6 +67,8 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     assert_eq!(input["table_sha256"], "a".repeat(64));
     assert_eq!(input["currency"], "HolyStone");
     assert!(catalog.gacha_draw_input("rare", 0, Some(&[5])).is_err());
+    let draw = catalog.gacha_draw("rare", 0, 10, 42).unwrap();
+    assert_eq!(draw["character_ids"], json!([1, 1, 1, 1, 1, 1, 1, 1, 1, 2]));
 }
 
 #[test]
