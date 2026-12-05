@@ -393,6 +393,36 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         Some(2)
     );
     assert_eq!(restored.roster.allies[1].battle.actor.hp.current_hp, 0.5);
+    let special = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "1,,,SELF_COUNTER,,0,0,0\n",
+        "2,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0\n"
+    )).unwrap();
+    let rng = restored.controls.random.state();
+    assert!(
+        restored
+            .apply_primary_special(1, side, &special[0], 1.0)
+            .unwrap()
+    );
+    assert!(
+        !restored
+            .apply_primary_special(1, side, &special[0], 1.0)
+            .unwrap()
+    );
+    assert!(
+        restored
+            .apply_primary_special(1, side, &special[1], 0.5)
+            .unwrap()
+    );
+    assert!(
+        !restored
+            .apply_primary_special(1, side, &special[1], 1.5)
+            .unwrap()
+    );
+    let actor = &restored.roster.allies[0].battle;
+    assert_eq!(actor.temporary_skills[0].remaining_turns, 10);
+    assert_eq!(actor.next_normal_attack[0].damage_multiplier.value(), 1.35);
+    assert_eq!(restored.controls.random.state(), rng);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

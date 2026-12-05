@@ -12,6 +12,7 @@ mod roster;
 mod saved_party;
 mod saved_stats;
 mod skill_effects;
+mod special_skill;
 mod wave_actions;
 pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
