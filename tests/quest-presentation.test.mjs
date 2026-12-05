@@ -335,10 +335,15 @@ test("jump attack waits for MovementEvent, queue progression and landing", () =>
   assert.equal(view.character(1).value.motion, "wait");
 });
 
-test("nonjump attack2 branch and stale generation remain separate", () => {
+test("nonjump attack2 branch and stale generation remain separate", async () => {
   const view = new QuestPresentation(); view.addCharacter(1, origin);
   view.beginAttack(1, 1, {bossType: 2, type: 1, trayType: 5, targetless: true});
-  assert.equal(view.missingAttackMovement(1, 1, "attack_in").ok, true);
+  const unavailable = {async animation(data) {
+    assert.deepEqual(data,{file:"fixture.ExportJson",armatureName:"Synthetic",key:"attack_in"});
+    throw Object.assign(new Error("missing"),{name:"MissingMovementError"});
+  }};
+  assert.equal(await view.loadMovement(unavailable,{id:1,request:1,name:"attack_in",
+    model:{file:"fixture.ExportJson",armatureName:"Synthetic"}}),null);
   assert.equal(view.missingAttackMovement(1, 1, "attack_in").ok, true);
   view.setForeground(false);
   view.advance(10);
@@ -348,7 +353,7 @@ test("nonjump attack2 branch and stale generation remain separate", () => {
   assert.equal(view.character(1).value.motion, "attack2");
   view.advance(30);
   assert.equal(view.character(1).value.motion, "attack2");
-  assert.equal(view.missingAttackMovement(1, 1, "attack2").ok, true);
+  assert.equal(await view.loadMovement(unavailable,{id:1,request:1,name:"attack2",model:null}),null);
   view.movementEvent(1, 1, "attack2", 1);
   view.advance(40);
   assert.equal(view.character(1).value.motion, "attack_out");

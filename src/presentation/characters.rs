@@ -478,6 +478,29 @@ impl Characters {
         Ok(Value::Null)
     }
 
+    pub fn movement_current(
+        &self,
+        id: &Value,
+        request: &Value,
+        name: &Value,
+        serial: &Value,
+    ) -> bool {
+        let Some(c) = self.values.get(&id.to_string()) else {
+            return false;
+        };
+        if c.request == 0.0 || Some(c.request) != safe_integer(request) {
+            return false;
+        }
+        if serial.is_null() {
+            c.attack
+                .as_ref()
+                .is_some_and(|attack| attack.awaits_movement() && name == attack.phase)
+        } else {
+            let current = c.display.snapshot();
+            current["name"] == *name && current["serial"] == *serial
+        }
+    }
+
     fn finish_attack_movement(c: &mut Character) -> Result<bool, &'static str> {
         let mut attack = c.attack.clone().ok_or("missing attack movement")?;
         attack.missing_movement = false;

@@ -98,6 +98,9 @@ impl QuestPresentation {
             "cancel" => self.characters.cancel(&a[0], &a[1]),
             "movementEvent" => self.characters.movement_event(&a[0], &a[1], &a[2], &a[3]),
             "missingAttackMovement" => self.characters.missing_attack_movement(&a[0], &a[1], &a[2]),
+            "movementCurrent" => Ok(json!(
+                self.characters.movement_current(&a[0], &a[1], &a[2], &a[3])
+            )),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
             "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),

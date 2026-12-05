@@ -36,6 +36,26 @@ export class QuestPresentation {
   cancel(...args) { return JSON.parse(this.#core.call("cancel", JSON.stringify(args))); }
   movementEvent(...args) { return JSON.parse(this.#core.call("movementEvent", JSON.stringify(args))); }
   missingAttackMovement(...args) { return JSON.parse(this.#core.call("missingAttackMovement", JSON.stringify(args))); }
+  async loadMovement(assets, {id, request, name, serial = null, model}) {
+    const current = () => JSON.parse(this.#core.call("movementCurrent",
+      JSON.stringify([id, request, name, serial]))).value === true;
+    if (!current()) return null;
+    if (model) {
+      try {
+        const animation = await assets.animation({file: model.file, armatureName: model.armatureName, key: name});
+        if (current()) return animation;
+        animation.dispose();
+        return null;
+      } catch (error) {
+        if (!current()) return null;
+        if (!["MissingMovementError", "NotFoundError"].includes(error.name) &&
+            error.cause?.name !== "NotFoundError") throw error;
+      }
+    }
+    if (serial === null) this.missingAttackMovement(id, request, name);
+    else this.motionCommand(id, request, "missingMovement", {serial, name});
+    return null;
+  }
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }

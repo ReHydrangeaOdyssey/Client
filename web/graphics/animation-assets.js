@@ -38,8 +38,7 @@ export class AnimationDependencies {
 function geometry(matrix,image,px,py,fraction=1) {
   return plan("geometry",matrix,image.width,image.height,px,py,fraction);
 }
-async function armatureRuntime(model,key,deps) {
-  const selected=plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),key);
+async function armatureRuntime(model,key,deps,selected) {
   // Validate all images in the set before publishing any part of it.
   for(const armature of model.armatures.values())for(const bone of armature.bones.values())for(const d of bone.displays) {
     if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
@@ -68,12 +67,24 @@ async function widgetRuntime(root,key,deps) {
 export async function decodeAnimation(data,assets) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
   const loaded=await assets.bytes(data.file),model=parseExportJson(loaded.bytes),deps=new AnimationDependencies(data.file,assets);
+  let selected;
+  if (data.armatureName !== undefined) {
+    const armature = model.kind === "armature" ? model.armatures.get(data.armatureName) : null;
+    if (!armature?.movements.has(data.key)) {
+      const error = new Error("Movement not found in the selected armature");
+      error.name = "MissingMovementError";
+      throw error;
+    }
+    selected = data.armatureName;
+  } else if (model.kind === "armature") {
+    selected = plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),data.key);
+  }
   try {
     await deps.initialize();
     const dependencies=plan("dependencies",model.kind,model.raw,data.file);
     for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
     for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
-    const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps):await widgetRuntime(model.raw,data.key,deps);
+    const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
     return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
 }
