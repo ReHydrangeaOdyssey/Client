@@ -1,5 +1,6 @@
+use super::combatant_state::CombatantState;
 use crate::assets::game_assets::Sources;
-use crate::quest::data::{F32Bits, SkillMapping};
+use crate::quest::data::SkillMapping;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -13,20 +14,13 @@ struct SavedStats {
 #[derive(Deserialize)]
 struct Ally {
     character_id: u32,
-    state: State,
+    state: CombatantState,
 }
 
 #[derive(Deserialize)]
 struct Enemy {
     enemy_id: u32,
-    state: State,
-}
-
-#[derive(Deserialize)]
-struct State {
-    hp: F32Bits,
-    skill_gauge: u16,
-    speed_base: u8,
+    state: CombatantState,
 }
 
 pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), String> {
@@ -36,7 +30,9 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             .characters
             .get(&ally.character_id)
             .ok_or("Unknown saved Quest Character")?;
-        if ally.state.skill_gauge > source.loadout.quest_mapping()?.gauge_limit() {
+        let mapping = source.loadout.quest_mapping()?;
+        ally.state.validate_sources(&mapping, sources)?;
+        if ally.state.skill_gauge > mapping.gauge_limit() {
             return Err(format!(
                 "Saved Quest Character {} exceeds its Skill gauge limit",
                 ally.character_id
@@ -68,6 +64,7 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             skill1_id: (source.skill1 != 0).then_some(source.skill1),
             skill2_id: (source.skill2 != 0).then_some(source.skill2),
         };
+        enemy.state.validate_sources(&skills, sources)?;
         if enemy.state.skill_gauge > skills.gauge_limit() {
             return Err(format!(
                 "Saved Quest enemy {} exceeds its Skill gauge limit",

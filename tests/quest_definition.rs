@@ -29,6 +29,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
         })).unwrap())].into())].into(),
+        skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+            "1,,,SELF_BUFF_ATK,,1,0,0\n"
+        )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
     let usage = |id| {
@@ -36,14 +40,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "ability_id":id,"activation_count":2,"activated_this_turn":false,"ally_ko_stack_count":0
         })
     };
+    let state = |hp, skill_id, skill_gauge, ability_states| {
+        json!({
+            "hp":hp,"speed_base":1,"speed_current":1,"skill_gauge":skill_gauge,
+            "individual_turn_count":0,"remaining_wait_seconds":"00000000",
+            "remaining_wait_max_seconds":"00000000","order_score":"00000000","act_time_enabled":true,
+            "buff_debuff_state":0,"buff_debuff_effect":{"attack_buff":"00000000","attack_debuff":"00000000",
+                "defense_buff":"00000000","defense_debuff":"00000000"},
+            "status_abnormalities":[],"skill_state":{"skill_id":skill_id,"activation_count":0},
+            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_next_attack_damage":[]
+        })
+    };
     let snapshot = json!({
         "quest_id":23,
         "party_revision":7,
         "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
-        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{
-            "hp":"42c80000","speed_base":1,"skill_gauge":100,"ability_states":[usage(15),usage(12)]
-        }}],
-        "enemy_states":[{"enemy_id":9,"state":{"hp":"3f000000","speed_base":1,"skill_gauge":0}}]
+        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
+        "enemy_states":[{"enemy_id":9,"state":state("3f000000",0,0,json!([]))}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
     for (path, invalid) in [
@@ -66,6 +79,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(validate_saved_stats(&snapshot, &sources).is_ok());
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
+        (
+            "/ally_states/0/state/skill_state/activation_count",
+            json!(2),
+        ),
+        ("/ally_states/0/state/skill_state/skill_id", json!(7)),
         ("/enemy_states/0/state/speed_base", json!(2)),
         ("/ally_states/0/state/skill_gauge", json!(101)),
         ("/ally_states/0/state/hp", json!("42c80001")),

@@ -1,3 +1,4 @@
+use crate::assets::{game_assets::Sources, skill_code::MainEffect};
 use crate::quest::data::{F32Bits, present_option};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -5,15 +6,15 @@ use std::collections::BTreeSet;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CombatantState {
-    hp: F32Bits,
+    pub(super) hp: F32Bits,
     individual_turn_count: u32,
     remaining_wait_seconds: F32Bits,
     remaining_wait_max_seconds: F32Bits,
-    speed_base: u8,
+    pub(super) speed_base: u8,
     speed_current: u8,
     order_score: F32Bits,
     act_time_enabled: bool,
-    skill_gauge: u16,
+    pub(super) skill_gauge: u16,
     buff_debuff_state: u8,
     buff_debuff_effect: Corrections,
     status_abnormalities: Vec<Status>,
@@ -120,6 +121,70 @@ impl CombatantState {
         }
         self.validate_usage(ally)?;
         self.validate_skill_effects()
+    }
+
+    pub(super) fn validate_sources(
+        &self,
+        expected: &crate::quest::data::SkillMapping,
+        sources: &Sources,
+    ) -> Result<(), &'static str> {
+        if self.skill_state.skill_id != expected.skill1_id.unwrap_or(0)
+            || self.uf_skill_state.as_ref().map(|skill| skill.skill_id) != expected.skill2_id
+        {
+            return Err("Saved Quest Skill slots do not match their source");
+        }
+        let main_effect = |id| {
+            sources
+                .skills
+                .get(&id)
+                .and_then(|source| MainEffect::parse(&source.main_effect))
+        };
+        for skill in std::iter::once(&self.skill_state).chain(self.uf_skill_state.iter()) {
+            if skill.skill_id == 0 {
+                continue;
+            }
+            let effect = main_effect(skill.skill_id).ok_or("Unknown saved Quest Skill")?;
+            if matches!(
+                effect,
+                MainEffect::Stat(_) | MainEffect::NextNormalAttackDamage
+            ) && skill.activation_count > 1
+            {
+                return Err("Saved Quest Skill usage exceeds its activation limit");
+            }
+        }
+        for ability in self
+            .ability_states
+            .iter()
+            .filter(|ability| ability.ability_id != 0)
+        {
+            let source = sources
+                .abilities
+                .get(&ability.ability_id)
+                .ok_or("Unknown saved Quest Ability")?;
+            if (source.effect == "SELF_SURVIVE_HP1" && ability.activation_count > 1)
+                || (ability.ally_ko_stack_count != 0
+                    && source.condition != "SCALE_WITH_ALLY_KO_COUNT")
+            {
+                return Err("Invalid saved Quest Ability usage or KO stack");
+            }
+        }
+        for effect in &self.skill_temporary_effects {
+            let expected_code = match effect.ability_effect_id {
+                3 => MainEffect::Counter,
+                11 => MainEffect::Taunt,
+                12 => MainEffect::FollowUpFriend,
+                _ => return Err("Unknown saved Quest temporary effect"),
+            };
+            if main_effect(effect.source_skill_id) != Some(expected_code) {
+                return Err("Saved Quest temporary effect does not match its source");
+            }
+        }
+        if self.skill_next_attack_damage.iter().any(|effect| {
+            main_effect(effect.source_skill_id) != Some(MainEffect::NextNormalAttackDamage)
+        }) {
+            return Err("Saved Quest next-attack effect does not match its source");
+        }
+        Ok(())
     }
 
     fn validate_usage(&self, ally: bool) -> Result<(), &'static str> {
