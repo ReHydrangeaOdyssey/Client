@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 mod combatant_state;
 mod drop_runtime;
 mod encode;
+mod initial_plan;
 mod next_wave;
 mod placement;
 mod revival;
@@ -23,6 +24,7 @@ pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
     validate_combatant_states,
 };
+pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use placement::{
     Drop as PlannedDrop, EnemyIdentity, PlannedEnemy, WavePlan, validate_wave_plans,
 };

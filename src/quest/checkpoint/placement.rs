@@ -3,20 +3,20 @@ use crate::quest::{
     runtime::placement::BOARD_SIZE,
 };
 use crate::serialization::json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod drops;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WavePlan {
     pub wave_index: u32,
     pub enemies: Vec<PlannedEnemy>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Serialize)]
 pub struct EnemyIdentity {
     pub character_instance_id: u32,
     pub enemy_id: u32,
@@ -24,14 +24,14 @@ pub struct EnemyIdentity {
     pub occupied_slots: Vec<u8>,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Drop {
     pub probability: f32,
     pub count: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct PlannedEnemy {
     #[serde(flatten)]
     pub identity: EnemyIdentity,
@@ -103,7 +103,7 @@ pub(super) fn restore_wave_plans(
     Ok(plans)
 }
 
-fn validate_wave(
+pub(super) fn validate_wave(
     plan: &WavePlan,
     placement: &Value,
     metadata: &Wave,

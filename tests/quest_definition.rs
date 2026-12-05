@@ -668,6 +668,22 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "wave2":{"mode":"auto","candidates":[{"bosstype":0},{"bosstype":1}]}
     }})
     .to_string();
+    let initial =
+        reorsg_client::quest::checkpoint::plan_initial_waves(23, &quest, &metadata, 42, 2).unwrap();
+    let mut expected = game_logic::pseudorandom::Random::new(42);
+    expected.next_bounded(1);
+    let candidate = expected.next_bounded(2) as usize;
+    let slot = expected.next_bounded(9) as u8 + 1;
+    let panels: [_; 5] = std::array::from_fn(|_| game_logic::quest::Panel::draw(&mut expected));
+    assert_eq!(initial.random.state(), expected.state());
+    assert_eq!(initial.panels, panels);
+    assert_eq!(
+        initial.waves[1].enemies[0].source_candidate_index,
+        Some(candidate)
+    );
+    assert_eq!(initial.waves[1].enemies[0].identity.formation_slot_id, slot);
+    assert_eq!(initial.waves[1].enemies[0].drop["1"].count, 4294967296);
+    assert!(initial.guaranteed_drop_reserved);
     let snapshot = json!({
         "quest_id":23,"resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
         "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{"hp":"00000000"}}],
