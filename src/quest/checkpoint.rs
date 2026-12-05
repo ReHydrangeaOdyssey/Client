@@ -629,7 +629,8 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             }
         }
     }
-    for side in ["ally_states", "enemy_states"] {
+    let wave = u32::deserialize(&snapshot["resume_wave_index"]).map_err(|_| error)?;
+    for (side, ally) in [("ally_states", true), ("enemy_states", false)] {
         let actors = snapshot[side]
             .as_array()
             .filter(|a| !a.is_empty())
@@ -637,11 +638,16 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
         for actor in actors {
             let state = &actor["state"];
             restore_timing(state)?;
-            let turn_count = state["individual_turn_count"].as_u64().ok_or(error)?;
-            if float(&state["hp"])? < 0.0 || (side == "enemy_states" && turn_count != 0) {
+            let turn_count =
+                u32::deserialize(&state["individual_turn_count"]).map_err(|_| error)?;
+            if float(&state["hp"])? < 0.0 || !valid_individual_turn_count(turn_count, ally, wave) {
                 return Err(error);
             }
         }
     }
     Ok(())
+}
+
+fn valid_individual_turn_count(count: u32, ally: bool, wave: u32) -> bool {
+    count == 0 || (ally && wave > 1)
 }

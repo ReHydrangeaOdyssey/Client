@@ -601,9 +601,15 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
     let mut ally = state.clone();
     let slot = json!({"ability_id":0,"activation_count":0,"activated_this_turn":false,"ally_ko_stack_count":0});
     ally["ability_states"] = json!([slot, slot]);
-    let both =
-        |enemy: Value| json!({"ally_states":[{"state":ally}],"enemy_states":[{"state":enemy}]});
+    let both = |enemy: Value| json!({"resume_wave_index":1,"ally_states":[{"state":ally}],"enemy_states":[{"state":enemy}]});
     assert!(validate_combatant_states(&both(state.clone())).is_ok());
+    let mut carried = both(state.clone());
+    carried["ally_states"][0]["state"]["individual_turn_count"] = json!(1);
+    assert!(validate_combatant_states(&carried).is_err());
+    carried["resume_wave_index"] = json!(2);
+    assert!(validate_combatant_states(&carried).is_ok());
+    carried["enemy_states"][0]["state"]["individual_turn_count"] = json!(1);
+    assert!(validate_combatant_states(&carried).is_err());
     let mut removed = state.clone();
     removed["transient_flags"] = json!({});
     assert!(validate_combatant_states(&both(removed)).is_err());

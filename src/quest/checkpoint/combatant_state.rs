@@ -95,14 +95,14 @@ impl Corrections {
 }
 
 impl CombatantState {
-    pub fn validate(&self, ally: bool) -> Result<(), &'static str> {
+    fn validate(&self, ally: bool, wave: u32) -> Result<(), &'static str> {
         let wait = self.remaining_wait_seconds.value();
         if self.hp.value() < 0.0
             || wait < 0.0
             || wait > self.remaining_wait_max_seconds.value()
             || self.speed_base > 32
             || self.speed_current > 32
-            || (!ally && self.individual_turn_count != 0)
+            || !super::valid_individual_turn_count(self.individual_turn_count, ally, wave)
             || self.buff_debuff_effect.flags()? != self.buff_debuff_state
         {
             return Err("Invalid saved Quest combatant stats");
@@ -245,6 +245,10 @@ impl CombatantState {
 }
 
 pub fn validate_combatant_states(snapshot: &serde_json::Value) -> Result<(), String> {
+    let wave = u32::deserialize(&snapshot["resume_wave_index"])
+        .ok()
+        .filter(|wave| *wave != 0)
+        .ok_or("Invalid saved Quest wave index")?;
     for (key, ally) in [("ally_states", true), ("enemy_states", false)] {
         let actors = snapshot[key]
             .as_array()
@@ -253,7 +257,7 @@ pub fn validate_combatant_states(snapshot: &serde_json::Value) -> Result<(), Str
         for actor in actors {
             let state =
                 CombatantState::deserialize(&actor["state"]).map_err(|error| error.to_string())?;
-            state.validate(ally)?;
+            state.validate(ally, wave)?;
         }
     }
     Ok(())
