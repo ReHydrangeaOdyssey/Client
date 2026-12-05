@@ -1,0 +1,108 @@
+use super::RestoredWave;
+use crate::assets::{master_source::AdditionalEffect, skill_code::Stats};
+use crate::quest::runtime::{healing, order, queue::Side};
+use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
+
+impl RestoredWave {
+    /// Applies one effect in CSV order after the main effect finishes.
+    pub fn apply_post_skill_effect(
+        &mut self,
+        caster: u32,
+        side: Side,
+        effect: &AdditionalEffect,
+        skill_power: f32,
+    ) -> Result<(), Error> {
+        use AdditionalEffect::*;
+        if !skill_power.is_finite() || skill_power < 0.0 {
+            return Err(Error::InvalidValue("Quest Skill power multiplier"));
+        }
+        let living = self
+            .roster
+            .allies
+            .iter()
+            .chain(&self.roster.enemies)
+            .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
+            .count();
+        let (friends, enemies) = match side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
+        };
+        let source = friends
+            .iter_mut()
+            .find(|placed| placed.instance_id == caster)
+            .ok_or(Error::InvalidFormation)?;
+        match *effect {
+            DoubleDamagePerHit { .. } => {
+                return Err(Error::InvalidValue("double damage must be applied per hit"));
+            }
+            SelfBuff { stat, magnitude } if source.battle.actor.hp.current_hp > 0.0 => {
+                let actor = &mut source.battle.actor;
+                let buffs = &mut actor.buff_debuff_effect;
+                // Each affected correction increases by the base magnitude × Skill power.
+                let bonus = magnitude * skill_power;
+                let attack = buffs.attack_buff + bonus;
+                let defense = buffs.defense_buff + bonus;
+                if !attack.is_finite() || !defense.is_finite() || bonus < 0.0 {
+                    return Err(Error::InvalidValue("Quest Skill buff magnitude"));
+                }
+                if matches!(stat, Stats::Attack | Stats::AttackAndDefense) {
+                    buffs.attack_buff = attack;
+                }
+                if matches!(stat, Stats::Defense | Stats::AttackAndDefense) {
+                    buffs.defense_buff = defense;
+                }
+                status_abnormality::update_buff_state(actor);
+            }
+            HealSelf { max_hp_rate } if source.battle.actor.hp.current_hp > 0.0 => {
+                let hp = &mut source.battle.actor.hp;
+                // Recovery = maximum HP × (source recovery rate × Skill power).
+                healing::heal(hp, hp.max_hp * (max_hp_rate * skill_power))?;
+            }
+            CancelEnemyBuff => {
+                for target in enemies
+                    .iter_mut()
+                    .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
+                {
+                    let actor = &mut target.battle.actor;
+                    actor.buff_debuff_effect.attack_buff = 0.0;
+                    actor.buff_debuff_effect.defense_buff = 0.0;
+                    status_abnormality::update_buff_state(actor);
+                }
+            }
+            CancelFriendDebuff => {
+                for target in friends
+                    .iter_mut()
+                    .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
+                {
+                    let actor = &mut target.battle.actor;
+                    actor.buff_debuff_effect.attack_debuff = 0.0;
+                    actor.buff_debuff_effect.defense_debuff = 0.0;
+                    status_abnormality::update_buff_state(actor);
+                }
+            }
+            CancelFriendAbnormality => {
+                let mut targets: Vec<_> = friends
+                    .iter_mut()
+                    .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
+                    .collect();
+                targets.sort_by_key(|placed| placed.formation_slot);
+                for target in targets {
+                    let battle = &mut target.battle;
+                    if status_abnormality::contains(&battle.actor, StatusAbnormalityID::Coma) {
+                        let wait = order::rewait(
+                            battle.timing.speed_current,
+                            living,
+                            battle.actor.attack,
+                            &mut self.controls.random,
+                        )?;
+                        battle.timing.set(wait)?;
+                        battle.timing.enabled = true;
+                    }
+                    battle.actor.status_abnormalities.clear();
+                }
+            }
+            SelfBuff { .. } | HealSelf { .. } => {}
+        }
+        Ok(())
+    }
+}

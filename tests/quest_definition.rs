@@ -127,6 +127,49 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.roster.enemies[0].instance_id
     );
     assert!(restored.drops.drop_results.is_empty());
+    use reorsg_client::assets::{master_source::AdditionalEffect, skill_code::Stats};
+    let side = game_logic::quest::queue::Side::Ally;
+    restored.roster.allies[0].battle.actor.hp.current_hp = 40.0;
+    restored
+        .apply_post_skill_effect(
+            1,
+            side,
+            &AdditionalEffect::HealSelf { max_hp_rate: 0.25 },
+            1.2,
+        )
+        .unwrap();
+    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 70.0);
+    restored
+        .apply_post_skill_effect(
+            1,
+            side,
+            &AdditionalEffect::SelfBuff {
+                stat: Stats::Attack,
+                magnitude: 0.5,
+            },
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(
+        restored.roster.allies[0]
+            .battle
+            .actor
+            .buff_debuff_effect
+            .attack_buff,
+        0.5
+    );
+    restored
+        .apply_post_skill_effect(
+            2,
+            game_logic::quest::queue::Side::Enemy,
+            &AdditionalEffect::CancelEnemyBuff,
+            1.0,
+        )
+        .unwrap();
+    assert_eq!(
+        restored.roster.allies[0].battle.actor.buff_debuff_state,
+        game_logic::model::BuffDebuffState::None
+    );
     restored.controls.play_time_enabled = false;
     restored.advance_wait(0.25).unwrap();
     assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
