@@ -132,13 +132,22 @@ pub fn raw_wave_bytes(quest_json: &str, wave_index: u32) -> Result<&[u8], String
 pub fn input_entries<'a>(
     snapshot: &serde_json::Value,
     manifest: &'a crate::assets::game_assets::Manifest,
-    reward_paths: &std::collections::BTreeMap<String, String>,
+    reward_sources: &std::collections::BTreeMap<
+        String,
+        crate::assets::game_assets::QuestRewardSource,
+    >,
 ) -> Result<Vec<&'a crate::assets::game_assets::Entry>, String> {
     let id = snapshot["quest_id"]
         .as_u64()
         .and_then(|id| u32::try_from(id).ok())
         .ok_or("invalid checkpoint QuestID")?;
     let calculation = &snapshot["calculation_master_fingerprints"];
+    let reward_source = reward_sources
+        .get(&id.to_string())
+        .ok_or("Quest reward source is unavailable")?;
+    if calculation["quest_rewards"].as_str() != Some(reward_source.sha256.as_str()) {
+        return Err("Quest checkpoint reward source fingerprint mismatch".into());
+    }
     let display = &snapshot["display_metadata_fingerprints"];
     for key in ["character_quest_display", "skill_quest_display"] {
         if display.get(key).is_none() {
@@ -172,12 +181,7 @@ pub fn input_entries<'a>(
         ("ability_csv", None, &calculation["ability"], false),
         (
             "quest_rewards_json",
-            Some(
-                reward_paths
-                    .get(&id.to_string())
-                    .ok_or("Quest reward source is unavailable")?
-                    .clone(),
-            ),
+            Some(reward_source.path.clone()),
             &calculation["quest_rewards"],
             false,
         ),

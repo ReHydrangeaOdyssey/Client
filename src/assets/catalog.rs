@@ -37,7 +37,7 @@ impl Catalog {
         let entries = crate::quest::checkpoint::input_entries(
             &snapshot,
             &manifest,
-            &candidate.quest_reward_paths,
+            &candidate.quest_reward_sources,
         )?;
         crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)?;
         crate::quest::checkpoint::validate_saved_stats(&snapshot, candidate)?;

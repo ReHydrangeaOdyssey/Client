@@ -186,9 +186,14 @@ pub struct Sources {
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
     #[serde(skip)]
-    pub quest_reward_paths: BTreeMap<String, String>,
+    pub quest_reward_sources: BTreeMap<String, QuestRewardSource>,
     pub quest_paths: BTreeMap<u32, String>,
     pub blockers: BTreeSet<String>,
+}
+
+pub struct QuestRewardSource {
+    pub path: String,
+    pub sha256: String,
 }
 
 pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<Sources, String> {
@@ -341,12 +346,26 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         "quest_rewards_json" => {
             let catalog: crate::quest::data::RewardCatalog =
                 crate::serialization::json::parse(text)?;
-            for quest in catalog.quest_rewards.keys() {
-                result
-                    .quest_reward_paths
-                    .insert(quest.clone(), entry.path.clone());
+            for (quest, rewards) in catalog.quest_rewards {
+                crate::serialization::json::canonical_u32(&quest)?;
+                if let std::collections::btree_map::Entry::Vacant(slot) =
+                    result.rewards.entry(quest.clone())
+                {
+                    slot.insert(rewards);
+                    result.quest_reward_sources.insert(
+                        quest,
+                        QuestRewardSource {
+                            path: entry.path.clone(),
+                            sha256: entry.sha256.clone(),
+                        },
+                    );
+                } else {
+                    return Err(format!(
+                        "duplicate_catalog_id: QuestID {quest} in {}",
+                        entry.path
+                    ));
+                }
             }
-            extend_unique(&mut result.rewards, catalog.quest_rewards)?;
         }
         "quest_json" => {
             result
@@ -403,19 +422,6 @@ fn validate_display_dictionary(
             })
         {
             return Err("invalid_display_record".into());
-        }
-    }
-    Ok(())
-}
-
-fn extend_unique<T>(
-    target: &mut BTreeMap<String, T>,
-    source: BTreeMap<String, T>,
-) -> Result<(), String> {
-    for (id, value) in source {
-        crate::serialization::json::canonical_u32(&id)?;
-        if target.insert(id, value).is_some() {
-            return Err("duplicate_catalog_id".into());
         }
     }
     Ok(())
@@ -492,6 +498,10 @@ fn validate_references(
     }
     for (id, path) in &result.quest_paths {
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
+        if !result.rewards.contains_key(&id.to_string()) {
+            blockers.insert("missing_quest_rewards".into());
+            result.blockers.insert(format!("missing_rewards:{id}"));
+        }
         let Some(text) = files.get(path) else {
             result.quest_blockers.insert(*id, blockers);
             continue;
@@ -531,10 +541,6 @@ fn validate_references(
         }
         result.quest_enemies.insert(*id, definition.enemy_status);
         result.quest_waves.insert(*id, definition.waves);
-        if !result.rewards.contains_key(&id.to_string()) {
-            blockers.insert("missing_quest_rewards".into());
-            result.blockers.insert(format!("missing_rewards:{id}"));
-        }
         result.quest_blockers.insert(*id, blockers);
     }
     result
@@ -546,5 +552,8 @@ fn validate_references(
             .and_then(|id| result.quest_blockers.get(&id))
             .is_none_or(|reasons| !reasons.contains("invalid_offline_reward"))
     });
+    result
+        .quest_reward_sources
+        .retain(|id, _| result.rewards.contains_key(id));
     Ok(())
 }

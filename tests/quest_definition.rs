@@ -165,7 +165,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
 
 #[test]
 fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
-    use reorsg_client::assets::game_assets::{Entry, Manifest};
+    use reorsg_client::assets::game_assets::{Entry, Manifest, QuestRewardSource};
     use reorsg_client::quest::checkpoint::input_entries;
 
     let hash = "a".repeat(64);
@@ -201,10 +201,20 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
         },
         "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null}
     });
-    let rewards = [("7".to_owned(), "./assets/data/rewards.json".to_owned())].into();
+    let rewards = [(
+        "7".to_owned(),
+        QuestRewardSource {
+            path: "./assets/data/rewards.json".to_owned(),
+            sha256: hash.clone(),
+        },
+    )]
+    .into();
     let inputs = input_entries(&snapshot, &manifest, &rewards).unwrap();
     assert_eq!(inputs.len(), 8);
     assert_eq!(inputs[0].path, "./assets/quest/7.json");
+    let mut wrong_digest = snapshot.clone();
+    wrong_digest["calculation_master_fingerprints"]["quest_rewards"] = json!("b".repeat(64));
+    assert!(input_entries(&wrong_digest, &manifest, &rewards).is_err());
     assert!(
         inputs
             .iter()
@@ -396,12 +406,13 @@ fn unresolved_skill_blocks_only_its_quest() {
             })
         })
         .collect();
-    let manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
+    let mut manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
     let parsed = sources(&manifest, &files).unwrap();
     assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
     assert_eq!(parsed.quest_metadata[&2].enemy(9).unwrap().objecttype, 0);
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
     assert!(!parsed.rewards.contains_key("1"));
+    assert!(!parsed.quest_reward_sources.contains_key("1"));
     assert!(parsed.rewards.contains_key("2"));
     let mut missing_rewards = files.clone();
     missing_rewards.insert(rewards_path.into(), json!({"quest_rewards":{}}).to_string());
@@ -434,6 +445,32 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert!(invalid_definition.quest_blockers[&2].is_empty());
     assert!(!invalid_definition.quest_enemies.contains_key(&1));
     assert!(!invalid_definition.quest_waves.contains_key(&1));
+    let other = "./assets/data/another_catalog.json";
+    let other_text = json!({"quest_rewards":{"1":[]}}).to_string();
+    manifest
+        .files
+        .push(reorsg_client::assets::game_assets::Entry {
+            path: other.into(),
+            kind: "quest_rewards_json".into(),
+            sha256: "b".repeat(64),
+            size_bytes: other_text.len() as u64,
+        });
+    files.insert(other.into(), other_text);
+    assert!(
+        sources(&manifest, &files)
+            .err()
+            .unwrap()
+            .contains("duplicate_catalog_id: QuestID 1")
+    );
+    files.insert(
+        rewards_path.into(),
+        json!({"quest_rewards":{"2":[]}}).to_string(),
+    );
+    let split = sources(&manifest, &files).unwrap();
+    assert_eq!(split.quest_reward_sources["1"].path, other);
+    assert_eq!(split.quest_reward_sources["1"].sha256, "b".repeat(64));
+    assert_eq!(split.quest_reward_sources["2"].path, rewards_path);
+    assert_eq!(split.quest_reward_sources["2"].sha256, "a".repeat(64));
     let sources = parsed;
     assert!(
         sources.quest_blockers[&1]
