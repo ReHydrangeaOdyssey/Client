@@ -109,6 +109,12 @@ fn skill_strings_are_retained_without_guessing_ids() {
     assert!(EnemySkill::Id(1).resolved(&skills));
     assert!(EnemySkill::Id(0).resolved(&skills));
     assert!(!EnemySkill::Id(2).resolved(&skills));
+    value["enemy_status"]["9"]["skill1"] = json!(1);
+    value["enemy_status"]["9"]["skill2"] = json!(1);
+    assert!(definition(&value.to_string(), &BTreeSet::new()).is_err());
+    value["enemy_status"]["9"]["skill1"] = json!(0);
+    value["enemy_status"]["9"]["skill2"] = json!(0);
+    assert!(definition(&value.to_string(), &BTreeSet::new()).is_ok());
 }
 
 #[test]

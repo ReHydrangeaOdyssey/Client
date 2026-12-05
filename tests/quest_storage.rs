@@ -6,6 +6,13 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     use reorsg_client::assets::{character_source, game_assets::Sources};
     use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
     let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    let duplicate = format!("{header}9,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
+    assert!(
+        character_source::parse(&duplicate)
+            .err()
+            .unwrap()
+            .contains("duplicate SkillID")
+    );
     let mut sources = Sources {
         characters: character_source::parse(&format!("{header}9,0,0,100,1,1,1,1,0,0,0,0,0,0\n2,0,1,100,1,1,1,1,0,0,0,0,0,0\n3,0,0,100,1,1,1,1,0,0,0,0,0,0\n")).unwrap(),
         ..Default::default()

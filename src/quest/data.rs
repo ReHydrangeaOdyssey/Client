@@ -35,6 +35,11 @@ const MAX_ATTRIBUTE_ID: u8 = 3;
 const MAX_SPEED_RANK: u8 = 32;
 impl EnemyData {
     pub fn validate(&self) -> Result<(), String> {
+        if matches!((&self.skill1, &self.skill2), (EnemySkill::Id(first), EnemySkill::Id(second))
+            if *first != 0 && first == second)
+        {
+            return Err("duplicate enemy SkillID".into());
+        }
         if self.attribute > MAX_ATTRIBUTE_ID
             || self.speed > MAX_SPEED_RANK
             || [self.hp, self.attack, self.defense]
@@ -67,6 +72,9 @@ pub struct SkillMapping {
 
 impl SkillMapping {
     pub fn validate(&self, skills: &BTreeSet<u32>) -> Result<(), String> {
+        if self.skill1_id.is_some() && self.skill1_id == self.skill2_id {
+            return Err("duplicate owned SkillID".into());
+        }
         let ids: Vec<_> = [self.skill1_id, self.skill2_id]
             .into_iter()
             .flatten()
@@ -111,6 +119,10 @@ pub struct CharacterLoadout {
 }
 
 impl CharacterLoadout {
+    pub fn has_duplicate_skills(&self) -> bool {
+        self.skill != 0 && self.skill == self.uf
+    }
+
     pub fn skill_ids(&self) -> Vec<u32> {
         [self.skill, self.uf]
             .into_iter()
@@ -126,6 +138,9 @@ impl CharacterLoadout {
     }
 
     pub fn validate(&self, skills: &BTreeSet<u32>, tactics: &BTreeSet<u32>) -> Result<(), String> {
+        if self.has_duplicate_skills() {
+            return Err("duplicate owned SkillID".into());
+        }
         let ids = self.skill_ids();
         if ids.is_empty() || ids.iter().any(|id| *id == u32::MAX || !skills.contains(id)) {
             return Err("missing or unresolved owned Skill".into());

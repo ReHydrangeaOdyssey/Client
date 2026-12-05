@@ -29,4 +29,12 @@ fn dual_skills_prioritize_uf_only_at_full_gauge_and_fall_back_when_ineligible() 
     assert_eq!(mapping.select(200, |_| true), Some(7));
     assert_eq!(mapping.select(200, |id| id == 4), Some(4));
     assert_eq!(mapping.select(200, |_| false), None);
+    assert!(
+        SkillMapping {
+            skill1_id: Some(4),
+            skill2_id: Some(4)
+        }
+        .validate(&BTreeSet::from([4]))
+        .is_err()
+    );
 }

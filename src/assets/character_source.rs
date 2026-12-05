@@ -72,6 +72,12 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
                 support_skill: csv::integer(&support_skill)?,
             },
         };
+        if record.loadout.has_duplicate_skills() {
+            return Err(format!(
+                "invalid_csv: CharacterID={} duplicate SkillID",
+                record.id
+            ));
+        }
         if record.id == u32::MAX
             || record.attribute > MAX_ATTRIBUTE
             || record.speed > MAX_SPEED
