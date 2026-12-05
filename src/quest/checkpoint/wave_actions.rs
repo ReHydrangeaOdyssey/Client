@@ -38,6 +38,9 @@ impl RestoredWave {
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
     ) -> Result<Option<SkillReservation>, Error> {
         use crate::quest::runtime::queue::{SKILL_ONE_GAUGE, SKILL_TWO_GAUGE};
+        if !self.accepts_action_registration() {
+            return Ok(None);
+        }
         let source = self
             .roster
             .allies
@@ -145,7 +148,7 @@ impl RestoredWave {
 
     /// Runs normal action selection after the caller has tried manual Skill registration.
     pub fn register_normal_action(&mut self, manual: Option<u32>) -> Result<Option<u32>, Error> {
-        if !self.controls.play_time_enabled {
+        if !self.controls.play_time_enabled || !self.accepts_action_registration() {
             return Ok(None);
         }
         let mut candidates = Vec::new();

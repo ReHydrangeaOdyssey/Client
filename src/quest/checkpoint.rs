@@ -16,6 +16,7 @@ mod skill_effects;
 mod special_skill;
 mod turn_update;
 mod wave_actions;
+mod wave_end;
 pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
     validate_combatant_states,
@@ -28,6 +29,7 @@ pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
 pub use turn_update::{PendingTurnReaction, PoisonOutcome};
 pub use wave_actions::{NormalAction, SkillReservation};
+pub use wave_end::{WaveEndDecision, WaveEndReadiness};
 
 pub struct RestoredWave {
     pub wave_index: u32,
@@ -39,6 +41,7 @@ pub struct RestoredWave {
     metadata: crate::quest::metadata::Metadata,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
+    ending: wave_end::State,
 }
 
 impl RestoredWave {
@@ -116,6 +119,7 @@ pub fn restore_wave(
         metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
         reserved_skills: Default::default(),
         active_skill: None,
+        ending: Default::default(),
     })
 }
 

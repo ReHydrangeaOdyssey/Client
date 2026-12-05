@@ -498,6 +498,31 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .unwrap()
             .is_none()
     );
+    use reorsg_client::quest::checkpoint::{WaveEndDecision, WaveEndReadiness};
+    let readiness = |pending| WaveEndReadiness {
+        turn_update_pending: false,
+        reactions_pending: pending,
+        action_idle: true,
+        effects_idle: true,
+        living_units_idle: true,
+    };
+    assert_eq!(
+        restored.evaluate_wave_end(readiness(true)).unwrap(),
+        WaveEndDecision::Wait
+    );
+    assert_eq!(
+        restored.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::BeginPreparation
+    );
+    assert!(restored.register_normal_action(None).unwrap().is_none());
+    assert_eq!(
+        restored.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::QuestClear
+    );
+    assert_eq!(
+        restored.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::Wait
+    );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
