@@ -100,6 +100,12 @@ impl GameAssetsCore {
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
+    pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str, metadata: &str) -> String {
+        match self.0.verify_quest_resume(checkpoint, quest, metadata) {
+            Ok(status) => status.to_string(),
+            Err(error) => crate::platform::response(Err(error)),
+        }
+    }
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()

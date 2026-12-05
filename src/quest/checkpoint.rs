@@ -21,30 +21,11 @@ pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
 
-pub fn verify_resume(
-    checkpoint: &str,
-    quest_json: &str,
-    metadata: &str,
-) -> Result<serde_json::Value, String> {
-    let snapshot: serde_json::Value = crate::serialization::json::parse(checkpoint)?;
-    placement::restore_wave_plans(&snapshot, quest_json, metadata)?;
-    if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
-        return Err("Unsupported checkpoint schema; saved data was preserved".into());
-    }
-    validate_scheduling(&snapshot)?;
-    validate_combatant_states(&snapshot)?;
-    Ok(serde_json::json!({
-        "ok": false,
-        "kind": "unsupported",
-        "diagnostic": "battle_runtime_restore_unavailable",
-        "error": "Questの戦闘状態を再開する処理は準備中です。"
-    }))
-}
-
 pub struct RestoredWave {
     pub wave_index: u32,
     pub plans: Vec<WavePlan>,
     pub controls: WaveControls,
+    pub queues: crate::quest::runtime::queue::Queues,
     pub roster: RestoredRoster,
     pub drops: DropHistory,
 }
@@ -62,11 +43,17 @@ pub fn restore_wave(
         return Err("Unsupported checkpoint schema; saved data was preserved".into());
     }
     validate_scheduling(snapshot)?;
+    let controls = restore_wave_controls(snapshot)?;
+    let mut queues = crate::quest::runtime::queue::Queues::new(controls.panels);
+    queues
+        .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
+        .map_err(|error| error.to_string())?;
     Ok(RestoredWave {
         wave_index: u32::deserialize(&snapshot["resume_wave_index"])
             .map_err(|error| error.to_string())?,
         plans: placement::restore_wave_plans(snapshot, quest, metadata)?,
-        controls: restore_wave_controls(snapshot)?,
+        controls,
+        queues,
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
     })

@@ -18,6 +18,35 @@ impl Default for Catalog {
     }
 }
 impl Catalog {
+    pub fn verify_quest_resume(
+        &self,
+        checkpoint: &str,
+        quest: &str,
+        metadata: &str,
+    ) -> Result<Value, String> {
+        use crate::quest::{checkpoint, runtime};
+
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let snapshot = crate::serialization::json::parse(checkpoint)?;
+        checkpoint::restore_wave(
+            &snapshot,
+            quest,
+            metadata,
+            sources,
+            u64::from(runtime::ALLY_PLAYER_ID),
+            u64::from(runtime::ENEMY_PLAYER_ID),
+        )?;
+        Ok(json!({
+            "ok": false,
+            "kind": "unsupported",
+            "diagnostic": "battle_runtime_restore_unavailable",
+            "error": "Questの戦闘状態を再開する処理は準備中です。"
+        }))
+    }
+
     pub fn quest_checkpoint_inputs(
         &self,
         checkpoint: &str,

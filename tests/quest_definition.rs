@@ -116,6 +116,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     )
     .unwrap();
     assert_eq!(restored.controls.random.state(), 42);
+    assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
+    assert!(restored.queues.normal().is_empty());
+    assert!(restored.queues.skills().is_empty());
     assert_eq!(
         restored.plans[0].enemies[0].identity.character_instance_id,
         restored.roster.enemies[0].instance_id
@@ -183,10 +186,6 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
     });
     assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
-    assert!(
-        reorsg_client::quest::checkpoint::verify_resume(&snapshot.to_string(), &quest, &metadata)
-            .is_err()
-    );
     for (path, invalid) in [
         ("/wave_plans/1/enemies/0/source_candidate_index", json!(0)),
         ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),

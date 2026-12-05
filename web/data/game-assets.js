@@ -130,7 +130,7 @@ export class GameAssets {
         }
       }
       if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
-      return JSON.parse(this.#wasm.verify_quest_resume(checkpoint, quest, metadata));
+      return JSON.parse(this.#core.verify_quest_resume(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;
   }

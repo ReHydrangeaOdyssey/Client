@@ -36,11 +36,3 @@ pub fn quest_checkpoint_wave(quest_json: &str, wave_index: u32) -> Result<Vec<u8
         .map(<[u8]>::to_vec)
         .map_err(|error| JsValue::from_str(&error))
 }
-
-#[wasm_bindgen]
-pub fn verify_quest_resume(checkpoint: &str, quest_json: &str, metadata: &str) -> String {
-    match crate::quest::checkpoint::verify_resume(checkpoint, quest_json, metadata) {
-        Ok(status) => status.to_string(),
-        Err(error) => response(Err(error)),
-    }
-}
