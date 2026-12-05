@@ -4,7 +4,9 @@ use crate::quest::data::{F32Bits, U64Decimal};
 use serde::{Deserialize, Serialize};
 
 mod placement;
+mod saved_party;
 pub use placement::validate_wave_plans;
+pub use saved_party::validate_saved_party;
 
 const SCHEMA_VERSION: u32 = 4;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;

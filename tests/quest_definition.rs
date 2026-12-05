@@ -3,6 +3,62 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 #[test]
+fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
+    use reorsg_client::assets::{
+        ability_source::AbilitySource, character_source, formation_source::Formation,
+        game_assets::Sources,
+    };
+    use reorsg_client::quest::checkpoint::validate_saved_party;
+    let ability = |effect: &str| AbilitySource {
+        effect: effect.into(),
+        allowed_attributes: vec![0],
+        name: String::new(),
+        description: String::new(),
+        condition: String::new(),
+        effect_level: 1,
+    };
+    let sources = Sources {
+        characters: character_source::parse(concat!(
+            "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
+            "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
+        )).unwrap(),
+        formations: [(7, Formation {
+            name: String::new(), description: String::new(), positions: [(3, None)].into(),
+        })].into(),
+        abilities: [(12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE"))].into(),
+        ..Default::default()
+    };
+    let usage = |id| {
+        json!({
+            "ability_id":id,"activation_count":2,"activated_this_turn":false,"ally_ko_stack_count":0
+        })
+    };
+    let snapshot = json!({
+        "party_revision":7,
+        "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
+        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{"ability_usage":[usage(15),usage(12)]}}]
+    });
+    assert!(validate_saved_party(&snapshot, &sources).is_ok());
+    for (path, invalid) in [
+        ("/party_revision", json!(0)),
+        ("/party_snapshot/members/0/ability_ids", json!([15, 99])),
+        ("/ally_states/0/formation_slot_id", json!(2)),
+        (
+            "/ally_states/0/state/ability_usage",
+            json!([usage(12), usage(15)]),
+        ),
+        (
+            "/ally_states/0/state/ability_usage/0/activation_count",
+            json!(-1),
+        ),
+    ] {
+        let mut changed = snapshot.clone();
+        *changed.pointer_mut(path).unwrap() = invalid;
+        assert!(validate_saved_party(&changed, &sources).is_err(), "{path}");
+    }
+}
+
+#[test]
 fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     use reorsg_client::quest::checkpoint::validate_wave_plans;
 
