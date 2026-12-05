@@ -374,18 +374,26 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
 fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
     use reorsg_client::quest::{
         reward_totals::enemy_gold,
-        runtime::placement::{Enemy, PlannedEnemy},
+        runtime::placement::{Enemy, FixedEnemy, Placement, prepare},
     };
-    let plan = |id, slot| PlannedEnemy {
-        instance_id: id,
+    let fixed_enemy = |id, slot| FixedEnemy {
         enemy: Enemy {
             id,
             drop: Default::default(),
         },
         slot,
-        occupied_slots: vec![slot],
+        multi: vec![],
     };
-    let waves = vec![vec![plan(7, 9), plan(8, 2)], vec![plan(7, 4)]];
+    let waves = prepare(
+        &[
+            Placement::Fixed(vec![fixed_enemy(7, 9), fixed_enemy(8, 2)]),
+            Placement::Fixed(vec![fixed_enemy(7, 4)]),
+        ],
+        0,
+        1,
+    )
+    .unwrap()
+    .waves;
     let status = |gold| {
         serde_json::from_value(json!({
             "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
