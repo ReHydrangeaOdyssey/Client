@@ -186,10 +186,10 @@ test("enemy display selection saves preserve the previous settings on a failed s
   try {
     env.files.set(path,JSON.stringify(initial));
     env.failures.add("settings/enemy_display_selections.pending.json");
-    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,false);
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,0)).ok,false);
     assert.deepEqual(await readEnemyDisplaySettings(),initial);
     env.failures.clear();
-    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,true);
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,0)).ok,true);
     assert.deepEqual((await readEnemyDisplaySettings()).selections,[replacement]);
   } finally { env.restore(); }
 });

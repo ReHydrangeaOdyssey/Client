@@ -255,6 +255,27 @@ impl Catalog {
         serde_json::to_value(saved).map_err(|error| error.to_string())
     }
 
+    pub fn resolve_enemy_display(
+        &self,
+        saved: &str,
+        key: &str,
+        models: &str,
+    ) -> Result<Value, String> {
+        let saved = crate::quest::enemy_display::Selections::parse(saved)?;
+        let (quest_id, enemy_id, orientation) = crate::serialization::json::parse(key)?;
+        let Some(sources) = &self.candidate else {
+            return Ok(Value::Null);
+        };
+        serde_json::to_value(saved.resolve(
+            sources,
+            &registered_models(models)?,
+            quest_id,
+            enemy_id,
+            orientation,
+        ))
+        .map_err(|error| error.to_string())
+    }
+
     pub fn update_character_display(
         &self,
         saved: &str,

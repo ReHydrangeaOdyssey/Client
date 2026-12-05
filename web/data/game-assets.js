@@ -128,8 +128,8 @@ export class GameAssets {
     });
     return verified.ok ? verified.value : verified;
   }
-  updateEnemyDisplay(saved, selection, models) {
-    return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
+  updateEnemyDisplay(saved, selection) {
+    return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }
   registerDisplayModel(id, fingerprint, armatures) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
@@ -168,7 +168,13 @@ export class GameAssets {
     return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), this.#displayModels.active()));
   }
   characterMovementModel(saved, characterId, orientation) {
-    const resolved = this.resolveCharacterDisplay(saved, characterId, orientation);
+    return this.#movementModel(this.resolveCharacterDisplay(saved, characterId, orientation));
+  }
+  enemyMovementModel(saved, questId, enemyId, orientation) {
+    return this.#movementModel(JSON.parse(this.#core.resolve_enemy_display(saved,
+      JSON.stringify([questId, enemyId, orientation]), this.#displayModels.active())));
+  }
+  #movementModel(resolved) {
     if (!resolved.ok || !resolved.value) return resolved;
     const {structure_ref, armature_name} = resolved.value;
     const model = this.#modelFiles.get(structure_ref);

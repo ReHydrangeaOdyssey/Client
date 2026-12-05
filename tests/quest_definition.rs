@@ -406,8 +406,34 @@ fn unresolved_skill_blocks_only_its_quest() {
             })
         })
         .collect();
-    let mut manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
+    let manifest_text = json!({"schema_version":1,"files":entries}).to_string();
+    let mut manifest = manifest(&manifest_text).unwrap();
     let parsed = sources(&manifest, &files).unwrap();
+    let mut catalog = reorsg_client::assets::catalog::Catalog::default();
+    catalog
+        .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
+        .unwrap();
+    let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture"});
+    let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();
+    let models = r#"{"17":["Fixture"]}"#;
+    assert_eq!(
+        catalog
+            .resolve_enemy_display(&saved, r#"[2,9,"right"]"#, models)
+            .unwrap(),
+        enemy_selection
+    );
+    assert_eq!(
+        catalog
+            .resolve_enemy_display(&saved, r#"[1,9,"right"]"#, models)
+            .unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        catalog
+            .resolve_enemy_display(&saved, r#"[2,9,"right"]"#, "{}")
+            .unwrap(),
+        Value::Null
+    );
     assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
     assert_eq!(parsed.quest_metadata[&2].enemy(9).unwrap().objecttype, 0);
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));

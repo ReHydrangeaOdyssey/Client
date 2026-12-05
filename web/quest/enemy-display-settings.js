@@ -16,10 +16,14 @@ export async function readEnemyDisplaySettings() {
   return checked(await readSettingText(FILE) ?? EMPTY);
 }
 
-export function saveEnemyDisplaySelection(gameAssets, selection, registeredModels, generation) {
+export async function readEnemyMovementModel(gameAssets, questId, enemyId, orientation) {
+  return gameAssets.enemyMovementModel(await readSettingText(FILE) ?? EMPTY, questId, enemyId, orientation);
+}
+
+export function saveEnemyDisplaySelection(gameAssets, selection, generation) {
   return guardedWrite(generation, async () => {
     const current = await readSettingText(FILE) ?? EMPTY;
-    const result = gameAssets.updateEnemyDisplay(current, selection, registeredModels);
+    const result = gameAssets.updateEnemyDisplay(current, selection);
     if (!result.ok) throw new Error(result.error);
     const text = JSON.stringify(result.value);
     await writeValidatedSetting(FILE, TEMPORARY, text, checked);

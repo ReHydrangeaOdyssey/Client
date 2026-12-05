@@ -135,6 +135,9 @@ impl GameAssetsCore {
     pub fn update_enemy_display(&self, saved: &str, selection: &str, models: &str) -> String {
         crate::platform::response(self.0.update_enemy_display(saved, selection, models))
     }
+    pub fn resolve_enemy_display(&self, saved: &str, key: &str, models: &str) -> String {
+        crate::platform::response(self.0.resolve_enemy_display(saved, key, models))
+    }
     pub fn update_character_display(
         &self,
         saved: &str,
