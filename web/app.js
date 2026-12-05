@@ -191,9 +191,9 @@ async function start(networkOnly, allowSchemaOnly) {
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
-    questRecoveryPanel.hidden = result?.kind !== "corrupt";
+    questRecoveryPanel.hidden = !["corrupt", "blocked_spec"].includes(result?.kind);
     questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.error;
-    questRecoveryDelete.hidden = typeof result?.checkpointDigest !== "string";
+    questRecoveryDelete.hidden = result?.kind !== "corrupt" || typeof result.checkpointDigest !== "string";
   };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
@@ -201,7 +201,7 @@ async function start(networkOnly, allowSchemaOnly) {
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
     showQuestRecovery(verified.ok ? candidate : {
-      ...verified, kind: "corrupt", checkpointDigest: candidate.checkpointDigest,
+      ...verified, kind: verified.kind === "blocked_spec" ? "blocked_spec" : "corrupt", checkpointDigest: candidate.checkpointDigest,
     });
   };
   const showDataStatus = result => {

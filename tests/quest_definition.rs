@@ -120,6 +120,12 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
     });
     assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
+    let resume =
+        reorsg_client::quest::checkpoint::verify_resume(&snapshot.to_string(), &quest, &metadata)
+            .unwrap();
+    assert_eq!(resume["ok"], false);
+    assert_eq!(resume["kind"], "blocked_spec");
+    assert_eq!(resume["diagnostic"], "N-14");
     for (path, invalid) in [
         ("/wave_plans/1/enemies/0/source_candidate_index", json!(0)),
         ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),

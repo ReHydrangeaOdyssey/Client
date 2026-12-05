@@ -12,6 +12,21 @@ pub use placement::validate_wave_plans;
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
 
+pub fn verify_resume(
+    checkpoint: &str,
+    quest_json: &str,
+    metadata: &str,
+) -> Result<serde_json::Value, String> {
+    validate_wave_plans(checkpoint, quest_json, metadata)?;
+    // N-14 leaves the complete battle-state wire contract open.
+    Ok(serde_json::json!({
+        "ok": false,
+        "kind": "blocked_spec",
+        "diagnostic": "N-14",
+        "error": "Questの戦闘状態の保存形式が未確定のため、再開を保留しています。"
+    }))
+}
+
 const SCHEMA_VERSION: u32 = 4;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_DROP_SLOTS: usize = 4;

@@ -38,9 +38,9 @@ pub fn quest_checkpoint_wave(quest_json: &str, wave_index: u32) -> Result<Vec<u8
 }
 
 #[wasm_bindgen]
-pub fn validate_quest_wave_plans(checkpoint: &str, quest_json: &str, metadata: &str) -> String {
-    response(
-        crate::quest::checkpoint::validate_wave_plans(checkpoint, quest_json, metadata)
-            .map(|()| serde_json::Value::Null),
-    )
+pub fn verify_quest_resume(checkpoint: &str, quest_json: &str, metadata: &str) -> String {
+    match crate::quest::checkpoint::verify_resume(checkpoint, quest_json, metadata) {
+        Ok(status) => status.to_string(),
+        Err(error) => response(Err(error)),
+    }
 }
