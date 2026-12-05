@@ -423,6 +423,14 @@ fn unresolved_skill_blocks_only_its_quest() {
     catalog
         .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
         .unwrap();
+    let ready = catalog.quest_ready(&json!(2));
+    assert_eq!(ready["kind"], "unsupported");
+    assert!(
+        ready["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("missing_ability_csv"))
+    );
     let hash = "a".repeat(64);
     let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture","structure_sha256":hash});
     let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();
