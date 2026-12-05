@@ -638,12 +638,19 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
         ..Default::default()
     };
     let restored =
-        reorsg_client::quest::checkpoint::restore_character_battle(&ally, base, true, 1).unwrap();
-    assert_eq!(restored.id, 42);
-    assert_eq!(restored.hp.max_hp, 2.0);
-    assert_eq!(restored.hp.current_hp, 1.0);
-    assert_eq!(restored.buff_debuff_effect.attack_buff, 0.5);
-    assert_eq!(restored.ability_states.len(), 2);
+        reorsg_client::quest::checkpoint::restore_combatant(&ally, base, true, 1).unwrap();
+    assert_eq!(restored.actor.id, 42);
+    assert_eq!(restored.actor.hp.max_hp, 2.0);
+    assert_eq!(restored.actor.hp.current_hp, 1.0);
+    assert_eq!(restored.actor.buff_debuff_effect.attack_buff, 0.5);
+    assert_eq!(restored.actor.ability_states.len(), 2);
+    assert_eq!(restored.timing.speed_current, 1);
+    assert_eq!(restored.individual_turn_count, 0);
+    assert_eq!(restored.skill_gauge, 0);
+    assert_eq!(
+        restored.next_normal_attack[0].damage_multiplier.value(),
+        1.0
+    );
     let mut carried = both(state.clone());
     carried["ally_states"][0]["state"]["individual_turn_count"] = json!(1);
     assert!(validate_combatant_states(&carried).is_err());

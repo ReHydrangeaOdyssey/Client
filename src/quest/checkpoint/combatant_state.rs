@@ -26,8 +26,8 @@ pub struct CombatantState {
     #[serde(deserialize_with = "present_option")]
     uf_skill_state: Option<SkillState>,
     ability_states: Vec<AbilityState>,
-    skill_temporary_effects: Vec<TemporarySkill>,
-    skill_next_attack_damage: Vec<NextAttack>,
+    skill_temporary_effects: Vec<SavedTemporarySkill>,
+    skill_next_attack_damage: Vec<SavedNextAttack>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -65,17 +65,17 @@ struct AbilityState {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct TemporarySkill {
-    source_skill_id: u32,
-    ability_effect_id: u32,
-    remaining_turns: u32,
+pub struct SavedTemporarySkill {
+    pub source_skill_id: u32,
+    pub ability_effect_id: u32,
+    pub remaining_turns: u32,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct NextAttack {
-    source_skill_id: u32,
-    damage_multiplier: F32Bits,
+pub struct SavedNextAttack {
+    pub source_skill_id: u32,
+    pub damage_multiplier: F32Bits,
 }
 
 impl From<SkillState> for SkillBattleState {
@@ -87,13 +87,23 @@ impl From<SkillState> for SkillBattleState {
     }
 }
 
-/// Restores shared combat fields into an actor built from the verified static inputs.
-pub fn restore_character_battle(
+pub struct RestoredCombatant {
+    pub actor: CharacterBattle,
+    pub timing: crate::quest::runtime::order::Timing,
+    pub individual_turn_count: u32,
+    pub skill_gauge: u16,
+    pub temporary_skills: Vec<SavedTemporarySkill>,
+    pub next_normal_attack: Vec<SavedNextAttack>,
+}
+
+/// Restores saved battle state into an actor built from the verified static inputs.
+pub fn restore_combatant(
     state: &serde_json::Value,
     mut actor: CharacterBattle,
     ally: bool,
     wave: u32,
-) -> Result<CharacterBattle, String> {
+) -> Result<RestoredCombatant, String> {
+    let timing = super::restore_timing(state)?;
     let state = CombatantState::deserialize(state).map_err(|error| error.to_string())?;
     state.validate(ally, wave)?;
     let hp = state.hp.value();
@@ -134,7 +144,14 @@ pub fn restore_character_battle(
             ally_ko_stack_count: ability.ally_ko_stack_count,
         })
         .collect();
-    Ok(actor)
+    Ok(RestoredCombatant {
+        actor,
+        timing,
+        individual_turn_count: state.individual_turn_count,
+        skill_gauge: state.skill_gauge,
+        temporary_skills: state.skill_temporary_effects,
+        next_normal_attack: state.skill_next_attack_damage,
+    })
 }
 
 impl Corrections {

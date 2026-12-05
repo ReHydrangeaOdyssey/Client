@@ -9,7 +9,10 @@ mod combatant_state;
 mod placement;
 mod saved_party;
 mod saved_stats;
-pub use combatant_state::{restore_character_battle, validate_combatant_states};
+pub use combatant_state::{
+    RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
+    validate_combatant_states,
+};
 pub use placement::validate_wave_plans;
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
