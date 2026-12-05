@@ -36,6 +36,11 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn quest_start_settings(input: &str, strict: bool) -> String {
+    crate::serialization::value::response(crate::quest::start_settings::parse(input, strict))
+}
+
+#[wasm_bindgen]
 pub fn quest_party_edit(input: &str, check_only: bool) -> String {
     let result = serde_json::from_str::<serde_json::Value>(input)
         .map_err(|_| "編成データが不正です。")

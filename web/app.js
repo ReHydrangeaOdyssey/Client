@@ -16,6 +16,7 @@ import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
+import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -552,6 +553,8 @@ async function prepareStartupDictionaries({
 }
 
 function installLocalControllers(runtime,view,audio,showError) {
+  const startSettings = new QuestStartSettings(document.querySelector("#quest-start-settings"));
+  startSettings.setScene(null);
   runtime.questPresentation = new QuestPresentation();
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
@@ -587,12 +590,16 @@ function installLocalControllers(runtime,view,audio,showError) {
     return balances.value;
   });
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
-  view.onCommit = name => {runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);};
+  view.onCommit = name => {
+    runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
+    startSettings.setScene(name);
+  };
   let frame;
   const tick = now => {runtime.questVoice.tick(now);frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
+    startSettings.setScene(null);
   };
   runtime.questPresentation.setForeground(!document.hidden);
   runtime.questVoice.setForeground(!document.hidden);

@@ -32,3 +32,8 @@ const received = JSON.parse(core.quest_storage(JSON.stringify(finalized.value.st
 assert.equal(received.value.state.balances[4], 3);
 assert.deepEqual(JSON.parse(core.quest_storage(JSON.stringify(received.value.state), "receive", "[1]")), received);
 console.log("Shared quest, PRNG and packed replay contracts passed on WASM");
+const questDefaults = {schema_version:1,auto_mode:"manual",speed_multiplier:1};
+assert.deepEqual(JSON.parse(core.quest_start_settings("",false)).value,questDefaults);
+const invalidSpeed = '{"schema_version":1,"auto_mode":"auto","speed_multiplier":3}';
+assert.deepEqual(JSON.parse(core.quest_start_settings(invalidSpeed,false)).value,{...questDefaults,auto_mode:"auto"});
+assert.equal(JSON.parse(core.quest_start_settings(invalidSpeed,true)).ok,false);

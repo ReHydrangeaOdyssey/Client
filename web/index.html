@@ -68,6 +68,15 @@
 <progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>
 <span id="game-data-progress-count" hidden></span>
 <p id="game-data-status" role="status" hidden></p>
+<details id="quest-start-settings" hidden>
+<summary>Quest 開始設定</summary>
+<form>
+<label>操作 <select name="auto_mode"><option value="manual">手動</option><option value="auto">自動</option></select></label>
+<label>速度 <select name="speed_multiplier"><option value="1">通常</option><option value="2">2倍</option><option value="4">4倍</option></select></label>
+<button type="submit" disabled>保存</button>
+<p role="status"></p>
+</form>
+</details>
 <details id="offline-item-balances" hidden>
 <summary>オフライン Item 残高</summary>
 <p id="offline-item-balance-status" role="status"></p>

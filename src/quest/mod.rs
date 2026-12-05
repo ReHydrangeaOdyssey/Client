@@ -293,5 +293,6 @@ pub mod party;
 pub mod party_storage;
 pub mod reward_capacity;
 pub mod reward_totals;
+pub mod start_settings;
 pub mod storage;
 pub use game_logic::quest as runtime;
