@@ -196,6 +196,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let timing =
+        reorsg_client::quest::checkpoint::restore_timing(&snapshot["ally_states"][0]["state"])
+            .unwrap();
+    assert_eq!(timing.maximum.to_bits(), 0x3f800000);
     let restored = reorsg_client::quest::checkpoint::restore_wave_controls(&snapshot).unwrap();
     assert_eq!(restored.random.state(), u64::MAX);
     assert_eq!(

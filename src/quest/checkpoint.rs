@@ -503,6 +503,36 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str>
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct SavedTiming {
+    speed_base: u8,
+    speed_current: u8,
+    order_score: F32Bits,
+    remaining_wait_seconds: F32Bits,
+    remaining_wait_max_seconds: F32Bits,
+    act_time_enabled: bool,
+}
+
+pub fn restore_timing(
+    state: &serde_json::Value,
+) -> Result<crate::quest::runtime::order::Timing, &'static str> {
+    let invalid = "Invalid saved Quest combatant timing";
+    let saved = SavedTiming::deserialize(state).map_err(|_| invalid)?;
+    let mut timing =
+        crate::quest::runtime::order::Timing::new(saved.speed_base, saved.speed_current)
+            .map_err(|_| invalid)?;
+    let remaining = saved.remaining_wait_seconds.value();
+    let maximum = saved.remaining_wait_max_seconds.value();
+    if remaining < 0.0 || maximum < remaining {
+        return Err(invalid);
+    }
+    timing.remaining = remaining;
+    timing.maximum = maximum;
+    timing.score = saved.order_score.value();
+    timing.enabled = saved.act_time_enabled;
+    Ok(timing)
+}
+
 /// Validate the scheduling wire contract without inventing defaults for older Schema 4 data.
 /// Full state/master adapters must also check HP against resolved maximum HP and effect references.
 pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static str> {
@@ -556,19 +586,9 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             .ok_or(error)?;
         for actor in actors {
             let state = &actor["state"];
-            let remaining = float(&state["remaining_wait_seconds"])?;
-            let maximum = float(&state["remaining_wait_max_seconds"])?;
+            restore_timing(state)?;
             let turn_count = state["individual_turn_count"].as_u64().ok_or(error)?;
-            float(&state["order_score"])?;
-            if float(&state["hp"])? < 0.0
-                || (side == "enemy_states" && turn_count != 0)
-                || remaining < 0.0
-                || maximum < remaining
-                || !state["act_time_enabled"].is_boolean()
-                || ["speed_base", "speed_current"]
-                    .iter()
-                    .any(|key| state[key].as_u64().is_none_or(|speed| speed > 32))
-            {
+            if float(&state["hp"])? < 0.0 || (side == "enemy_states" && turn_count != 0) {
                 return Err(error);
             }
         }
