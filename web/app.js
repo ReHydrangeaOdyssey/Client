@@ -112,7 +112,7 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
-  const {deletion,deletionUI}=installLocalControllers(runtime,view,audio,showError);
+  const {deletion,deletionUI,notifyDictionaryActivation}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
@@ -160,9 +160,14 @@ async function start(networkOnly, allowSchemaOnly) {
   const sceneVersion = distribution.value.version;
   let sceneRequest = 0;
   sceneRetry.hidden = true;
+  const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
+    ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
   view.activate = async (reference, activationId) => {
     const request = ++sceneRequest;
     sceneRetry.hidden = true;
+    const available = await prepareSceneDictionaries();
+    if (!available.ok) return available;
+    if (activeRuntime !== runtime || request !== sceneRequest) return fail("Scene操作が更新されました。");
     const result = await runtime.activate(reference, {
       activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
     });
@@ -178,6 +183,9 @@ async function start(networkOnly, allowSchemaOnly) {
             JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!repaired.ok) { showError(repaired.error); return; }
+          const available = await prepareSceneDictionaries();
+          if (activeRuntime !== runtime || request !== sceneRequest) return;
+          if (!available.ok) { showError(available.error); return; }
           const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
           if (!entered.ok) showError(entered.error);
           else {
@@ -201,6 +209,7 @@ async function start(networkOnly, allowSchemaOnly) {
   }
   const prepared = await prepareStartupDictionaries({
     sceneAssets, view, source, readScene: distribution.value.readScene, wasm, allowSchemaOnly,
+    notifyDictionaryActivation,
   });
   if (!prepared.ok) return prepared;
   const indexed = await runtime.setIndex(sceneIndex);
@@ -217,7 +226,9 @@ async function start(networkOnly, allowSchemaOnly) {
 
 }
 
-async function prepareStartupDictionaries({sceneAssets, view, source, readScene, wasm, allowSchemaOnly}) {
+async function prepareStartupDictionaries({
+  sceneAssets, view, source, readScene, wasm, allowSchemaOnly, notifyDictionaryActivation,
+}) {
   try {
     await sceneAssets.prepareDictionaries();
     return ok(null);
@@ -237,7 +248,7 @@ async function prepareStartupDictionaries({sceneAssets, view, source, readScene,
   if (!scene.ok) return scene;
 
   const generation = await prepareDictionaryGeneration({validationLevel: "schema_only"});
-  await activateDictionaryGeneration(generation, {
+  const activated = await activateDictionaryGeneration(generation, {
     releaseId: source.release_id,
     releaseTag: source.release_tag,
     baseActiveRevision: null,
@@ -247,6 +258,7 @@ async function prepareStartupDictionaries({sceneAssets, view, source, readScene,
       if (!critical.ok) throw new Error(critical.error);
     },
   });
+  notifyDictionaryActivation(activated.generation_id);
   await sceneAssets.prepareDictionaries();
   dictionaryUnverified.hidden = true;
   return ok(null);
@@ -271,6 +283,14 @@ function installLocalControllers(runtime,view,audio,showError) {
   window.addEventListener("pageshow", () => foreground(!document.hidden),{signal:lifecycle.signal});
   const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
   deletionChannel.onmessage = () => location.reload();
+  const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
+  dictionaryChannel.onmessage = ({data}) => {
+    const generationId = data?.generation_id;
+    if (view.assets.localAssetSource || !Number.isSafeInteger(generationId) || generationId < 1
+        || generationId === view.assets.dictionaryGenerationId) return;
+    runtime.questVoice.stop();
+    view.assets.invalidateDictionaries();
+  };
   const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
     runtime.questVoice.stop();view.assets.invalidateDictionaries();
     deletionChannel.postMessage({changed:true});
@@ -281,11 +301,14 @@ function installLocalControllers(runtime,view,audio,showError) {
   const tick = now => {runtime.questVoice.tick(now);frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
-    cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
+    cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
   };
   runtime.questPresentation.setForeground(!document.hidden);
   runtime.questVoice.setForeground(!document.hidden);
-  return {deletion,deletionUI};
+  return {
+    deletion, deletionUI,
+    notifyDictionaryActivation: generationId => dictionaryChannel.postMessage({generation_id: generationId}),
+  };
 }
 
 retry.addEventListener("click", () => initialize(false));
