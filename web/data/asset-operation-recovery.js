@@ -197,6 +197,53 @@ export async function listPendingAssets() {
   });
 }
 
+export async function resolvePendingAsset({
+  sceneAssets, id, deletionGeneration, group = null, confirmed = null,
+}) {
+  return withLocks(["reorsg-data-write"], async () => {
+    await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
+    await recoverUnderWriterLock();
+    const text = await readAssignmentText();
+    const assignments = assetPolicy("assetAssignments", text);
+    if (!assignments.ok) throw new Error(assignments.error);
+    const record = assignments.value.items[String(id)];
+    if (!record || record.dictionary_status === "invalid"
+        || !record.current_path.startsWith(`cache/unknown_resource/${id}/`))
+      throw new Error("保留素材の保存先を確認できません。");
+    const source = await readFile("./" + record.current_path);
+    if (!source || await contentHash(source) !== record.content_sha256)
+      throw new Error("保留素材が欠落しているか、内容が記録と一致しません。");
+    const extension = record.original_filename.split(".").at(-1);
+    const dictionary = await sceneAssets.importDictionary(extension);
+    if (!dictionary) return {status: "unmatched"};
+    const match = assetPolicy("dictionaryImportPlan", dictionary.text,
+      record.original_filename, source.size, record.content_sha256, group);
+    if (!match.ok) throw new Error(match.error);
+    if (match.value.status !== "matched") return match.value;
+
+    const destinations = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
+    if (!destinations.ok) throw new Error(destinations.error);
+    const receipt = {generationId: dictionary.generationId, hash: record.content_sha256,
+      paths: destinations.value, group};
+    if (!confirmed) return {status: "matched_pending_confirmation", receipt};
+    if (JSON.stringify(confirmed) !== JSON.stringify(receipt))
+      throw new Error("確認後に辞書または保存先が変更されました。再度確認してください。");
+
+    const updated = assetPolicy("removeAssetAssignment", text, id);
+    if (!updated.ok) throw new Error(updated.error);
+    await validateImportFormat(source, extension);
+    await replaceImportedAsset(receipt.paths, source, new Map());
+    const directory = await opfsDirectory(["cache", "unknown_resource"]);
+    const next = JSON.stringify(updated.value);
+    await writeFile(directory, "assignments.json", next);
+    if (await readAssignmentText() !== next) throw new Error("保留記録の更新を確認できませんでした。");
+    const parts = record.current_path.split("/");
+    const parent = await opfsDirectory(parts.slice(0, -1));
+    await parent.removeEntry(parts.at(-1));
+    return {status: "dictionary_matched"};
+  });
+}
+
 async function savePendingAsset(file, name, hash, pending) {
   const importId = await allocateLocalId("import_id");
   const directory = await opfsDirectory(["cache", "unknown_resource"], true);

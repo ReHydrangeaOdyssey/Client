@@ -75,3 +75,12 @@ pub fn add(text: &str, id: u64, record: &Value) -> Result<Value, &'static str> {
     items.insert(key, record.clone());
     Ok(assignments)
 }
+
+pub fn remove(text: &str, id: u64) -> Result<Value, &'static str> {
+    let mut assignments = validate(text)?;
+    assignments["items"]
+        .as_object_mut()
+        .and_then(|items| items.remove(&id.to_string()))
+        .ok_or("Pending asset assignment no longer exists")?;
+    Ok(assignments)
+}

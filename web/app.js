@@ -9,7 +9,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
-import {importSelectedAsset, listPendingAssets, recoverAssetOperations} from "./data/asset-operation-recovery.js";
+import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration} from "./data/offline-store.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
@@ -322,11 +322,55 @@ async function showPendingAssets() {
     output.textContent = result.error;
     return;
   }
-  output.textContent = result.value.map(({name, category, targetId, status, issue}) => {
+  const rows = result.value.map(({id, name, category, targetId, status, issue}) => {
+    const row = document.createElement("p");
     const target = targetId === null ? "" : ` / ${targetId}`;
     const state = issue ?? (status === "invalid" ? "要修復" : "保留中");
-    return `${name} — ${category}${target} — ${state}`;
-  }).join("\n") || "保留素材はありません。";
+    row.textContent = `${name} — ${category}${target} — ${state}`;
+    if (status !== "invalid") {
+      const resolve = document.createElement("button");
+      resolve.type = "button";
+      resolve.textContent = "辞書で再照合";
+      resolve.onclick = () => void resolveRecoveryPendingAsset(Number(id), name);
+      row.append(" ", resolve);
+    }
+    return row;
+  });
+  output.replaceChildren(...rows);
+  if (rows.length === 0) output.textContent = "保留素材はありません。";
+}
+
+async function resolveRecoveryPendingAsset(id, name) {
+  if (!recoveryAssets || starting || importing) return;
+  importing = true;
+  let refresh = false;
+  try {
+    const options = {sceneAssets: recoveryAssets, id, deletionGeneration: await deletionGeneration()};
+    let group = null;
+    let result = await resolvePendingAsset(options);
+    if (result.status === "selection_required") {
+      group = await chooseImportGroup(name, result.groups);
+      if (group === null) return;
+      result = await resolvePendingAsset({...options, group});
+    }
+    importResult.hidden = false;
+    if (result.status !== "matched_pending_confirmation") {
+      importResult.textContent = `${name}: 現在の辞書では保存先を確定できません。`;
+      return;
+    }
+    const confirmation = `${name} を次の保存先へ追加しますか？\n${result.receipt.paths.join("\n")}`;
+    if (!window.confirm(confirmation)) return;
+    const saved = await resolvePendingAsset({...options, group, confirmed: result.receipt});
+    if (saved.status !== "dictionary_matched") throw new Error("確認後に辞書の照合結果が変わりました。");
+    importResult.textContent = `${name}: 保存済み（Runtime 未検証）`;
+    refresh = true;
+  } catch (error) {
+    importResult.hidden = false;
+    importResult.textContent = error.message ?? String(error);
+  } finally {
+    importing = false;
+    if (refresh) await showPendingAssets();
+  }
 }
 
 async function choosePendingAssignment(name) {
