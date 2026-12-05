@@ -218,20 +218,21 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
     const bytes = await file.arrayBuffer();
     if (bytes.byteLength !== file.size) throw new Error("取り込み元のファイルが変更されました。");
     const hash = await digest(bytes);
-    if (selection && (selection.generationId !== dictionary.generationId || selection.hash !== hash))
+    const generationId = dictionary?.generationId ?? null;
+    if (selection && (selection.generationId !== generationId || selection.hash !== hash))
       throw new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。");
-    const match = assetPolicy("dictionaryImportPlan", dictionary.text, file.name, file.size, hash, selection?.group ?? null);
+    const match = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
     const snapshot = new Blob([bytes]);
     if (pending) {
-      if (pending.generationId !== dictionary.generationId || pending.hash !== hash
+      if (pending.generationId !== generationId || pending.hash !== hash
           || !["unmatched", "selection_required"].includes(match.value.status))
         throw new Error("保留の確認後に辞書または素材が変更されました。");
       await validateImportFormat(snapshot, extension);
       return savePendingAsset(snapshot, file.name, hash, pending);
     }
     if (match.value.status !== "matched")
-      return {...match.value, generationId: dictionary.generationId, hash};
+      return {...match.value, generationId, hash};
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
     await validateImportFormat(snapshot, extension);

@@ -125,7 +125,13 @@ export class SceneAssets {
   async importDictionary(extension) {
     if (this.localAssetSource || !EXTENSIONS.includes(extension))
       throw new Error("素材取り込みに使用できない拡張子です: " + extension);
-    const active = await this.#readActiveDictionary();
+    let active;
+    try {
+      active = await this.#readActiveDictionary();
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
     const key = extension.toLowerCase();
     const file = await this.readFile([
       "assets", "dict", "generations", String(active.generation_id), key, "assets_dict.json",

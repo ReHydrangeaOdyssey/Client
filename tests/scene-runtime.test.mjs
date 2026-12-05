@@ -356,6 +356,7 @@ test("local test assets resolve through the submodule endpoint and retain dictio
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
   const assets=new SceneAssets();
   assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
+  assert.equal(await assets.importDictionary("png"),null);
   await assert.rejects(assets.paths("png"), /OPFS.*assets\/dict\/active\.json/);
   assert.equal((await assets.paths("png",true)).size,0);
   const png = '{"background.png":{"path":"images/background.png","paths":{}}}';
@@ -376,6 +377,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   };
   activeText = '{"generation_id":99,' + activeText.slice(1);
   await assert.rejects(assets.paths("png"), /Invalid dictionary generation JSON/);
+  await assert.rejects(assets.importDictionary("png"), /Invalid dictionary generation JSON/);
   activeText = JSON.stringify(record);
   documents.exportjson="[]";
   await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);

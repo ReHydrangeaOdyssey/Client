@@ -221,16 +221,16 @@ async function start(networkOnly, allowSchemaOnly) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
+  if (!sceneAssets.localAssetSource) {
+    recoveryAssets = sceneAssets;
+    document.querySelector("#asset-recovery-help").textContent =
+      "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
+  }
   const prepared = await prepareStartupDictionaries({
     sceneAssets, view, source, readScene: distribution.value.readScene, wasm, allowSchemaOnly,
     notifyDictionaryActivation,
   });
   if (!prepared.ok) return prepared;
-  if (!sceneAssets.localAssetSource) {
-    recoveryAssets = sceneAssets;
-    document.querySelector("#asset-recovery-help").textContent =
-      "有効な辞書に一致する素材ファイルを追加できます。保存完了後にタイトルを再試行してください。";
-  }
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
