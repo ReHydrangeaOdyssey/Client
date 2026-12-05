@@ -169,6 +169,8 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
 pub struct Sources {
     pub tactics: BTreeMap<u32, crate::assets::tactics_source::TacticsSource>,
     pub abilities: BTreeMap<u32, crate::assets::ability_source::AbilitySource>,
+    #[serde(skip)]
+    pub ability_battle_values: BTreeMap<u32, crate::assets::ability_source::BattleValues>,
     pub gacha_tables: BTreeMap<String, crate::assets::gacha_source::Table>,
     #[serde(skip)]
     pub gacha_table_fingerprints: BTreeMap<String, String>,
@@ -343,6 +345,11 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         }
         "ability_csv" => {
             result.abilities = crate::assets::ability_source::parse(text)?;
+            result.ability_battle_values = result
+                .abilities
+                .iter()
+                .filter_map(|(&id, source)| source.battle_values().map(|values| (id, values)))
+                .collect();
         }
         "tactics_csv" => {
             result.tactics = crate::assets::tactics_source::parse(text)?;

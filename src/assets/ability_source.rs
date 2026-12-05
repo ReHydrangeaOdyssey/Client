@@ -73,6 +73,68 @@ pub struct AbilitySource {
     pub allowed_attributes: Vec<u8>,
 }
 
+/// Stage-derived values before the runtime selects an allowed effect and trigger.
+#[derive(Debug, PartialEq)]
+pub struct BattleValues {
+    pub magnitude: Option<Magnitude>,
+    pub probability_if_required: Option<f32>,
+    pub max_activations: u32,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Magnitude {
+    StatCorrection(f32),
+    AttackAndDefense { attack: f32, defense: f32 },
+    NormalDamageMultiplier(f32),
+    FixedSkillDamageMultiplier(f32),
+    RecoveryRate(f32),
+}
+
+impl AbilitySource {
+    pub fn battle_values(&self) -> Option<BattleValues> {
+        if matches!(
+            self.effect.as_str(),
+            "BUFF_QUEST_GOLD" | "BUFF_QUEST_EPISODE_PT"
+        ) {
+            return None;
+        }
+        let level = f32::from(self.effect_level);
+        let magnitude = (self.effect_level != 0)
+            .then(|| self.magnitude(level))
+            .flatten();
+        Some(BattleValues {
+            magnitude,
+            // The shared stage yields 0.125 × level only for triggers that require a roll.
+            probability_if_required: (self.effect_level != 0).then_some(0.125 * level),
+            max_activations: if self.effect == "SELF_SURVIVE_HP1" {
+                1
+            } else {
+                u32::MAX
+            },
+        })
+    }
+
+    fn magnitude(&self, level: f32) -> Option<Magnitude> {
+        // Stat correction and recovery rate are level × 2.5%; dual stats each use half.
+        let general = 0.025 * level;
+        match self.effect.as_str() {
+            "SELF_BUFF_ATK_DEF" => Some(Magnitude::AttackAndDefense {
+                attack: 0.0125 * level,
+                defense: 0.0125 * level,
+            }),
+            "SELF_BUFF_NORMAL_ATTACK_DAMAGE" => {
+                Some(Magnitude::NormalDamageMultiplier(1.0 + general))
+            }
+            "SELF_BUFF_FLAT_SKILL_DAMAGE" => {
+                Some(Magnitude::FixedSkillDamageMultiplier(1.0 + 0.5 * level))
+            }
+            "FRIEND_HEAL_HP" | "SELF_HEAL_HP" => Some(Magnitude::RecoveryRate(general)),
+            effect if has_intensity(effect) => Some(Magnitude::StatCorrection(general)),
+            _ => None,
+        }
+    }
+}
+
 pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
     let header = [
         "ID",

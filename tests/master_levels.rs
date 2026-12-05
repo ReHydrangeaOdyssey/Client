@@ -83,6 +83,24 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
     }
     assert!(ability_source::parse(&csv("SELF_BUFF_ATK", 8)).is_err());
     assert!(ability_source::parse(&csv("SELF_EVADE", 5)).is_ok());
+    use ability_source::Magnitude;
+    let records = ability_source::parse(&csv("SELF_BUFF_ATK_DEF", 7)).unwrap();
+    let values = records[&1].battle_values().unwrap();
+    assert_eq!(
+        values.magnitude,
+        Some(Magnitude::AttackAndDefense {
+            attack: 0.0875,
+            defense: 0.0875
+        })
+    );
+    assert_eq!(values.probability_if_required, Some(0.875));
+    let records = ability_source::parse(&csv("SELF_BUFF_FLAT_SKILL_DAMAGE", 4)).unwrap();
+    assert_eq!(
+        records[&1].battle_values().unwrap().magnitude,
+        Some(Magnitude::FixedSkillDamageMultiplier(3.0))
+    );
+    let records = ability_source::parse(&csv("BUFF_QUEST_GOLD", 1)).unwrap();
+    assert!(records[&1].battle_values().is_none());
     assert!(ability_source::parse(&csv("SELF_EVADE", 6)).is_err());
 }
 #[test]
