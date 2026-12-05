@@ -303,7 +303,11 @@ test("Scene dictionaries use the published lowercase directory and allow empty o
   assert.equal((await assets.paths("ExportJson")).size, 0);
   assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
   await assets.prepareDictionaries();
-  assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist"]);
+  assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist", "exportjson"]);
+  assets.readFile = async parts => new Blob([parts[2] === "exportjson" ? "invalid" :
+    parts[2] === "png" ? '{"sample.png":{"path":"images/sample.png","paths":{}}}' : "{}"]);
+  await assert.rejects(assets.prepareDictionaries(), /素材辞書の内容が不正/);
+  assert.equal((await assets.paths("png")).size, 0);
 });
 
 test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {

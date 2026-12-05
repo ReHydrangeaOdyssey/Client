@@ -37,35 +37,45 @@ export class SceneAssets {
     const directory=await opfsDirectory(parts.slice(0,-1));
     return (await directory.getFileHandle(parts.at(-1))).getFile();
   }
-  async paths(extension,optional=false) {
-    if(!this.dictionaries.has(extension)) {
+  async #readDictionary(extension, optional = false) {
+    const path=["assets","dict",extension.toLowerCase(),"assets_dict.json"];
+    let dictionary;
+    try {dictionary=await this.readFile(path);}
+    catch(error){
+      if(error.name==="NotFoundError"){
+        if(optional)return null;
+        if(this.localAssetSource)throw new Error("素材辞書が見つかりません: Client/"+path.join('/')+"。assetsサブモジュールとテストサーバーの起動設定を確認してください。");
+        throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
+      }
+      throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
+    }
+    try {
+      const text = await dictionaryText(dictionary);
+      const result = assetPolicy("dictionaryText", text, extension);
+      if (!result.ok) throw new Error(result.error);
+      return {paths: new Set(result.value), voiceText: extension === "hca" ? text : null};
+    }
+    catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
+  }
+  async paths(extension, optional = false) {
+    if (!this.dictionaries.has(extension)) {
       const epoch = this.#dictionaryEpoch;
-      const path=["assets","dict",extension.toLowerCase(),"assets_dict.json"];
-      let dictionary;
-      try {dictionary=await this.readFile(path);}
-      catch(error){
-        if(error.name==="NotFoundError"){
-          if(optional)return new Set();
-          if(this.localAssetSource)throw new Error("素材辞書が見つかりません: Client/"+path.join('/')+"。assetsサブモジュールとテストサーバーの起動設定を確認してください。");
-          throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
-        }
-        throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
-      }
-      try {
-        const text = await dictionaryText(dictionary);
-        const result = assetPolicy("dictionaryText", text, extension);
-        if (!result.ok) throw new Error(result.error);
-        if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の検証中に保存状態が変更されました。");
-        if (!this.dictionaries.has(extension)) {
-          this.dictionaries.set(extension, {paths: new Set(result.value), voiceText: extension === "hca" ? text : null});
-        }
-      }
-      catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
+      const dictionary = await this.#readDictionary(extension, optional);
+      if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      if (!dictionary) return new Set();
+      if (!this.dictionaries.has(extension)) this.dictionaries.set(extension, dictionary);
     }
     return this.dictionaries.get(extension).paths;
   }
   async prepareDictionaries() {
-    for (const extension of EXTENSIONS) await this.paths(extension);
+    const epoch = this.#dictionaryEpoch;
+    const dictionaries = new Map();
+    for (const extension of EXTENSIONS) {
+      dictionaries.set(extension, await this.#readDictionary(extension));
+    }
+    if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+    this.#dictionaryEpoch++;
+    this.dictionaries = dictionaries;
   }
   invalidateDictionaries() {
     this.#dictionaryEpoch++;
