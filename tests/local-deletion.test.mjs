@@ -5,7 +5,7 @@ import test from "node:test";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
-import {questBlocksDataSwitch} from "../web/quest/quest-storage.js";
+import {questBlocksDataSwitch, readQuestRecovery} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 
@@ -94,6 +94,26 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   } finally {
     env.restore();
   }
+});
+
+test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {
+  const env = browser();
+  const path = ".cache/quest.json";
+  const result = {quest_run_id:1,result_finalized:true,reward_applied:true,reward_receipt_acknowledged:false};
+  const state = {initialized:true,balances:{},applied_runs:[1],next_run_id:3,results:{1:result}};
+  try {
+    env.records.set("state",state);
+    env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
+    assert.deepEqual((await readQuestRecovery()).value,{kind:"reward",result});
+    assert.equal(env.files.has(path),true);
+    result.reward_receipt_acknowledged = true;
+    env.files.set(path,'{"quest_run_id":2,"schema_version":4}');
+    assert.equal((await readQuestRecovery()).kind,"corrupt");
+    assert.equal(env.files.has(path),true);
+    env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
+    assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
+    assert.equal(env.files.has(path),false);
+  } finally { env.restore(); }
 });
 
 test("managed catalog resumes offline and accepts only same-build gap filling", async () => {

@@ -55,7 +55,11 @@ export async function acquireQuestLease() {
             try { return await work(); }
             finally { pending--; if (closing && pending === 0) release(); }
           },
-          release() { closing = true; if (pending === 0) release(); },
+          release() {
+            closing = true;
+            if (pending === 0) release();
+            return request;
+          },
         };
         resolve(ok(new QuestStorage(lease,await generation())));
         await done;
@@ -65,12 +69,22 @@ export async function acquireQuestLease() {
   });
 }
 
+export async function readQuestRecovery() {
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  try {
+    return await acquired.value.recoveryState();
+  } finally {
+    await acquired.value.release();
+  }
+}
+
 class QuestStorage {
   #lease;
   #busy = false;
   constructor(lease, epoch) { this.#lease = lease; this.#generation = epoch; }
   #generation;
-  release() { this.#lease.release(); }
+  release() { return this.#lease.release(); }
   async #exclusive(work) {
     if (this.#busy) return fail("Questの保存処理中です");
     this.#busy = true;
@@ -103,16 +117,22 @@ class QuestStorage {
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");
       if (!pending.ok || pending.value !== null) return pending;
-      let text;
+      let directory, text;
       try {
-        const directory = await opfsDirectory([".cache"]);
+        directory = await opfsDirectory([".cache"]);
         text = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
       } catch (error) {
         if (error.name === "NotFoundError") return ok({kind: "home"});
         return fail(error.message);
       }
       const recovered = reduce(state.value, "recovery", text);
-      return recovered.ok ? recovered : {...recovered, kind:"corrupt"};
+      if (!recovered.ok) return {...recovered, kind:"corrupt"};
+      if (recovered.value.kind !== "completed") return recovered;
+      const result = recovered.value.result;
+      if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
+        return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
+      await directory.removeEntry("quest.json");
+      return ok({kind:"home"});
     });
   }
   saveCheckpoint(text, validate) {

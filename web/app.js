@@ -14,6 +14,7 @@ import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration} from "./data/offline-store.js";
 import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
+import {readQuestRecovery} from "./quest/quest-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -173,6 +174,11 @@ async function start(networkOnly, allowSchemaOnly) {
         if (!economy.ok) showError(economy.error);
         else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
         showOfflineDraw(drawResult, economy);
+        if (economy.ok) {
+          runtime.questRecovery = await readQuestRecovery();
+          if (activeRuntime !== runtime) return;
+          if (!runtime.questRecovery.ok) showError(runtime.questRecovery.error);
+        }
       }
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
