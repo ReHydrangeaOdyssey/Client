@@ -414,6 +414,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     resolved["enemy_status"]["9"]["hp"] = json!(90);
     let metadata_path = "./assets/data/quest_metadata/2.json";
     let display_path = "./assets/data/character/character_quest_display.json";
+    let skill_display_path = "./assets/data/skill/skill_quest_display.json";
     let character_path = "./assets/data/character/character_master.csv";
     let rewards_path = "./assets/data/rewards.json";
     let mut metadata = json!({
@@ -424,6 +425,9 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut files = BTreeMap::from([
         (metadata_path.into(), metadata.to_string()),
         (display_path.into(), json!({"schema_version":1,"characters":{"9":{"animationeffect":17}}}).to_string()),
+        (skill_display_path.into(), json!({"schema_version":1,"skills":{
+            "1":{"voice":17,"skillcost":null},"3":{"voice":0,"skillcost":100}
+        }}).to_string()),
         (character_path.into(), concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
             "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
@@ -446,6 +450,8 @@ fn unresolved_skill_blocks_only_its_quest() {
                     "quest_metadata_json"
                 } else if path == display_path {
                     "character_quest_display_json"
+                } else if path == skill_display_path {
+                    "skill_quest_display_json"
                 } else if path == character_path {
                     "character_csv"
                 } else if path == rewards_path {
@@ -473,6 +479,10 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     assert!(catalog.quest_skill_timing(4).is_err());
     assert!(catalog.quest_skill_timing(2).is_err());
+    assert_eq!(catalog.quest_skill_voice(1).unwrap(), Some(17));
+    assert_eq!(catalog.quest_skill_voice(3).unwrap(), None);
+    assert_eq!(catalog.quest_skill_voice(4).unwrap(), None);
+    assert!(catalog.quest_skill_voice(2).is_err());
     let ally = catalog
         .quest_attack_effect(2, 9, true, effect_input.clone(), None)
         .unwrap();

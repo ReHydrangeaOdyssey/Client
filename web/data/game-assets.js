@@ -76,6 +76,7 @@ export class GameAssets {
     ));
   }
   questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
+  questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   async saveDraw(kind, id, draws) {
     const marker = this.#published;

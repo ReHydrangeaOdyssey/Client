@@ -126,14 +126,33 @@ impl Catalog {
         input.insert("animationEffect".into(), json!(animationeffect));
         crate::presentation::attack_effect::select(&display, available).map_err(str::to_owned)
     }
-    pub fn quest_skill_timing(&self, skill_id: u32) -> Result<Value, String> {
-        use super::skill_code::{AttackRange, MainEffect};
-        let source = self
+    pub fn quest_skill_voice(&self, skill_id: u32) -> Result<Option<i32>, String> {
+        let candidate = self
             .candidate
             .as_ref()
-            .and_then(|candidate| candidate.skills.get(&skill_id))
+            .ok_or("Verified Quest inputs are unavailable")?;
+        if !candidate.skill_battle_values.contains_key(&skill_id) {
+            return Err("Unknown Quest SkillID".into());
+        }
+        Ok(candidate
+            .skill_voices
+            .get(&skill_id)
+            .copied()
+            .flatten()
+            .filter(|voice| *voice > 0))
+    }
+
+    pub fn quest_skill_timing(&self, skill_id: u32) -> Result<Value, String> {
+        use super::skill_code::{AttackRange, MainEffect};
+        let candidate = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let source = candidate
+            .skill_battle_values
+            .get(&skill_id)
             .ok_or("Unknown Quest SkillID")?;
-        let Some(MainEffect::Attack(attack)) = MainEffect::parse(&source.main_effect) else {
+        let MainEffect::Attack(attack) = source.main else {
             return Err("Quest Skill has no attack timing".into());
         };
         let (gate, range) = match attack.range {

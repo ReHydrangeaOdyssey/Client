@@ -183,6 +183,8 @@ pub struct Sources {
     pub skill_battle_values: BTreeMap<u32, crate::assets::master_source::BattleValues>,
     #[serde(skip)]
     pub character_attack_effects: BTreeMap<u32, Option<i32>>,
+    #[serde(skip)]
+    pub skill_voices: BTreeMap<u32, Option<i32>>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
     #[serde(skip)]
     pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
@@ -278,9 +280,11 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
             "skill_quest_display_json" => result.skills.keys().copied().collect(),
             _ => continue,
         };
-        let effects = validate_display_dictionary(entry, &files[&entry.path], &ids)?;
-        if entry.kind == "character_quest_display_json" {
-            result.character_attack_effects = effects;
+        let records = validate_display_dictionary(entry, &files[&entry.path], &ids)?;
+        if entry.kind == "skill_quest_display_json" {
+            result.skill_voices = records;
+        } else {
+            result.character_attack_effects = records;
         }
     }
     // Source validation cannot supply the still-unconfirmed battle conversion inputs.
@@ -443,12 +447,11 @@ fn validate_display_dictionary(
         {
             return Err("invalid_display_record".into());
         }
-        if !skill {
-            let effect = record["animationeffect"]
-                .as_i64()
-                .and_then(|value| i32::try_from(value).ok());
-            effects.insert(id, effect);
-        }
+        let field = if skill { "voice" } else { "animationeffect" };
+        let value = record[field]
+            .as_i64()
+            .and_then(|value| i32::try_from(value).ok());
+        effects.insert(id, value);
     }
     Ok(effects)
 }
