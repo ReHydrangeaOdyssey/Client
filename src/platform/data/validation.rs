@@ -36,3 +36,11 @@ pub fn quest_checkpoint_wave(quest_json: &str, wave_index: u32) -> Result<Vec<u8
         .map(<[u8]>::to_vec)
         .map_err(|error| JsValue::from_str(&error))
 }
+
+#[wasm_bindgen]
+pub fn validate_quest_wave_plans(checkpoint: &str, quest_json: &str, metadata: &str) -> String {
+    response(
+        crate::quest::checkpoint::validate_wave_plans(checkpoint, quest_json, metadata)
+            .map(|()| serde_json::Value::Null),
+    )
+}

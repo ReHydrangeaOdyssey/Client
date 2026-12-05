@@ -1,0 +1,180 @@
+use crate::quest::runtime::placement::BOARD_SIZE;
+use crate::serialization::json;
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WavePlan {
+    wave_index: u32,
+    enemies: Vec<PlannedEnemy>,
+}
+
+#[derive(Deserialize, PartialEq)]
+struct EnemyIdentity {
+    character_instance_id: u32,
+    enemy_id: u32,
+    formation_slot_id: u8,
+    occupied_slots: Vec<u8>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Drop {
+    probability: f32,
+    count: u64,
+}
+
+#[derive(Deserialize)]
+struct PlannedEnemy {
+    #[serde(flatten)]
+    identity: EnemyIdentity,
+    drop: BTreeMap<String, Drop>,
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
+    bosstype: Option<u8>,
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
+    source_candidate_index: Option<usize>,
+}
+
+pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Result<(), String> {
+    let snapshot: Value = json::parse(snapshot)?;
+    let quest: Value = json::parse(quest)?;
+    let metadata: Value = json::parse(metadata)?;
+    let plans: Vec<WavePlan> = serde_json::from_value(snapshot["wave_plans"].clone())
+        .map_err(|error| error.to_string())?;
+    let resume = snapshot["resume_wave_index"]
+        .as_u64()
+        .ok_or("Invalid resume Wave")?;
+    if resume == 0
+        || resume > plans.len() as u64
+        || plans.len()
+            != quest
+                .as_object()
+                .ok_or("Invalid Quest definition")?
+                .keys()
+                .filter(|key| key.starts_with("wave"))
+                .count()
+    {
+        return Err("Quest checkpoint Wave count mismatch".into());
+    }
+    let mut instances = BTreeSet::new();
+    for ally in snapshot["ally_states"]
+        .as_array()
+        .ok_or("Missing ally states")?
+    {
+        let id = serde_json::from_value::<u32>(ally["character_instance_id"].clone())
+            .map_err(|error| error.to_string())?;
+        if id == 0 || !instances.insert(id) {
+            return Err("Invalid or duplicate Quest ally instance".into());
+        }
+    }
+    for (index, plan) in plans.iter().enumerate() {
+        if u64::from(plan.wave_index) != index as u64 + 1 {
+            return Err("Quest checkpoint Wave order mismatch".into());
+        }
+        let key = format!("wave{}", plan.wave_index);
+        validate_wave(
+            plan,
+            &quest[&key]["placement"],
+            &metadata["waves"][&key],
+            &mut instances,
+        )?;
+        if u64::from(plan.wave_index) == resume {
+            validate_enemy_states(&snapshot["enemy_states"], plan)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_wave(
+    plan: &WavePlan,
+    placement: &Value,
+    metadata: &Value,
+    instances: &mut BTreeSet<u32>,
+) -> Result<(), String> {
+    let bad = || {
+        format!(
+            "Quest checkpoint placement mismatch in Wave {}",
+            plan.wave_index
+        )
+    };
+    let count = plan.enemies.len() as u64;
+    let fixed = match placement["mode"].as_str() {
+        Some("fixed")
+            if placement["slots"]
+                .as_object()
+                .is_some_and(|slots| slots.len() as u64 == count) =>
+        {
+            true
+        }
+        Some("auto")
+            if placement["min_count"]
+                .as_u64()
+                .zip(placement["max_count"].as_u64())
+                .is_some_and(|(min, max)| (min..=max).contains(&count)) =>
+        {
+            false
+        }
+        _ => return Err(bad()),
+    };
+    if count == 0 || count > u64::from(BOARD_SIZE) || metadata["mode"] != placement["mode"] {
+        return Err(bad());
+    }
+    let mut occupied = BTreeSet::new();
+    for enemy in &plan.enemies {
+        let id = &enemy.identity;
+        if id.character_instance_id == 0
+            || !instances.insert(id.character_instance_id)
+            || id
+                .occupied_slots
+                .iter()
+                .any(|slot| !(1..=BOARD_SIZE).contains(slot) || !occupied.insert(*slot))
+        {
+            return Err(bad());
+        }
+        let mut slots = vec![id.formation_slot_id];
+        let (source, visual) = match (fixed, enemy.source_candidate_index) {
+            (true, None) => {
+                let slot = id.formation_slot_id.to_string();
+                let source = &placement["slots"][&slot];
+                let multi: Vec<u8> =
+                    serde_json::from_value(source["multi"].clone()).map_err(|_| bad())?;
+                slots.extend(multi);
+                slots.sort_unstable();
+                (source, &metadata["slots"][&slot])
+            }
+            (false, Some(index)) => (
+                &placement["candidates"][index],
+                &metadata["candidates"][index],
+            ),
+            _ => return Err(bad()),
+        };
+        let drops = serde_json::from_value::<BTreeMap<String, Drop>>(source["drop"].clone())
+            .map_err(|_| bad())?;
+        if source["id"].as_u64() != Some(u64::from(id.enemy_id))
+            || slots != id.occupied_slots
+            || drops != enemy.drop
+            || enemy.bosstype.is_some_and(|value| value > 3)
+            || visual.get("bosstype") != Some(&serde_json::json!(enemy.bosstype))
+        {
+            return Err(bad());
+        }
+    }
+    Ok(())
+}
+
+fn validate_enemy_states(states: &Value, plan: &WavePlan) -> Result<(), String> {
+    let bad = "Quest checkpoint enemy states do not match the saved placement";
+    let states: Vec<EnemyIdentity> = serde_json::from_value(states.clone()).map_err(|_| bad)?;
+    let mut instances = BTreeSet::new();
+    if states.len() != plan.enemies.len()
+        || states.iter().any(|state| {
+            !instances.insert(state.character_instance_id)
+                || !plan.enemies.iter().any(|enemy| enemy.identity == *state)
+        })
+    {
+        return Err(bad.into());
+    }
+    Ok(())
+}

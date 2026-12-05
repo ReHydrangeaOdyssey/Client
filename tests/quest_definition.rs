@@ -3,6 +3,48 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 #[test]
+fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
+    use reorsg_client::quest::checkpoint::validate_wave_plans;
+
+    let quest = json!({
+        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":9,"multi":[1],"drop":{}}}}},
+        "wave2":{"placement":{"mode":"auto","min_count":1,"max_count":1,"candidates":[
+            {"id":9,"drop":{}},{"id":9,"drop":{}}
+        ]}}
+    })
+    .to_string();
+    let metadata = json!({"waves":{
+        "wave1":{"mode":"fixed","slots":{"3":{"bosstype":null}}},
+        "wave2":{"mode":"auto","candidates":[{"bosstype":0},{"bosstype":1}]}
+    }})
+    .to_string();
+    let snapshot = json!({
+        "resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
+        "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{}}],
+        "wave_plans":[
+            {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":3,
+                "occupied_slots":[1,3],"source_candidate_index":null,"bosstype":null,"drop":{}}]},
+            {"wave_index":2,"enemies":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,
+                "occupied_slots":[4],"source_candidate_index":1,"bosstype":1,"drop":{}}]}
+        ]
+    });
+    assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
+    for (path, invalid) in [
+        ("/wave_plans/1/enemies/0/source_candidate_index", json!(0)),
+        ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),
+        ("/wave_plans/0/enemies/0/occupied_slots", json!([3, 1])),
+        ("/enemy_states/0/enemy_id", json!(10)),
+    ] {
+        let mut changed = snapshot.clone();
+        *changed.pointer_mut(path).unwrap() = invalid;
+        assert!(
+            validate_wave_plans(&changed.to_string(), &quest, &metadata).is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
     use reorsg_client::assets::game_assets::{Entry, Manifest};
     use reorsg_client::quest::checkpoint::input_entries;

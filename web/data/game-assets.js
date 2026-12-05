@@ -76,17 +76,22 @@ export class GameAssets {
         return corruptData("game_assets", MANIFEST, "hash_mismatch");
       const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
       if (!plan.ok) return plan;
+      let quest, metadata;
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
           return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
         const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
         if (!checked.ok) return checked;
-        if (entry.kind !== "quest_json") continue;
-        const wave = this.#wasm.quest_checkpoint_wave(DECODER.decode(checked.value), plan.value.wave_index);
-        if (await digest(wave) !== plan.value.wave_digest)
-          return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
+        if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
+        if (entry.kind === "quest_json") {
+          quest = DECODER.decode(checked.value);
+          const wave = this.#wasm.quest_checkpoint_wave(quest, plan.value.wave_index);
+          if (await digest(wave) !== plan.value.wave_digest)
+            return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
+        }
       }
-      return this.#published === marker ? ok(null) : fail("照合中にゲームデータが更新されました。");
+      if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
+      return JSON.parse(this.#wasm.validate_quest_wave_plans(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;
   }
