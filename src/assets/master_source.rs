@@ -1,4 +1,6 @@
-//! Validated source records; conversion to battle effects requires the master pipeline.
+mod battle_values;
+pub use battle_values::BattleValues;
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -77,10 +79,17 @@ impl SkillSource {
         let main = MainEffect::parse(&self.main_effect)
             .ok_or_else(|| error("MainEffect", "unknown_code"))?;
         let mut requires_sub_level = false;
+        let mut double_damage = false;
         let mut requires_probability = main.requires_probability();
         for code in &self.sub_effects {
             let effect =
                 SubEffect::parse(code).ok_or_else(|| error("SubEffect", "unknown_code"))?;
+            if effect == SubEffect::DoubleDamage {
+                if double_damage || !matches!(main, MainEffect::Attack(_)) {
+                    return Err(error("SubEffect", "invalid_damage_x2_combination"));
+                }
+                double_damage = true;
+            }
             requires_sub_level |= effect.requires_level();
             requires_probability |= effect.requires_probability();
         }

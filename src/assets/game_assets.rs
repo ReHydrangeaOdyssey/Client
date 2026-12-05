@@ -177,6 +177,8 @@ pub struct Sources {
     pub formation_fingerprint_sha256: Option<String>,
     pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
+    #[serde(skip)]
+    pub skill_battle_values: BTreeMap<u32, crate::assets::master_source::BattleValues>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
     #[serde(skip)]
     pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
@@ -260,6 +262,11 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
             result.blockers.insert(format!("missing_{required}"));
         }
     }
+    result.skill_battle_values = result
+        .skills
+        .values()
+        .map(|skill| Ok::<_, String>((skill.id, skill.battle_values()?)))
+        .collect::<Result<_, _>>()?;
     validate_references(&mut result, files)?;
     for entry in &manifest.files {
         let ids = match entry.kind.as_str() {

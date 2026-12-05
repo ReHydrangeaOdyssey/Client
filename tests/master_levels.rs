@@ -25,6 +25,39 @@ fn required_skill_levels_start_at_one() {
 }
 
 #[test]
+fn skill_battle_values_keep_each_effects_units_and_order() {
+    let records = parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "1,,,RND_2_5,DAMAGE_X2+SELF_HEAL_HP,4,2,3\n",
+        "2,,,ENEMY_STATUS_BLIND,,0,0,3\n",
+        "3,,,FLAT_RND_3,,4,0,0\n",
+    )).unwrap();
+    let random = records[0].battle_values().unwrap();
+    assert_eq!(random.main_value, Some(0.55));
+    assert_eq!(random.sub_effects[0].1, Some(0.30));
+    assert_eq!(random.sub_effects[1].1, Some(0.25));
+    assert_eq!(
+        records[1].battle_values().unwrap().status_probability,
+        Some(0.60)
+    );
+    assert_eq!(records[2].battle_values().unwrap().main_value, Some(3000.0));
+    for invalid in [
+        "ENEMY_STATUS_BLIND,DAMAGE_X2,0,0,3",
+        "RND_2_5,DAMAGE_X2+DAMAGE_X2,4,0,3",
+    ] {
+        let input = format!(
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,{invalid}\n"
+        );
+        assert!(
+            parse_published_csv(&input)
+                .err()
+                .unwrap()
+                .contains("invalid_damage_x2_combination")
+        );
+    }
+}
+
+#[test]
 fn unused_skill_levels_preserve_zero_and_blank() {
     for level in ["0", ""] {
         let records = parse_published_csv(&skill("SELF_COUNTER", level, "0")).unwrap();
