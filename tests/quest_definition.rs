@@ -113,6 +113,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
+    resumable["panel_slots"][0]["effect"] = json!("normal_attack_damage_2_0");
     let mut restored = reorsg_client::quest::checkpoint::restore_wave(
         &resumable, definition, metadata, &sources, 11, 22,
     )
@@ -161,6 +162,14 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .collect::<Vec<_>>(),
         [1, 2]
     );
+    let action = restored.take_normal_action().unwrap().unwrap();
+    assert_eq!(action.instance_id, 1);
+    assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
+    assert_ne!(restored.controls.random.state(), 42);
+    restored.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
+    assert!(restored.take_normal_action().unwrap().is_none());
+    assert!(restored.queues.normal().is_empty());
+    assert_eq!(restored.controls.panels, *restored.queues.panels());
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

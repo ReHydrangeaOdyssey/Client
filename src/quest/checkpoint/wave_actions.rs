@@ -1,6 +1,27 @@
 use super::{AutoMode, RestoredWave};
-use crate::quest::runtime::queue::{Candidate, Side};
-use game_logic::{Error, model::StatusAbnormalityID};
+use crate::quest::runtime::{
+    Panel,
+    queue::{Candidate, Side},
+};
+use game_logic::{
+    Error,
+    model::{CharacterBattle, StatusAbnormalityID},
+};
+
+#[derive(Debug, PartialEq)]
+pub struct NormalAction {
+    pub instance_id: u32,
+    pub side: Side,
+    pub panel: Panel,
+}
+
+fn can_act(actor: &CharacterBattle) -> bool {
+    actor.hp.current_hp > 0.0
+        && !actor
+            .status_abnormalities
+            .iter()
+            .any(|status| status.status_id == StatusAbnormalityID::Coma)
+}
 
 impl RestoredWave {
     /// Runs normal action selection after the caller has tried manual Skill registration.
@@ -22,11 +43,7 @@ impl RestoredWave {
                     side,
                     slot: placed.formation_slot,
                     ready: battle.timing.enabled && battle.timing.remaining == 0.0,
-                    actable: actor.hp.current_hp > 0.0
-                        && !actor
-                            .status_abnormalities
-                            .iter()
-                            .any(|status| status.status_id == StatusAbnormalityID::Coma),
+                    actable: can_act(actor),
                     manually_requested: side == Side::Ally && manual == Some(placed.instance_id),
                     speed_current: battle.timing.speed_current,
                     base_attack: actor.attack,
@@ -51,5 +68,39 @@ impl RestoredWave {
         }
         self.sync_registration_timer()?;
         Ok(selected)
+    }
+
+    /// Takes the next normal action after the current action and any Skill reservations finish.
+    pub fn take_normal_action(&mut self) -> Result<Option<NormalAction>, Error> {
+        if !self.controls.play_time_enabled || self.queues.next_skill().is_some() {
+            return Ok(None);
+        }
+        while let Some(&(instance_id, side)) = self.queues.normal().front() {
+            let roster = match side {
+                Side::Ally => &self.roster.allies,
+                Side::Enemy => &self.roster.enemies,
+            };
+            let actor = roster
+                .iter()
+                .find(|actor| actor.instance_id == instance_id)
+                .ok_or(Error::InvalidFormation)?;
+            if !can_act(&actor.battle.actor) {
+                self.queues
+                    .remove_incapacitated(instance_id, &mut self.controls.random)?;
+                self.controls.panels = *self.queues.panels();
+                continue;
+            }
+            let action =
+                self.queues
+                    .pop_normal(&mut self.controls.random)?
+                    .map(|(instance_id, panel)| NormalAction {
+                        instance_id,
+                        side,
+                        panel,
+                    });
+            self.controls.panels = *self.queues.panels();
+            return Ok(action);
+        }
+        Ok(None)
     }
 }

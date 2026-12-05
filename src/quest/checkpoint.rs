@@ -21,6 +21,7 @@ pub use placement::{
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
+pub use wave_actions::NormalAction;
 
 pub struct RestoredWave {
     pub wave_index: u32,
