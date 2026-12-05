@@ -5,7 +5,7 @@ import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-a
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
-import {AnimationDependencies} from "../web/graphics/animation-assets.js";
+import {AnimationDependencies, describeDisplayModel} from "../web/graphics/animation-assets.js";
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
@@ -26,6 +26,25 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   assert.equal(result.ok,true);
   assert.deepEqual(result.value.matrix,[1,0,0,1,60,0]);
   assert.equal(result.value.geometry.patches[0].u1,0.25);
+
+  const source = {...fixture(),config_file_path:[]};
+  const bytes = new TextEncoder().encode(JSON.stringify(source));
+  const decoded = [];
+  const closed = [];
+  const modelAssets = {
+    bytes: async () => ({bytes, hash:"a".repeat(64)}),
+    paths: async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    image: async ({file}) => {
+      decoded.push(file);
+      return {width:100,height:40,close(){closed.push(file);}};
+    },
+  };
+  assert.deepEqual(await describeDisplayModel("./assets/models/test.ExportJson",modelAssets),
+    {fingerprint:"a".repeat(64),armatures:["body"]});
+  assert.deepEqual(decoded.sort(),["./assets/models/child.png","./assets/models/root.png"]);
+  assert.deepEqual(closed.sort(),decoded);
+  await assert.rejects(describeDisplayModel("./assets/models/test.ExportJson",
+    {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
 
 test("Rust armatures preserve parent evaluation and original draw order", () => {

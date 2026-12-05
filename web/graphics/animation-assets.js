@@ -38,13 +38,22 @@ export class AnimationDependencies {
 function geometry(matrix,image,px,py,fraction=1) {
   return plan("geometry",matrix,image.width,image.height,px,py,fraction);
 }
-async function armatureRuntime(model,key,deps,selected) {
+async function loadArmatureImages(model,deps) {
   // Validate all images in the set before publishing any part of it.
   for(const armature of model.armatures.values())for(const bone of armature.bones.values())for(const d of bone.displays) {
     if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
     const t=plan("texture",d.name,[...model.textures.values()]);d.image=await deps.sprite(d.name,d.plist??t?.plist);
     Object.assign(d,plan("dimensions",t,d.image.width,d.image.height));
   }
+}
+async function loadDependencies(model,file,deps) {
+  await deps.initialize();
+  const dependencies=plan("dependencies",model.kind,model.raw,file);
+  for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
+  for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
+}
+async function armatureRuntime(model,key,deps,selected) {
+  await loadArmatureImages(model,deps);
   const armature=model.armatures.get(selected),movement=armature.movements.get(key);
   const evaluate=elapsed=>{
     const result=pose(armature,movement,elapsed);
@@ -80,11 +89,22 @@ export async function decodeAnimation(data,assets) {
     selected = plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),data.key);
   }
   try {
-    await deps.initialize();
-    const dependencies=plan("dependencies",model.kind,model.raw,data.file);
-    for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
-    for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
+    await loadDependencies(model,data.file,deps);
     const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
     return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
+}
+
+export async function describeDisplayModel(file, assets) {
+  const {bytes, hash} = await assets.bytes(file);
+  const model = parseExportJson(bytes);
+  if (model.kind !== "armature") throw new Error("Display model must contain armatures");
+  const deps = new AnimationDependencies(file, assets);
+  try {
+    await loadDependencies(model,file,deps);
+    await loadArmatureImages(model,deps);
+    return {fingerprint:hash, armatures:[...model.armatures.keys()]};
+  } finally {
+    deps.dispose();
+  }
 }

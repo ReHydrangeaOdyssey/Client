@@ -3,6 +3,7 @@ import {corruptData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
+import {describeDisplayModel} from "../graphics/animation-assets.js";
 
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
@@ -48,6 +49,7 @@ export class GameAssets {
   #source;
   #core;
   #displayModels;
+  #modelLoads = new Map();
   #published = null;
   #build;
   #playerId;
@@ -132,9 +134,25 @@ export class GameAssets {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     return JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
   }
+  async loadDisplayModel(id, file, assets) {
+    const reset = this.invalidateDisplayModel(id);
+    if (!reset.ok) return reset;
+    const attempt = Symbol();
+    this.#modelLoads.set(id, attempt);
+    try {
+      const inspected = await boundary(() => describeDisplayModel(file, assets));
+      if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
+      if (!inspected.ok) return inspected;
+      const {fingerprint, armatures} = inspected.value;
+      return this.registerDisplayModel(id, fingerprint, armatures);
+    } finally {
+      if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);
+    }
+  }
   invalidateDisplayModel(id) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     this.#displayModels.invalidate(id);
+    this.#modelLoads.delete(id);
     return ok(null);
   }
   updateCharacterDisplay(saved, selection, remove = false) {
