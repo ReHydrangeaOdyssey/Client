@@ -138,6 +138,9 @@ async function start(networkOnly, allowSchemaOnly) {
   const dataTask = document.querySelector("#game-data-task");
   const dataProgress = document.querySelector("#game-data-progress");
   const dataProgressCount = document.querySelector("#game-data-progress-count");
+  const drawResult = document.querySelector("#offline-draw-result");
+  drawResult.hidden = true;
+  drawResult.open = false;
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
@@ -169,6 +172,7 @@ async function start(networkOnly, allowSchemaOnly) {
         runtime.offlineEconomy = economy;
         if (!economy.ok) showError(economy.error);
         else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
+        showOfflineDraw(drawResult, economy);
       }
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
@@ -254,6 +258,23 @@ async function start(networkOnly, allowSchemaOnly) {
   void prepareGameData(false);
   return ok(runtime);
 
+}
+
+function showOfflineDraw(panel, economy) {
+  const receipt = economy.ok ? economy.value.latestDraw : null;
+  panel.hidden = !receipt;
+  if (!receipt) return;
+  const recovered = economy.value.recoveredDraw !== null;
+  document.querySelector("#offline-draw-status").textContent = recovered
+    ? `操作 ${receipt.gacha_operation_id} の確定結果を復元しました。`
+    : `操作 ${receipt.gacha_operation_id}`;
+  const awards = receipt.awarded.map(({character_id, owned_instance_id}) => {
+    const item = document.createElement("li");
+    item.textContent = `Character ID ${character_id}（所持個体 ${owned_instance_id}）`;
+    return item;
+  });
+  document.querySelector("#offline-draw-awards").replaceChildren(...awards);
+  if (recovered) panel.open = true;
 }
 
 async function importRecoveryFiles(selectFiles) {

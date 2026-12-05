@@ -109,6 +109,22 @@ pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
             .as_u64()
             .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
             .ok_or("Invalid Gacha receipt revision")?;
+        let awards = receipt["awarded"]
+            .as_array()
+            .filter(|awards| matches!(awards.len(), 1 | 10))
+            .ok_or("Invalid Gacha receipt awards")?;
+        let mut instance_ids = std::collections::BTreeSet::new();
+        for award in awards {
+            if award["character_id"]
+                .as_u64()
+                .is_none_or(|id| id >= u64::from(u32::MAX))
+                || award["owned_instance_id"].as_u64().is_none_or(|id| {
+                    !(1..=MAX_SAFE_INTEGER).contains(&id) || !instance_ids.insert(id)
+                })
+            {
+                return Err("Invalid Gacha receipt award identity");
+            }
+        }
         if latest
             .as_ref()
             .is_none_or(|(order, _)| (revision, id) > *order)
