@@ -12,6 +12,7 @@ import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration} from "./data/offline-store.js";
+import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
@@ -162,6 +163,13 @@ async function start(networkOnly, allowSchemaOnly) {
           dataProgressCount.textContent = `${completed} / ${total}`;
         }
       }}));
+      if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
+        const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
+        if (activeRuntime !== runtime) return;
+        runtime.offlineEconomy = economy;
+        if (!economy.ok) showError(economy.error);
+        else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
+      }
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
     }

@@ -7,6 +7,7 @@ import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {questBlocksDataSwitch} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
+import {prepareOfflineEconomy} from "../web/data/offline-economy.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -48,6 +49,35 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
+  const env = browser();
+  const copy = "settings/gacha/owned_characters.json";
+  const owned = Array(1000).fill(null);
+  owned[0] = {owned_instance_id:1, character_id:1001};
+  const initial = {initialized:true, balances:{1:0,2:0,3:0,4:0}, results:{}, applied_runs:[],
+    episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
+    next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
+    offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
+  const noReinitialization = () => assert.fail("must preserve initialized state");
+  try {
+    env.failures.add(copy);
+    const first = await prepareOfflineEconomy(() => ({ok:true, value:initial}));
+    assert.equal(first.state.ok,true);
+    assert.equal(first.inventory.ok,false);
+    assert.equal(env.records.get("economy-initialized"),true);
+    assert.deepEqual(env.records.get("state"),initial);
+    env.failures.delete(copy);
+    assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
+    assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    env.records.delete("state");
+    env.files.delete(copy);
+    await assert.rejects(prepareOfflineEconomy(noReinitialization), /正本が見つかりません/);
+    assert.equal(env.records.has("state"),false);
+  } finally {
+    env.restore();
+  }
+});
 
 test("managed catalog resumes offline and accepts only same-build gap filling", async () => {
   const env = browser();

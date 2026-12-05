@@ -40,6 +40,42 @@ fn integer(v: &Value) -> Option<u64> {
 fn count(v: &Value) -> Option<u64> {
     integer(v).filter(|v| *v > 0)
 }
+pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
+    let error = "オフライン経済の保存データが不正です。";
+    if state["initialized"] != true
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| integer(&state["balances"][*id]).is_none())
+        || integer(&state["offline_balance_revision"]).is_none()
+        || integer(&state["inventory_revision"]).is_none()
+        || count(&state["next_run_id"]).is_none()
+        || count(&state["next_gacha_operation_id"]).is_none()
+        || integer(&state["last_gacha_time_us"]).is_none()
+        || !state["gacha_receipts"].is_object()
+    {
+        return Err(error);
+    }
+    results(state)?;
+    applied(state, 0)?;
+    episode_points(&state["episode_pt_by_character_id"])?;
+    let next = count(&state["next_owned_instance_id"]).ok_or(error)?;
+    let inventory = &state["owned_characters"];
+    let entries = inventory
+        .as_array()
+        .filter(|entries| entries.len() == crate::assets::gacha_source::OWNERSHIP_LIMIT as usize)
+        .ok_or(error)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in entries.iter().filter(|entry| !entry.is_null()) {
+        if count(&entry["owned_instance_id"]).is_none_or(|id| id >= next || !ids.insert(id))
+            || entry["character_id"]
+                .as_u64()
+                .is_none_or(|id| id >= u64::from(u32::MAX))
+        {
+            return Err(error);
+        }
+    }
+    Ok(inventory)
+}
 fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     let points = value.as_object().ok_or("Invalid Episode Pt details")?;
     if points.iter().any(|(key, value)| {
@@ -211,6 +247,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
     }
     results(&state)?;
     let answer = match operation {
+        "economyInventory" => economy_inventory(&state)?.clone(),
         "allocateRun" => {
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください");

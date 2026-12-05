@@ -55,6 +55,7 @@ export class GameAssets {
     this.#core = new wasm.GameAssetsCore();
   }
   get status() { return JSON.parse(this.#core.status()); }
+  get hasPublishedCandidate() { return this.#published !== null; }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }

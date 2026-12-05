@@ -46,23 +46,25 @@ export async function offlineTransaction(change,write=false) {
   const db=await openDatabase();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction("quest",write?"readwrite":"readonly"),store=tx.objectStore("quest");
-    const stateRequest=store.get("state"),controlRequest=store.get("deletion-control");
+    const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
+      economyRequest=store.get("economy-initialized");
     let count=0,answer,error;
     const ready=()=>{
-      if(++count!==2)return;
+      if(++count!==3)return;
       try{
         if(controlRequest.result===null)throw new Error("削除管理情報が破損しています。");
         if(stateRequest.result===null)throw new Error("経済正本が破損しています。");
         const control=controlRequest.result===undefined?deletionPolicy("initial"):controlRequest.result;
-        const result=change(stateRequest.result,control);
+        const result=change(stateRequest.result,control,economyRequest.result);
         answer=result.answer;
         if(write){
           if(Object.hasOwn(result,"state"))store.put(result.state,"state");
           if(Object.hasOwn(result,"control"))store.put(result.control,"deletion-control");
+          if(result.economyInitialized===true)store.put(true,"economy-initialized");
         }
       }catch(failure){error=failure;tx.abort();}
     };
-    stateRequest.onsuccess=ready;controlRequest.onsuccess=ready;
+    stateRequest.onsuccess=ready;controlRequest.onsuccess=ready;economyRequest.onsuccess=ready;
     tx.oncomplete=()=>{db.close();resolve(answer);};
     tx.onabort=()=>{db.close();reject(error??tx.error??new Error("保存が中断されました。"));};
     tx.onerror=()=>{error??=tx.error;};
