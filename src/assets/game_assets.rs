@@ -177,6 +177,8 @@ pub struct Sources {
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
     #[serde(skip)]
+    pub quest_metadata: BTreeMap<u32, crate::quest::metadata::Metadata>,
+    #[serde(skip)]
     pub quest_waves: BTreeMap<u32, Vec<crate::quest::runtime::placement::Placement>>,
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
@@ -271,12 +273,17 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
     match entry.kind.as_str() {
         "quest_metadata_json" => {
             let id = quest_metadata_id(&entry.path)?;
-            if let Err(error) = validate_quest_metadata(id, text) {
-                result
-                    .quest_blockers
-                    .entry(id)
-                    .or_default()
-                    .insert(format!("invalid_quest_metadata:{error}"));
+            match crate::quest::metadata::Metadata::parse(id, text) {
+                Ok(metadata) => {
+                    result.quest_metadata.insert(id, metadata);
+                }
+                Err(error) => {
+                    result
+                        .quest_blockers
+                        .entry(id)
+                        .or_default()
+                        .insert(format!("invalid_quest_metadata:{error}"));
+                }
             }
         }
         "character_quest_display_json" | "skill_quest_display_json" => {}
@@ -352,104 +359,6 @@ fn quest_metadata_id(path: &str) -> Result<u32, String> {
         .and_then(|name| name.strip_suffix(".json"))
         .ok_or("invalid_quest_metadata_path")?;
     crate::serialization::json::canonical_u32(id)
-}
-
-fn metadata_matches_definition(metadata: &str, definition: &str) -> Result<bool, String> {
-    use serde_json::Value;
-    let metadata: Value = crate::serialization::json::parse(metadata)?;
-    let definition: Value = crate::serialization::json::parse(definition)?;
-    let same_keys = |left: &Value, right: &Value| {
-        left.as_object()
-            .zip(right.as_object())
-            .is_some_and(|(a, b)| a.len() == b.len() && a.keys().all(|key| b.contains_key(key)))
-    };
-    if !same_keys(&metadata["enemy_metadata"], &definition["enemy_status"]) {
-        return Ok(false);
-    }
-    let waves = metadata["waves"]
-        .as_object()
-        .ok_or("invalid_metadata_waves")?;
-    let source = definition.as_object().ok_or("invalid_quest_definition")?;
-    if waves.len() != source.keys().filter(|key| key.starts_with("wave")).count() {
-        return Ok(false);
-    }
-    Ok(waves.iter().all(|(key, wave)| {
-        let placement = &definition[key]["placement"];
-        match wave["mode"].as_str() {
-            Some("fixed") if placement["mode"] == "fixed" => {
-                same_keys(&wave["slots"], &placement["slots"])
-            }
-            Some("auto") if placement["mode"] == "auto" => wave["candidates"]
-                .as_array()
-                .zip(placement["candidates"].as_array())
-                .is_some_and(|(a, b)| a.len() == b.len()),
-            _ => false,
-        }
-    }))
-}
-
-fn validate_quest_metadata(id: u32, text: &str) -> Result<(), String> {
-    use serde_json::Value;
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Metadata {
-        schema_version: u32,
-        quest_id: u32,
-        enemy_metadata: BTreeMap<String, Enemy>,
-        waves: BTreeMap<String, Placement>,
-    }
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Enemy {
-        objecttype: u32,
-        animationeffect: Value,
-    }
-    #[derive(Deserialize)]
-    #[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
-    enum Placement {
-        Fixed { slots: BTreeMap<String, Slot> },
-        Auto { candidates: Vec<Slot> },
-    }
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Slot {
-        bosstype: Value,
-    }
-    let data: Metadata = crate::serialization::json::parse(text)?;
-    if data.schema_version != 1 || data.quest_id != id {
-        return Err("invalid_quest_metadata_identity".into());
-    }
-    for (key, enemy) in data.enemy_metadata {
-        crate::serialization::json::canonical_u32(&key)?;
-        let effect = enemy.animationeffect;
-        if enemy.objecttype > 2
-            || !(effect.is_null() || effect.as_i64().is_some_and(|v| i32::try_from(v).is_ok()))
-        {
-            return Err("invalid_enemy_metadata".into());
-        }
-    }
-    for (key, placement) in data.waves {
-        let wave = key.strip_prefix("wave").ok_or("invalid_metadata_wave")?;
-        if crate::serialization::json::canonical_u32(wave)? == 0 {
-            return Err("invalid_metadata_wave".into());
-        }
-        let slots = match placement {
-            Placement::Fixed { slots } => {
-                for key in slots.keys() {
-                    crate::serialization::json::canonical_u32(key)?;
-                }
-                slots.into_values().collect::<Vec<_>>()
-            }
-            Placement::Auto { candidates } => candidates,
-        };
-        if slots
-            .iter()
-            .any(|slot| !slot.bosstype.is_null() && !matches!(slot.bosstype.as_u64(), Some(0..=3)))
-        {
-            return Err("invalid_placement_metadata".into());
-        }
-    }
-    Ok(())
 }
 
 fn validate_display_dictionary(
@@ -598,12 +507,13 @@ fn validate_references(
                     blockers.insert("missing_quest_metadata".into());
                 }
             }
-            Some(metadata)
-                if !blockers
-                    .iter()
-                    .any(|reason| reason.starts_with("invalid_quest_metadata:"))
-                    && !metadata_matches_definition(metadata, text)? =>
+            Some(_)
+                if result
+                    .quest_metadata
+                    .get(id)
+                    .is_some_and(|metadata| !metadata.matches_definition(&definition)) =>
             {
+                result.quest_metadata.remove(id);
                 blockers.insert("quest_metadata_definition_mismatch".into());
             }
             Some(_) => {}
@@ -621,6 +531,9 @@ fn validate_references(
         }
         result.quest_blockers.insert(*id, blockers);
     }
+    result
+        .quest_metadata
+        .retain(|id, _| result.quest_enemies.contains_key(id));
     result.rewards.retain(|key, _| {
         key.parse::<u32>()
             .ok()

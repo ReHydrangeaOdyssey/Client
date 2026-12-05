@@ -1,6 +1,7 @@
 use super::{PlannedEnemy, WavePlan};
 use crate::quest::checkpoint::{DropResult, EvaluatedEnemy, MAX_DROP_SLOTS};
 use crate::quest::data::{F32Bits, MAX_OFFLINE_AMOUNT};
+use crate::quest::metadata::Metadata;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,15 +23,16 @@ struct Enemy<'a> {
 pub(super) fn validate(
     snapshot: &Value,
     plans: &[WavePlan],
-    metadata: &Value,
+    metadata: &Metadata,
     resume: u32,
 ) -> Result<(), String> {
     let final_wave = plans.last().ok_or("Missing final Quest Wave")?.wave_index;
     let mut enemies = BTreeMap::new();
     for plan in plans {
         for enemy in &plan.enemies {
-            let id = enemy.identity.enemy_id.to_string();
-            let object_type = metadata["enemy_metadata"][id]["objecttype"].as_u64();
+            let object_type = metadata
+                .enemy(enemy.identity.enemy_id)
+                .map(|enemy| enemy.objecttype);
             let eligible_for_reservation = match object_type {
                 Some(0 | 2) => plan.wave_index == final_wave,
                 Some(1) => false,

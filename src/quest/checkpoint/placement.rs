@@ -1,4 +1,7 @@
-use crate::quest::runtime::placement::BOARD_SIZE;
+use crate::quest::{
+    metadata::{Metadata, Wave},
+    runtime::placement::BOARD_SIZE,
+};
 use crate::serialization::json;
 use serde::Deserialize;
 use serde_json::Value;
@@ -42,7 +45,8 @@ struct PlannedEnemy {
 pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Result<(), String> {
     let snapshot: Value = json::parse(snapshot)?;
     let quest: Value = json::parse(quest)?;
-    let metadata: Value = json::parse(metadata)?;
+    let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
+    let metadata = Metadata::parse(quest_id, metadata)?;
     let plans: Vec<WavePlan> = serde_json::from_value(snapshot["wave_plans"].clone())
         .map_err(|error| error.to_string())?;
     let resume =
@@ -78,7 +82,9 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
         validate_wave(
             plan,
             &quest[&key]["placement"],
-            &metadata["waves"][&key],
+            metadata
+                .wave(plan.wave_index)
+                .ok_or("Missing saved Quest Wave metadata")?,
             &mut instances,
         )?;
         if plan.wave_index == resume {
@@ -91,7 +97,7 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
 fn validate_wave(
     plan: &WavePlan,
     placement: &Value,
-    metadata: &Value,
+    metadata: &Wave,
     instances: &mut BTreeSet<u32>,
 ) -> Result<(), String> {
     let bad = || {
@@ -119,7 +125,7 @@ fn validate_wave(
         }
         _ => return Err(bad()),
     };
-    if count == 0 || count > u64::from(BOARD_SIZE) || metadata["mode"] != placement["mode"] {
+    if count == 0 || count > u64::from(BOARD_SIZE) {
         return Err(bad());
     }
     let mut occupied = BTreeSet::new();
@@ -135,19 +141,19 @@ fn validate_wave(
             return Err(bad());
         }
         let mut slots = vec![id.formation_slot_id];
-        let (source, visual) = match (fixed, enemy.source_candidate_index) {
-            (true, None) => {
+        let (source, visual) = match (fixed, metadata, enemy.source_candidate_index) {
+            (true, Wave::Fixed { slots: visual }, None) => {
                 let slot = id.formation_slot_id.to_string();
                 let source = &placement["slots"][&slot];
                 let multi: Vec<u8> =
                     serde_json::from_value(source["multi"].clone()).map_err(|_| bad())?;
                 slots.extend(multi);
                 slots.sort_unstable();
-                (source, &metadata["slots"][&slot])
+                (source, visual.get(&slot).ok_or_else(bad)?)
             }
-            (false, Some(index)) => (
+            (false, Wave::Auto { candidates }, Some(index)) => (
                 &placement["candidates"][index],
-                &metadata["candidates"][index],
+                candidates.get(index).ok_or_else(bad)?,
             ),
             _ => return Err(bad()),
         };
@@ -156,8 +162,7 @@ fn validate_wave(
         if source["id"].as_u64() != Some(u64::from(id.enemy_id))
             || slots != id.occupied_slots
             || drops != enemy.drop
-            || enemy.bosstype.is_some_and(|value| value > 3)
-            || visual.get("bosstype") != Some(&serde_json::json!(enemy.bosstype))
+            || visual.bosstype != enemy.bosstype
         {
             return Err(bad());
         }

@@ -1,4 +1,5 @@
 use super::game_assets::{self, Sources};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -28,6 +29,11 @@ impl Catalog {
             .ok_or("Verified Quest inputs are unavailable")?;
         let manifest = game_assets::manifest(manifest)?;
         let snapshot: Value = crate::serialization::json::parse(checkpoint)?;
+        let quest_id =
+            u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
+        if !candidate.quest_metadata.contains_key(&quest_id) {
+            return Err("Verified Quest metadata is unavailable".into());
+        }
         let entries = crate::quest::checkpoint::input_entries(
             &snapshot,
             &manifest,

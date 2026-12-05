@@ -92,13 +92,14 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         ]}}
     })
     .to_string();
-    let metadata = json!({"enemy_metadata":{"8":{"objecttype":1},"9":{"objecttype":2}},"waves":{
+    let metadata = json!({"schema_version":1,"quest_id":23,
+        "enemy_metadata":{"8":{"objecttype":1,"animationeffect":null},"9":{"objecttype":2,"animationeffect":null}},"waves":{
         "wave1":{"mode":"fixed","slots":{"3":{"bosstype":null}}},
         "wave2":{"mode":"auto","candidates":[{"bosstype":0},{"bosstype":1}]}
     }})
     .to_string();
     let snapshot = json!({
-        "resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
+        "quest_id":23,"resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
         "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{"hp":"00000000"}}],
         "wave_plans":[
             {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":8,"formation_slot_id":3,
@@ -389,6 +390,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let manifest = manifest(&json!({"schema_version":1,"files":entries}).to_string()).unwrap();
     let parsed = sources(&manifest, &files).unwrap();
     assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
+    assert_eq!(parsed.quest_metadata[&2].enemy(9).unwrap().objecttype, 0);
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
     assert!(!parsed.rewards.contains_key("1"));
     assert!(parsed.rewards.contains_key("2"));
@@ -400,6 +402,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     files.insert(metadata_path.into(), metadata.to_string());
     let mismatched = sources(&manifest, &files).unwrap();
     assert!(mismatched.quest_blockers[&2].contains("quest_metadata_definition_mismatch"));
+    assert!(!mismatched.quest_metadata.contains_key(&2));
     metadata["quest_id"] = json!(3);
     files.insert(metadata_path.into(), metadata.to_string());
     let invalid = sources(&manifest, &files).unwrap();
@@ -408,6 +411,7 @@ fn unresolved_skill_blocks_only_its_quest() {
             .contains("invalid_quest_metadata:invalid_quest_metadata_identity")
     );
     assert_eq!(invalid.quest_blockers[&1], parsed.quest_blockers[&1]);
+    assert!(!invalid.quest_metadata.contains_key(&2));
     metadata["quest_id"] = json!(2);
     metadata["waves"]["wave1"]["slots"] = json!({"1":{"bosstype":null}});
     files.insert(metadata_path.into(), metadata.to_string());

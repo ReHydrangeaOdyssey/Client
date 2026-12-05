@@ -290,6 +290,7 @@ pub mod data;
 pub mod deletion;
 pub mod enemy_display;
 mod gacha_storage;
+pub mod metadata;
 pub mod party;
 pub mod party_storage;
 pub mod reward_capacity;
