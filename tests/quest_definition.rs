@@ -634,6 +634,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     expected.next_bounded(4);
     assert_eq!(transition.controls.random.state(), expected.state());
     assert_eq!(transition.register_normal_action(None).unwrap(), None);
+    assert_eq!(transition.battle_view()["accepts_input"], false);
+    assert!(transition.set_battle_speed(2).is_err());
     let wave_hash = "b".repeat(64);
     let checkpoint = transition.encode_next_checkpoint(&wave_hash).unwrap();
     let saved: Value = serde_json::from_str(&checkpoint).unwrap();
@@ -660,6 +662,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition
         .confirm_next_checkpoint(&wave_hash, &checkpoint)
         .unwrap();
+    assert_eq!(transition.battle_view()["accepts_input"], true);
+    transition.set_battle_auto(true).unwrap();
+    assert_eq!(transition.battle_view()["auto_mode"], "auto");
     transition.advance_wait(0.25).unwrap();
     assert_eq!(transition.roster.allies[0].battle.timing.remaining, 0.75);
     for (path, invalid) in [

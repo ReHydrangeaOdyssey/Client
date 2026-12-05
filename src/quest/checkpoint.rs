@@ -19,6 +19,7 @@ mod saved_stats;
 mod skill_effects;
 mod special_skill;
 mod turn_update;
+mod view;
 mod wave_actions;
 mod wave_end;
 pub use combatant_state::{

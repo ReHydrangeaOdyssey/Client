@@ -61,6 +61,34 @@ pub struct QuestWaveCore(crate::quest::checkpoint::RestoredWave);
 
 #[wasm_bindgen]
 impl QuestWaveCore {
+    pub fn battle_view(&self) -> String {
+        self.0.battle_view().to_string()
+    }
+
+    pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
+        self.0
+            .advance_wait(foreground_seconds)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn set_battle_speed(&mut self, speed: u8) -> Result<(), JsValue> {
+        self.0
+            .set_battle_speed(speed)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn set_battle_auto(&mut self, enabled: bool) -> Result<(), JsValue> {
+        self.0
+            .set_battle_auto(enabled)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn register_normal_action(&mut self, manual: Option<u32>) -> Result<Option<u32>, JsValue> {
+        self.0
+            .register_normal_action(manual)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
     pub fn wave_index(&self) -> u32 {
         self.0.wave_index
     }
