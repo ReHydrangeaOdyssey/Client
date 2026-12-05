@@ -143,6 +143,7 @@ async function start(networkOnly, allowSchemaOnly) {
   const dataProgress = document.querySelector("#game-data-progress");
   const dataProgressCount = document.querySelector("#game-data-progress-count");
   const drawResult = document.querySelector("#offline-draw-result");
+  const inventoryRetry = document.querySelector("#offline-inventory-retry");
   const itemBalances = document.querySelector("#offline-item-balances");
   itemBalances.open = false;
   itemBalances.hidden = true;
@@ -151,6 +152,25 @@ async function start(networkOnly, allowSchemaOnly) {
   };
   drawResult.hidden = true;
   drawResult.open = false;
+  inventoryRetry.disabled = false;
+  let economyRefresh = null;
+  const refreshOfflineEconomy = () => {
+    if (economyRefresh) return economyRefresh;
+    inventoryRetry.disabled = true;
+    economyRefresh = (async () => {
+      const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
+      if (activeRuntime !== runtime) return;
+      runtime.offlineEconomy = economy;
+      if (!economy.ok) showError(economy.error);
+      showOfflineDraw(drawResult, economy);
+      if (itemBalances.open) void showOfflineItemBalances(runtime);
+    })().finally(() => {
+      economyRefresh = null;
+      if (activeRuntime === runtime) inventoryRetry.disabled = false;
+    });
+    return economyRefresh;
+  };
+  inventoryRetry.onclick = refreshOfflineEconomy;
   let resumeCandidate = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
@@ -200,14 +220,9 @@ async function start(networkOnly, allowSchemaOnly) {
       }}));
       if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
-        const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
-        if (activeRuntime !== runtime) return;
-        runtime.offlineEconomy = economy;
-        if (!economy.ok) showError(economy.error);
-        else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
-        showOfflineDraw(drawResult, economy);
-        if (itemBalances.open) void showOfflineItemBalances(runtime);
+        await refreshOfflineEconomy();
       }
+      if (activeRuntime !== runtime) return;
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
     }
@@ -228,6 +243,7 @@ async function start(networkOnly, allowSchemaOnly) {
   runtime.disposeLocalControllers = () => {
     questRecoveryPanel.hidden = true;
     questRecoveryRetry.onclick = questRecoveryDelete.onclick = null;
+    inventoryRetry.onclick = null;
     rewardView.destroy();
     disposeLocal();
   };
@@ -365,10 +381,20 @@ async function showOfflineItemBalances(runtime) {
 
 function showOfflineDraw(panel, economy) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
-  panel.hidden = !receipt;
+  const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
+  const status = panel.querySelector("#offline-draw-status");
+  const awardsList = panel.querySelector("#offline-draw-awards");
+  panel.querySelector("#offline-inventory-retry").hidden = !syncFailure;
+  panel.hidden = !receipt && !syncFailure;
+  if (syncFailure) {
+    status.textContent = syncFailure.error;
+    awardsList.replaceChildren();
+    panel.open = true;
+    return;
+  }
   if (!receipt) return;
   const recovered = economy.value.recoveredDraw !== null;
-  document.querySelector("#offline-draw-status").textContent = recovered
+  status.textContent = recovered
     ? `操作 ${receipt.gacha_operation_id} の確定結果を復元しました。`
     : `操作 ${receipt.gacha_operation_id}`;
   const awards = receipt.awarded.map(({character_id, owned_instance_id}) => {
@@ -376,7 +402,7 @@ function showOfflineDraw(panel, economy) {
     item.textContent = `Character ID ${character_id}（所持個体 ${owned_instance_id}）`;
     return item;
   });
-  document.querySelector("#offline-draw-awards").replaceChildren(...awards);
+  awardsList.replaceChildren(...awards);
   if (recovered) panel.open = true;
 }
 
