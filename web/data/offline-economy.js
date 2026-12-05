@@ -15,10 +15,23 @@ async function inventoryCopy() {
   }
 }
 
-function checkedInventory(state) {
-  const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), "economyInventory", "[]"));
+function economyOperation(state, operation, ...args) {
+  const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state ?? null), operation, JSON.stringify(args)));
   if (!result.ok) throw new Error(result.error);
-  return result.value.answer;
+  return result.value;
+}
+
+function checkedInventory(state) {
+  return economyOperation(state, "economyInventory").answer;
+}
+
+async function synchronizeInventory(inventory, copy) {
+  const text = JSON.stringify(inventory);
+  if (copy && await (await copy.getFile()).text() === text) return;
+  const directory = await opfsDirectory(INVENTORY_PATH, true);
+  await writeFile(directory, INVENTORY_FILE, text);
+  const saved = await (await directory.getFileHandle(INVENTORY_FILE)).getFile();
+  if (await saved.text() !== text) throw new Error("所持データの保存内容を確認できません。");
 }
 
 export async function prepareOfflineEconomy(initialState) {
@@ -35,14 +48,38 @@ export async function prepareOfflineEconomy(initialState) {
       return {state: initial.value, answer: checkedInventory(initial.value), economyInitialized: true};
     }, true);
 
-    const synced = await boundary(async () => {
-      const text = JSON.stringify(inventory);
-      if (copy && await (await copy.getFile()).text() === text) return;
-      const directory = await opfsDirectory(INVENTORY_PATH, true);
-      await writeFile(directory, INVENTORY_FILE, text);
-      const saved = await (await directory.getFileHandle(INVENTORY_FILE)).getFile();
-      if (await saved.text() !== text) throw new Error("所持データの保存内容を確認できません。");
-    });
+    const synced = await boundary(() => synchronizeInventory(inventory, copy));
     return {state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error)};
+  });
+}
+
+export async function saveOfflineDraw({currency, draws, prepareDraw, operationId = null}) {
+  return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
+    const snapshot = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      const inventory = checkedInventory(state);
+      const receipt = operationId === null ? null : economyOperation(state, "gachaReceipt", operationId).answer;
+      return {answer: {inventory, receipt}};
+    });
+    const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
+    if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
+    if (operationId !== null) {
+      return snapshot.receipt ? ok(snapshot.receipt) : fail("確定済みの抽選結果が見つかりません。");
+    }
+
+    const admitted = await offlineTransaction(state => {
+      const lastTimeUs = economyOperation(state, "gachaPreflight", currency, draws).answer;
+      const issued = economyOperation(state, "allocateGacha");
+      return {state: issued.state, answer: {id: issued.answer, lastTimeUs}};
+    }, true);
+    const proposal = await prepareDraw(admitted);
+    if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
+    const committed = await offlineTransaction(state => {
+      const result = economyOperation(state, "commitGacha", {...proposal, currency, operation_id: admitted.id});
+      return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
+    }, true);
+    const synced = await boundary(() => synchronizeInventory(committed.inventory, null));
+    if (!synced.ok) return {...synced, kind: "recovery_required", operationId: admitted.id};
+    return ok(committed.receipt);
   });
 }

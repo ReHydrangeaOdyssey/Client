@@ -249,6 +249,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
+        "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
+        "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {
             if pending(&state)? {

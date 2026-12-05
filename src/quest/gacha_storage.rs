@@ -15,6 +15,59 @@ struct DrawCommit {
     character_ids: Vec<u32>,
 }
 
+struct DrawCapacity {
+    item: String,
+    balance: u64,
+    free: Vec<usize>,
+}
+
+fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacity, &'static str> {
+    let inventory = super::storage::economy_inventory(state)?;
+    let (item, cost) = currency
+        .cost(draws)
+        .map_err(|_| "Invalid Gacha draw count")?;
+    let item = item.to_string();
+    // The post-draw balance is the committed balance minus the full operation cost.
+    let balance = state["balances"][&item]
+        .as_u64()
+        .and_then(|value| value.checked_sub(u64::from(cost)))
+        .ok_or("Insufficient Gacha currency")?;
+    let free: Vec<_> = inventory
+        .as_array()
+        .ok_or("Invalid Gacha inventory")?
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| item.is_null().then_some(index))
+        .take(draws as usize)
+        .collect();
+    if free.len() != draws as usize {
+        return Err("Insufficient Gacha inventory slots");
+    }
+    Ok(DrawCapacity {
+        item,
+        balance,
+        free,
+    })
+}
+
+pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static str> {
+    let currency = serde_json::from_value(args[0].clone()).map_err(|_| "Invalid Gacha currency")?;
+    let draws = args[1]
+        .as_u64()
+        .and_then(|draws| u32::try_from(draws).ok())
+        .ok_or("Invalid Gacha draw count")?;
+    capacity(state, currency, draws)?;
+    Ok(state["last_gacha_time_us"].clone())
+}
+
+pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
+    let id = id
+        .as_u64()
+        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
+        .ok_or("Invalid Gacha operation ID")?;
+    Ok(state["gacha_receipts"][id.to_string()].clone())
+}
+
 fn advance(current: &Value) -> Result<u64, &'static str> {
     // The next ID or revision is the last stored counter plus one.
     current
@@ -32,7 +85,7 @@ pub(super) fn allocate(state: &mut Value) -> Result<Value, &'static str> {
 }
 
 pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static str> {
-    let inventory = super::storage::economy_inventory(state)?;
+    super::storage::economy_inventory(state)?;
     let draw: DrawCommit =
         serde_json::from_value(data.clone()).map_err(|_| "Invalid Gacha result")?;
     if draw.operation_id == 0
@@ -56,27 +109,11 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         return Err("Invalid Gacha result identity");
     }
     let draws = u32::try_from(draw.character_ids.len()).map_err(|_| "Invalid Gacha draw count")?;
-    let (item, cost) = draw
-        .currency
-        .cost(draws)
-        .map_err(|_| "Invalid Gacha draw count")?;
-    let item = item.to_string();
-    // The post-draw balance is the committed balance minus the full operation cost.
-    let balance = state["balances"][&item]
-        .as_u64()
-        .and_then(|value| value.checked_sub(u64::from(cost)))
-        .ok_or("Insufficient Gacha currency")?;
-    let free: Vec<_> = inventory
-        .as_array()
-        .ok_or("Invalid Gacha inventory")?
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| item.is_null().then_some(index))
-        .take(draws as usize)
-        .collect();
-    if free.len() != draws as usize {
-        return Err("Insufficient Gacha inventory slots");
-    }
+    let DrawCapacity {
+        item,
+        balance,
+        free,
+    } = capacity(state, draw.currency, draws)?;
     let balance_revision = advance(&state["offline_balance_revision"])?;
     let inventory_revision = advance(&state["inventory_revision"])?;
     let mut next_instance = state["next_owned_instance_id"]

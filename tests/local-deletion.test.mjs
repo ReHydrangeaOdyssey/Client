@@ -7,7 +7,7 @@ import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {questBlocksDataSwitch} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
-import {prepareOfflineEconomy} from "../web/data/offline-economy.js";
+import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -55,7 +55,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   const copy = "settings/gacha/owned_characters.json";
   const owned = Array(1000).fill(null);
   owned[0] = {owned_instance_id:1, character_id:1001};
-  const initial = {initialized:true, balances:{1:0,2:0,3:0,4:0}, results:{}, applied_runs:[],
+  const initial = {initialized:true, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
     episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
     next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
     offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
@@ -70,6 +70,18 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.failures.delete(copy);
     assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,lastTimeUs}) {
+      assert.equal(id,1);
+      assert.equal(lastTimeUs,0);
+      env.failures.add(copy);
+      return {time_us:1,seed:"42",table_sha256:"a".repeat(64),character_ids:[1001]};
+    }});
+    assert.equal(draw.kind,"recovery_required");
+    assert.equal(env.records.get("state").balances[1],0);
+    env.failures.delete(copy);
+    const replayed = await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization});
+    assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["1"]);
+    assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
     env.records.delete("state");
     env.files.delete(copy);
     await assert.rejects(prepareOfflineEconomy(noReinitialization), /正本が見つかりません/);
