@@ -47,6 +47,7 @@ export class GameAssets {
   #wasm;
   #source;
   #core;
+  #displayModels;
   #published = null;
   #build;
   #playerId;
@@ -56,6 +57,7 @@ export class GameAssets {
     this.#build = build;
     this.#playerId = playerId;
     this.#core = new wasm.GameAssetsCore();
+    this.#displayModels = new wasm.DisplayModelRegistry();
   }
   get status() { return JSON.parse(this.#core.status()); }
   get hasPublishedCandidate() { return this.#published !== null; }
@@ -126,11 +128,20 @@ export class GameAssets {
   updateEnemyDisplay(saved, selection, models) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
   }
-  updateCharacterDisplay(saved, selection, models, remove = false) {
-    return JSON.parse(this.#core.update_character_display(saved, JSON.stringify(selection), JSON.stringify(models), remove));
+  registerDisplayModel(id, fingerprint, armatures) {
+    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
+    return JSON.parse(this.#displayModels.register(id, fingerprint, JSON.stringify(armatures)));
   }
-  resolveCharacterDisplay(saved, characterId, orientation, models) {
-    return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), JSON.stringify(models)));
+  invalidateDisplayModel(id) {
+    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
+    this.#displayModels.invalidate(id);
+    return ok(null);
+  }
+  updateCharacterDisplay(saved, selection, remove = false) {
+    return JSON.parse(this.#core.update_character_display(saved, JSON.stringify(selection), this.#displayModels.active(), remove));
+  }
+  resolveCharacterDisplay(saved, characterId, orientation) {
+    return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), this.#displayModels.active()));
   }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");

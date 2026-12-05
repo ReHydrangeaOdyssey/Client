@@ -55,6 +55,34 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct GameAssetsCore(crate::assets::catalog::Catalog);
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct DisplayModelRegistry(crate::quest::character_display::ModelRegistry);
+
+#[wasm_bindgen]
+impl DisplayModelRegistry {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&mut self, id: u32, fingerprint: &str, armatures: &str) -> String {
+        let result = crate::serialization::json::parse(armatures)
+            .and_then(|names| self.0.register(id, fingerprint, names))
+            .map(|()| serde_json::Value::Null);
+        crate::platform::response(result)
+    }
+
+    pub fn invalidate(&mut self, id: u32) {
+        self.0.invalidate(id);
+    }
+
+    pub fn active(&self) -> String {
+        serde_json::json!(self.0.active()).to_string()
+    }
+}
+
 #[wasm_bindgen]
 impl GameAssetsCore {
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {

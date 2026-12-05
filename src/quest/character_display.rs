@@ -2,6 +2,49 @@ use super::enemy_display::Orientation;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default)]
+pub struct ModelRegistry {
+    identities: BTreeMap<u32, String>,
+    active: BTreeMap<u32, BTreeSet<String>>,
+}
+
+impl ModelRegistry {
+    pub fn register(
+        &mut self,
+        id: u32,
+        fingerprint: &str,
+        armatures: BTreeSet<String>,
+    ) -> Result<(), String> {
+        if !crate::assets::browser_policy::hash(&serde_json::json!(fingerprint))
+            || armatures.is_empty()
+            || armatures.iter().any(String::is_empty)
+        {
+            return Err("Invalid display model registration".into());
+        }
+        if self
+            .identities
+            .get(&id)
+            .is_some_and(|previous| previous != fingerprint)
+        {
+            self.active.remove(&id);
+            return Err("Display model registration ID is bound to different content".into());
+        }
+        self.identities
+            .entry(id)
+            .or_insert_with(|| fingerprint.to_owned());
+        self.active.insert(id, armatures);
+        Ok(())
+    }
+
+    pub fn invalidate(&mut self, id: u32) {
+        self.active.remove(&id);
+    }
+
+    pub fn active(&self) -> &BTreeMap<u32, BTreeSet<String>> {
+        &self.active
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {

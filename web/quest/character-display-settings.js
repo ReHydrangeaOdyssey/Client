@@ -12,23 +12,23 @@ function checked(text) {
   return result.value;
 }
 
-export async function resolveCharacterDisplay(gameAssets, id, orientation, models) {
+export async function resolveCharacterDisplay(gameAssets, id, orientation) {
   const saved = await readSettingText(FILE) ?? EMPTY;
-  return gameAssets.resolveCharacterDisplay(saved, id, orientation, models);
+  return gameAssets.resolveCharacterDisplay(saved, id, orientation);
 }
 
-export function saveCharacterDisplaySelection(gameAssets, selection, models, generation) {
-  return update(gameAssets, selection, models, generation, false);
+export function saveCharacterDisplaySelection(gameAssets, selection, generation) {
+  return update(gameAssets, selection, generation, false);
 }
 
 export function removeCharacterDisplaySelection(gameAssets, id, orientation, generation) {
-  return update(gameAssets, [id, orientation], {}, generation, true);
+  return update(gameAssets, [id, orientation], generation, true);
 }
 
-function update(gameAssets, selection, models, generation, remove) {
+function update(gameAssets, selection, generation, remove) {
   return guardedWrite(generation, async () => {
     const saved = await readSettingText(FILE) ?? EMPTY;
-    const result = gameAssets.updateCharacterDisplay(saved, selection, models, remove);
+    const result = gameAssets.updateCharacterDisplay(saved, selection, remove);
     if (!result.ok) throw new Error(result.error);
     await writeValidatedSetting(FILE, TEMPORARY, JSON.stringify(result.value), checked);
     return result;

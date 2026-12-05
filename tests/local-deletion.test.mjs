@@ -299,15 +299,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     })).ok, false);
     const funded = resumed.initialEconomyState();
     assert.equal(funded.ok,true);
-    const models = {17:["FixtureArmature"]};
+    const modelDigest = "a".repeat(64);
+    const names = ["FixtureArmature"];
+    assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);
     const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature"};
     const epoch = await generation();
-    assert.equal((await saveCharacterDisplaySelection(resumed,selection,models,epoch)).ok,true);
-    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right",models)).value,selection);
-    assert.equal((await resolveCharacterDisplay(resumed,1,"left",models)).value,null);
-    assert.equal((await resolveCharacterDisplay(resumed,1,"right",{})).value,null);
+    assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
+    assert.equal(resumed.registerDisplayModel(17,"b".repeat(64),names).ok,false);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
+    assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
-    assert.equal((await resolveCharacterDisplay(resumed,1,"right",models)).value,null);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
     const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs, seed, playerId}) => {
       assert.equal(playerId,"0");
