@@ -12,6 +12,16 @@ function policy(method, ...args) {
   return result.value;
 }
 
+async function downloadDictionary(path, limit) {
+  const options = {networkOnly: true, limit};
+  let response = await fetchBytes(path, options);
+  if (!response.ok && !response.diagnostic && ["network", "missing"].includes(response.kind)) {
+    response = await fetchBytes(path, options);
+  }
+  if (!response.ok) throw new Error(`素材辞書を取得できません: ${path}（${response.error}）`);
+  return response.value;
+}
+
 export async function stageDictionaryGeneration({validationLevel, digestListText}) {
   if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
 
@@ -36,9 +46,7 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
     for (const extension of EXTENSIONS) {
       const key = extension.toLowerCase();
       const path = `assets/dict/${key}/${FILENAME}`;
-      const response = await fetchBytes(path, {networkOnly: true, limit});
-      if (!response.ok) throw new Error(response.error);
-      const bytes = response.value;
+      const bytes = await downloadDictionary(path, limit);
       const sha256 = await digest(bytes);
       if (expected && sha256 !== expected[key]) throw new Error(`Dictionary SHA-256 mismatch: ${path}`);
       policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
