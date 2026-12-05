@@ -11,6 +11,7 @@ mod encode;
 mod initial_plan;
 mod initial_wave;
 mod next_wave;
+mod normal_hit;
 mod placement;
 mod revival;
 mod roster;
@@ -28,6 +29,7 @@ pub use combatant_state::{
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
+pub use normal_hit::NormalHitResult;
 pub use placement::{
     Drop as PlannedDrop, EnemyIdentity, PlannedEnemy, WavePlan, validate_wave_plans,
 };
@@ -51,6 +53,7 @@ pub struct RestoredWave {
     checkpoint_basis: serde_json::Value,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
+    combo: crate::quest::runtime::Combo,
     ending: wave_end::State,
 }
 
@@ -139,6 +142,7 @@ pub fn restore_wave(
         checkpoint_basis: snapshot.clone(),
         reserved_skills: Default::default(),
         active_skill: None,
+        combo: Default::default(),
         ending: Default::default(),
     })
 }

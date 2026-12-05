@@ -1,0 +1,128 @@
+use super::{NormalAction, RestoredWave};
+use crate::quest::runtime::{Panel, gauge, queue::Side};
+use game_logic::{
+    Error,
+    damage::{self, Normal},
+    model::CharacterBattle,
+    pseudorandom::Random,
+};
+
+#[derive(Debug, PartialEq)]
+pub struct NormalHitResult {
+    pub target_instance: u32,
+    pub damage: f32,
+    pub hp_loss: f32,
+    pub knocked_out: bool,
+}
+
+fn gauge_limit(actor: &CharacterBattle) -> u16 {
+    // Gauge cap = 100 × occupied Skill slots.
+    100 * (u16::from(actor.skill_state.skill_id != 0) + u16::from(actor.uf_skill_state.is_some()))
+}
+
+impl RestoredWave {
+    /// Executes one landed normal hit with the resolved attack and defense modifiers.
+    pub fn apply_normal_hit(
+        &mut self,
+        action: &NormalAction,
+        target_instance: u32,
+        mut input: Normal,
+        survival: impl FnOnce(&mut CharacterBattle, &mut Random) -> Result<bool, Error>,
+    ) -> Result<NormalHitResult, Error> {
+        let (attackers, defenders, target_side) = match action.side {
+            Side::Ally => (
+                &mut self.roster.allies,
+                &mut self.roster.enemies,
+                Side::Enemy,
+            ),
+            Side::Enemy => (
+                &mut self.roster.enemies,
+                &mut self.roster.allies,
+                Side::Ally,
+            ),
+        };
+        let source = attackers
+            .iter_mut()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let target = defenders
+            .iter_mut()
+            .find(|placed| placed.instance_id == target_instance)
+            .ok_or(Error::InvalidFormation)?;
+        let before_hp = target.battle.actor.hp.current_hp;
+        if !super::wave_actions::can_act(&source.battle.actor)
+            || !before_hp.is_finite()
+            || before_hp <= 0.0
+            || before_hp > target.battle.actor.hp.max_hp
+        {
+            return Err(Error::InvalidValue("Quest normal hit actor or target"));
+        }
+        if !source.battle.next_normal_attack.is_empty() {
+            return Err(Error::InvalidValue(
+                "Unresolved next-normal-attack multiplier order",
+            ));
+        }
+        let mut random = self.controls.random.clone();
+        let mut combo = self.combo;
+        let before_combo = combo.value();
+        input.multipliers[0] = if action.side == Side::Ally {
+            combo.normal_ally_hit()
+        } else {
+            1.0
+        };
+        input.tray = match action.panel {
+            Panel::DamageOneAndHalf => 1.5,
+            Panel::DamageDouble => 2.0,
+            _ => 1.0,
+        };
+        let damage = damage::normal(input, &mut random)?;
+        let mut defender = target.battle.actor.clone();
+        let survived = damage >= before_hp && survival(&mut defender, &mut random)?;
+        // Survival fixes HP at min(before, 1); otherwise HP drops by at most its current value.
+        let next_hp = if survived {
+            before_hp.min(1.0)
+        } else {
+            before_hp - before_hp.min(damage)
+        };
+        let hp_loss = before_hp - next_hp;
+        let damage = if survived { hp_loss } else { damage };
+        let knocked_out = next_hp == 0.0;
+        if knocked_out && target_side == Side::Enemy {
+            super::drop_runtime::evaluate_enemy(
+                &mut self.drops,
+                &self.plans,
+                &self.metadata,
+                self.wave_index,
+                target_instance,
+                &mut random,
+            )?;
+        }
+        if knocked_out {
+            self.queues
+                .remove_incapacitated(target_instance, &mut random)?;
+            self.reserved_skills.remove(&target_instance);
+            self.controls.panels = *self.queues.panels();
+            target.battle.timing.enabled = false;
+        }
+        source.battle.skill_gauge = gauge::add(
+            source.battle.skill_gauge,
+            gauge::normal_hit(action.side, before_combo),
+            gauge_limit(&source.battle.actor),
+        );
+        target.battle.skill_gauge = gauge::add(
+            target.battle.skill_gauge,
+            gauge::damage_received(target_side, 1 << 5, damage),
+            gauge_limit(&defender),
+        );
+        defender.hp.current_hp = next_hp;
+        target.battle.actor = defender;
+        self.combo = combo;
+        self.controls.random = random;
+        Ok(NormalHitResult {
+            target_instance,
+            damage: damage.trunc(),
+            hp_loss,
+            knocked_out,
+        })
+    }
+}

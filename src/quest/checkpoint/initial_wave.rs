@@ -123,6 +123,7 @@ pub fn prepare_initial_wave(
         checkpoint_basis: basis,
         reserved_skills: Default::default(),
         active_skill: None,
+        combo: Default::default(),
         ending: Default::default(),
     })
 }

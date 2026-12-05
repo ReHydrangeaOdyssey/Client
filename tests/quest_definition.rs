@@ -667,6 +667,27 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(transition.battle_view()["auto_mode"], "auto");
     transition.advance_wait(0.25).unwrap();
     assert_eq!(transition.roster.allies[0].battle.timing.remaining, 0.75);
+    transition.advance_wait(0.75).unwrap();
+    assert_eq!(transition.register_normal_action(Some(1)).unwrap(), Some(1));
+    let action = transition.take_normal_action().unwrap().unwrap();
+    let hit = transition
+        .apply_normal_hit(
+            &action,
+            3,
+            game_logic::damage::Normal {
+                attack: 1000.0,
+                defense: 0.0,
+                hp_bonus: 0.0,
+                multipliers: [1.0; 6],
+                tray: 1.0,
+                reduction: 0.0,
+            },
+            |_, _| Ok(false),
+        )
+        .unwrap();
+    assert!(hit.knocked_out);
+    assert_eq!(hit.hp_loss, 0.5);
+    assert_eq!(transition.drops.drop_results.len(), 2);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

@@ -75,6 +75,7 @@ impl RestoredWave {
         self.queues = Queues::new(self.controls.panels);
         self.sync_registration_timer()?;
         self.ending = Default::default();
+        self.combo.next_wave();
         self.awaiting_wave_checkpoint = true;
         Ok(())
     }

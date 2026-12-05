@@ -224,6 +224,12 @@ impl RestoredWave {
                         panel,
                     });
             self.controls.panels = *self.queues.panels();
+            if action
+                .as_ref()
+                .is_some_and(|action| action.side == Side::Enemy)
+            {
+                self.combo.enemy_action_started();
+            }
             return Ok(action);
         }
         Ok(None)
