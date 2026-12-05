@@ -8,6 +8,7 @@ pub mod character_motion;
 pub mod characters;
 pub mod clock;
 pub mod geometry;
+pub mod model_fingerprint;
 pub mod quest;
 pub mod quest_voice;
 pub mod render;

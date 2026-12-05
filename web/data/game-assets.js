@@ -143,9 +143,9 @@ export class GameAssets {
       const inspected = await boundary(() => describeDisplayModel(file, assets));
       if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
       if (!inspected.ok) return inspected;
-      const {fingerprint, armatures} = inspected.value;
-      const registered = this.registerDisplayModel(id, fingerprint, armatures);
-      if (registered.ok) this.#modelFiles.set(id, {file, fingerprint});
+      const {fingerprint, structureSha256, armatures} = inspected.value;
+      const registered = this.registerDisplayModel(id, structureSha256, armatures);
+      if (registered.ok) this.#modelFiles.set(id, {file, fingerprint, structureSha256});
       return registered;
     } finally {
       if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);

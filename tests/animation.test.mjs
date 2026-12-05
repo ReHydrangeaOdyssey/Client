@@ -1,5 +1,6 @@
 import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import test from "node:test";
 import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
@@ -39,8 +40,15 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
       return {width:100,height:40,close(){closed.push(file);}};
     },
   };
+  const length = bytes => {
+    const encoded = Buffer.alloc(8);
+    encoded.writeBigUInt64BE(BigInt(bytes.length));
+    return Buffer.concat([encoded, bytes]);
+  };
+  const framed = Buffer.concat([Buffer.from("structure-model-v1"),length(Buffer.from("client.exportjson.v1")),
+    Buffer.from([0,0,0,1]),length(Buffer.from("exportjson")),length(bytes)]);
   assert.deepEqual(await describeDisplayModel("./assets/models/test.ExportJson",modelAssets),
-    {fingerprint:"a".repeat(64),armatures:["body"]});
+    {fingerprint:"a".repeat(64),structureSha256:createHash("sha256").update(framed).digest("hex"),armatures:["body"]});
   assert.deepEqual(decoded.sort(),["./assets/models/child.png","./assets/models/root.png"]);
   assert.deepEqual(closed.sort(),decoded);
   await assert.rejects(decodeAnimation({

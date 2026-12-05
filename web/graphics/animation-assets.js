@@ -1,7 +1,7 @@
 import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
 import {loadPlistAtlas} from "./plist-sprite.js";
-import {assetPolicy} from "../shared/io.js";
+import {assetPolicy, digest} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
 function plan(method,...args) {
@@ -10,7 +10,7 @@ function plan(method,...args) {
   return result.value;
 }
 export class AnimationDependencies {
-  constructor(file,assets){this.file=file;this.assets=assets;this.atlases=new Map();this.images=new Map();this.paths=new Set();}
+  constructor(file,assets){this.file=file;this.assets=assets;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];}
   async initialize(){
     for(const ext of ["plist","png","jpg"])for(const path of await this.assets.paths(ext,true))this.paths.add("./assets/"+path);
   }
@@ -22,6 +22,7 @@ export class AnimationDependencies {
   async atlas(path) {
     if(this.atlases.has(path))return;
     const atlas=await loadPlistAtlas({plist:path},this.assets);this.atlases.set(path,atlas);
+    this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
   }
   async sprite(name,plist=null) {
     if(typeof name!=="string"||!name)throw new Error("Missing display image");
@@ -97,6 +98,12 @@ export async function decodeAnimation(data,assets) {
   try {
     await loadDependencies(model,data.file,deps);
     const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
+    if (data.structureSha256 !== undefined &&
+        data.structureSha256 !== await structureFingerprint(data.file, model, loaded.bytes, deps)) {
+      const error = new Error("Selected display model dependencies have changed");
+      error.name = "StaleDisplayModelError";
+      throw error;
+    }
     return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
 }
@@ -109,8 +116,19 @@ export async function describeDisplayModel(file, assets) {
   try {
     await loadDependencies(model,file,deps);
     await loadArmatureImages(model,deps);
-    return {fingerprint:hash, armatures:[...model.armatures.keys()]};
+    return {fingerprint:hash, structureSha256:await structureFingerprint(file,model,bytes,deps),
+      armatures:[...model.armatures.keys()]};
   } finally {
     deps.dispose();
   }
+}
+
+function structureFingerprint(file, model, bytes, deps) {
+  // Atlases follow first use in the authored dependency list, then in authored display order.
+  const modelLabel = model.raw.config_file_path == null
+    ? "exportjson:" + file.split("/").at(-1) : "exportjson";
+  const labels = [modelLabel, ...deps.structureAtlases.map((_, index) => "atlas:" + index)];
+  const framed = rustCore().structure_model_preimage("client.exportjson.v1", labels,
+    [new Uint8Array(bytes), ...deps.structureAtlases]);
+  return digest(framed);
 }

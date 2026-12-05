@@ -38,7 +38,7 @@ export async function loadPlistAtlas(source,assets) {
   const image=await atlasImage(plist,source,assets);
   try{
     plan("bounds",[...frames.values()],image.width,image.height);
-    return {frames,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
+    return {frames,structureBytes:loaded.bytes,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
   }catch(error){image.close();throw error;}
 }
 export async function decodePlistSprite(source,assets) {

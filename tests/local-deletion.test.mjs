@@ -335,20 +335,22 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     }));
     const modelAssets = {bytes:async () => ({bytes:modelBytes,hash:modelDigest}),paths:async () => []};
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,true);
+    const structureHash = createHash("sha256").update(core.structure_model_preimage(
+      "client.exportjson.v1",["exportjson"],[modelBytes])).digest("hex");
     const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature",
-      structure_sha256:modelDigest};
+      structure_sha256:structureHash};
     const epoch = await generation();
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.deepEqual((await readCharacterMovementModel(resumed,1,"right")).value,
-      {file:modelFile,armatureName:names[0],fingerprint:modelDigest});
+      {file:modelFile,armatureName:names[0],fingerprint:modelDigest,structureSha256:structureHash});
     assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
     assert.equal(resumed.registerDisplayModel(17,"b".repeat(64),names).ok,false);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal(resumed.invalidateDisplayModel(17).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     assert.equal((await readCharacterMovementModel(resumed,1,"right")).value,null);
-    assert.equal(resumed.registerDisplayModel(17,modelDigest,names).ok,true);
+    assert.equal(resumed.registerDisplayModel(17,structureHash,names).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);

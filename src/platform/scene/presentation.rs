@@ -1,6 +1,33 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn structure_model_preimage(
+    adapter: &str,
+    labels: &js_sys::Array,
+    bytes: &js_sys::Array,
+) -> Result<Vec<u8>, JsValue> {
+    if labels.length() != bytes.length() {
+        return Err(JsValue::from_str(
+            "Structure labels and inputs differ in count",
+        ));
+    }
+    let inputs = labels
+        .iter()
+        .zip(bytes.iter())
+        .map(|(label, bytes)| {
+            let label = label
+                .as_string()
+                .ok_or_else(|| JsValue::from_str("Invalid structure input label"))?;
+            let bytes = bytes
+                .dyn_into::<js_sys::Uint8Array>()
+                .map_err(|_| JsValue::from_str("Invalid structure input bytes"))?;
+            Ok((label, bytes.to_vec()))
+        })
+        .collect::<Result<Vec<_>, JsValue>>()?;
+    crate::presentation::model_fingerprint::preimage(adapter, &inputs).map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
 pub fn animation_assets(method: &str, input: &str) -> String {
     crate::serialization::value::response(
         serde_json::from_str(input)
