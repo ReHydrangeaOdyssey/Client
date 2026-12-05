@@ -165,16 +165,42 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
   return operationId;
 }
 
-async function savePendingAsset(file, name, hash, pending) {
-  const importId = await allocateLocalId("import_id");
-  const directory = await opfsDirectory(["cache", "unknown_resource"], true);
+async function readAssignmentText() {
   const assignments = await readFile("./cache/unknown_resource/assignments.json");
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || (assignments && assignments.size > limit.value))
     throw new Error("素材の保留記録がサイズ上限を超えています。");
-  const text = assignments
+  return assignments
     ? new TextDecoder("utf-8", {fatal: true}).decode(await assignments.arrayBuffer())
     : '{"schema_version":2,"items":{}}';
+}
+
+export async function listPendingAssets() {
+  return withLocks(["reorsg-data-write"], async () => {
+    const checked = assetPolicy("assetAssignments", await readAssignmentText());
+    if (!checked.ok) throw new Error(checked.error);
+    const items = [];
+    for (const [id, record] of Object.entries(checked.value.items)) {
+      let issue = null;
+      if (!record.current_path.startsWith(`cache/unknown_resource/${id}/`)) {
+        issue = "保留領域の保存先を確認できません。";
+      } else {
+        const stored = await readFile("./" + record.current_path);
+        if (!stored) issue = "保留したファイルが見つかりません。";
+        else if (await contentHash(stored) !== record.content_sha256)
+          issue = "保留したファイルの SHA-256 が一致しません。";
+      }
+      items.push({id, name: record.original_filename, category: record.category,
+        targetId: record.target_id, status: issue ? "invalid" : record.dictionary_status, issue});
+    }
+    return items;
+  });
+}
+
+async function savePendingAsset(file, name, hash, pending) {
+  const importId = await allocateLocalId("import_id");
+  const directory = await opfsDirectory(["cache", "unknown_resource"], true);
+  const text = await readAssignmentText();
   const updated = assetPolicy("addAssetAssignment", text, importId, {
     original_filename: name, content_sha256: hash,
     current_path: `cache/unknown_resource/${importId}/source`,
@@ -183,7 +209,8 @@ async function savePendingAsset(file, name, hash, pending) {
   });
   if (!updated.ok) throw new Error(updated.error);
   const next = new TextEncoder().encode(JSON.stringify(updated.value));
-  if (next.byteLength > limit.value) throw new Error("素材の保留記録がサイズ上限を超えています。");
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || next.byteLength > limit.value) throw new Error("素材の保留記録がサイズ上限を超えています。");
   const id = String(importId);
   const target = await directory.getDirectoryHandle(id, {create: true});
   try {

@@ -9,7 +9,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
-import {importSelectedAsset, recoverAssetOperations} from "./data/asset-operation-recovery.js";
+import {importSelectedAsset, listPendingAssets, recoverAssetOperations} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration} from "./data/offline-store.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
@@ -29,6 +29,7 @@ const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
 const recoveryFolder = document.querySelector("#recovery-asset-folder");
+const pendingList = document.querySelector("#recovery-pending-list");
 const importResult = document.querySelector("#recovery-import-result");
 let starting = false;
 let activeView = null;
@@ -46,6 +47,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   recoveryAssets = null;
   recoveryFiles.disabled = true;
   recoveryFolder.disabled = true;
+  pendingList.disabled = true;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
@@ -67,6 +69,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     recoveryFiles.disabled = recoveryAssets === null;
     recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
+    pendingList.disabled = recoveryAssets === null;
     recovery.hidden = false;
   }
   starting = false;
@@ -248,7 +251,7 @@ async function start(networkOnly, allowSchemaOnly) {
 async function importRecoveryFiles(selectFiles) {
   if (!recoveryAssets || importing || starting) return;
   importing = true;
-  const buttons = [recoveryFiles, recoveryFolder, retry, redownload, dictionaryUnverified];
+  const buttons = [recoveryFiles, recoveryFolder, pendingList, retry, redownload, dictionaryUnverified];
   const previouslyDisabled = buttons.map(button => button.disabled);
   for (const button of buttons) button.disabled = true;
   try {
@@ -303,6 +306,27 @@ async function importRecoveryFiles(selectFiles) {
     recoveryFiles.value = "";
     importing = false;
   }
+}
+
+async function showPendingAssets() {
+  if (!recoveryAssets || starting || importing) return;
+  pendingList.disabled = true;
+  const source = recoveryAssets;
+  const output = document.querySelector("#recovery-pending-list-result");
+  output.hidden = false;
+  output.textContent = "保留素材を確認しています…";
+  const result = await boundary(listPendingAssets);
+  if (recoveryAssets !== source) return;
+  pendingList.disabled = false;
+  if (!result.ok) {
+    output.textContent = result.error;
+    return;
+  }
+  output.textContent = result.value.map(({name, category, targetId, status, issue}) => {
+    const target = targetId === null ? "" : ` / ${targetId}`;
+    const state = issue ?? (status === "invalid" ? "要修復" : "保留中");
+    return `${name} — ${category}${target} — ${state}`;
+  }).join("\n") || "保留素材はありません。";
 }
 
 async function choosePendingAssignment(name) {
@@ -454,6 +478,7 @@ function installLocalControllers(runtime,view,audio,showError) {
 retry.addEventListener("click", () => initialize(false));
 recoveryFiles.addEventListener("change", () => void importRecoveryFiles(() => [...recoveryFiles.files]));
 recoveryFolder.addEventListener("click", () => void importRecoveryFiles(selectRecoveryFolder));
+pendingList.addEventListener("click", () => void showPendingAssets());
 redownload.addEventListener("click", () => initialize(true));
 dictionaryUnverified.addEventListener("click", () => {
   if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {

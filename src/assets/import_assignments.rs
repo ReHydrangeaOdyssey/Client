@@ -34,14 +34,14 @@ fn item(record: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub fn add(text: &str, id: u64, record: &Value) -> Result<Value, &'static str> {
-    let mut assignments: Value =
+pub fn validate(text: &str) -> Result<Value, &'static str> {
+    let assignments: Value =
         crate::serialization::json::parse(text).map_err(|_| "Invalid asset assignments JSON")?;
-    if assignments["schema_version"].as_u64() != Some(2) || !(1..=MAX_SAFE_INTEGER).contains(&id) {
-        return Err("Invalid asset assignments schema or import ID");
+    if assignments["schema_version"].as_u64() != Some(2) {
+        return Err("Invalid asset assignments schema");
     }
     let items = assignments["items"]
-        .as_object_mut()
+        .as_object()
         .ok_or("Invalid asset assignments collection")?;
     for (key, record) in items.iter() {
         if !key
@@ -52,7 +52,18 @@ pub fn add(text: &str, id: u64, record: &Value) -> Result<Value, &'static str> {
         }
         item(record)?;
     }
+    Ok(assignments)
+}
+
+pub fn add(text: &str, id: u64, record: &Value) -> Result<Value, &'static str> {
+    let mut assignments = validate(text)?;
+    if !(1..=MAX_SAFE_INTEGER).contains(&id) {
+        return Err("Invalid asset import ID");
+    }
     item(record)?;
+    let items = assignments["items"]
+        .as_object_mut()
+        .ok_or("Invalid asset assignments collection")?;
     let key = id.to_string();
     if items.contains_key(&key)
         || record["current_path"] != json!(format!("cache/unknown_resource/{id}/source"))
