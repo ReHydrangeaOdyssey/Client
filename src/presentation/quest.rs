@@ -52,6 +52,9 @@ impl QuestPresentation {
                 let now = number(&a[0]).ok_or("invalid animation timestamp")?;
                 let seconds = self.clock.sample(now)?;
                 self.advance(seconds)?;
+                if self.visible {
+                    self.characters.finish_missing_attack_movements()?;
+                }
                 Ok(self.camera())
             }
             "changeSpeed" => {
@@ -94,6 +97,7 @@ impl QuestPresentation {
             "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),
             "cancel" => self.characters.cancel(&a[0], &a[1]),
             "movementEvent" => self.characters.movement_event(&a[0], &a[1], &a[2], &a[3]),
+            "missingAttackMovement" => self.characters.missing_attack_movement(&a[0], &a[1], &a[2]),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
             "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),

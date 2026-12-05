@@ -35,6 +35,7 @@ export class QuestPresentation {
   voiceEvent(method,...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
   cancel(...args) { return JSON.parse(this.#core.call("cancel", JSON.stringify(args))); }
   movementEvent(...args) { return JSON.parse(this.#core.call("movementEvent", JSON.stringify(args))); }
+  missingAttackMovement(...args) { return JSON.parse(this.#core.call("missingAttackMovement", JSON.stringify(args))); }
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }

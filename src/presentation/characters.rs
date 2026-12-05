@@ -34,6 +34,16 @@ struct Attack {
     second: &'static str,
     destination: Option<Point>,
     remaining: f64,
+    missing_movement: bool,
+}
+
+impl Attack {
+    fn awaits_movement(&self) -> bool {
+        matches!(
+            self.phase,
+            "attack_in" | "attack" | "attack2" | "attack_out" | "landing"
+        )
+    }
 }
 struct Character {
     base: Point,
@@ -402,6 +412,7 @@ impl Characters {
             second: if second { "attack2" } else { "attack" },
             destination,
             remaining: 0.0,
+            missing_movement: false,
         });
         c.display.lock_attack();
         Ok(Value::Null)
@@ -432,13 +443,10 @@ impl Characters {
     ) -> Outcome {
         let error = "stale movement event";
         let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
-        let mut attack = c.attack.clone().ok_or(error)?;
+        let attack = c.attack.as_ref().ok_or(error)?;
         if Some(c.request) != number(request)
             || motion.as_str() != Some(attack.phase)
-            || !matches!(
-                attack.phase,
-                "attack_in" | "attack" | "attack2" | "attack_out" | "landing"
-            )
+            || !attack.awaits_movement()
         {
             return Err(error);
         }
@@ -448,6 +456,31 @@ impl Characters {
         if event == 0.0 {
             return Ok(json!({"completed":false}));
         }
+        Ok(json!({"completed": Self::finish_attack_movement(c)?}))
+    }
+
+    pub fn missing_attack_movement(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        motion: &Value,
+    ) -> Outcome {
+        let error = "stale missing movement notification";
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        let attack = c.attack.as_mut().ok_or(error)?;
+        if Some(c.request) != safe_integer(request)
+            || motion.as_str() != Some(attack.phase)
+            || !attack.awaits_movement()
+        {
+            return Err(error);
+        }
+        attack.missing_movement = true;
+        Ok(Value::Null)
+    }
+
+    fn finish_attack_movement(c: &mut Character) -> Result<bool, &'static str> {
+        let mut attack = c.attack.clone().ok_or("missing attack movement")?;
+        attack.missing_movement = false;
         match attack.phase {
             "attack_in" | "attack_out" => {
                 let outbound = attack.phase == "attack_in";
@@ -478,7 +511,7 @@ impl Characters {
             c.display.cancel();
         }
         c.attack = Some(attack);
-        Ok(json!({"completed":completed}))
+        Ok(completed)
     }
     pub fn continue_attack(&mut self, id: &Value, request: &Value) -> Outcome {
         let error = "stale attack progression";
@@ -590,6 +623,18 @@ impl Characters {
                         other => other,
                     };
                 }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn finish_missing_attack_movements(&mut self) -> Result<(), &'static str> {
+        for c in self.values.values_mut() {
+            if c.attack
+                .as_ref()
+                .is_some_and(|attack| attack.missing_movement)
+            {
+                Self::finish_attack_movement(c)?;
             }
         }
         Ok(())

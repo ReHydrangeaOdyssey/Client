@@ -313,13 +313,25 @@ test("jump attack waits for MovementEvent, queue progression and landing", () =>
 test("nonjump attack2 branch and stale generation remain separate", () => {
   const view = new QuestPresentation(); view.addCharacter(1, origin);
   view.beginAttack(1, 1, {bossType: 2, type: 1, trayType: 5, targetless: true});
-  view.movementEvent(1, 1, "attack_in", 1);
+  assert.equal(view.missingAttackMovement(1, 1, "attack_in").ok, true);
+  assert.equal(view.missingAttackMovement(1, 1, "attack_in").ok, true);
+  view.setForeground(false);
+  view.advance(10);
+  assert.equal(view.character(1).value.motion, "attack_in");
+  view.setForeground(true);
+  view.advance(20);
   assert.equal(view.character(1).value.motion, "attack2");
+  view.advance(30);
+  assert.equal(view.character(1).value.motion, "attack2");
+  assert.equal(view.missingAttackMovement(1, 1, "attack2").ok, true);
   view.movementEvent(1, 1, "attack2", 1);
+  view.advance(40);
+  assert.equal(view.character(1).value.motion, "attack_out");
   assert.equal(view.movementEvent(1, 1, "attack_out", 1).value.completed, true);
   assert.equal(view.character(1).value.motion, "complete");
   view.beginRequest(1, 2);
   assert.equal(view.movementEvent(1, 1, "attack_out", 1).ok, false);
+  assert.equal(view.missingAttackMovement(1, 1, "attack_out").ok, false);
 });
 
 test("damage delay is independent, pauses hidden, and can defer display", () => {
