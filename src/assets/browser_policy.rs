@@ -190,6 +190,58 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     }
     Ok(json!(paths))
 }
+
+fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
+    let size = arguments[2]
+        .as_u64()
+        .filter(|size| *size <= MAX_SAFE_INTEGER)
+        .ok_or("Invalid asset import size")?;
+    if size == 0 {
+        return Ok(json!({"status": "invalid", "reason": "empty_file"}));
+    }
+    let name = arguments[1].as_str().ok_or("Invalid asset import name")?;
+    let Some(extension) = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension)
+        .filter(|extension| {
+            matches!(
+                *extension,
+                "png" | "jpg" | "hca" | "usm" | "plist" | "ExportJson"
+            )
+        })
+    else {
+        return Ok(json!({"status": "invalid", "reason": "unsupported_extension"}));
+    };
+    let content_hash = arguments[3]
+        .as_str()
+        .filter(|_| hash(&arguments[3]))
+        .ok_or("Invalid imported asset hash")?;
+    let text = arguments[0]
+        .as_str()
+        .ok_or("Invalid AssetDictionary text")?;
+    let data: Value =
+        crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
+    dictionary(&data, extension)?;
+    let Some(entry) = data.get(name) else {
+        return Ok(json!({"status": "unmatched"}));
+    };
+    if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
+        return Ok(json!({"status": "matched", "paths": [path]}));
+    }
+    let groups = &entry["paths"];
+    let selection = if groups.get(content_hash).is_some() {
+        content_hash
+    } else if arguments[4].is_null() {
+        return Ok(json!({"status": "selection_required", "groups": groups}));
+    } else {
+        arguments[4]
+            .as_str()
+            .filter(|key| groups.get(key).is_some())
+            .ok_or("Invalid AssetDictionary candidate selection")?
+    };
+    Ok(json!({"status": "matched", "paths": groups[selection], "group": selection}))
+}
+
 pub fn manifest(value: &Value) -> Result<Value, &'static str> {
     if !hash(&value["version"]) {
         return Err("invalid_manifest");
@@ -368,6 +420,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryGeneration" => {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
+        "dictionaryImportPlan" => dictionary_import_plan(a),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
         "manifest" => {

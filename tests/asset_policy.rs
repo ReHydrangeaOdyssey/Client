@@ -178,3 +178,47 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
     assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
     assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
 }
+
+#[test]
+fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let source_hash = "a".repeat(64);
+    let custom_hash = "b".repeat(64);
+    let paths = json!(["backdrop/sample.png", "portrait/sample.png"]);
+    let text = json!({
+        "sample.png": {"path":"","paths":{(source_hash.clone()):paths}},
+        "single.png": {"path":"single.png","paths":{},"sha256":source_hash},
+    })
+    .to_string();
+    let plan = |name: &str, size, hash: &str, selection: Option<&str>| {
+        dispatch(
+            "dictionaryImportPlan",
+            &json!([text, name, size, hash, selection]),
+        )
+    };
+    assert_eq!(
+        plan("sample.png", 0, "", None).unwrap()["reason"],
+        "empty_file"
+    );
+    assert_eq!(
+        plan("SAMPLE.png", 1, &custom_hash, None).unwrap()["status"],
+        "unmatched"
+    );
+    assert_eq!(
+        plan("sample.png", 1, &custom_hash, None).unwrap()["status"],
+        "selection_required"
+    );
+    assert_eq!(
+        plan("sample.png", 1, &source_hash, None).unwrap()["paths"],
+        paths
+    );
+    assert_eq!(
+        plan("sample.png", 1, &custom_hash, Some(&source_hash)).unwrap()["paths"],
+        paths
+    );
+    assert!(plan("sample.png", 1, &custom_hash, Some(&custom_hash)).is_err());
+    assert_eq!(
+        plan("single.png", 1, &custom_hash, None).unwrap()["paths"],
+        json!(["single.png"])
+    );
+}
