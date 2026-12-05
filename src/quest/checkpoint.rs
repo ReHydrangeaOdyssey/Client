@@ -14,7 +14,9 @@ pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
     validate_combatant_states,
 };
-pub use placement::validate_wave_plans;
+pub use placement::{
+    Drop as PlannedDrop, EnemyIdentity, PlannedEnemy, WavePlan, validate_wave_plans,
+};
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
@@ -24,8 +26,8 @@ pub fn verify_resume(
     quest_json: &str,
     metadata: &str,
 ) -> Result<serde_json::Value, String> {
-    validate_wave_plans(checkpoint, quest_json, metadata)?;
     let snapshot: serde_json::Value = crate::serialization::json::parse(checkpoint)?;
+    placement::restore_wave_plans(&snapshot, quest_json, metadata)?;
     if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
         return Err("Unsupported checkpoint schema; saved data was preserved".into());
     }
@@ -37,6 +39,37 @@ pub fn verify_resume(
         "diagnostic": "battle_runtime_restore_unavailable",
         "error": "Questの戦闘状態を再開する処理は準備中です。"
     }))
+}
+
+pub struct RestoredWave {
+    pub wave_index: u32,
+    pub plans: Vec<WavePlan>,
+    pub controls: WaveControls,
+    pub roster: RestoredRoster,
+    pub drops: DropHistory,
+}
+
+/// Builds the Wave state after the caller verifies the fingerprints from the active catalog.
+pub fn restore_wave(
+    snapshot: &serde_json::Value,
+    quest: &str,
+    metadata: &str,
+    sources: &crate::assets::game_assets::Sources,
+    ally_owner_id: u64,
+    enemy_owner_id: u64,
+) -> Result<RestoredWave, String> {
+    if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
+        return Err("Unsupported checkpoint schema; saved data was preserved".into());
+    }
+    validate_scheduling(snapshot)?;
+    Ok(RestoredWave {
+        wave_index: u32::deserialize(&snapshot["resume_wave_index"])
+            .map_err(|error| error.to_string())?,
+        plans: placement::restore_wave_plans(snapshot, quest, metadata)?,
+        controls: restore_wave_controls(snapshot)?,
+        roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
+        drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
+    })
 }
 
 const SCHEMA_VERSION: u32 = 4;
@@ -335,12 +368,12 @@ pub fn restore_wave_controls(snapshot: &serde_json::Value) -> Result<WaveControl
     })
 }
 #[derive(Deserialize)]
-struct DropHistory {
-    drop_slot_count: usize,
-    drop_results: Vec<DropResult>,
-    drop_evaluated_enemies: Vec<EvaluatedEnemy>,
-    final_wave_guaranteed_drop_reserved: bool,
-    final_wave_guaranteed_drop_claimed: bool,
+pub struct DropHistory {
+    pub drop_slot_count: usize,
+    pub drop_results: Vec<DropResult>,
+    pub drop_evaluated_enemies: Vec<EvaluatedEnemy>,
+    pub final_wave_guaranteed_drop_reserved: bool,
+    pub final_wave_guaranteed_drop_claimed: bool,
 }
 
 pub(super) fn validate_drop_carryover(

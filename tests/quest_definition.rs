@@ -84,6 +84,43 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(roster.enemies[0].instance_id, 2);
     assert_eq!(roster.enemies[0].occupied_slots, [4, 5]);
     assert_eq!(roster.enemies[0].battle.actor.hp.current_hp, 0.5);
+    let mut resumable = snapshot.clone();
+    let hash = "a".repeat(64);
+    let wave_fields = json!({
+        "schema_version":4, "quest_initial_seed":"1", "prng_state":"42",
+        "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
+        "quest_definition_fingerprint_sha256":hash,
+        "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
+            "quest_rewards":hash,"offline_item":hash,"quest_metadata":hash},
+        "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null},
+        "last_ally_attacker_character_id":null, "current_turn":0, "ally_hit_combo":0,
+        "opening_abilities_applied":true,"action_queue":[],"skill_queue":[],"reserved_actions":[],
+        "quest_auto_mode":"manual","quest_speed_multiplier":1,"play_time_enabled":true,
+        "enemy_registration_remaining_seconds":"3fc00000",
+        "panel_slots":(0..5).map(|index| json!({"index":index,"effect":null})).collect::<Vec<_>>(),
+        "wave_plans":[{"wave_index":1,"enemies":[{"character_instance_id":2,
+            "enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"drop":{},
+            "bosstype":null,"source_candidate_index":null}]}],
+        "drop_slot_count":0,"drop_results":[],"drop_evaluated_enemies":[],
+        "final_wave_guaranteed_drop_reserved":false,"final_wave_guaranteed_drop_claimed":false
+    });
+    resumable
+        .as_object_mut()
+        .unwrap()
+        .extend(wave_fields.as_object().unwrap().clone());
+    let definition =
+        r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{}}}}}}"#;
+    let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
+    let restored = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable, definition, metadata, &sources, 11, 22,
+    )
+    .unwrap();
+    assert_eq!(restored.controls.random.state(), 42);
+    assert_eq!(
+        restored.plans[0].enemies[0].identity.character_instance_id,
+        restored.roster.enemies[0].instance_id
+    );
+    assert!(restored.drops.drop_results.is_empty());
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

@@ -11,39 +11,47 @@ mod drops;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WavePlan {
-    wave_index: u32,
-    enemies: Vec<PlannedEnemy>,
+pub struct WavePlan {
+    pub wave_index: u32,
+    pub enemies: Vec<PlannedEnemy>,
 }
 
 #[derive(Deserialize, PartialEq)]
-struct EnemyIdentity {
-    character_instance_id: u32,
-    enemy_id: u32,
-    formation_slot_id: u8,
-    occupied_slots: Vec<u8>,
+pub struct EnemyIdentity {
+    pub character_instance_id: u32,
+    pub enemy_id: u32,
+    pub formation_slot_id: u8,
+    pub occupied_slots: Vec<u8>,
 }
 
 #[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Drop {
-    probability: f32,
-    count: u64,
+pub struct Drop {
+    pub probability: f32,
+    pub count: u64,
 }
 
 #[derive(Deserialize)]
-struct PlannedEnemy {
+pub struct PlannedEnemy {
     #[serde(flatten)]
-    identity: EnemyIdentity,
-    drop: BTreeMap<String, Drop>,
+    pub identity: EnemyIdentity,
+    pub drop: BTreeMap<String, Drop>,
     #[serde(deserialize_with = "crate::quest::data::present_option")]
-    bosstype: Option<u8>,
+    pub bosstype: Option<u8>,
     #[serde(deserialize_with = "crate::quest::data::present_option")]
-    source_candidate_index: Option<usize>,
+    pub source_candidate_index: Option<usize>,
 }
 
 pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Result<(), String> {
     let snapshot: Value = json::parse(snapshot)?;
+    restore_wave_plans(&snapshot, quest, metadata).map(|_| ())
+}
+
+pub(super) fn restore_wave_plans(
+    snapshot: &Value,
+    quest: &str,
+    metadata: &str,
+) -> Result<Vec<WavePlan>, String> {
     let quest: Value = json::parse(quest)?;
     let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
     let metadata = Metadata::parse(quest_id, metadata)?;
@@ -91,7 +99,8 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
     }
-    drops::validate(&snapshot, &plans, &metadata, resume)
+    drops::validate(snapshot, &plans, &metadata, resume)?;
+    Ok(plans)
 }
 
 fn validate_wave(
