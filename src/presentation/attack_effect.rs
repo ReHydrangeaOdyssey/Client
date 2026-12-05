@@ -1,7 +1,7 @@
 use super::Outcome;
 use serde_json::{Value, json};
 
-pub fn select(input: &Value) -> Outcome {
+pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
     let error = "Resolved attack effect inputs required";
     if input["hasTarget"].as_bool().ok_or(error)? {
         // An existing individual target retains the already selected motion/effect/timing.
@@ -27,8 +27,23 @@ pub fn select(input: &Value) -> Outcome {
     let special = boss > 1 && tray > 4;
     let suffix = if effect > 0 && special { "b" } else { side };
     let effect = if effect > 0 { effect } else { 11 };
-    Ok(
-        json!({"reuse":false,"motion":if special {"attack2"} else {"attack"},
-        "effect":format!("effect_hit_{effect:02}_{suffix}")}),
-    )
+    let name = format!("effect_hit_{effect:02}_{suffix}");
+    let motion = if special { "attack2" } else { "attack" };
+    let Some(resolved) = resolved else {
+        return Ok(json!({"reuse":false,"motion":motion,"effect":name}));
+    };
+    let available = resolved
+        .as_object()
+        .ok_or("Invalid resolved attack effects")?;
+    const FALLBACK: &str = "effect_xx_xx";
+    let Some((effect, movements)) = available
+        .get(&name)
+        .map(|value| (name.as_str(), value))
+        .or_else(|| available.get(FALLBACK).map(|value| (FALLBACK, value)))
+    else {
+        return Ok(json!({"reuse":false,"motion":motion,"effect":null,
+            "timing":{"start":0,"span":0,"spanFlip":0}}));
+    };
+    let timing = super::animation_assets::hit_timing(movements)?;
+    Ok(json!({"reuse":false,"motion":motion,"effect":effect,"timing":timing}))
 }

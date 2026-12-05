@@ -104,7 +104,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
     }
 }
 
-fn hit_timing(movements: &Value) -> Outcome {
+pub(super) fn hit_timing(movements: &Value) -> Outcome {
     let movements = movements.as_array().ok_or("Invalid effect movements")?;
     let mut result = json!({});
     for (name, field) in [

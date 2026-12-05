@@ -18,7 +18,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "bodyHit" => body_hit(&args[0], &args[1], &args[2]),
         "nearestFace" => nearest_face(&args[0], &args[1]),
         "attackDestination" => attack_destination(&args[0]),
-        "attackEffect" => super::attack_effect::select(&args[0]),
+        "attackEffect" => super::attack_effect::select(&args[0], args.get(1)),
         "hitDelay" => hit_delay(&args[0]).map(|v| json!(v)),
         "formationPosition" => formation(&args[0], &args[1], &args[2]),
         "viewOffset" => view_offset(&args[0], &args[1], &args[2]),

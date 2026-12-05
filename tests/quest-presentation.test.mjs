@@ -21,6 +21,18 @@ test("resolved attack effects keep nonpositive boss effects side-specific and ta
   assert.deepEqual(attackEffect({hasTarget:true}).value,{reuse:true});
   const {animationEffect,...unresolved}=input;
   assert.equal(attackEffect(unresolved).ok,false);
+  const fallback=[{name:"blank",sourceDuration:15}];
+  const primary=[{name:"span",sourceDuration:30}];
+  assert.deepEqual(attackEffect(input,{}).value,{
+    reuse:false,motion:"attack2",effect:null,timing:{start:0,span:0,spanFlip:0},
+  });
+  assert.deepEqual(attackEffect(input,{effect_xx_xx:fallback}).value,{
+    reuse:false,motion:"attack2",effect:"effect_xx_xx",timing:{start:0.25,span:0,spanFlip:0},
+  });
+  assert.deepEqual(attackEffect(input,{effect_hit_05_b:primary,effect_xx_xx:fallback}).value,{
+    reuse:false,motion:"attack2",effect:"effect_hit_05_b",timing:{start:0,span:0.5,spanFlip:0},
+  });
+  assert.deepEqual(attackEffect({hasTarget:true},{}).value,{reuse:true});
 });
 
 test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{
