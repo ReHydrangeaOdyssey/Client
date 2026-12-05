@@ -135,7 +135,12 @@ test("character display locks, idle priorities and death callbacks follow resolv
   call("pendingReaction",-1);
   const dead=call("checkLife").value;
   assert.equal(dead.name,"dead");assert.equal(dead.visible,true);
-  assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).value.visible,false);
+  assert.equal(call("missingMovement",{serial:hit.serial,name:"escape"}).ok,false);
+  assert.equal(call("missingMovement",{serial:dead.serial,name:"dead"}).ok,true);
+  view.setForeground(false);view.advance(0);
+  assert.equal(call("pendingReaction",0).value.visible,true);
+  view.setForeground(true);view.advance(10);
+  assert.equal(call("pendingReaction",0).value.visible,false);
   assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).ok,false);
   call("conditions",{...conditions,hp:50});
   const revived=call("revive",{side:"RIGHT",hasFace:true}).value;
@@ -149,6 +154,7 @@ test("character display locks, idle priorities and death callbacks follow resolv
   assert.equal(call("complete",{serial:ending.serial,name:"skill_out",event:2}).value.name,"wait");
   const win=call("victory").value;
   assert.equal(win.name,"win");assert.equal(win.loop,false);
+  assert.equal(call("missingMovement",{serial:win.serial,name:"win"}).ok,false);
   assert.equal(call("complete",{serial:win.serial,name:"win",event:1}).ok,false);
   view.beginRequest(1,2);assert.equal(call("ride",true).ok,false);
 });

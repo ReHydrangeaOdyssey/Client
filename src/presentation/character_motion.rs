@@ -54,6 +54,7 @@ pub struct Motion {
     occupied: bool,
     pending_reactions: u32,
     completion: Option<Completion>,
+    missing_movement: bool,
 }
 impl Default for Motion {
     fn default() -> Self {
@@ -69,6 +70,7 @@ impl Default for Motion {
             occupied: true,
             pending_reactions: 0,
             completion: None,
+            missing_movement: false,
         }
     }
 }
@@ -103,8 +105,8 @@ impl Motion {
             .hp)
     }
     pub fn lock_attack(&mut self) {
+        self.cancel();
         self.locked = true;
-        self.completion = None;
     }
     pub fn snapshot(&self) -> Value {
         json!({"name":self.name,"serial":self.serial,"locked":self.locked,"loop":self.looping,
@@ -113,6 +115,7 @@ impl Motion {
     pub fn cancel(&mut self) {
         self.locked = false;
         self.completion = None;
+        self.missing_movement = false;
     }
     pub fn call(&mut self, operation: &str, input: &Value) -> Outcome {
         let mut next = self.clone();
@@ -136,6 +139,7 @@ impl Motion {
         self.looping = looping;
         self.locked = completion.is_some();
         self.completion = completion;
+        self.missing_movement = false;
         self.idle = looping;
         Ok(())
     }
@@ -172,15 +176,34 @@ impl Motion {
         }
     }
     fn complete(&mut self, input: &Value) -> Result<(), &'static str> {
-        let completion = self.completion.ok_or("Stale motion completion")?;
-        if input["serial"].as_u64() != Some(self.serial) || input["name"] != self.name {
-            return Err("Stale motion completion");
-        }
+        self.check_completion(input)?;
         match input["event"].as_u64() {
             Some(0) => return Ok(()),
             Some(1 | 2) => {}
             _ => return Err("Invalid MovementEvent"),
         }
+        self.finish()
+    }
+    fn check_completion(&self, input: &Value) -> Result<(), &'static str> {
+        if self.completion.is_none()
+            || input["serial"].as_u64() != Some(self.serial)
+            || input["name"] != self.name
+        {
+            return Err("Stale motion completion");
+        }
+        Ok(())
+    }
+    pub fn finish_missing_movement(&mut self) -> Result<bool, &'static str> {
+        if !self.missing_movement {
+            return Ok(false);
+        }
+        let mut next = self.clone();
+        next.finish()?;
+        *self = next;
+        Ok(!self.visible)
+    }
+    fn finish(&mut self) -> Result<(), &'static str> {
+        let completion = self.completion.ok_or("Stale motion completion")?;
         self.cancel();
         match completion {
             Completion::LifeCheck => self.life_check(),
@@ -248,6 +271,10 @@ impl Motion {
             "reactionWin" => self.play("win", false, Some(Completion::LifeCheck))?,
             "checkLife" => self.life_check()?,
             "complete" => self.complete(input)?,
+            "missingMovement" => {
+                self.check_completion(input)?;
+                self.missing_movement = true;
+            }
             "pendingReaction" => match input.as_i64() {
                 Some(1) => {
                     self.pending_reactions = self

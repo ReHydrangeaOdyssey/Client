@@ -628,8 +628,12 @@ impl Characters {
         Ok(())
     }
 
-    pub fn finish_missing_attack_movements(&mut self) -> Result<(), &'static str> {
+    pub fn finish_missing_movements(&mut self) -> Result<(), &'static str> {
         for c in self.values.values_mut() {
+            if c.display.finish_missing_movement()? {
+                c.movement = None;
+                c.attack = None;
+            }
             if c.attack
                 .as_ref()
                 .is_some_and(|attack| attack.missing_movement)

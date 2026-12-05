@@ -53,7 +53,7 @@ impl QuestPresentation {
                 let seconds = self.clock.sample(now)?;
                 self.advance(seconds)?;
                 if self.visible {
-                    self.characters.finish_missing_attack_movements()?;
+                    self.characters.finish_missing_movements()?;
                 }
                 Ok(self.camera())
             }
