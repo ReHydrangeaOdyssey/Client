@@ -42,7 +42,9 @@ impl RestoredWave {
         let mut candidates: Vec<_> = roster
             .iter()
             .filter(|target| {
-                primary_candidate(main, caster, target) && can_revive(target.instance_id)
+                primary_candidate(main, caster, target)
+                    && !self.is_retired(target.instance_id)
+                    && can_revive(target.instance_id)
             })
             .map(|target| {
                 (
@@ -78,7 +80,7 @@ impl RestoredWave {
         side: Side,
         rate: f32,
     ) -> Result<bool, Error> {
-        if !rate.is_finite() || rate <= 0.0 {
+        if !rate.is_finite() || rate <= 0.0 || self.is_retired(instance_id) {
             return Ok(false);
         }
         let living = self

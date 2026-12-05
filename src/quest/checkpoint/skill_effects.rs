@@ -275,9 +275,11 @@ impl RestoredWave {
         } else {
             friends
         };
-        targets
-            .iter()
-            .any(|target| primary_candidate(main, caster, target) && allowed(target.instance_id))
+        targets.iter().any(|target| {
+            primary_candidate(main, caster, target)
+                && !self.is_retired(target.instance_id)
+                && allowed(target.instance_id)
+        })
     }
 
     /// Applies a normal recovery Skill and returns the healed instance IDs in effect order.

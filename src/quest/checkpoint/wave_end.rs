@@ -2,7 +2,7 @@ use super::RestoredWave;
 use crate::quest::runtime::queue::Queues;
 use game_logic::Error;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WaveEndDecision {
     Continue,
     Wait,
@@ -25,14 +25,15 @@ pub struct WaveEndReadiness {
 #[derive(Default)]
 pub(super) struct State {
     preparing: bool,
-    finalized: bool,
+    outcome: Option<WaveEndDecision>,
     cancelled: Vec<u32>,
     broken_boxes: std::collections::BTreeSet<u32>,
+    retired: std::collections::BTreeSet<u32>,
 }
 
 impl RestoredWave {
     pub(super) fn accepts_action_registration(&self) -> bool {
-        !self.ending.preparing && !self.ending.finalized
+        !self.ending.preparing && self.ending.outcome.is_none()
     }
 
     pub fn evaluate_wave_end(
@@ -40,7 +41,10 @@ impl RestoredWave {
         readiness: WaveEndReadiness,
     ) -> Result<WaveEndDecision, Error> {
         use WaveEndDecision::*;
-        if self.ending.finalized || readiness.turn_update_pending || readiness.reactions_pending {
+        if self.ending.outcome.is_some()
+            || readiness.turn_update_pending
+            || readiness.reactions_pending
+        {
             return Ok(Wait);
         }
         let mut normal_alive = false;
@@ -85,7 +89,7 @@ impl RestoredWave {
                 return Ok(Continue);
             }
             self.cancel_unstarted_actions()?;
-            self.ending.finalized = true;
+            self.ending.outcome = Some(Defeat);
             return Ok(Defeat);
         }
         if !self.ending.preparing {
@@ -128,14 +132,52 @@ impl RestoredWave {
                 return Ok(BrokePoorBoxes(broken));
             }
         }
-        self.ending.finalized = true;
-        Ok(if self.wave_index as usize == self.plans.len() {
+        let outcome = if self.wave_index as usize == self.plans.len() {
             QuestClear
         } else if ally_alive {
             NextWave
         } else {
             Defeat
-        })
+        };
+        self.ending.outcome = Some(outcome.clone());
+        Ok(outcome)
+    }
+
+    pub fn is_retired(&self, instance_id: u32) -> bool {
+        self.ending.retired.contains(&instance_id)
+    }
+
+    /// Applies the non-reward retirement phase after the successful clear presentation finishes.
+    pub fn retire_remaining_objects(&mut self) -> Result<Vec<u32>, Error> {
+        if !matches!(
+            self.ending.outcome,
+            Some(WaveEndDecision::NextWave | WaveEndDecision::QuestClear)
+        ) {
+            return Err(Error::InvalidValue("Quest Wave has no clear outcome"));
+        }
+        let mut objects = Vec::new();
+        for enemy in &mut self.roster.enemies {
+            if enemy.battle.actor.hp.current_hp > 0.0 {
+                let object = self
+                    .metadata
+                    .enemy(enemy.battle.actor.id)
+                    .ok_or(Error::InvalidValue("Quest Wave enemy metadata"))?
+                    .objecttype;
+                if object != 0 {
+                    objects.push(enemy);
+                }
+            }
+        }
+        objects.sort_by_key(|enemy| enemy.formation_slot);
+        Ok(objects
+            .into_iter()
+            .map(|enemy| {
+                enemy.battle.actor.hp.current_hp = 0.0;
+                enemy.battle.timing.enabled = false;
+                self.ending.retired.insert(enemy.instance_id);
+                enemy.instance_id
+            })
+            .collect())
     }
 
     fn cancel_unstarted_actions(&mut self) -> Result<(), Error> {

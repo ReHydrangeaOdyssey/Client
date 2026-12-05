@@ -62,7 +62,7 @@ impl RestoredWave {
         reaction: &mut PendingTurnReaction,
         retired: bool,
     ) -> Result<Option<PoisonOutcome>, Error> {
-        if reaction.poison_damage == 0.0 || retired {
+        if reaction.poison_damage == 0.0 || retired || self.is_retired(reaction.instance_id) {
             reaction.poison_damage = 0.0;
             return Ok(None);
         }

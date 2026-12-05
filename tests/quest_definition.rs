@@ -523,6 +523,37 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::Wait
     );
+    let rich_metadata = metadata.replace(r#""objecttype":0"#, r#""objecttype":1"#);
+    resumable["final_wave_guaranteed_drop_reserved"] = json!(false);
+    let mut rich = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable,
+        definition,
+        &rich_metadata,
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    assert!(rich.retire_remaining_objects().is_err());
+    assert_eq!(
+        rich.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::BeginPreparation
+    );
+    assert_eq!(
+        rich.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::QuestClear
+    );
+    assert_eq!(rich.retire_remaining_objects().unwrap(), [2]);
+    assert!(rich.retire_remaining_objects().unwrap().is_empty());
+    assert!(rich.is_retired(2));
+    assert!(
+        !rich
+            .revive_target(2, game_logic::quest::queue::Side::Enemy, 0.5)
+            .unwrap()
+    );
+    assert!(rich.drops.drop_results.is_empty());
+    assert!(rich.drops.drop_evaluated_enemies.is_empty());
+    assert_eq!(rich.controls.random.state(), 42);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
