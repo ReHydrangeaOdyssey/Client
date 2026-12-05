@@ -182,6 +182,11 @@ pub fn attack_destination(options: &Value) -> Outcome {
 }
 
 pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
+    if let Some(skill) = options.get("skillTiming") {
+        let skill: SkillTiming =
+            serde::Deserialize::deserialize(skill).map_err(|_| "invalid attack Skill timing")?;
+        return skill.delay().map(f64::from);
+    }
     let error = "hit timing inputs required";
     let kind = integer(&options["type"]).ok_or(error)?;
     let side = options["sideFlag"].as_bool().ok_or(error)?;
@@ -213,6 +218,87 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
         } else {
             span * coefficient
         })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SkillTiming {
+    start: f32,
+    span: f32,
+    position_spans: [f32; 9],
+    repeat_span: f32,
+    timing_gate: u8,
+    range: SkillTimingRange,
+    gx: u8,
+    gy: u8,
+    representative_gx: u8,
+    representative_gy: u8,
+    side_flag: bool,
+    record_index: u32,
+    hit_group_index: u32,
+    repeat_count: u32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SkillTimingRange {
+    HorizontalRow,
+    VerticalColumn,
+    CrossShape,
+    XShape,
+    Other,
+}
+
+impl SkillTiming {
+    fn delay(&self) -> Result<f32, &'static str> {
+        let invalid = "invalid attack Skill timing";
+        if [
+            self.gx,
+            self.gy,
+            self.representative_gx,
+            self.representative_gy,
+        ]
+        .into_iter()
+        .any(|axis| axis > 2)
+            || self.timing_gate > 1
+            || self.hit_group_index >= self.repeat_count
+            || [self.start, self.span, self.repeat_span]
+                .into_iter()
+                .chain(self.position_spans)
+                .any(|seconds| !seconds.is_finite() || seconds < 0.0)
+        {
+            return Err(invalid);
+        }
+        let column = if self.side_flag { self.gx } else { 2 - self.gx };
+        // D = B + P[3*GY + column], or fma(S, coefficient, B).
+        let base = if self.position_spans.iter().any(|&seconds| seconds != 0.0) {
+            self.start + self.position_spans[usize::from(3 * self.gy + column)]
+        } else {
+            let coefficient = if self.timing_gate == 1 {
+                self.record_index as f32
+            } else {
+                match self.range {
+                    SkillTimingRange::HorizontalRow => f32::from(column),
+                    SkillTimingRange::VerticalColumn => f32::from(self.gy),
+                    SkillTimingRange::CrossShape | SkillTimingRange::XShape => f32::from(u8::from(
+                        (self.representative_gx, self.representative_gy) != (1, 1),
+                    )),
+                    SkillTimingRange::Other => 0.0,
+                }
+            };
+            self.span.mul_add(coefficient, self.start)
+        };
+        // For multiple groups, D_final = fma(R, group_index, D).
+        let delay = if self.repeat_count > 1 {
+            self.repeat_span.mul_add(self.hit_group_index as f32, base)
+        } else {
+            base
+        };
+        if !delay.is_finite() {
+            return Err(invalid);
+        }
+        Ok(delay)
+    }
 }
 
 fn formation(grid: &Value, field: &Value, reversed: &Value) -> Outcome {

@@ -2,6 +2,24 @@ use reorsg_client::presentation::quest::QuestPresentation;
 use serde_json::json;
 
 #[test]
+fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
+    use reorsg_client::presentation::geometry::hit_delay;
+    let mut timing = json!({"skillTiming":{
+        "start":0.25, "span":0.5, "positionSpans":[0,0,0,0,0,0.75,0,0,0],
+        "repeatSpan":1.0, "timingGate":1, "range":"horizontal_row", "gx":0, "gy":1,
+        "representativeGx":1, "representativeGy":1, "sideFlag":false,
+        "recordIndex":3, "hitGroupIndex":1, "repeatCount":2
+    }});
+    assert_eq!(hit_delay(&timing), Ok(2.0));
+    timing["skillTiming"]["positionSpans"] = json!([0; 9].to_vec());
+    assert_eq!(hit_delay(&timing), Ok(2.75));
+    timing["skillTiming"]["timingGate"] = json!(0);
+    assert_eq!(hit_delay(&timing), Ok(2.25));
+    timing["skillTiming"]["hitGroupIndex"] = json!(2);
+    assert!(hit_delay(&timing).is_err());
+}
+
+#[test]
 fn foreground_clock_scales_jump_and_clear_keeps_request_generation() {
     let mut view = QuestPresentation::default();
     view.call("addCharacter", &json!([1,{"x":0.0,"y":0.0}]))
