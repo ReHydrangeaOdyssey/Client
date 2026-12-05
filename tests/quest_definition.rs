@@ -597,6 +597,34 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     expected.next_bounded(4);
     assert_eq!(transition.controls.random.state(), expected.state());
     assert_eq!(transition.register_normal_action(None).unwrap(), None);
+    let wave_hash = "b".repeat(64);
+    let checkpoint = transition.encode_next_checkpoint(&wave_hash).unwrap();
+    let saved: Value = serde_json::from_str(&checkpoint).unwrap();
+    assert_eq!(saved["resume_wave_index"], 2);
+    assert_eq!(saved["enemy_states"][0]["character_instance_id"], 3);
+    let round_trip = reorsg_client::quest::checkpoint::restore_wave(
+        &saved,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    assert_eq!(
+        round_trip.controls.random.state(),
+        transition.controls.random.state()
+    );
+    assert!(
+        transition
+            .confirm_next_checkpoint(&wave_hash, "{}")
+            .is_err()
+    );
+    transition
+        .confirm_next_checkpoint(&wave_hash, &checkpoint)
+        .unwrap();
+    transition.advance_wait(0.25).unwrap();
+    assert_eq!(transition.roster.allies[0].battle.timing.remaining, 0.75);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

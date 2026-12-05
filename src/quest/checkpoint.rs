@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 mod combatant_state;
 mod drop_runtime;
+mod encode;
 mod next_wave;
 mod placement;
 mod revival;
@@ -42,6 +43,7 @@ pub struct RestoredWave {
     metadata: crate::quest::metadata::Metadata,
     quest_id: u32,
     awaiting_wave_checkpoint: bool,
+    checkpoint_basis: serde_json::Value,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
     ending: wave_end::State,
@@ -125,6 +127,7 @@ pub fn restore_wave(
         metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
         quest_id,
         awaiting_wave_checkpoint: false,
+        checkpoint_basis: snapshot.clone(),
         reserved_skills: Default::default(),
         active_skill: None,
         ending: Default::default(),
@@ -426,7 +429,7 @@ pub fn restore_wave_controls(snapshot: &serde_json::Value) -> Result<WaveControl
         play_time_enabled: saved.play_time_enabled,
     })
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct DropHistory {
     pub drop_slot_count: usize,
     pub drop_results: Vec<DropResult>,
