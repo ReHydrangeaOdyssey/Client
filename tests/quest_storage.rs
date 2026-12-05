@@ -196,6 +196,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let duplicate = format!(r#"{{"schema_version":4,{}"#, &snapshot.to_string()[1..]);
+    let duplicate = json!([duplicate]);
+    assert!(apply(state.clone(), "canSave", &duplicate).is_err());
+    assert!(apply(state.clone(), "recovery", &duplicate).is_err());
     let timing =
         reorsg_client::quest::checkpoint::restore_timing(&snapshot["ally_states"][0]["state"])
             .unwrap();

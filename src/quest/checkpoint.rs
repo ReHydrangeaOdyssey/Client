@@ -20,7 +20,11 @@ pub fn verify_resume(
     metadata: &str,
 ) -> Result<serde_json::Value, String> {
     validate_wave_plans(checkpoint, quest_json, metadata)?;
-    let snapshot = crate::serialization::json::parse(checkpoint)?;
+    let snapshot: serde_json::Value = crate::serialization::json::parse(checkpoint)?;
+    if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
+        return Err("Unsupported checkpoint schema; saved data was preserved".into());
+    }
+    validate_scheduling(&snapshot)?;
     validate_combatant_states(&snapshot)?;
     Ok(serde_json::json!({
         "ok": false,

@@ -390,7 +390,7 @@ fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         .unwrap_or(Value::Null))
 }
 fn checkpoint(text: &Value) -> Result<Value, &'static str> {
-    serde_json::from_str(text.as_str().ok_or("不正な再開データです")?)
+    crate::serialization::json::parse(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
 fn check_checkpoint_successor(
