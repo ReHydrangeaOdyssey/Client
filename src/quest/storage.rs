@@ -1,3 +1,4 @@
+use super::reward_totals::GOLD_ITEM_ID;
 use serde_json::{Value, json};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
@@ -67,6 +68,30 @@ fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
     }
     Ok(ledger.contains(&json!(run)))
 }
+fn reward_items<'a>(
+    fixed: &'a Value,
+    drops: &'a Value,
+    gold: &'a Value,
+) -> Result<impl Iterator<Item = &'a Value>, &'static str> {
+    let error = "不正な報酬明細です";
+    let fixed = fixed.as_array().ok_or(error)?;
+    let drops = drops
+        .as_array()
+        .filter(|drops| drops.len() <= 4)
+        .ok_or(error)?;
+    let items = fixed.iter().chain(drops);
+    if items.clone().any(|item| {
+        count(&item["item_id"])
+            .is_none_or(|id| id > u64::from(u32::MAX) || id == u64::from(GOLD_ITEM_ID))
+            || count(&item["count"]).is_none()
+    }) || (!gold.is_null()
+        && (gold["item_id"] != GOLD_ITEM_ID || count(&gold["count"]).is_none()))
+    {
+        return Err(error);
+    }
+    Ok(items.chain((!gold.is_null()).then_some(gold)))
+}
+
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
     if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
@@ -77,12 +102,15 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let key = run.to_string();
     let empty = json!({});
     let episode = a.get(4).unwrap_or(&empty);
+    let gold = &a[5];
     episode_points(episode)?;
+    let _ = reward_items(&a[2], &a[3], gold)?;
     let existing = &state["results"][&key];
     if !existing.is_null() {
         if existing["quest_id"] != a[1]
             || existing["fixed_rewards"] != a[2]
             || existing["drops"] != a[3]
+            || existing["gold_reward"] != *gold
             || existing.get("episode_pt_by_character_id").unwrap_or(&empty) != episode
         {
             return Err("確定済み結果と一致しません");
@@ -92,19 +120,9 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     if applied(state, run)? {
         return Err("Quest result was deleted; this Run is already applied");
     }
-    let fixed = a[2].as_array().ok_or("不正な報酬明細です")?;
-    let drops = a[3]
-        .as_array()
-        .filter(|a| a.len() <= 4)
-        .ok_or("不正な報酬明細です")?;
-    for item in fixed.iter().chain(drops) {
-        if count(&item["item_id"]).is_none_or(|v| v > u64::from(u32::MAX))
-            || count(&item["count"]).is_none()
-        {
-            return Err("不正な報酬明細です");
-        }
-    }
-    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,"fixed_rewards":fixed,"drops":drops,"episode_pt_by_character_id":episode});
+    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
+        "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
+        "gold_reward":gold,"episode_pt_by_character_id":episode});
     state["results"][&key] = result.clone();
     Ok(result)
 }
@@ -123,13 +141,11 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
-    let fixed = result["fixed_rewards"]
-        .as_array()
-        .ok_or("所持数または報酬データが不正です")?;
-    let drops = result["drops"]
-        .as_array()
-        .ok_or("所持数または報酬データが不正です")?;
-    for item in fixed.iter().chain(drops) {
+    for item in reward_items(
+        &result["fixed_rewards"],
+        &result["drops"],
+        &result["gold_reward"],
+    )? {
         let id = count(&item["item_id"])
             .filter(|v| *v <= u64::from(u32::MAX))
             .ok_or("所持数または報酬データが不正です")?

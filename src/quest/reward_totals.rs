@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-const GOLD_ITEM_ID: u32 = 2;
+pub(super) const GOLD_ITEM_ID: u32 = 2;
 
 pub fn enemy_gold(
     waves: &[Vec<PlannedEnemy>],

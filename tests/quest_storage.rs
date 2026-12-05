@@ -89,9 +89,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         assert!(apply(state.clone(), "canSave", &old).is_err());
     }
     state["balances"]["4"] = json!(0);
+    state["balances"]["2"] = json!(10);
     state["episode_pt_by_character_id"] = json!({"1001":75});
-    let args =
-        json!([1,7,[{"item_id":4,"count":3}],[{"item_id":4,"count":2}],{"1001":125,"1002":100}]);
+    let args = json!([1,7,[{"item_id":4,"count":3}],[{"item_id":4,"count":2}],
+        {"1001":125,"1002":100},{"item_id":2,"count":315}]);
     let finalized = apply(state, "finalize", &args).unwrap();
     let state = finalized["state"].clone();
     assert_eq!(
@@ -110,6 +111,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
     assert_eq!(again["state"]["balances"]["4"], 5);
+    assert_eq!(again["state"]["balances"]["2"], 325);
     assert_eq!(
         again["state"]["episode_pt_by_character_id"],
         json!({"1001":200,"1002":100})
@@ -132,7 +134,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
 fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
     let mut state = json!({"initialized":true,"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
         "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
-        "fixed_rewards":[{"item_id":1,"count":2},{"item_id":2,"count":1}],"drops":[]}}});
+        "fixed_rewards":[{"item_id":1,"count":2}],"drops":[],"gold_reward":{"item_id":2,"count":1}}}});
     assert_eq!(
         apply(state.clone(), "receive", &json!([1])),
         Err("所持数の上限です")
