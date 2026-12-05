@@ -1,5 +1,6 @@
 mod attack_component;
 mod battle_values;
+mod main_component;
 pub use battle_values::BattleValues;
 
 use serde::{Deserialize, Serialize};
