@@ -85,6 +85,12 @@ impl GameAssetsCore {
     pub fn initial_economy_state(&self) -> String {
         crate::platform::response(self.0.initial_economy_state())
     }
+    pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
+        let result = serde_json::from_str::<u32>(id)
+            .map_err(|_| "不正なQuestIDです。".to_owned())
+            .and_then(|id| self.0.quest_reward_capacity(id, party_text));
+        crate::platform::response(result)
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         match self.0.validate(manifest,files) {
             Ok(value)=>value,

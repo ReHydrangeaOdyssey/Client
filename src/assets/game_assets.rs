@@ -176,6 +176,8 @@ pub struct Sources {
     pub characters: BTreeMap<u32, crate::assets::character_source::CharacterSource>,
     pub skills: BTreeMap<u32, crate::assets::master_source::SkillSource>,
     pub quest_enemies: BTreeMap<u32, BTreeMap<String, crate::quest::data::EnemyData>>,
+    #[serde(skip)]
+    pub quest_waves: BTreeMap<u32, Vec<crate::quest::runtime::placement::Placement>>,
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
@@ -605,6 +607,7 @@ fn validate_references(
             }
         }
         result.quest_enemies.insert(*id, definition.enemy_status);
+        result.quest_waves.insert(*id, definition.waves);
         if !result.rewards.contains_key(&id.to_string()) {
             blockers.insert("missing_quest_rewards".into());
             result.blockers.insert(format!("missing_rewards:{id}"));

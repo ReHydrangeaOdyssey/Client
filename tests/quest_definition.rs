@@ -139,10 +139,12 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     assert!(invalid_definition.quest_blockers[&2].is_empty());
     assert!(!invalid_definition.quest_enemies.contains_key(&1));
+    assert!(!invalid_definition.quest_waves.contains_key(&1));
     let sources = parsed;
     assert!(sources.quest_blockers[&1].contains("unresolved_enemy_skill:9"));
     assert!(sources.quest_blockers[&2].is_empty());
     assert_eq!(sources.quest_enemies.len(), 2);
+    assert_eq!(sources.quest_waves[&2].len(), 1);
     assert_eq!(sources.quest_enemies[&1]["9"].hp, 0.5);
     assert_eq!(sources.quest_enemies[&2]["9"].hp, 90.0);
     assert_eq!(sources.quest_enemies[&1]["9"].gold, u32::MAX);

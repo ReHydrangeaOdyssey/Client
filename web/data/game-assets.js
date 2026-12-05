@@ -62,6 +62,9 @@ export class GameAssets {
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
+  questRewardCapacity(id, partyText) {
+    return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
+  }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),

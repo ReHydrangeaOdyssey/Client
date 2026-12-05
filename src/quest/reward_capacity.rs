@@ -1,6 +1,6 @@
 use super::{
     Definition,
-    data::{MAX_OFFLINE_AMOUNT, Reward},
+    data::{EnemyData, MAX_OFFLINE_AMOUNT, Reward},
     party::Snapshot,
     reward_totals::{GOLD_ITEM_ID, RewardMember, calculate},
     runtime::placement::{Enemy, Placement},
@@ -54,7 +54,7 @@ fn add_amount(amounts: &mut BTreeMap<u32, u64>, id: u32, amount: u64) -> Result<
 }
 
 fn inspect_enemy(
-    definition: &Definition,
+    enemy_status: &BTreeMap<String, EnemyData>,
     enemy: &Enemy,
     drop_max: &mut BTreeMap<u32, u64>,
 ) -> Result<u64, String> {
@@ -65,8 +65,7 @@ fn inspect_enemy(
             *count = (*count).max(u64::from(candidate.count));
         }
     }
-    definition
-        .enemy_status
+    enemy_status
         .get(&enemy.id.to_string())
         .map(|status| u64::from(status.gold))
         .ok_or_else(|| "Questの敵データがありません".into())
@@ -74,6 +73,22 @@ fn inspect_enemy(
 
 pub fn upper_bound(
     definition: &Definition,
+    fixed: &[Reward],
+    gold_levels: &[u8],
+    members: &[RewardMember],
+) -> Result<Capacity, String> {
+    upper_bound_for(
+        &definition.waves,
+        &definition.enemy_status,
+        fixed,
+        gold_levels,
+        members,
+    )
+}
+
+pub(crate) fn upper_bound_for(
+    waves: &[Placement],
+    enemy_status: &BTreeMap<String, EnemyData>,
     fixed: &[Reward],
     gold_levels: &[u8],
     members: &[RewardMember],
@@ -86,14 +101,14 @@ pub fn upper_bound(
         }
         add_amount(&mut amounts, reward.item_id, reward.count)?;
     }
-    for wave in &definition.waves {
+    for wave in waves {
         match wave {
             Placement::Fixed(entries) => {
                 for entry in entries {
                     add_amount(
                         &mut amounts,
                         GOLD_ITEM_ID,
-                        inspect_enemy(definition, &entry.enemy, &mut drop_max)?,
+                        inspect_enemy(enemy_status, &entry.enemy, &mut drop_max)?,
                     )?;
                 }
             }
@@ -104,7 +119,7 @@ pub fn upper_bound(
             } => {
                 let mut max_gold = 0;
                 for candidate in candidates {
-                    max_gold = max_gold.max(inspect_enemy(definition, candidate, &mut drop_max)?);
+                    max_gold = max_gold.max(inspect_enemy(enemy_status, candidate, &mut drop_max)?);
                 }
                 // Automatic Wave Gold upper bound = spawn limit times the highest candidate Gold.
                 let gold = max_gold

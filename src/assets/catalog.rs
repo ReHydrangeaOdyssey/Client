@@ -98,4 +98,31 @@ impl Catalog {
             .ok_or("Validated masters are unavailable")?;
         crate::quest::storage::initial_state(sources).map_err(str::to_owned)
     }
+    pub fn quest_reward_capacity(&self, id: u32, party_text: &str) -> Result<Value, String> {
+        use crate::quest::reward_capacity::{equipped_rewards, upper_bound_for};
+
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or("編成を検証するMasterが未取得です。")?;
+        let waves = sources
+            .quest_waves
+            .get(&id)
+            .ok_or("検証済みのQuest配置がありません。")?;
+        let enemies = sources
+            .quest_enemies
+            .get(&id)
+            .ok_or("検証済みのQuest敵データがありません。")?;
+        let fixed = sources
+            .rewards
+            .get(&id.to_string())
+            .ok_or("検証済みの固定報酬がありません。")?;
+        let party: crate::quest::party::QuestPartyData =
+            crate::serialization::json::parse(party_text)?;
+        party.validate(sources)?;
+        let (levels, members) = equipped_rewards(&party.snapshot(), sources)?;
+        let capacity = upper_bound_for(waves, enemies, fixed, &levels, &members)?;
+        serde_json::to_value(capacity).map_err(|error| error.to_string())
+    }
 }
