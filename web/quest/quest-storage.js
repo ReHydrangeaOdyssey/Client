@@ -70,12 +70,30 @@ export async function acquireQuestLease() {
 }
 
 export async function readQuestRecovery() {
+  const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
+  if (!existing.ok) return existing;
+  if (!existing.value) return ok({kind: "home"});
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
     return await acquired.value.recoveryState();
   } finally {
     await acquired.value.release();
+  }
+}
+
+export async function updateQuestReward(runId, acknowledge) {
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  try {
+    const recovery = await storage.recoveryState();
+    if (!recovery.ok) return recovery;
+    if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
+      return fail("このQuest報酬は既に更新されました。");
+    return acknowledge ? await storage.acknowledge(runId) : await storage.receive(runId);
+  } finally {
+    await storage.release();
   }
 }
 

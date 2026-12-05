@@ -1,0 +1,57 @@
+import {boundary} from "../shared/io.js";
+import {updateQuestReward} from "./quest-storage.js";
+
+export class QuestRewardView {
+  constructor(panel, onAcknowledged) {
+    this.panel = panel;
+    this.onAcknowledged = onAcknowledged;
+    this.status = panel.querySelector("#offline-quest-reward-status");
+    this.items = panel.querySelector("#offline-quest-reward-items");
+    this.button = panel.querySelector("#offline-quest-reward-action");
+    this.destroyed = false;
+  }
+
+  show(result) {
+    if (this.destroyed) return;
+    this.panel.hidden = !result || result.reward_receipt_acknowledged === true;
+    if (this.panel.hidden) return;
+    const received = result.reward_applied === true;
+    this.status.textContent = received ? "受取済み" : "受取待ち";
+    this.button.textContent = received ? "閉じる" : "受け取る";
+    const items = [];
+    for (const reward of result.fixed_rewards ?? [])
+      items.push(`固定報酬 Item ID ${reward.item_id} × ${reward.count}`);
+    for (const reward of result.drops ?? [])
+      items.push(`ドロップ Item ID ${reward.item_id} × ${reward.count}`);
+    if (result.gold_reward) items.push(`Gold × ${result.gold_reward.count}`);
+    for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
+      items.push(`Character ID ${id} の Episode Pt ＋${points}`);
+    this.items.replaceChildren(...items.map(text => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+    this.button.onclick = async () => {
+      this.button.disabled = true;
+      try {
+        const saved = await boundary(() => updateQuestReward(result.quest_run_id, received));
+        if (this.destroyed) return;
+        const outcome = saved.ok ? saved.value : saved;
+        if (!outcome.ok) this.status.textContent = outcome.error;
+        else {
+          this.show(outcome.value);
+          if (received) this.onAcknowledged();
+        }
+      } finally {
+        if (!this.destroyed) this.button.disabled = false;
+      }
+    };
+  }
+
+  destroy() {
+    this.destroyed = true;
+    this.panel.hidden = true;
+    this.button.disabled = false;
+    this.button.onclick = null;
+  }
+}

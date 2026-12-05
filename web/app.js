@@ -15,6 +15,7 @@ import {generation as deletionGeneration} from "./data/offline-store.js";
 import {prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
+import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -174,11 +175,6 @@ async function start(networkOnly, allowSchemaOnly) {
         if (!economy.ok) showError(economy.error);
         else if (!economy.value.inventory.ok) showError(economy.value.inventory.error);
         showOfflineDraw(drawResult, economy);
-        if (economy.ok) {
-          runtime.questRecovery = await readQuestRecovery();
-          if (activeRuntime !== runtime) return;
-          if (!runtime.questRecovery.ok) showError(runtime.questRecovery.error);
-        }
       }
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
@@ -191,6 +187,25 @@ async function start(networkOnly, allowSchemaOnly) {
     }
   };
   dataRetry.onclick = () => prepareGameData(true);
+  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"), () => {
+    void restoreQuest().then(restored => {
+      if (restored && activeRuntime === runtime) return prepareGameData(false);
+    });
+  });
+  const disposeLocal = runtime.disposeLocalControllers;
+  runtime.disposeLocalControllers = () => { rewardView.destroy(); disposeLocal(); };
+  pendingDispose = runtime.disposeLocalControllers;
+  const restoreQuest = async () => {
+    const recovery = await readQuestRecovery();
+    if (activeRuntime !== runtime) return false;
+    runtime.questRecovery = recovery;
+    if (!recovery.ok) {
+      showError(recovery.error);
+      return false;
+    }
+    rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
+    return recovery.value.kind !== "reward";
+  };
   const sceneRetry = document.querySelector("#scene-retry");
   const sceneVersion = distribution.value.version;
   let sceneRequest = 0;
@@ -261,7 +276,9 @@ async function start(networkOnly, allowSchemaOnly) {
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
-  void prepareGameData(false);
+  void restoreQuest().then(() => {
+    if (activeRuntime === runtime) return prepareGameData(false);
+  });
   return ok(runtime);
 
 }
