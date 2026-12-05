@@ -24,6 +24,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
         ui:{image:{},button:{}, "toggle button":{},window:{}}},
       asset_order:[],critical:[],prefetch:[]}),
     "assets/scene/home.json": "{}",
+    "assets/fallback_assets/character.png": "release-verified-by-startup",
   };
   bodies["assets/scene/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"home"');
   const files = Object.keys(bodies).sort().map(path => ({
@@ -43,8 +44,11 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   const directory = {
     getDirectoryHandle: async () => directory,
     getFileHandle: async name => ({
-      getFile: async () => new Blob([name === "runtime_config.json"
-        ? opfsConfig : name === "home.json" ? homeFile : bodies["assets/scene/" + name]]),
+      getFile: async () => {
+        assert.notEqual(name, "character.png");
+        return new Blob([name === "runtime_config.json"
+          ? opfsConfig : name === "home.json" ? homeFile : bodies["assets/scene/" + name]]);
+      },
       createWritable: async () => ({
         write: async bytes => {
           assert.equal(name, "home.json");

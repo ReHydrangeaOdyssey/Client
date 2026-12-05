@@ -1,6 +1,9 @@
+import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData} from "./data-validation.js";
 import {allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
+
+const releaseVerifiedPath = CHARACTER_FALLBACK.slice(2);
 
 async function verifiedBytes(body, entry, kind) {
   if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
@@ -182,7 +185,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
           pending.target_identity.version === manifest.version &&
           pending.manifest_sha256 === manifestHash) {
         for (const [index, entry] of manifest.files.entries()) {
-          if (unavailable.has(entry.path)) continue;
+          if (unavailable.has(entry.path) || entry.path === releaseVerifiedPath) continue;
           const parts = planned.value.files[index].parts;
           const readback = await boundary(async () => {
             const parent = await opfsDirectory(parts.slice(0, -1));
@@ -201,18 +204,22 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
     for (const [index, entry] of manifest.files.entries()) {
       if (unavailable.has(entry.path)) continue;
-      const bytes = {value: staged.get(entry.path)};
-      const parts = planned.value.files[index].parts;
-      let parent = directory;
-      for (const part of parts.slice(0, -1))
-        parent = await parent.getDirectoryHandle(part, {create: true});
-      await writeFile(parent, parts.at(-1), bytes.value);
-      const handle = await parent.getFileHandle(parts.at(-1));
-      const saved = await verifiedBytes(await handle.getFile(), entry, "static");
-      if (!saved.ok) return saved;
+      let bytes = staged.get(entry.path);
+      // Only the Release verifier may write the shared image to its final OPFS path.
+      if (entry.path !== releaseVerifiedPath) {
+        const parts = planned.value.files[index].parts;
+        let parent = directory;
+        for (const part of parts.slice(0, -1))
+          parent = await parent.getDirectoryHandle(part, {create: true});
+        await writeFile(parent, parts.at(-1), bytes);
+        const handle = await parent.getFileHandle(parts.at(-1));
+        const saved = await verifiedBytes(await handle.getFile(), entry, "static");
+        if (!saved.ok) return saved;
+        bytes = saved.value;
+      }
       const url = new URL("./" + entry.path, location.href);
       const type = planned.value.files[index].content_type;
-      await cache.put(url, new Response(saved.value, {headers: {"Content-Type": type}}));
+      await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
       const cached = await cache.match(url);
       if (!cached) return corruptData("static", entry.path, "missing_cached_file");
       const verified = await verifiedBytes(await cached.blob(), entry, "static");

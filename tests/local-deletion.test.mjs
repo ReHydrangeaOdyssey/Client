@@ -309,6 +309,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const fallbackPathInOpfs = "assets/fallback_assets/character.png";
     const savedImage = env.files.get(fallbackPathInOpfs);
     assert.ok(savedImage);
+    available.delete(fallbackPath);
+    assert.equal((await original.prepareCharacterFallback(staticEntry, {redownload: true})).kind, "missing");
+    assert.deepEqual(env.files.get(fallbackPathInOpfs), savedImage);
+    available.add(fallbackPath);
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
     online = false;

@@ -6,10 +6,9 @@ import {saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
 
-import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
+import {CHARACTER_FALLBACK, download, expectedManifest, clientDataUrl} from "./asset-source.js";
 
 const MANIFEST = "game_assets_manifest.json";
-export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});

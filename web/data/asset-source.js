@@ -1,6 +1,8 @@
 import {assetPolicy,fail,ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
+export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
+
 const releasePath = "/ReHydrangeaOdyssey/GameAssets/releases/download/";
 const githubRelease = url => url.origin === "https://github.com" &&
   url.pathname.startsWith(releasePath) && url.pathname.length > releasePath.length;
