@@ -78,9 +78,9 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
   const controller=new QuestVoiceController(p,{async play(resource){played.push(resource);return {ok:true};}},
     {voice:name=>new Promise(resolve=>loaded.push({name,resolve}))},()=>{},error=>errors.push(error));
   const input={side:"RIGHT",characterId:1001,prologue:false,reaction:false,skill:{category:1,voice:"18"}};
-  let plan,se;
-  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);},se(value){se=value;}});
-  assert.equal(plan.kind,"full");assert.equal(se,82);complete();assert.equal((await completion).ready,true);
+  let plan;
+  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);}});
+  assert.equal(plan.kind,"full");assert.equal(plan.se,82);complete();assert.equal((await completion).ready,true);
   controller.stop();loaded[0].resolve({hash:"stale"});await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(played,[]);assert.deepEqual(errors,[]);
   assert.equal(p.voiceEvent("beginCutin",1,0,{...input,reaction:true,skill:{code:76,flags:0},maxHp:10,currentHp:10}).value,null);
@@ -90,6 +90,13 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
   controller.setForeground(true);await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(played,[{hash:"resumed"}]);
   controller.destroy();
+  const effects=[];
+  const withEffects=new QuestVoiceController(p,{play(resource,kind){effects.push([resource,kind]);return {ok:true};}},
+    {soundEffect:async reference=>reference},()=>{},error=>errors.push(error),new Map([[82,"registered-effect"]]));
+  await withEffects.soundEffect(83);
+  await withEffects.soundEffect(82);
+  assert.deepEqual(effects,[["registered-effect","se"]]);
+  withEffects.destroy();
 });
 
 test("normal attack Voice uses pre-hit combo before tray type", () => {

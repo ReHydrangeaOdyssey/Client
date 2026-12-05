@@ -87,19 +87,34 @@ pub fn local_path(path: &str) -> bool {
 }
 
 pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static str> {
-    dictionary(data, "hca")?;
+    audio_reference(reference, data, true)
+}
+
+fn audio_reference(reference: &str, data: &Value, voice: bool) -> Result<Value, &'static str> {
+    let paths = dictionary(data, "hca")?;
     let mut candidates = BTreeSet::new();
-    for (name, entry) in data.as_object().ok_or("Invalid Voice dictionary")? {
+    if !voice
+        && let Some(path) = reference.strip_prefix("./assets/")
+        && paths
+            .as_array()
+            .is_some_and(|paths| paths.iter().any(|value| value == path))
+    {
+        candidates.insert(path.to_owned());
+    }
+    for (name, entry) in data.as_object().ok_or("Invalid audio dictionary")? {
         let logical = name.strip_suffix("_hca.hca").unwrap_or(name);
-        if reference != name && reference != logical && reference != format!("voice/{name}") {
+        let matched_name = reference == name
+            || reference == logical
+            || (voice && reference == format!("voice/{name}"));
+        if !matched_name {
             continue;
         }
         let paths = dictionary(&json!({(name):entry}), "hca")?;
         for path in paths.as_array().ok_or("Invalid Voice dictionary paths")? {
-            candidates.insert(path.as_str().ok_or("Invalid Voice path")?.to_owned());
+            candidates.insert(path.as_str().ok_or("Invalid audio path")?.to_owned());
         }
     }
-    if candidates.is_empty() {
+    if candidates.is_empty() && voice {
         return Err("Voice reference is missing");
     }
     Ok(json!(
@@ -423,17 +438,17 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
-        "dictionaryText" | "voiceReferenceText" => {
+        "dictionaryText" | "voiceReferenceText" | "effectReferenceText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)
                 .map_err(|_| "Invalid AssetDictionary JSON")?;
             let argument = a[1]
                 .as_str()
                 .ok_or("Invalid AssetDictionary lookup argument")?;
-            if method == "dictionaryText" {
-                dictionary(&data, argument)
-            } else {
-                voice_reference(argument, &data)
+            match method {
+                "dictionaryText" => dictionary(&data, argument),
+                "effectReferenceText" => audio_reference(argument, &data, false),
+                _ => voice_reference(argument, &data),
             }
         }
         "dictionaryDigests" => {

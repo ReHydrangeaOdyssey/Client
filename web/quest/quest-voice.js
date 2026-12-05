@@ -1,12 +1,18 @@
 // Browser/renderer connection only. Selection, suppression and presentation timers live in Rust.
 export class QuestVoiceController {
-  constructor(presentation,audio,assets,onEvent=()=>{},onError=()=>{}) {
+  constructor(presentation,audio,assets,onEvent=()=>{},onError=()=>{},soundEffects=new Map()) {
     this.presentation=presentation;this.audio=audio;this.assets=assets;this.onEvent=onEvent;this.onError=onError;
     this.epoch=0;this.serial=0;this.pending=0;this.voice=null;this.closed=false;
     this.foreground=true;this.resumeWaiters=new Set();
+    this.soundEffects=new Map(soundEffects);
   }
   call(method,...args){const result=this.presentation.voiceEvent(method,...args);if(!result.ok)throw new Error(result.error);return result.value;}
   initializeAction(id,valid,queue){return this.call("initializeAction",id,valid,queue);}
+  run(id,request,input) {
+    const result=this.presentation.run(id,request,input);
+    if(result.ok&&result.value.started)void this.soundEffect(result.value.se);
+    return result;
+  }
   recordAttack(input){return this.call("recordAttack",input);}
   async normalAttack(id,request,input,showRange) {
     const epoch=this.epoch;
@@ -25,11 +31,25 @@ export class QuestVoiceController {
     const epoch=this.epoch;
     const completed=display.open(plan);
     try{this.request(this.call("cutinVoice",plan.id));}catch(error){this.onError(error.message);}
-    display.se(plan.se);
+    void this.soundEffect(plan.se);
     return Promise.resolve(completed).then(()=>{
       if(this.closed||epoch!==this.epoch)return {ready:false};
       return this.call("finishCutin",plan.id);
     });
+  }
+  async soundEffect(number) {
+    const reference=this.soundEffects.get(number);
+    if(!reference||this.closed||!this.foreground)return;
+    const epoch=this.epoch;
+    try {
+      const resource=await this.assets.soundEffect(reference);
+      if(!resource||this.closed||!this.foreground||epoch!==this.epoch)return;
+      const result=await this.audio.play(resource,"se");
+      if(this.closed||!this.foreground||epoch!==this.epoch)result.playback?.stop();
+      else if(!result.ok)this.onError(result.error);
+    } catch(error) {
+      if(!this.closed&&epoch===this.epoch)this.onError(error.message);
+    }
   }
   request(voice) {
     if(!voice||this.closed)return;

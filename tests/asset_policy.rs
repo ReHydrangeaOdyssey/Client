@@ -108,6 +108,17 @@ fn voice_names_resolve_only_through_valid_dictionary_entries() {
         paths
     );
     assert!(voice_reference("missing", &dictionary).is_err());
+    let effects = json!({"fixture_hca.hca":{"path":"sound/fixture.hca","paths":{}}});
+    let find = |reference| {
+        reorsg_client::assets::browser_policy::dispatch(
+            "effectReferenceText",
+            &json!([effects.to_string(), reference]),
+        )
+        .unwrap()
+    };
+    assert_eq!(find("fixture"), json!(["./assets/sound/fixture.hca"]));
+    assert_eq!(find("./assets/sound/fixture.hca"), find("fixture"));
+    assert_eq!(find("./assets/elsewhere.hca"), json!([]));
     let mut invalid = dictionary.clone();
     invalid["bad.hca"] = json!({"path":"../secret.hca","paths":{}});
     assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
