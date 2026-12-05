@@ -145,6 +145,21 @@ impl DisplayModelRegistry {
 
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn initial_quest_inputs(&self, quest_id: u32, manifest: &str) -> String {
+        crate::platform::response(self.0.initial_quest_inputs(quest_id, manifest))
+    }
+
+    pub fn prepare_initial_quest_wave(
+        &self,
+        input: &str,
+        quest: &str,
+        metadata: &str,
+    ) -> Result<QuestWaveCore, JsValue> {
+        self.0
+            .prepare_initial_quest_wave(input, quest, metadata)
+            .map(QuestWaveCore)
+            .map_err(|error| JsValue::from_str(&error))
+    }
     pub fn prepare_next_quest_wave(&self, wave: &mut QuestWaveCore) -> Result<(), JsValue> {
         self.0
             .prepare_next_quest_wave(&mut wave.0)

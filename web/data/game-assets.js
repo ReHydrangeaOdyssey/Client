@@ -141,6 +141,62 @@ export class GameAssets {
     });
     return verified.ok ? verified.value : verified;
   }
+  async startQuestWave(questId, party, settings, epochMicroseconds, storage) {
+    const marker = this.#published;
+    if (!marker) return fail("検証済みのQuestデータがありません。");
+    const started = await boundary(async () => {
+      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+      const manifest = await readFile(stage, MANIFEST);
+      if (await digest(manifest) !== marker.revision)
+        return corruptData("game_assets", MANIFEST, "hash_mismatch");
+      const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest)));
+      if (!plan.ok) return plan;
+      let quest, metadata;
+      for (const entry of plan.value.entries) {
+        if (marker.unavailable.includes(entry.path))
+          return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
+        const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+        if (!checked.ok) return checked;
+        if (entry.kind === "quest_json") quest = DECODER.decode(checked.value);
+        if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
+      }
+      const recovered = await storage.recoveryState();
+      if (!recovered.ok) return recovered;
+      if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
+      const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
+      if (!capacity.ok) return capacity;
+      if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      const allocated = await storage.allocateRun(capacity.value);
+      if (!allocated.ok) return allocated;
+      if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      const {formation_id, members, revision} = party;
+      const wave = this.#core.prepare_initial_quest_wave(JSON.stringify({
+        quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
+        auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
+        party_snapshot: {formation_id, members}, party_revision: revision, fingerprints: plan.value.fingerprints,
+      }), quest, metadata);
+      try {
+        const saved = await this.#saveQuestWave(wave, storage, {marker, quest});
+        if (!saved.ok) return saved;
+        this.#questWaves.set(wave, {marker, quest});
+        return ok(wave);
+      } finally {
+        if (!this.#questWaves.has(wave)) wave.free();
+      }
+    });
+    return started.ok ? started.value : started;
+  }
+  async #saveQuestWave(wave, storage, input) {
+    const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
+    return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
+      if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
+      if (!verified.ok) return verified;
+      this.#questWaves.delete(verified.value);
+      verified.value.free();
+      return ok(null);
+    });
+  }
   async advanceQuestWave(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
@@ -155,14 +211,7 @@ export class GameAssets {
           if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
           this.#core.prepare_next_quest_wave(wave);
         }
-        const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
-        return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
-          const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
-          if (!verified.ok) return verified;
-          this.#questWaves.delete(verified.value);
-          verified.value.free();
-          return ok(null);
-        });
+        return this.#saveQuestWave(wave, storage, input);
       });
       return advanced.ok ? advanced.value : advanced;
     } finally {

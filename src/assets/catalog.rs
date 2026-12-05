@@ -18,6 +18,112 @@ impl Default for Catalog {
     }
 }
 impl Catalog {
+    pub fn initial_quest_inputs(&self, quest_id: u32, manifest: &str) -> Result<Value, String> {
+        let candidate = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        if candidate
+            .quest_blockers
+            .get(&quest_id)
+            .is_some_and(|blockers| !blockers.is_empty())
+        {
+            return Err("Quest data has unresolved references".into());
+        }
+        let manifest = game_assets::manifest(manifest)?;
+        let hash = |kind: &str, path: Option<&str>| {
+            manifest
+                .files
+                .iter()
+                .find(|entry| entry.kind == kind && path.is_none_or(|path| entry.path == path))
+                .map(|entry| entry.sha256.as_str())
+        };
+        let quest_path = candidate
+            .quest_paths
+            .get(&quest_id)
+            .ok_or("Unknown QuestID")?;
+        let metadata_path = format!("./assets/data/quest_metadata/{quest_id}.json");
+        let reward = candidate
+            .quest_reward_sources
+            .get(&quest_id.to_string())
+            .ok_or("Quest reward source is unavailable")?;
+        let fingerprints = json!({
+            "quest_id":quest_id,
+            "formation_fingerprint_sha256":hash("formation_csv", None),
+            "quest_definition_fingerprint_sha256":hash("quest_json", Some(quest_path)),
+            "calculation_master_fingerprints":{
+                "character":hash("character_csv", None), "skill":hash("skill_csv", None),
+                "ability":hash("ability_csv", None), "quest_rewards":reward.sha256,
+                "offline_item":hash("offline_item_csv", None),
+                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path))
+            },
+            "display_metadata_fingerprints":{
+                "character_quest_display":hash("character_quest_display_json", None),
+                "skill_quest_display":hash("skill_quest_display_json", None)
+            }
+        });
+        let entries = crate::quest::checkpoint::input_entries(
+            &fingerprints,
+            &manifest,
+            &candidate.quest_reward_sources,
+        )?;
+        Ok(json!({"entries":entries,"fingerprints":fingerprints}))
+    }
+
+    pub fn prepare_initial_quest_wave(
+        &self,
+        input: &str,
+        quest: &str,
+        metadata: &str,
+    ) -> Result<crate::quest::checkpoint::RestoredWave, String> {
+        use crate::quest::{
+            checkpoint::{self, AutoMode, InitialWaveInput},
+            data::U64Decimal,
+            party::Snapshot,
+        };
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Start {
+            quest_id: u32,
+            run_id: u64,
+            epoch_microseconds: U64Decimal,
+            auto_mode: AutoMode,
+            speed: u8,
+            party_snapshot: Snapshot,
+            party_revision: u64,
+            fingerprints: Value,
+        }
+
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let start: Start = crate::serialization::json::parse(input)?;
+        if sources
+            .quest_blockers
+            .get(&start.quest_id)
+            .is_some_and(|blockers| !blockers.is_empty())
+        {
+            return Err("Quest data has unresolved references".into());
+        }
+        checkpoint::prepare_initial_wave(
+            InitialWaveInput {
+                quest_id: start.quest_id,
+                run_id: start.run_id,
+                seed: crate::quest::runtime::initial_seed(start.epoch_microseconds.0),
+                auto_mode: start.auto_mode,
+                speed: start.speed,
+                party: &start.party_snapshot,
+                party_revision: start.party_revision,
+                quest,
+                metadata,
+                fingerprints: start.fingerprints,
+            },
+            sources,
+            |_, _| Ok(()),
+        )
+    }
+
     pub fn verify_quest_resume(
         &self,
         checkpoint: &str,
