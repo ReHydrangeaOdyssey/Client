@@ -6,14 +6,19 @@ use std::collections::BTreeSet;
 fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     use reorsg_client::quest::checkpoint::validate_wave_plans;
 
+    let early_drops = json!({
+        "1":{"probability":1.0,"count":1},"2":{"probability":1.0,"count":2},
+        "3":{"probability":1.0,"count":3},"4":{"probability":1.0,"count":4}
+    });
+    let last_drop = json!({"1":{"probability":1.0,"count":4294967296u64}});
     let quest = json!({
-        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":9,"multi":[1],"drop":{}}}}},
+        "wave1":{"placement":{"mode":"fixed","slots":{"3":{"id":8,"multi":[1],"drop":early_drops}}}},
         "wave2":{"placement":{"mode":"auto","min_count":1,"max_count":1,"candidates":[
-            {"id":9,"drop":{}},{"id":9,"drop":{}}
+            {"id":9,"drop":last_drop},{"id":9,"drop":last_drop}
         ]}}
     })
     .to_string();
-    let metadata = json!({"waves":{
+    let metadata = json!({"enemy_metadata":{"8":{"objecttype":1},"9":{"objecttype":2}},"waves":{
         "wave1":{"mode":"fixed","slots":{"3":{"bosstype":null}}},
         "wave2":{"mode":"auto","candidates":[{"bosstype":0},{"bosstype":1}]}
     }})
@@ -22,11 +27,19 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         "resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
         "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{}}],
         "wave_plans":[
-            {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":3,
-                "occupied_slots":[1,3],"source_candidate_index":null,"bosstype":null,"drop":{}}]},
+            {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":8,"formation_slot_id":3,
+                "occupied_slots":[1,3],"source_candidate_index":null,"bosstype":null,"drop":early_drops}]},
             {"wave_index":2,"enemies":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,
-                "occupied_slots":[4],"source_candidate_index":1,"bosstype":1,"drop":{}}]}
-        ]
+                "occupied_slots":[4],"source_candidate_index":1,"bosstype":1,"drop":last_drop}]}
+        ],
+        "drop_evaluated_enemies":[{"wave_index":1,"enemy_position":3},{"wave_index":2,"enemy_position":4}],
+        "drop_results":[
+            {"wave_index":1,"enemy_position":3,"item_id":1,"count":1},
+            {"wave_index":1,"enemy_position":3,"item_id":2,"count":2},
+            {"wave_index":1,"enemy_position":3,"item_id":3,"count":3},
+            {"wave_index":2,"enemy_position":4,"item_id":1,"count":4294967296u64}
+        ],
+        "drop_slot_count":4,"final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":true
     });
     assert!(validate_wave_plans(&snapshot.to_string(), &quest, &metadata).is_ok());
     for (path, invalid) in [
@@ -34,6 +47,11 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
         ("/wave_plans/1/enemies/0/character_instance_id", json!(2)),
         ("/wave_plans/0/enemies/0/occupied_slots", json!([3, 1])),
         ("/enemy_states/0/enemy_id", json!(10)),
+        ("/drop_evaluated_enemies/0/enemy_position", json!(1)),
+        ("/drop_results/1", snapshot["drop_results"][0].clone()),
+        ("/drop_results/3/count", json!(1)),
+        ("/final_wave_guaranteed_drop_reserved", json!(false)),
+        ("/final_wave_guaranteed_drop_claimed", json!(false)),
     ] {
         let mut changed = snapshot.clone();
         *changed.pointer_mut(path).unwrap() = invalid;
@@ -42,6 +60,15 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
             "{path}"
         );
     }
+    let mut stolen_reservation = snapshot;
+    stolen_reservation["drop_results"][3] =
+        json!({"wave_index":1,"enemy_position":3,"item_id":4,"count":4});
+    stolen_reservation["final_wave_guaranteed_drop_claimed"] = json!(false);
+    assert!(
+        validate_wave_plans(&stolen_reservation.to_string(), &quest, &metadata)
+            .unwrap_err()
+            .contains("reserved slot")
+    );
 }
 
 #[test]

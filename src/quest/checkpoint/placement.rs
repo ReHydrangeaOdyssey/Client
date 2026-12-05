@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod drops;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WavePlan {
@@ -84,7 +86,7 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
     }
-    Ok(())
+    drops::validate(&snapshot, &plans, &metadata, resume)
 }
 
 fn validate_wave(
