@@ -90,6 +90,19 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         "9007199254740993"
     );
     assert!(apply(future.clone(), "gachaClock", &json!([-0.1])).is_err());
+    assert!(
+        apply(
+            future.clone(),
+            "gachaClock",
+            &json!([18_446_744_073_709_552f64])
+        )
+        .is_err()
+    );
+    future["last_gacha_time_us"] = json!("1500");
+    assert_eq!(
+        apply(future.clone(), "gachaClock", &json!([1.5])).unwrap()["answer"],
+        "1501"
+    );
     future["last_gacha_time_us"] = json!(u64::MAX.to_string());
     assert!(apply(future, "gachaClock", &json!([1.5])).is_err());
     let mut full = issued["state"].clone();

@@ -36,8 +36,11 @@ async function synchronizeInventory(inventory, copy) {
 }
 
 function observedTimeMilliseconds() {
-  return typeof globalThis.performance?.now === "function" && Number.isFinite(performance.timeOrigin)
-    ? performance.timeOrigin + performance.now() : Date.now();
+  const clock = globalThis.performance;
+  if (typeof clock?.now !== "function" || clock.timeOrigin === undefined) return Date.now();
+  const origin = clock.timeOrigin;
+  const elapsed = clock.now();
+  return Number.isFinite(origin) && Number.isFinite(elapsed) ? origin + elapsed : null;
 }
 
 export async function prepareOfflineEconomy(initialState) {

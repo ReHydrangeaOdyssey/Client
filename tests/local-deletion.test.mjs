@@ -81,6 +81,21 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}), /Quest/);
     assert.deepEqual(env.records.get("state"),pending);
     env.records.set("state",initial);
+    const performanceDescriptor = Object.getOwnPropertyDescriptor(globalThis,"performance");
+    try {
+      Object.defineProperty(globalThis,"performance",{
+        configurable:true,value:{timeOrigin:NaN,now:() => 0},
+      });
+      await assert.rejects(saveOfflineDraw({
+        currency:"HolyStone",draws:1,prepareDraw() {
+          assert.fail("must reject an invalid clock before preparing a draw");
+        },
+      }), /Invalid Gacha clock/);
+      assert.deepEqual(env.records.get("state"),initial);
+    } finally {
+      if (performanceDescriptor) Object.defineProperty(globalThis,"performance",performanceDescriptor);
+      else delete globalThis.performance;
+    }
     await assert.rejects(saveOfflineDraw({
       currency:"HolyStone",draws:1,prepareDraw({id}) {
         assert.equal(id,1);
