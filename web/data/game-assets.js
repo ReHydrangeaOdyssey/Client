@@ -9,6 +9,7 @@ import {describeDisplayModel} from "../graphics/animation-assets.js";
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
 const MANIFEST = "game_assets_manifest.json";
+const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
@@ -185,7 +186,7 @@ export class GameAssets {
     const model = this.#modelFiles.get(structure_ref);
     return ok(model ? {...model, armatureName:armature_name} : null);
   }
-  async readFallbackImage(path) {
+  async readCharacterFallbackImage() {
     const marker = this.#published;
     if (!marker) return fail("検証済みの代替画像がありません。");
     const result = await boundary(async () => {
@@ -195,11 +196,11 @@ export class GameAssets {
         return corruptData("game_assets", MANIFEST, "hash_mismatch");
       const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(manifest)));
       if (!parsed.ok) return parsed;
-      const entry = parsed.value.files.find(entry => entry.kind === "fallback_asset" && entry.path === path);
+      const entry = parsed.value.files.find(entry => entry.kind === "fallback_asset" && entry.path === CHARACTER_FALLBACK);
       if (!entry) return fail("指定の代替画像が配布目録にありません。");
       const checked = await checkedBytes(entry, await readFile(directory, entry.sha256));
       if (!checked.ok) return checked;
-      const mime = this.#wasm.image_mime(path.split(".").at(-1), checked.value);
+      const mime = this.#wasm.image_mime("png", checked.value);
       const bitmap = await createImageBitmap(new Blob([checked.value], {type:mime}));
       if (this.#published === marker) return ok(bitmap);
       bitmap.close();

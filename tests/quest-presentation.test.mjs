@@ -342,13 +342,11 @@ test("nonjump attack2 branch and stale generation remain separate", async () => 
     assert.deepEqual(data,{file:"fixture.ExportJson",armatureName:"Synthetic",key:"attack_in"});
     throw Object.assign(new Error("missing"),{name:"MissingMovementError"});
   }};
-  const path = "./assets/fallback_assets/fixture.png";
   const image = {close(){assert.fail("current fallback must stay available");}};
-  const fallback = await view.loadCharacterVisual(unavailable,{async readFallbackImage(requested) {
-    assert.equal(requested,path);
+  const fallback = await view.loadCharacterVisual(unavailable,{async readCharacterFallbackImage() {
     return {ok:true,value:image};
   }},{id:1,request:1,name:"attack_in",
-    model:{file:"fixture.ExportJson",armatureName:"Synthetic"}},path);
+    model:{file:"fixture.ExportJson",armatureName:"Synthetic"}});
   assert.deepEqual(fallback,{kind:"image",resource:image});
   assert.equal(view.missingAttackMovement(1, 1, "attack_in").ok, true);
   view.setForeground(false);

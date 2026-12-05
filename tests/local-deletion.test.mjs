@@ -240,7 +240,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const originalFetch = globalThis.fetch;
   const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "location");
   const imageDecoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
-  const fallbackPath = "./assets/fallback_assets/fixture.png";
+  const fallbackPath = "./assets/fallback_assets/character.png";
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const pngHash = createHash("sha256").update(png).digest("hex");
   const decodedImages = [];
@@ -307,18 +307,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
     assert.equal((await resumed.prepare()).failures.length, 2);
-    const fallback = await resumed.readFallbackImage(fallbackPath);
+    const fallback = await resumed.readCharacterFallbackImage();
     assert.equal(fallback.ok,true,JSON.stringify(fallback));
     assert.equal(fallback.value.closed,false);
     assert.ok(decodedImages.slice(0,-1).every(image => image.closed));
     fallback.value.close();
-    assert.equal((await resumed.readFallbackImage("./assets/fallback_assets/unknown.png")).ok,false);
-    assert.equal((await resumed.readFallbackImage(paths[0])).ok,false);
     const fallbackCopy = [...env.files.keys()].find(path => path.endsWith("/" + pngHash));
     assert.ok(fallbackCopy);
     const savedFallback = env.files.get(fallbackCopy);
     env.files.set(fallbackCopy,Buffer.alloc(png.length));
-    assert.equal((await resumed.readFallbackImage(fallbackPath)).diagnostic,"hash_mismatch");
+    assert.equal((await resumed.readCharacterFallbackImage()).diagnostic,"hash_mismatch");
     env.files.set(fallbackCopy,savedFallback);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
     assert.equal((await resumed.saveDraw("rare", 0, 1, () => {

@@ -40,11 +40,11 @@ export class QuestPresentation {
     return JSON.parse(this.#core.call("movementCurrent",
       JSON.stringify([id, request, name, serial]))).value === true;
   }
-  async loadCharacterVisual(assets, gameAssets, movement, fallbackPath) {
+  async loadCharacterVisual(assets, gameAssets, movement) {
     const animation = await this.loadMovement(assets, movement);
     if (animation) return {kind:"animation", resource:animation};
-    if (!fallbackPath || !this.#movementCurrent(movement)) return null;
-    const fallback = await gameAssets.readFallbackImage(fallbackPath);
+    if (!this.#movementCurrent(movement)) return null;
+    const fallback = await gameAssets.readCharacterFallbackImage();
     // The missing movement can advance while the fallback image is loading.
     const current = JSON.parse(this.#core.call("requestCurrent",
       JSON.stringify([movement.id, movement.request]))).value === true;
