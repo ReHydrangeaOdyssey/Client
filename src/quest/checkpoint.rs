@@ -19,6 +19,11 @@ pub struct Checkpoint<State, WavePlan> {
     pub formation_fingerprint_sha256: String,
     pub wave_definition_fingerprint_sha256: String,
     pub quest_definition_fingerprint_sha256: String,
+    pub calculation_master_fingerprints: CalculationFingerprints,
+    pub display_metadata_fingerprints: DisplayFingerprints,
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
+    pub last_ally_attacker_character_id: Option<u32>,
+    pub current_turn: u64,
     pub party_snapshot: crate::quest::party::Snapshot,
     pub party_revision: u64,
     pub ally_states: Vec<Combatant<State>>,
@@ -39,6 +44,59 @@ pub struct Checkpoint<State, WavePlan> {
     pub drop_results: Vec<DropResult>,
     pub drop_slot_count: u8,
     pub drop_evaluated_enemies: Vec<EvaluatedEnemy>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct CalculationFingerprints {
+    pub character: String,
+    pub skill: String,
+    pub ability: String,
+    pub quest_rewards: String,
+    pub offline_item: String,
+    pub quest_metadata: String,
+}
+
+impl CalculationFingerprints {
+    fn valid(&self) -> bool {
+        [
+            &self.character,
+            &self.skill,
+            &self.ability,
+            &self.quest_rewards,
+            &self.offline_item,
+            &self.quest_metadata,
+        ]
+        .into_iter()
+        .all(|hash| valid_sha256(hash))
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayFingerprints {
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
+    pub character_quest_display: Option<String>,
+    #[serde(deserialize_with = "crate::quest::data::present_option")]
+    pub skill_quest_display: Option<String>,
+}
+
+impl DisplayFingerprints {
+    fn valid(&self) -> bool {
+        [
+            self.character_quest_display.as_deref(),
+            self.skill_quest_display.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .all(valid_sha256)
+    }
+}
+
+fn valid_sha256(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -123,6 +181,7 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
             || !self.skill_queue.is_empty()
             || !self.reserved_actions.is_empty()
             || self.ally_hit_combo != 0
+            || self.current_turn != 0
             || !self.opening_abilities_applied
             || !matches!(self.quest_speed_multiplier, 1 | 2 | 4)
             || self.enemy_registration_remaining_seconds.value() < 0.0
@@ -134,14 +193,24 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
             &self.wave_definition_fingerprint_sha256,
             &self.quest_definition_fingerprint_sha256,
         ] {
-            const SHA256_HEX_LENGTH: usize = 64;
-            if hash.len() != SHA256_HEX_LENGTH
-                || !hash
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-            {
+            if !valid_sha256(hash) {
                 return Err("invalid input fingerprint".into());
             }
+        }
+        if !self.calculation_master_fingerprints.valid()
+            || !self.display_metadata_fingerprints.valid()
+        {
+            return Err("invalid input fingerprint".into());
+        }
+        if self.last_ally_attacker_character_id.is_some_and(|id| {
+            self.party_snapshot
+                .members
+                .iter()
+                .filter(|member| member.character_id == id)
+                .count()
+                != 1
+        }) {
+            return Err("invalid last ally attacker".into());
         }
         for (index, panel) in self.panel_slots.iter().enumerate() {
             if usize::from(panel.index) != index {
@@ -241,10 +310,44 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             .map(F32Bits::value)
             .map_err(|_| error)
     };
-    if float(&snapshot["enemy_registration_remaining_seconds"])? < 0.0
+    if snapshot["current_turn"].as_u64() != Some(0)
+        || float(&snapshot["enemy_registration_remaining_seconds"])? < 0.0
         || !snapshot["play_time_enabled"].is_boolean()
     {
         return Err(error);
+    }
+    let calculation: CalculationFingerprints =
+        serde_json::from_value(snapshot["calculation_master_fingerprints"].clone())
+            .map_err(|_| error)?;
+    let display: DisplayFingerprints =
+        serde_json::from_value(snapshot["display_metadata_fingerprints"].clone())
+            .map_err(|_| error)?;
+    if !calculation.valid() || !display.valid() {
+        return Err(error);
+    }
+    let attacker = snapshot
+        .get("last_ally_attacker_character_id")
+        .ok_or(error)?;
+    if !attacker.is_null() {
+        let id = attacker
+            .as_u64()
+            .filter(|id| u32::try_from(*id).is_ok())
+            .ok_or(error)?;
+        for roster in [
+            &snapshot["party_snapshot"]["members"],
+            &snapshot["ally_states"],
+        ] {
+            if roster
+                .as_array()
+                .ok_or(error)?
+                .iter()
+                .filter(|actor| actor["character_id"].as_u64() == Some(id))
+                .count()
+                != 1
+            {
+                return Err(error);
+            }
+        }
     }
     for side in ["ally_states", "enemy_states"] {
         let actors = snapshot[side]
@@ -255,8 +358,10 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             let state = &actor["state"];
             let remaining = float(&state["remaining_wait_seconds"])?;
             let maximum = float(&state["remaining_wait_max_seconds"])?;
+            let turn_count = state["individual_turn_count"].as_u64().ok_or(error)?;
             float(&state["order_score"])?;
             if float(&state["hp"])? < 0.0
+                || (side == "enemy_states" && turn_count != 0)
                 || remaining < 0.0
                 || maximum < remaining
                 || !state["act_time_enabled"].is_boolean()

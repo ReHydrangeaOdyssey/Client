@@ -135,10 +135,18 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     );
     let mut state = apply(initialized, "allocateRun", &capacity).unwrap()["state"].clone();
     assert_eq!(state["next_run_id"], 2);
-    let actor = json!({"state":{"hp":"3f000000","remaining_wait_seconds":"00000000",
+    let actor = json!({"character_id":1001,"state":{"hp":"3f000000","remaining_wait_seconds":"00000000",
         "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
-        "order_score":"00000000","act_time_enabled":true}});
+        "order_score":"00000000","act_time_enabled":true,"individual_turn_count":0}});
+    let hash = "a".repeat(64);
     let snapshot = json!({"quest_run_id":1,"schema_version":4,
+        "current_turn":0,"last_ally_attacker_character_id":1001,
+        "party_snapshot":{"members":[{"character_id":1001}]},
+        "calculation_master_fingerprints":{
+            "character": hash, "skill": hash, "ability": hash,
+            "quest_rewards": hash, "offline_item": hash, "quest_metadata": hash
+        },
+        "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":null},
         "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
@@ -149,11 +157,32 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         ("speed_current", json!(33)),
         ("act_time_enabled", Value::Null),
         ("order_score", json!("7f800000")),
+        ("individual_turn_count", json!(-1)),
     ] {
         let mut invalid = snapshot.clone();
         invalid["ally_states"][0]["state"][field] = value;
         assert!(apply(state.clone(), "canSave", &json!([invalid.to_string()])).is_err());
         assert!(apply(state.clone(), "recovery", &json!([invalid.to_string()])).is_err());
+    }
+    for (path, value) in [
+        ("/current_turn", json!(1)),
+        ("/last_ally_attacker_character_id", json!(1002)),
+        ("/ally_states/0/character_id", json!(1002)),
+        ("/enemy_states/0/state/individual_turn_count", json!(1)),
+        (
+            "/calculation_master_fingerprints/quest_metadata",
+            json!("A".repeat(64)),
+        ),
+        (
+            "/display_metadata_fingerprints/skill_quest_display",
+            json!(false),
+        ),
+    ] {
+        let mut invalid = snapshot.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        let args = json!([invalid.to_string()]);
+        assert!(apply(state.clone(), "canSave", &args).is_err());
+        assert!(apply(state.clone(), "recovery", &args).is_err());
     }
     let old_schema_four = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
     assert!(apply(state.clone(), "canSave", &old_schema_four).is_err());
