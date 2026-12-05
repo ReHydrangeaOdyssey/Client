@@ -106,3 +106,54 @@ export async function prepareDictionaryGeneration(options) {
     return generation;
   });
 }
+
+async function readActiveRevision(directory) {
+  let handle;
+  try {
+    handle = await directory.getFileHandle("active.json");
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+  const file = await handle.getFile();
+  if (file.size > policy("jsonByteLimit")) throw new Error("Dictionary active record exceeds the size limit");
+  const record = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
+  if (!Number.isSafeInteger(record?.active_revision) || record.active_revision < 1)
+    throw new Error("Invalid dictionary active revision");
+  return record.active_revision;
+}
+
+export async function activateDictionaryGeneration(generation, {
+  releaseId, releaseTag, baseActiveRevision, prepareActivation,
+}) {
+  if (!Number.isSafeInteger(releaseId) || releaseId < 1 || typeof releaseTag !== "string" || !releaseTag)
+    throw new Error("Invalid dictionary release identity");
+  if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
+      || !["schema_only", "digest_verified"].includes(generation.validationLevel))
+    throw new Error("Invalid dictionary generation");
+  return withLocks(["reorsg-data-write"], async () => {
+    const dictionary = await opfsDirectory(["assets", "dict"]);
+    const currentRevision = await readActiveRevision(dictionary);
+    if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
+    // Active revision advances once per successful publication.
+    const revision = (currentRevision ?? 0) + 1;
+    if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
+    const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
+    const files = {};
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const metadata = generation.files[key];
+      const bytes = await readVerifiedDictionary(directory, key, metadata);
+      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+      files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
+    }
+    const record = {
+      generation_id: generation.generationId, active_revision: revision,
+      release_id: releaseId, release_tag: releaseTag,
+      validation_level: generation.validationLevel, files,
+    };
+    await prepareActivation(structuredClone(record));
+    await writeFile(dictionary, "active.json", JSON.stringify(record));
+    return record;
+  });
+}
