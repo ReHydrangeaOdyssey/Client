@@ -9,6 +9,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
+import {recoverAssetOperations} from "./data/asset-operation-recovery.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
@@ -65,6 +66,7 @@ async function start(networkOnly, allowSchemaOnly) {
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
+  await recoverAssetOperations();
   const distribution = await prepareDistribution({networkOnly,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: (files, unavailable, scenePaths) =>
