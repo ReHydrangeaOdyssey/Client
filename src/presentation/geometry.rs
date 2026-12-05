@@ -20,6 +20,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "attackDestination" => attack_destination(&args[0]),
         "attackEffect" => super::attack_effect::select(&args[0], args.get(1)),
         "hitDelay" => hit_delay(&args[0]).map(|v| json!(v)),
+        "normalHitOptions" => normal_hit_options(&args[0]),
         "formationPosition" => formation(&args[0], &args[1], &args[2]),
         "viewOffset" => view_offset(&args[0], &args[1], &args[2]),
         _ => Err("unknown geometry operation"),
@@ -189,6 +190,48 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
 }
 
 pub(super) const BYPASS_DAMAGE_LOCK: u32 = 8;
+const ESCAPE: u32 = 256;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NormalHitRecord {
+    target_instance_id: u32,
+    outcome: NormalHitOutcome,
+    options: u32,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum NormalHitOutcome {
+    Calculated,
+    Evaded,
+    Other,
+}
+
+fn normal_hit_options(records: &Value) -> Outcome {
+    let records: Vec<NormalHitRecord> =
+        serde::Deserialize::deserialize(records).map_err(|_| "invalid normal attack records")?;
+    let mut reacted = std::collections::BTreeSet::new();
+    let mut options = Vec::with_capacity(records.len());
+    for record in records {
+        if record.target_instance_id == 0 {
+            return Err("invalid normal attack target");
+        }
+        let mut flags = record.options;
+        if matches!(record.outcome, NormalHitOutcome::Evaded) {
+            flags |= ESCAPE;
+        }
+        if matches!(
+            record.outcome,
+            NormalHitOutcome::Calculated | NormalHitOutcome::Evaded
+        ) && !reacted.insert(record.target_instance_id)
+        {
+            flags |= BYPASS_DAMAGE_LOCK;
+        }
+        options.push(flags);
+    }
+    Ok(json!(options))
+}
 
 pub(super) fn damage_timing(timing: &Value) -> Result<(f64, u32), &'static str> {
     let mut options = timing["options"]

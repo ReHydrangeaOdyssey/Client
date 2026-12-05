@@ -2,6 +2,26 @@ use reorsg_client::presentation::quest::QuestPresentation;
 use serde_json::json;
 
 #[test]
+fn normal_hit_options_track_reactions_per_confirmed_target_and_action() {
+    use reorsg_client::presentation::geometry::dispatch;
+    let hits = json!([
+        {"targetInstanceId":1,"outcome":"other","options":16},
+        {"targetInstanceId":1,"outcome":"calculated","options":64},
+        {"targetInstanceId":1,"outcome":"evaded","options":0},
+        {"targetInstanceId":2,"outcome":"evaded","options":0},
+        {"targetInstanceId":1,"outcome":"calculated","options":1}
+    ]);
+    assert_eq!(
+        dispatch("normalHitOptions", &json!([hits])),
+        Ok(json!([16, 64, 264, 256, 9]))
+    );
+    assert_eq!(
+        dispatch("normalHitOptions", &json!([[hits[1]]])),
+        Ok(json!([64]))
+    );
+}
+
+#[test]
 fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
     use reorsg_client::presentation::geometry::hit_delay;
     let mut timing = json!({"skillTiming":{
