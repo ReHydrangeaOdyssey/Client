@@ -8,6 +8,7 @@ import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
+import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
@@ -22,6 +23,7 @@ const startupProgressCount = document.querySelector("#startup-progress-count");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const redownload = document.querySelector("#redownload");
+const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 let starting = false;
 let activeView = null;
 let activeAudio = null;
@@ -30,14 +32,15 @@ let pendingDispose = null;
 
 export function currentRuntime() { return activeRuntime; }
 
-async function initialize(networkOnly = false) {
+async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting) return;
   starting = true;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
+  dictionaryUnverified.hidden = true;
   message.textContent = "起動用データを確認しています…";
-  const result = await boundary(() => start(networkOnly));
+  const result = await boundary(() => start(networkOnly, allowSchemaOnly));
   if (startupLoadingImage) startupLoadingImage.hidden = true;
   if (startupProgress) startupProgress.hidden = true;
   if (startupProgressCount) startupProgressCount.hidden = true;
@@ -56,7 +59,7 @@ async function initialize(networkOnly = false) {
   starting = false;
 }
 
-async function start(networkOnly) {
+async function start(networkOnly, allowSchemaOnly) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return fail("HTTPSとオフライン保存に対応したブラウザーで開いてください。");
   const wasm = await import("./pkg/reorsg_client.js");
@@ -193,7 +196,10 @@ async function start(networkOnly) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  await sceneAssets.prepareDictionaries();
+  const prepared = await prepareStartupDictionaries({
+    sceneAssets, view, source, readScene: distribution.value.readScene, wasm, allowSchemaOnly,
+  });
+  if (!prepared.ok) return prepared;
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", distribution.value.version, 0);
@@ -206,6 +212,41 @@ async function start(networkOnly) {
   void prepareGameData(false);
   return ok(runtime);
 
+}
+
+async function prepareStartupDictionaries({sceneAssets, view, source, readScene, wasm, allowSchemaOnly}) {
+  try {
+    await sceneAssets.prepareDictionaries();
+    return ok(null);
+  } catch (error) {
+    if (sceneAssets.localAssetSource || error.name !== "NotFoundError") throw error;
+  }
+  if (source === null) return fail("辞書の取得に必要な GameAssets Release 情報がありません。");
+  dictionaryUnverified.hidden = false;
+  if (!allowSchemaOnly) return fail("辞書の初回取得には、配布元の SHA-256 一覧が必要です。");
+
+  message.textContent = "素材辞書を取得して検証しています…";
+  const title = await readScene("title");
+  if (!title.ok) return title;
+  const scene = JSON.parse(wasm.validate_scene(
+    new TextDecoder("utf-8", {fatal: true}).decode(title.value), "title",
+  ));
+  if (!scene.ok) return scene;
+
+  const generation = await prepareDictionaryGeneration({validationLevel: "schema_only"});
+  await activateDictionaryGeneration(generation, {
+    releaseId: source.release_id,
+    releaseTag: source.release_tag,
+    baseActiveRevision: null,
+    async prepareActivation(record) {
+      const candidate = await sceneAssets.forDictionaryGeneration(record);
+      const critical = await view.validateCritical(scene.value, candidate);
+      if (!critical.ok) throw new Error(critical.error);
+    },
+  });
+  await sceneAssets.prepareDictionaries();
+  dictionaryUnverified.hidden = true;
+  return ok(null);
 }
 
 function installLocalControllers(runtime,view,audio,showError) {
@@ -246,5 +287,10 @@ function installLocalControllers(runtime,view,audio,showError) {
 
 retry.addEventListener("click", () => initialize(false));
 redownload.addEventListener("click", () => initialize(true));
+dictionaryUnverified.addEventListener("click", () => {
+  if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {
+    void initialize(false, true);
+  }
+});
 document.querySelector("#reload").addEventListener("click", () => location.reload());
 initialize();
