@@ -8,6 +8,7 @@ import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
+import {expectedDictionaryDigests} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
@@ -608,10 +609,17 @@ async function prepareStartupDictionaries({
   }
   if (source === null) return fail("辞書の取得に必要な GameAssets Release 情報がありません。");
   dictionaryUnverified.hidden = false;
-  if (!allowSchemaOnly) return fail("辞書の初回取得には、配布元の SHA-256 一覧が必要です。");
-
   message.textContent = "素材辞書を取得して検証しています…";
-  const generation = await prepareDictionaryGeneration({validationLevel: "schema_only"});
+  let options = {validationLevel: "schema_only"};
+  if (!allowSchemaOnly) {
+    const expected = await expectedDictionaryDigests(source);
+    if (!expected.ok) return expected;
+    options = {
+      validationLevel: "digest_verified",
+      digestListText: new TextDecoder("utf-8", {fatal:true}).decode(expected.value),
+    };
+  }
+  const generation = await prepareDictionaryGeneration(options);
   const activated = await activateDictionaryGeneration(generation, {
     releaseId: source.release_id,
     releaseTag: source.release_tag,
