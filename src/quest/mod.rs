@@ -302,6 +302,7 @@ impl Controller {
     }
 }
 
+pub mod character_display;
 pub mod checkpoint;
 pub mod data;
 pub mod deletion;

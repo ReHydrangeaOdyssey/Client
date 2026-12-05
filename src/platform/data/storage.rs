@@ -36,6 +36,13 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn character_display_selections(input: &str) -> String {
+    let result = crate::quest::character_display::Selections::parse(input)
+        .and_then(|value| serde_json::to_value(value).map_err(|error| error.to_string()));
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
 pub fn enemy_display_selections(input: &str) -> String {
     let result = crate::quest::enemy_display::Selections::parse(input)
         .and_then(|value| serde_json::to_value(value).map_err(|error| error.to_string()));

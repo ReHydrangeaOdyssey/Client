@@ -9,6 +9,7 @@ import {discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, 
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
+import {resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
@@ -298,6 +299,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     })).ok, false);
     const funded = resumed.initialEconomyState();
     assert.equal(funded.ok,true);
+    const models = {17:["FixtureArmature"]};
+    const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature"};
+    const epoch = await generation();
+    assert.equal((await saveCharacterDisplaySelection(resumed,selection,models,epoch)).ok,true);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right",models)).value,selection);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"left",models)).value,null);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"right",{})).value,null);
+    assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
+    assert.equal((await resolveCharacterDisplay(resumed,1,"right",models)).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
     const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs, seed, playerId}) => {
       assert.equal(playerId,"0");

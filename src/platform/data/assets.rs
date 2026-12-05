@@ -107,6 +107,21 @@ impl GameAssetsCore {
     pub fn update_enemy_display(&self, saved: &str, selection: &str, models: &str) -> String {
         crate::platform::response(self.0.update_enemy_display(saved, selection, models))
     }
+    pub fn update_character_display(
+        &self,
+        saved: &str,
+        selection: &str,
+        models: &str,
+        remove: bool,
+    ) -> String {
+        crate::platform::response(
+            self.0
+                .update_character_display(saved, selection, models, remove),
+        )
+    }
+    pub fn resolve_character_display(&self, saved: &str, key: &str, models: &str) -> String {
+        crate::platform::response(self.0.resolve_character_display(saved, key, models))
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         match self.0.validate(manifest,files) {
             Ok(value)=>value,

@@ -126,6 +126,12 @@ export class GameAssets {
   updateEnemyDisplay(saved, selection, models) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
   }
+  updateCharacterDisplay(saved, selection, models, remove = false) {
+    return JSON.parse(this.#core.update_character_display(saved, JSON.stringify(selection), JSON.stringify(models), remove));
+  }
+  resolveCharacterDisplay(saved, characterId, orientation, models) {
+    return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), JSON.stringify(models)));
+  }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),

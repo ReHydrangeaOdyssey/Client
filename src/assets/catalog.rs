@@ -251,13 +251,60 @@ impl Catalog {
             .ok_or("検証済みのQuestデータがありません。")?;
         let mut saved = Selections::parse(saved)?;
         let selection = crate::serialization::json::parse(selection)?;
-        let models: BTreeMap<String, std::collections::BTreeSet<String>> =
-            crate::serialization::json::parse(models)?;
-        let models = models
-            .into_iter()
-            .map(|(id, names)| crate::serialization::json::canonical_u32(&id).map(|id| (id, names)))
-            .collect::<Result<_, _>>()?;
-        saved.replace(selection, sources, &models)?;
+        saved.replace(selection, sources, &registered_models(models)?)?;
         serde_json::to_value(saved).map_err(|error| error.to_string())
     }
+
+    pub fn update_character_display(
+        &self,
+        saved: &str,
+        selection: &str,
+        models: &str,
+        remove: bool,
+    ) -> Result<Value, String> {
+        use crate::quest::character_display::Selections;
+        let mut saved = Selections::parse(saved)?;
+        if remove {
+            let (id, orientation) = crate::serialization::json::parse(selection)?;
+            saved.remove(id, orientation);
+        } else {
+            let sources = self
+                .candidate
+                .as_ref()
+                .ok_or("Verified Character data is unavailable")?;
+            let selection = crate::serialization::json::parse(selection)?;
+            saved.replace(selection, sources, &registered_models(models)?)?;
+        }
+        serde_json::to_value(saved).map_err(|error| error.to_string())
+    }
+
+    pub fn resolve_character_display(
+        &self,
+        saved: &str,
+        key: &str,
+        models: &str,
+    ) -> Result<Value, String> {
+        let saved = crate::quest::character_display::Selections::parse(saved)?;
+        let (id, orientation) = crate::serialization::json::parse(key)?;
+        if !self
+            .candidate
+            .as_ref()
+            .is_some_and(|sources| sources.characters.contains_key(&id))
+        {
+            return Ok(Value::Null);
+        }
+        serde_json::to_value(saved.resolve(id, orientation, &registered_models(models)?))
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn registered_models(
+    text: &str,
+) -> Result<BTreeMap<u32, std::collections::BTreeSet<String>>, String> {
+    let models: BTreeMap<String, std::collections::BTreeSet<String>> =
+        crate::serialization::json::parse(text)?;
+    models
+        .into_iter()
+        .map(|(id, names)| crate::serialization::json::canonical_u32(&id).map(|id| (id, names)))
+        .collect()
 }
