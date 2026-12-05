@@ -54,6 +54,8 @@ export class GameAssets {
   #modelFiles = new Map();
   #published = null;
   #characterFallback = null;
+  #questWaves = new WeakMap();
+  #advancingQuestWaves = new WeakSet();
   #build;
   #playerId;
   constructor(wasm, source, build, playerId = () => null) {
@@ -130,10 +132,42 @@ export class GameAssets {
         }
       }
       if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
-      if (restore) return ok(this.#core.restore_quest_wave(checkpoint, quest, metadata));
+      if (restore) {
+        const wave = this.#core.restore_quest_wave(checkpoint, quest, metadata);
+        this.#questWaves.set(wave, {marker, quest});
+        return ok(wave);
+      }
       return JSON.parse(this.#core.verify_quest_resume(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;
+  }
+  async advanceQuestWave(wave, storage, onRetired) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (this.#advancingQuestWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
+    this.#advancingQuestWaves.add(wave);
+    try {
+      const advanced = await boundary(async () => {
+        if (!wave.awaiting_checkpoint()) {
+          const retired = JSON.parse(wave.retire_remaining_objects());
+          if (!retired.ok) return retired;
+          await onRetired(retired.value);
+          if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+          this.#core.prepare_next_quest_wave(wave);
+        }
+        const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
+        return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
+          const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
+          if (!verified.ok) return verified;
+          this.#questWaves.delete(verified.value);
+          verified.value.free();
+          return ok(null);
+        });
+      });
+      return advanced.ok ? advanced.value : advanced;
+    } finally {
+      this.#advancingQuestWaves.delete(wave);
+    }
   }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));

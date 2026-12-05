@@ -64,6 +64,9 @@ impl QuestWaveCore {
     pub fn wave_index(&self) -> u32 {
         self.0.wave_index
     }
+    pub fn awaiting_checkpoint(&self) -> bool {
+        self.0.awaiting_checkpoint()
+    }
     pub fn evaluate_wave_end(&mut self, readiness: &str) -> String {
         crate::platform::response((|| {
             let readiness = crate::serialization::json::parse(readiness)?;

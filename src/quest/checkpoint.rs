@@ -50,6 +50,10 @@ pub struct RestoredWave {
 }
 
 impl RestoredWave {
+    pub fn awaiting_checkpoint(&self) -> bool {
+        self.awaiting_wave_checkpoint
+    }
+
     /// Applies foreground time before processing an input or a speed change.
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), game_logic::Error> {
         use game_logic::model::StatusAbnormalityID;
