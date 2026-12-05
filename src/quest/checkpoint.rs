@@ -119,6 +119,90 @@ pub fn raw_wave_bytes(quest_json: &str, wave_index: u32) -> Result<&[u8], String
     Ok(wave.as_bytes())
 }
 
+/// Resolves the files whose raw contents must match the saved checkpoint.
+pub fn input_entries<'a>(
+    snapshot: &serde_json::Value,
+    manifest: &'a crate::assets::game_assets::Manifest,
+    reward_paths: &std::collections::BTreeMap<String, String>,
+) -> Result<Vec<&'a crate::assets::game_assets::Entry>, String> {
+    let id = snapshot["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("invalid checkpoint QuestID")?;
+    let calculation = &snapshot["calculation_master_fingerprints"];
+    let display = &snapshot["display_metadata_fingerprints"];
+    for key in ["character_quest_display", "skill_quest_display"] {
+        if display.get(key).is_none() {
+            return Err(format!(
+                "Missing Quest checkpoint display fingerprint: {key}"
+            ));
+        }
+    }
+    let mut entries = Vec::new();
+    for (kind, path, expected, optional) in [
+        (
+            "quest_json",
+            Some(format!("./assets/quest/{id}.json")),
+            &snapshot["quest_definition_fingerprint_sha256"],
+            false,
+        ),
+        (
+            "quest_metadata_json",
+            Some(format!("./assets/data/quest_metadata/{id}.json")),
+            &calculation["quest_metadata"],
+            false,
+        ),
+        (
+            "formation_csv",
+            None,
+            &snapshot["formation_fingerprint_sha256"],
+            false,
+        ),
+        ("character_csv", None, &calculation["character"], false),
+        ("skill_csv", None, &calculation["skill"], false),
+        ("ability_csv", None, &calculation["ability"], false),
+        (
+            "quest_rewards_json",
+            Some(
+                reward_paths
+                    .get(&id.to_string())
+                    .ok_or("Quest reward source is unavailable")?
+                    .clone(),
+            ),
+            &calculation["quest_rewards"],
+            false,
+        ),
+        (
+            "offline_item_csv",
+            None,
+            &calculation["offline_item"],
+            false,
+        ),
+        (
+            "character_quest_display_json",
+            None,
+            &display["character_quest_display"],
+            true,
+        ),
+        (
+            "skill_quest_display_json",
+            None,
+            &display["skill_quest_display"],
+            true,
+        ),
+    ] {
+        let entry = manifest.files.iter().find(|entry| {
+            entry.kind == kind && path.as_ref().is_none_or(|path| entry.path == *path)
+        });
+        match (entry, expected.as_str()) {
+            (Some(entry), Some(hash)) if entry.sha256 == hash => entries.push(entry),
+            (None, None) if optional && expected.is_null() => {}
+            _ => return Err(format!("Quest checkpoint input mismatch: {kind}")),
+        }
+    }
+    Ok(entries)
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Combatant<State> {

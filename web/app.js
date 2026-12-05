@@ -150,6 +150,15 @@ async function start(networkOnly, allowSchemaOnly) {
   };
   drawResult.hidden = true;
   drawResult.open = false;
+  let resumeCandidate = null;
+  const verifyQuestResume = async () => {
+    const candidate = resumeCandidate;
+    if (!candidate) return;
+    const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
+    if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
+    runtime.questRecovery = verified.ok ? candidate : {...verified, kind: "corrupt"};
+    if (!verified.ok) showError(verified.error);
+  };
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
@@ -175,6 +184,7 @@ async function start(networkOnly, allowSchemaOnly) {
           dataProgressCount.textContent = `${completed} / ${total}`;
         }
       }}));
+      if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
         const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
         if (activeRuntime !== runtime) return;
@@ -206,7 +216,8 @@ async function start(networkOnly, allowSchemaOnly) {
   const restoreQuest = async () => {
     const recovery = await readQuestRecovery();
     if (activeRuntime !== runtime) return false;
-    runtime.questRecovery = recovery;
+    resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
+    runtime.questRecovery = resumeCandidate ? null : recovery;
     if (!recovery.ok) {
       showError(recovery.error);
       return false;

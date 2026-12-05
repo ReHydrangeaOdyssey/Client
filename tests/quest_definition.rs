@@ -3,6 +3,67 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 #[test]
+fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
+    use reorsg_client::assets::game_assets::{Entry, Manifest};
+    use reorsg_client::quest::checkpoint::input_entries;
+
+    let hash = "a".repeat(64);
+    let entry = |kind: &str, path: &str| Entry {
+        kind: kind.into(),
+        path: path.into(),
+        sha256: hash.clone(),
+        size_bytes: 1,
+    };
+    let mut manifest = Manifest {
+        schema_version: 1,
+        files: vec![
+            entry("quest_json", "./assets/quest/6.json"),
+            entry("quest_json", "./assets/quest/7.json"),
+            entry("quest_metadata_json", "./assets/data/quest_metadata/7.json"),
+            entry("formation_csv", "./assets/data/formation/formation.csv"),
+            entry(
+                "character_csv",
+                "./assets/data/character/character_master.csv",
+            ),
+            entry("skill_csv", "./assets/data/skill/skill_master.csv"),
+            entry("ability_csv", "./assets/data/ability/ability_master.csv"),
+            entry("quest_rewards_json", "./assets/data/other_rewards.json"),
+            entry("quest_rewards_json", "./assets/data/rewards.json"),
+            entry("offline_item_csv", "./assets/data/items.csv"),
+        ],
+    };
+    let mut snapshot = json!({"quest_id":7,
+        "quest_definition_fingerprint_sha256":hash,"formation_fingerprint_sha256":hash,
+        "calculation_master_fingerprints":{
+            "character":hash,"skill":hash,"ability":hash,"quest_rewards":hash,
+            "offline_item":hash,"quest_metadata":hash
+        },
+        "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null}
+    });
+    let rewards = [("7".to_owned(), "./assets/data/rewards.json".to_owned())].into();
+    let inputs = input_entries(&snapshot, &manifest, &rewards).unwrap();
+    assert_eq!(inputs.len(), 8);
+    assert_eq!(inputs[0].path, "./assets/quest/7.json");
+    assert!(
+        inputs
+            .iter()
+            .any(|entry| entry.path == "./assets/data/rewards.json")
+    );
+    manifest.files.push(entry(
+        "skill_quest_display_json",
+        "./assets/data/skill/skill_quest_display.json",
+    ));
+    assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
+    snapshot["display_metadata_fingerprints"]["skill_quest_display"] = json!(hash);
+    assert_eq!(
+        input_entries(&snapshot, &manifest, &rewards).unwrap().len(),
+        9
+    );
+    snapshot["calculation_master_fingerprints"]["quest_metadata"] = json!("b".repeat(64));
+    assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
+}
+
+#[test]
 fn enemy_display_bindings_are_quest_and_orientation_specific() {
     use reorsg_client::{
         assets::game_assets::Sources,

@@ -17,6 +17,32 @@ impl Default for Catalog {
     }
 }
 impl Catalog {
+    pub fn quest_checkpoint_inputs(
+        &self,
+        checkpoint: &str,
+        manifest: &str,
+    ) -> Result<Value, String> {
+        let candidate = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let manifest = game_assets::manifest(manifest)?;
+        let snapshot: Value = crate::serialization::json::parse(checkpoint)?;
+        let entries = crate::quest::checkpoint::input_entries(
+            &snapshot,
+            &manifest,
+            &candidate.quest_reward_paths,
+        )?;
+        let wave_index = snapshot["resume_wave_index"]
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|&value| value > 0)
+            .ok_or("invalid checkpoint Wave index")?;
+        let wave_digest = snapshot["wave_definition_fingerprint_sha256"]
+            .as_str()
+            .ok_or("missing checkpoint Wave fingerprint")?;
+        Ok(json!({"entries":entries,"wave_index":wave_index,"wave_digest":wave_digest}))
+    }
     pub fn status(&self) -> Value {
         self.status.clone()
     }

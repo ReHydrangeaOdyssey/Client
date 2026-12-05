@@ -57,6 +57,9 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 pub struct GameAssetsCore(crate::assets::catalog::Catalog);
 #[wasm_bindgen]
 impl GameAssetsCore {
+    pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
+        crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
+    }
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()

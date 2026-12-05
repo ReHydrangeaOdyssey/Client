@@ -181,6 +181,8 @@ pub struct Sources {
     pub quest_blockers: BTreeMap<u32, BTreeSet<String>>,
     pub items: BTreeMap<String, crate::quest::data::OfflineItem>,
     pub rewards: BTreeMap<String, Vec<crate::quest::data::Reward>>,
+    #[serde(skip)]
+    pub quest_reward_paths: BTreeMap<String, String>,
     pub quest_paths: BTreeMap<u32, String>,
     pub blockers: BTreeSet<String>,
 }
@@ -327,6 +329,11 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         "quest_rewards_json" => {
             let catalog: crate::quest::data::RewardCatalog =
                 crate::serialization::json::parse(text)?;
+            for quest in catalog.quest_rewards.keys() {
+                result
+                    .quest_reward_paths
+                    .insert(quest.clone(), entry.path.clone());
+            }
             extend_unique(&mut result.rewards, catalog.quest_rewards)?;
         }
         "quest_json" => {

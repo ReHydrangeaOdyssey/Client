@@ -29,3 +29,10 @@ pub fn validate_game_assets_sources(manifest: &str, files: &str) -> String {
             .map_err(|error| error.to_string())
     })())
 }
+
+#[wasm_bindgen]
+pub fn quest_checkpoint_wave(quest_json: &str, wave_index: u32) -> Result<Vec<u8>, JsValue> {
+    crate::quest::checkpoint::raw_wave_bytes(quest_json, wave_index)
+        .map(<[u8]>::to_vec)
+        .map_err(|error| JsValue::from_str(&error))
+}

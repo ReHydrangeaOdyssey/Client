@@ -66,6 +66,30 @@ export class GameAssets {
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }
+  async verifyQuestCheckpoint(checkpoint) {
+    const marker = this.#published;
+    if (!marker) return fail("再開に必要な検証済みゲームデータがありません。");
+    const verified = await boundary(async () => {
+      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+      const manifest = await readFile(stage, MANIFEST);
+      if (await digest(manifest) !== marker.revision)
+        return corruptData("game_assets", MANIFEST, "hash_mismatch");
+      const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
+      if (!plan.ok) return plan;
+      for (const entry of plan.value.entries) {
+        if (marker.unavailable.includes(entry.path))
+          return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
+        const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+        if (!checked.ok) return checked;
+        if (entry.kind !== "quest_json") continue;
+        const wave = this.#wasm.quest_checkpoint_wave(DECODER.decode(checked.value), plan.value.wave_index);
+        if (await digest(wave) !== plan.value.wave_digest)
+          return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
+      }
+      return this.#published === marker ? ok(null) : fail("照合中にゲームデータが更新されました。");
+    });
+    return verified.ok ? verified.value : verified;
+  }
   updateEnemyDisplay(saved, selection, models) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
   }
