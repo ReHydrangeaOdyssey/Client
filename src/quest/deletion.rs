@@ -18,11 +18,12 @@ const CATEGORIES: [&str; 13] = [
     "settings",
     "cache",
 ];
-const SETTINGS: [&str; 4] = [
+const SETTINGS: [&str; 5] = [
     "settings/config_cfg_override.yaml",
     "config.cnf",
     "settings/quest_start.json",
     "settings/character_display_selections.json",
+    "settings/enemy_display_selections.json",
 ];
 pub fn options() -> Value {
     json!([

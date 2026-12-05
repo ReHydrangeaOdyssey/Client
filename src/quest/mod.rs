@@ -288,6 +288,7 @@ impl Controller {
 pub mod checkpoint;
 pub mod data;
 pub mod deletion;
+pub mod enemy_display;
 mod gacha_storage;
 pub mod party;
 pub mod party_storage;

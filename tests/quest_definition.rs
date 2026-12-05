@@ -2,6 +2,47 @@ use reorsg_client::quest::{data::EnemySkill, definition};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+#[test]
+fn enemy_display_bindings_are_quest_and_orientation_specific() {
+    use reorsg_client::{
+        assets::game_assets::Sources,
+        quest::enemy_display::{Orientation, Selections},
+    };
+    let enemy = definition(&quest().to_string(), &BTreeSet::new())
+        .unwrap()
+        .enemy_status;
+    let mut sources = Sources::default();
+    sources.quest_enemies.insert(10, enemy.clone());
+    sources.quest_enemies.insert(11, enemy);
+    let entry = json!({"quest_id":10,"enemy_id":9,"orientation":"left","structure_ref":123,"armature_name":"EnemyA"});
+    let document = |data| json!({"schema_version":1,"selections":data}).to_string();
+    assert!(Selections::parse(&document(json!([entry, entry]))).is_err());
+    let selections = Selections::parse(&document(json!([entry]))).unwrap();
+    let models = [(123, ["EnemyA".to_owned()].into())].into();
+    assert_eq!(
+        selections
+            .resolve(&sources, &models, 10, 9, Orientation::Left)
+            .unwrap()
+            .structure_ref,
+        123
+    );
+    assert!(
+        selections
+            .resolve(&sources, &models, 10, 9, Orientation::Right)
+            .is_none()
+    );
+    assert!(
+        selections
+            .resolve(&sources, &models, 11, 9, Orientation::Left)
+            .is_none()
+    );
+    assert!(
+        selections
+            .resolve(&sources, &Default::default(), 10, 9, Orientation::Left)
+            .is_none()
+    );
+}
+
 fn quest() -> Value {
     json!({"enemy_status":{"9":{"attribute":0,"hp":0.5,"attack":0,"defense":2.5,
         "speed":32,"skill1":1,"skill2":0,"gold":u32::MAX}},
