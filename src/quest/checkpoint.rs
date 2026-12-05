@@ -6,6 +6,7 @@ use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 
 mod combatant_state;
+mod drop_runtime;
 mod placement;
 mod revival;
 mod roster;
@@ -35,6 +36,7 @@ pub struct RestoredWave {
     pub queues: crate::quest::runtime::queue::Queues,
     pub roster: RestoredRoster,
     pub drops: DropHistory,
+    metadata: crate::quest::metadata::Metadata,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
 }
@@ -98,6 +100,7 @@ pub fn restore_wave(
     }
     validate_scheduling(snapshot)?;
     let controls = restore_wave_controls(snapshot)?;
+    let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|error| error.to_string())?;
     let mut queues = crate::quest::runtime::queue::Queues::new(controls.panels);
     queues
         .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
@@ -110,6 +113,7 @@ pub fn restore_wave(
         queues,
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
+        metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
         reserved_skills: Default::default(),
         active_skill: None,
     })

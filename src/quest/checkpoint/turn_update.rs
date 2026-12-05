@@ -57,7 +57,6 @@ impl RestoredWave {
     }
 
     /// Re-evaluates a pending tick against the target's state when the reaction runs.
-    /// Enemy KO outcomes enter the reward ledger through the caller.
     pub fn resolve_turn_poison(
         &mut self,
         reaction: &mut PendingTurnReaction,
@@ -96,6 +95,16 @@ impl RestoredWave {
         let damage = game_logic::damage::poison(actor.hp.max_hp)?.min(actor.hp.current_hp);
         let knocked_out = actor.hp.current_hp == damage;
         if knocked_out {
+            if side == Side::Enemy {
+                super::drop_runtime::evaluate_enemy(
+                    &mut self.drops,
+                    &self.plans,
+                    &self.metadata,
+                    self.wave_index,
+                    target.instance_id,
+                    &mut self.controls.random,
+                )?;
+            }
             self.queues
                 .remove_incapacitated(target.instance_id, &mut self.controls.random)?;
             self.reserved_skills.remove(&target.instance_id);

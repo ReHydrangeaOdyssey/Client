@@ -99,17 +99,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "enemy_registration_remaining_seconds":"3fc00000",
         "panel_slots":(0..5).map(|index| json!({"index":index,"effect":null})).collect::<Vec<_>>(),
         "wave_plans":[{"wave_index":1,"enemies":[{"character_instance_id":2,
-            "enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"drop":{},
+            "enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],
+            "drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296u64}},
             "bosstype":null,"source_candidate_index":null}]}],
         "drop_slot_count":0,"drop_results":[],"drop_evaluated_enemies":[],
-        "final_wave_guaranteed_drop_reserved":false,"final_wave_guaranteed_drop_claimed":false
+        "final_wave_guaranteed_drop_reserved":true,"final_wave_guaranteed_drop_claimed":false
     });
     resumable
         .as_object_mut()
         .unwrap()
         .extend(wave_fields.as_object().unwrap().clone());
-    let definition =
-        r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{}}}}}}"#;
+    let definition = r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
     let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
@@ -371,6 +371,40 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             )
             .is_err()
     );
+    restored.roster.enemies[0].battle.actor.hp.current_hp = 0.01;
+    restored.roster.enemies[0]
+        .battle
+        .actor
+        .status_abnormalities
+        .push(game_logic::model::StatusAbnormalityState {
+            status_id: game_logic::model::StatusAbnormalityID::Poison,
+            elapsed_turns: 3,
+            poison_cycle_turns: 2,
+        });
+    let mut reactions = restored.begin_turn_update(None).unwrap();
+    let tick = reactions
+        .iter_mut()
+        .find(|reaction| reaction.instance_id == 2)
+        .unwrap();
+    assert!(
+        restored
+            .resolve_turn_poison(tick, false)
+            .unwrap()
+            .unwrap()
+            .knocked_out
+    );
+    assert_eq!(
+        restored
+            .drops
+            .drop_results
+            .iter()
+            .map(|drop| (drop.item_id, drop.count))
+            .collect::<Vec<_>>(),
+        [(3, 2), (10, 4294967296)]
+    );
+    assert!(restored.drops.final_wave_guaranteed_drop_claimed);
+    assert!(restored.resolve_turn_poison(tick, false).unwrap().is_none());
+    assert_eq!(restored.drops.drop_evaluated_enemies.len(), 1);
     let mut downed = restored.roster.enemies.pop().unwrap();
     downed.battle.actor.hp.current_hp = 0.0;
     restored.roster.allies.push(downed);
@@ -439,7 +473,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(restored.begin_turn_update(Some(1)).unwrap().is_empty());
     let actor = &restored.roster.allies[0].battle;
-    assert_eq!(actor.individual_turn_count, 2);
+    assert_eq!(actor.individual_turn_count, 3);
     assert_eq!(actor.temporary_skills[0].remaining_turns, 9);
     let ally = &mut restored.roster.allies[0].battle;
     ally.actor.hp.current_hp = 5.0;
