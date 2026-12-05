@@ -554,6 +554,49 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(rich.drops.drop_results.is_empty());
     assert!(rich.drops.drop_evaluated_enemies.is_empty());
     assert_eq!(rich.controls.random.state(), 42);
+    let mut next_plan = resumable["wave_plans"][0].clone();
+    next_plan["wave_index"] = json!(2);
+    next_plan["enemies"][0]["character_instance_id"] = json!(3);
+    resumable["wave_plans"]
+        .as_array_mut()
+        .unwrap()
+        .push(next_plan);
+    let mut two_waves: Value = serde_json::from_str(definition).unwrap();
+    two_waves["wave2"] = two_waves["wave1"].clone();
+    let mut two_meta: Value = serde_json::from_str(&rich_metadata).unwrap();
+    two_meta["waves"]["wave2"] = two_meta["waves"]["wave1"].clone();
+    let mut transition = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    assert_eq!(
+        transition.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::BeginPreparation
+    );
+    assert_eq!(
+        transition.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::NextWave
+    );
+    assert!(transition.prepare_next_wave(&sources).is_err());
+    transition.retire_remaining_objects().unwrap();
+    let rng = transition.controls.random.clone();
+    transition.prepare_next_wave(&sources).unwrap();
+    assert_eq!(transition.wave_index, 2);
+    assert_eq!(transition.roster.enemies[0].instance_id, 3);
+    assert_eq!(
+        transition.roster.enemies[0].battle.actor.owner_player_id,
+        22
+    );
+    assert_eq!(transition.roster.allies[0].battle.timing.remaining, 1.0);
+    let mut expected = rng;
+    expected.next_bounded(4);
+    assert_eq!(transition.controls.random.state(), expected.state());
+    assert_eq!(transition.register_normal_action(None).unwrap(), None);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (

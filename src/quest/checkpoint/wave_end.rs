@@ -25,15 +25,16 @@ pub struct WaveEndReadiness {
 #[derive(Default)]
 pub(super) struct State {
     preparing: bool,
-    outcome: Option<WaveEndDecision>,
-    cancelled: Vec<u32>,
+    pub(super) outcome: Option<WaveEndDecision>,
+    pub(super) cancelled: Vec<u32>,
+    pub(super) retirement_done: bool,
     broken_boxes: std::collections::BTreeSet<u32>,
     retired: std::collections::BTreeSet<u32>,
 }
 
 impl RestoredWave {
     pub(super) fn accepts_action_registration(&self) -> bool {
-        !self.ending.preparing && self.ending.outcome.is_none()
+        !self.awaiting_wave_checkpoint && !self.ending.preparing && self.ending.outcome.is_none()
     }
 
     pub fn evaluate_wave_end(
@@ -41,7 +42,8 @@ impl RestoredWave {
         readiness: WaveEndReadiness,
     ) -> Result<WaveEndDecision, Error> {
         use WaveEndDecision::*;
-        if self.ending.outcome.is_some()
+        if self.awaiting_wave_checkpoint
+            || self.ending.outcome.is_some()
             || readiness.turn_update_pending
             || readiness.reactions_pending
         {
@@ -169,6 +171,7 @@ impl RestoredWave {
             }
         }
         objects.sort_by_key(|enemy| enemy.formation_slot);
+        self.ending.retirement_done = true;
         Ok(objects
             .into_iter()
             .map(|enemy| {

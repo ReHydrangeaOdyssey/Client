@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 mod combatant_state;
 mod drop_runtime;
+mod next_wave;
 mod placement;
 mod revival;
 mod roster;
@@ -39,6 +40,8 @@ pub struct RestoredWave {
     pub roster: RestoredRoster,
     pub drops: DropHistory,
     metadata: crate::quest::metadata::Metadata,
+    quest_id: u32,
+    awaiting_wave_checkpoint: bool,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
     ending: wave_end::State,
@@ -49,6 +52,9 @@ impl RestoredWave {
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), game_logic::Error> {
         use game_logic::model::StatusAbnormalityID;
 
+        if self.awaiting_wave_checkpoint {
+            return Ok(());
+        }
         let speed = self.controls.speed_multiplier;
         let play = self.controls.play_time_enabled;
         self.queues
@@ -117,6 +123,8 @@ pub fn restore_wave(
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
         metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
+        quest_id,
+        awaiting_wave_checkpoint: false,
         reserved_skills: Default::default(),
         active_skill: None,
         ending: Default::default(),
@@ -418,7 +426,7 @@ pub fn restore_wave_controls(snapshot: &serde_json::Value) -> Result<WaveControl
         play_time_enabled: saved.play_time_enabled,
     })
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct DropHistory {
     pub drop_slot_count: usize,
     pub drop_results: Vec<DropResult>,
