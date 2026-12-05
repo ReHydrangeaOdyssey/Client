@@ -248,6 +248,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
     results(&state)?;
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
+        "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
+        "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください");

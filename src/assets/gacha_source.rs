@@ -9,7 +9,7 @@ const KNIGHT_POINT_ITEM: u32 = 3;
 const HOLY_STONE_COST: u32 = 5;
 const KNIGHT_POINT_COST: u32 = 300;
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 pub enum Currency {
     HolyStone,
     KnightPoint,

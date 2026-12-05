@@ -35,6 +35,34 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
             .iter()
             .all(Value::is_null)
     );
+    let mut funded = initial.clone();
+    funded["balances"]["1"] = json!(50);
+    let issued = apply(funded, "allocateGacha", &json!([])).unwrap();
+    let draw = json!([{
+        "operation_id": issued["answer"], "currency":"HolyStone", "time_us":1234,
+        "seed":"42", "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
+    }]);
+    assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
+    let mut full = issued["state"].clone();
+    for index in 0..991 {
+        full["owned_characters"][index] = json!({"owned_instance_id":index + 1,"character_id":3});
+    }
+    full["next_owned_instance_id"] = json!(992);
+    assert!(apply(full, "commitGacha", &draw).is_err());
+    let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    assert_eq!(committed["state"]["balances"]["1"], 0);
+    assert_eq!(
+        committed["state"]["owned_characters"][2],
+        json!({"owned_instance_id":3,"character_id":3})
+    );
+    assert_eq!(
+        committed["state"]["owned_characters"][11],
+        json!({"owned_instance_id":12,"character_id":3})
+    );
+    assert_eq!(
+        apply(committed["state"].clone(), "commitGacha", &draw).unwrap(),
+        committed
+    );
     let rows = (0..1001)
         .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
         .collect::<String>();

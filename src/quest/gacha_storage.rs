@@ -1,0 +1,102 @@
+use crate::assets::gacha_source::Currency;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DrawCommit {
+    operation_id: u64,
+    currency: Currency,
+    time_us: u64,
+    seed: String,
+    table_sha256: String,
+    character_ids: Vec<u32>,
+}
+
+fn advance(current: &Value) -> Result<u64, &'static str> {
+    // The next ID or revision is the last stored counter plus one.
+    current
+        .as_u64()
+        .filter(|value| *value < MAX_SAFE_INTEGER)
+        .map(|value| value + 1)
+        .ok_or("Gacha counter exhausted")
+}
+
+pub(super) fn allocate(state: &mut Value) -> Result<Value, &'static str> {
+    super::storage::economy_inventory(state)?;
+    let current = state["next_gacha_operation_id"].clone();
+    state["next_gacha_operation_id"] = json!(advance(&current)?);
+    Ok(current)
+}
+
+pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static str> {
+    let inventory = super::storage::economy_inventory(state)?;
+    let draw: DrawCommit =
+        serde_json::from_value(data.clone()).map_err(|_| "Invalid Gacha result")?;
+    if draw.operation_id == 0
+        || draw.operation_id >= state["next_gacha_operation_id"].as_u64().unwrap_or(0)
+    {
+        return Err("Gacha operation was not issued");
+    }
+    let key = draw.operation_id.to_string();
+    if let Some(receipt) = state["gacha_receipts"].get(&key) {
+        return Ok(receipt.clone());
+    }
+    if !draw
+        .seed
+        .parse::<u64>()
+        .is_ok_and(|seed| seed.to_string() == draw.seed)
+        || !crate::assets::browser_policy::hash(&data["table_sha256"])
+        || !(1..=MAX_SAFE_INTEGER).contains(&draw.time_us)
+        || draw.time_us <= state["last_gacha_time_us"].as_u64().unwrap_or(0)
+        || draw.character_ids.contains(&u32::MAX)
+    {
+        return Err("Invalid Gacha result identity");
+    }
+    let draws = u32::try_from(draw.character_ids.len()).map_err(|_| "Invalid Gacha draw count")?;
+    let (item, cost) = draw
+        .currency
+        .cost(draws)
+        .map_err(|_| "Invalid Gacha draw count")?;
+    let item = item.to_string();
+    // The post-draw balance is the committed balance minus the full operation cost.
+    let balance = state["balances"][&item]
+        .as_u64()
+        .and_then(|value| value.checked_sub(u64::from(cost)))
+        .ok_or("Insufficient Gacha currency")?;
+    let free: Vec<_> = inventory
+        .as_array()
+        .ok_or("Invalid Gacha inventory")?
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| item.is_null().then_some(index))
+        .take(draws as usize)
+        .collect();
+    if free.len() != draws as usize {
+        return Err("Insufficient Gacha inventory slots");
+    }
+    let balance_revision = advance(&state["offline_balance_revision"])?;
+    let inventory_revision = advance(&state["inventory_revision"])?;
+    let mut next_instance = state["next_owned_instance_id"]
+        .as_u64()
+        .ok_or("Invalid Gacha inventory counter")?;
+    let mut awarded = Vec::with_capacity(free.len());
+    for (index, character_id) in free.into_iter().zip(draw.character_ids) {
+        let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
+        next_instance = advance(&json!(next_instance))?;
+        state["owned_characters"][index] = instance.clone();
+        awarded.push(instance);
+    }
+    let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,
+        "table_sha256":draw.table_sha256,"time_us":draw.time_us,"awarded":awarded,
+        "offline_balance_revision":balance_revision,"inventory_revision":inventory_revision});
+    state["balances"][item] = json!(balance);
+    state["offline_balance_revision"] = json!(balance_revision);
+    state["inventory_revision"] = json!(inventory_revision);
+    state["next_owned_instance_id"] = json!(next_instance);
+    state["last_gacha_time_us"] = json!(draw.time_us);
+    state["gacha_receipts"][key] = receipt.clone();
+    Ok(receipt)
+}
