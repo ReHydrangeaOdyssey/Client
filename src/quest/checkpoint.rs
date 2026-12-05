@@ -32,6 +32,7 @@ pub struct RestoredWave {
     pub roster: RestoredRoster,
     pub drops: DropHistory,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
+    active_skill: Option<SkillReservation>,
 }
 
 impl RestoredWave {
@@ -106,6 +107,7 @@ pub fn restore_wave(
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
         reserved_skills: Default::default(),
+        active_skill: None,
     })
 }
 

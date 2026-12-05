@@ -151,7 +151,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(restored.controls.random.state(), 42);
     let recovery = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-        "4,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
+        "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
     )).unwrap()[0].quest_main_component(0.0).unwrap();
     assert_eq!(
         restored
@@ -321,6 +321,18 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .unwrap()
             .activation_count,
         1
+    );
+    assert_eq!(
+        restored
+            .execute_ally_support_skill(reservation, &recovery, &[], 1.0, |_, _, _| false)
+            .unwrap(),
+        [1]
+    );
+    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 90.0);
+    assert!(
+        restored
+            .execute_ally_support_skill(reservation, &recovery, &[], 1.0, |_, _, _| false)
+            .is_err()
     );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),

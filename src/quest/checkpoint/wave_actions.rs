@@ -83,6 +83,9 @@ impl RestoredWave {
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
     ) -> Result<Option<SkillReservation>, Error> {
         use crate::quest::runtime::{gauge, queue::SKILL_ONE_GAUGE};
+        if self.active_skill.is_some() {
+            return Err(Error::InvalidValue("active Quest Skill"));
+        }
         while let Some(instance_id) = self.queues.next_skill() {
             let reservation =
                 *self
@@ -133,6 +136,7 @@ impl RestoredWave {
                     source.actor.skill_state.activation_count = count;
                 }
                 source.skill_gauge = gauge::consume(source.skill_gauge, reservation.uf);
+                self.active_skill = Some(reservation);
                 return Ok(Some(reservation));
             }
         }
@@ -187,7 +191,10 @@ impl RestoredWave {
 
     /// Takes the next normal action after the current action and any Skill reservations finish.
     pub fn take_normal_action(&mut self) -> Result<Option<NormalAction>, Error> {
-        if !self.controls.play_time_enabled || self.queues.next_skill().is_some() {
+        if !self.controls.play_time_enabled
+            || self.active_skill.is_some()
+            || self.queues.next_skill().is_some()
+        {
             return Ok(None);
         }
         while let Some(&(instance_id, side)) = self.queues.normal().front() {

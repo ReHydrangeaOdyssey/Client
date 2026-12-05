@@ -1,4 +1,4 @@
-use super::{PlacedCombatant, RestoredWave, wave_actions::can_act};
+use super::{PlacedCombatant, RestoredWave, SkillReservation, wave_actions::can_act};
 use crate::assets::{
     master_source::{AdditionalEffect, QuestMainComponent},
     skill_code::Stats,
@@ -69,6 +69,55 @@ fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedComb
 }
 
 impl RestoredWave {
+    /// Executes a confirmed ally support Skill once, then releases the Skill queue.
+    pub fn execute_ally_support_skill(
+        &mut self,
+        reservation: SkillReservation,
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        if self.active_skill != Some(reservation)
+            || main.component.effect.id != reservation.skill_id
+        {
+            return Err(Error::InvalidValue("Quest active Skill mismatch"));
+        }
+        if !skill_power.is_finite()
+            || skill_power < 0.0
+            || additional
+                .iter()
+                .any(|effect| matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
+        {
+            return Err(Error::InvalidValue("Quest support Skill configuration"));
+        }
+        let caster = reservation.instance_id;
+        let side = Side::Ally;
+        let targets = match &main.component.effect.effect_data {
+            Some(Data::StatCorrection(_)) => {
+                self.apply_primary_stat(caster, side, main, skill_power)
+            }
+            Some(Data::Heal(data)) if !data.can_heal_incapacitated => {
+                self.apply_primary_recovery(caster, side, main, skill_power)
+            }
+            Some(Data::StatusAbnormality(_)) => {
+                self.apply_primary_status(caster, side, main, resists)
+            }
+            _ => {
+                return Err(Error::InvalidValue(
+                    "Quest Skill requires a dedicated action path",
+                ));
+            }
+        };
+        self.active_skill = None;
+        self.queues.finish_skill();
+        let targets = targets?;
+        for effect in additional {
+            self.apply_post_skill_effect(caster, side, effect, skill_power)?;
+        }
+        Ok(targets)
+    }
+
     pub fn apply_primary_stat(
         &mut self,
         caster: u32,
