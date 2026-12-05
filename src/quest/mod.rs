@@ -227,6 +227,33 @@ impl Controller {
         self.require(Phase::Finalizing)?;
         reward_totals::calculate(base_gold, gold_effect_levels, members)
     }
+    pub fn finalize_rewards(
+        &self,
+        definition: &Definition,
+        plan: &runtime::placement::Plan,
+        drops: &runtime::drops::Drops,
+        fixed: &[reward_totals::RewardLine],
+        gold_effect_levels: &[u8],
+        members: &[reward_totals::RewardMember],
+    ) -> Result<reward_totals::FinalizedRewards, String> {
+        self.require(Phase::Finalizing)?;
+        if plan.waves.len() != self.wave_count as usize
+            || definition.waves.len() != plan.waves.len()
+        {
+            return Err("Quest reward wave plan mismatch".into());
+        }
+        let enemy_gold =
+            reward_totals::enemy_gold(&plan.waves, &definition.enemy_status, drops.evaluated())?;
+        let drop_lines: Vec<_> = drops
+            .results()
+            .iter()
+            .map(|drop| reward_totals::RewardLine {
+                item_id: drop.item_id,
+                count: u64::from(drop.count),
+            })
+            .collect();
+        reward_totals::finalize(enemy_gold, fixed, &drop_lines, gold_effect_levels, members)
+    }
     pub fn reward_committed(&mut self) -> Result<(), String> {
         self.require(Phase::Reward)?;
         self.phase = Phase::Acknowledging;

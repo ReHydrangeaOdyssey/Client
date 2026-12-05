@@ -1,8 +1,41 @@
+use super::{data::EnemyData, runtime::placement::PlannedEnemy};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const GOLD_ITEM_ID: u32 = 2;
+
+pub fn enemy_gold(
+    waves: &[Vec<PlannedEnemy>],
+    enemy_status: &BTreeMap<String, EnemyData>,
+    evaluated: &BTreeSet<(u32, u8)>,
+) -> Result<u64, String> {
+    let mut total = 0_u64;
+    for &(wave, position) in evaluated {
+        // Wave keys are one-based. The position identifies the primary slot, not an array index.
+        let index = wave.checked_sub(1).ok_or("Invalid reward wave")? as usize;
+        let mut matches = waves
+            .get(index)
+            .ok_or("Unknown reward wave")?
+            .iter()
+            .filter(|enemy| enemy.slot == position);
+        let enemy = matches
+            .next()
+            .ok_or("Reward enemy is missing from the wave plan")?;
+        if matches.next().is_some() {
+            return Err("Ambiguous reward enemy in the wave plan".into());
+        }
+        let status = enemy_status
+            .get(&enemy.enemy.id.to_string())
+            .ok_or("Reward enemy has no status record")?;
+        // Enemy Gold is the sum of each distinct evaluated enemy's configured Gold.
+        total = total
+            .checked_add(u64::from(status.gold))
+            .filter(|total| *total <= MAX_SAFE_INTEGER)
+            .ok_or("Quest Gold exceeds the safe integer limit")?;
+    }
+    Ok(total)
+}
 
 pub struct RewardMember {
     pub character_id: u32,

@@ -212,3 +212,34 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
             .is_err()
     );
 }
+#[test]
+fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
+    use reorsg_client::quest::{
+        reward_totals::enemy_gold,
+        runtime::placement::{Enemy, PlannedEnemy},
+    };
+    let plan = |id, slot| PlannedEnemy {
+        instance_id: id,
+        enemy: Enemy {
+            id,
+            drop: Default::default(),
+        },
+        slot,
+        occupied_slots: vec![slot],
+    };
+    let waves = vec![vec![plan(7, 9), plan(8, 2)], vec![plan(7, 4)]];
+    let status = |gold| {
+        serde_json::from_value(json!({
+            "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
+            "skill1":0,"skill2":0,"gold":gold
+        }))
+        .unwrap()
+    };
+    let enemy_status = [("7".to_owned(), status(15)), ("8".to_owned(), status(500))].into();
+    assert_eq!(
+        enemy_gold(&waves, &enemy_status, &[(1, 9), (2, 4)].into()).unwrap(),
+        30
+    );
+    assert!(enemy_gold(&waves, &enemy_status, &[(1, 1)].into()).is_err());
+    assert!(enemy_gold(&waves, &enemy_status, &[(3, 4)].into()).is_err());
+}
