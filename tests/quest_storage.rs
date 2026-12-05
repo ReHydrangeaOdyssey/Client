@@ -129,6 +129,11 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         apply(committed["state"].clone(), "commitGacha", &draw).unwrap(),
         committed
     );
+    let mut corrupt_receipt = committed["state"].clone();
+    corrupt_receipt["gacha_receipts"]["1"]["seed"] = json!("0");
+    assert!(apply(corrupt_receipt.clone(), "latestGachaReceipt", &json!([])).is_err());
+    assert!(apply(corrupt_receipt.clone(), "gachaReceipt", &json!([1])).is_err());
+    assert!(apply(corrupt_receipt, "commitGacha", &draw).is_err());
     let rows = (0..1001)
         .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
         .collect::<String>();

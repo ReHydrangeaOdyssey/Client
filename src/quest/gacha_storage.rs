@@ -108,7 +108,57 @@ pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> 
         .as_u64()
         .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
         .ok_or("Invalid Gacha operation ID")?;
-    Ok(state["gacha_receipts"][id.to_string()].clone())
+    let ledger = state["gacha_receipts"]
+        .as_object()
+        .ok_or("Invalid Gacha receipt ledger")?;
+    let key = id.to_string();
+    let Some(receipt) = ledger.get(&key) else {
+        return Ok(Value::Null);
+    };
+    validate_receipt(&key, receipt)?;
+    Ok(receipt.clone())
+}
+
+fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static str> {
+    let id = receipt["gacha_operation_id"]
+        .as_u64()
+        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id) && id.to_string() == key)
+        .ok_or("Invalid Gacha receipt identity")?;
+    let revision = receipt["inventory_revision"]
+        .as_u64()
+        .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
+        .ok_or("Invalid Gacha receipt revision")?;
+    if !receipt["offline_balance_revision"]
+        .as_u64()
+        .is_some_and(|revision| (1..=MAX_SAFE_INTEGER).contains(&revision))
+    {
+        return Err("Invalid Gacha receipt revision");
+    }
+    if Currency::deserialize(&receipt["currency"]).is_err()
+        || receipt["gacha_id"].as_u64() != Some(0)
+        || seed(&receipt["time_us"], &receipt["player_id"])? != receipt["seed"]
+        || !crate::assets::browser_policy::hash(&receipt["manifest_sha256"])
+        || !crate::assets::browser_policy::hash(&receipt["table_sha256"])
+    {
+        return Err("Invalid Gacha receipt provenance");
+    }
+    let awards = receipt["awarded"]
+        .as_array()
+        .filter(|awards| matches!(awards.len(), 1 | 10))
+        .ok_or("Invalid Gacha receipt awards")?;
+    let mut instance_ids = std::collections::BTreeSet::new();
+    for award in awards {
+        if award["character_id"]
+            .as_u64()
+            .is_none_or(|id| id >= u64::from(u32::MAX))
+            || award["owned_instance_id"]
+                .as_u64()
+                .is_none_or(|id| !(1..=MAX_SAFE_INTEGER).contains(&id) || !instance_ids.insert(id))
+        {
+            return Err("Invalid Gacha receipt award identity");
+        }
+    }
+    Ok((revision, id))
 }
 
 pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
@@ -117,35 +167,12 @@ pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
         .ok_or("Invalid Gacha receipt ledger")?;
     let mut latest = None;
     for (key, receipt) in ledger {
-        let id = receipt["gacha_operation_id"]
-            .as_u64()
-            .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id) && id.to_string() == *key)
-            .ok_or("Invalid Gacha receipt identity")?;
-        let revision = receipt["inventory_revision"]
-            .as_u64()
-            .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
-            .ok_or("Invalid Gacha receipt revision")?;
-        let awards = receipt["awarded"]
-            .as_array()
-            .filter(|awards| matches!(awards.len(), 1 | 10))
-            .ok_or("Invalid Gacha receipt awards")?;
-        let mut instance_ids = std::collections::BTreeSet::new();
-        for award in awards {
-            if award["character_id"]
-                .as_u64()
-                .is_none_or(|id| id >= u64::from(u32::MAX))
-                || award["owned_instance_id"].as_u64().is_none_or(|id| {
-                    !(1..=MAX_SAFE_INTEGER).contains(&id) || !instance_ids.insert(id)
-                })
-            {
-                return Err("Invalid Gacha receipt award identity");
-            }
-        }
+        let order = validate_receipt(key, receipt)?;
         if latest
             .as_ref()
-            .is_none_or(|(order, _)| (revision, id) > *order)
+            .is_none_or(|(latest_order, _)| order > *latest_order)
         {
-            latest = Some(((revision, id), receipt));
+            latest = Some((order, receipt));
         }
     }
     Ok(latest.map_or(Value::Null, |(_, receipt)| receipt.clone()))
@@ -178,6 +205,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     }
     let key = draw.operation_id.to_string();
     if let Some(receipt) = state["gacha_receipts"].get(&key) {
+        validate_receipt(&key, receipt)?;
         return Ok(receipt.clone());
     }
     if super::storage::pending(state)? {
