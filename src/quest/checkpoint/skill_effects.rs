@@ -46,7 +46,11 @@ fn stat_correction(
     Ok(state)
 }
 
-fn primary_candidate(main: &QuestMainComponent, caster: u32, target: &PlacedCombatant) -> bool {
+pub(super) fn primary_candidate(
+    main: &QuestMainComponent,
+    caster: u32,
+    target: &PlacedCombatant,
+) -> bool {
     let actor = &target.battle.actor;
     let skill = &main.component.effect;
     if (skill.target_side == SkillTargetSide::SelfTarget && target.instance_id != caster)
@@ -77,6 +81,7 @@ impl RestoredWave {
         additional: &[AdditionalEffect],
         skill_power: f32,
         resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
     ) -> Result<Vec<u32>, Error> {
         if self.active_skill != Some(reservation)
             || main.component.effect.id != reservation.skill_id
@@ -100,6 +105,9 @@ impl RestoredWave {
             Some(Data::Heal(data)) if !data.can_heal_incapacitated => {
                 self.apply_primary_recovery(caster, side, main, skill_power)
             }
+            Some(Data::Heal(_)) => self
+                .apply_primary_revival(caster, side, main, skill_power, can_revive)
+                .map(|target| target.into_iter().collect()),
             Some(Data::StatusAbnormality(_)) => {
                 self.apply_primary_status(caster, side, main, resists)
             }

@@ -347,16 +347,52 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(
         restored
-            .execute_ally_support_skill(reservation, &recovery, &[], 1.0, |_, _, _| false)
+            .execute_ally_support_skill(
+                reservation,
+                &recovery,
+                &[],
+                1.0,
+                |_, _, _| false,
+                |_| false
+            )
             .unwrap(),
         [1]
     );
     assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 90.0);
     assert!(
         restored
-            .execute_ally_support_skill(reservation, &recovery, &[], 1.0, |_, _, _| false)
+            .execute_ally_support_skill(
+                reservation,
+                &recovery,
+                &[],
+                1.0,
+                |_, _, _| false,
+                |_| false
+            )
             .is_err()
     );
+    let mut downed = restored.roster.enemies.pop().unwrap();
+    downed.battle.actor.hp.current_hp = 0.0;
+    restored.roster.allies.push(downed);
+    let revival = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "3,,,FRIEND_ONE_REVIVE,,1,0,0\n"
+    )).unwrap()[0].quest_main_component(0.0).unwrap();
+    let after_recovery = restored.controls.random.state();
+    assert_eq!(
+        restored
+            .apply_primary_revival(1, side, &revival, 1.0, |_| false)
+            .unwrap(),
+        None
+    );
+    assert_eq!(restored.controls.random.state(), after_recovery);
+    assert_eq!(
+        restored
+            .apply_primary_revival(1, side, &revival, 1.0, |id| id == 2)
+            .unwrap(),
+        Some(2)
+    );
+    assert_eq!(restored.roster.allies[1].battle.actor.hp.current_hp, 0.5);
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
