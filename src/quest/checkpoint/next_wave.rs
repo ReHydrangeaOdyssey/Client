@@ -1,4 +1,4 @@
-use super::{PlacedCombatant, RestoredCombatant, RestoredWave, WaveEndDecision};
+use super::{PlacedCombatant, RestoredCombatant, RestoredWave, WaveEndDecision, WavePlan};
 use crate::{
     assets::game_assets::Sources,
     quest::runtime::{order, queue::Queues},
@@ -34,48 +34,7 @@ impl RestoredWave {
             .battle
             .actor
             .owner_player_id;
-        let mut enemies = Vec::new();
-        for planned in &plan.enemies {
-            let identity = &planned.identity;
-            let source = definitions
-                .get(&identity.enemy_id.to_string())
-                .ok_or(Error::InvalidFormation)?;
-            let stats = source
-                .battle_stats(identity.enemy_id)
-                .map_err(|_| Error::InvalidValue("Quest enemy stats"))?;
-            let slot = |skill_id| SkillBattleState {
-                skill_id,
-                activation_count: 0,
-            };
-            enemies.push(PlacedCombatant {
-                instance_id: identity.character_instance_id,
-                formation_slot: identity.formation_slot_id,
-                occupied_slots: identity.occupied_slots.clone(),
-                battle: RestoredCombatant {
-                    actor: CharacterBattle {
-                        id: stats.id,
-                        attribute: CharacterAttribute::try_from(u32::from(source.attribute))?,
-                        hp: HitPoints {
-                            max_hp: stats.max_hp,
-                            current_hp: stats.max_hp,
-                        },
-                        attack: stats.attack,
-                        defense: stats.defense,
-                        speed: stats.speed,
-                        skill_state: slot(source.skill1),
-                        uf_skill_state: (source.skill2 != 0).then(|| slot(source.skill2)),
-                        owner_player_id: enemy_owner,
-                        ..Default::default()
-                    },
-                    timing: order::Timing::new(source.speed, source.speed)?,
-                    individual_turn_count: 0,
-                    skill_gauge: 0,
-                    temporary_skills: Vec::new(),
-                    next_normal_attack: Vec::new(),
-                },
-            });
-        }
-        enemies.sort_by_key(|enemy| enemy.formation_slot);
+        let mut enemies = build_wave_enemies(plan, definitions, enemy_owner)?;
         let mut random = self.controls.random.clone();
         let mut timing: Vec<_> = enemies
             .iter_mut()
@@ -119,4 +78,54 @@ impl RestoredWave {
         self.awaiting_wave_checkpoint = true;
         Ok(())
     }
+}
+
+pub(super) fn build_wave_enemies(
+    plan: &WavePlan,
+    definitions: &std::collections::BTreeMap<String, crate::quest::data::EnemyData>,
+    enemy_owner: u64,
+) -> Result<Vec<PlacedCombatant>, Error> {
+    let mut enemies = Vec::new();
+    for planned in &plan.enemies {
+        let identity = &planned.identity;
+        let source = definitions
+            .get(&identity.enemy_id.to_string())
+            .ok_or(Error::InvalidFormation)?;
+        let stats = source
+            .battle_stats(identity.enemy_id)
+            .map_err(|_| Error::InvalidValue("Quest enemy stats"))?;
+        let slot = |skill_id| SkillBattleState {
+            skill_id,
+            activation_count: 0,
+        };
+        enemies.push(PlacedCombatant {
+            instance_id: identity.character_instance_id,
+            formation_slot: identity.formation_slot_id,
+            occupied_slots: identity.occupied_slots.clone(),
+            battle: RestoredCombatant {
+                actor: CharacterBattle {
+                    id: stats.id,
+                    attribute: CharacterAttribute::try_from(u32::from(source.attribute))?,
+                    hp: HitPoints {
+                        max_hp: stats.max_hp,
+                        current_hp: stats.max_hp,
+                    },
+                    attack: stats.attack,
+                    defense: stats.defense,
+                    speed: stats.speed,
+                    skill_state: slot(source.skill1),
+                    uf_skill_state: (source.skill2 != 0).then(|| slot(source.skill2)),
+                    owner_player_id: enemy_owner,
+                    ..Default::default()
+                },
+                timing: order::Timing::new(source.speed, source.speed)?,
+                individual_turn_count: 0,
+                skill_gauge: 0,
+                temporary_skills: Vec::new(),
+                next_normal_attack: Vec::new(),
+            },
+        });
+    }
+    enemies.sort_by_key(|enemy| enemy.formation_slot);
+    Ok(enemies)
 }

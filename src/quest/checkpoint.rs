@@ -9,6 +9,7 @@ mod combatant_state;
 mod drop_runtime;
 mod encode;
 mod initial_plan;
+mod initial_wave;
 mod next_wave;
 mod placement;
 mod revival;
@@ -25,6 +26,7 @@ pub use combatant_state::{
     validate_combatant_states,
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
+pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
 pub use placement::{
     Drop as PlannedDrop, EnemyIdentity, PlannedEnemy, WavePlan, validate_wave_plans,
 };

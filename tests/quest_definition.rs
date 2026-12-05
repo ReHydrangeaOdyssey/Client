@@ -111,6 +111,36 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .extend(wave_fields.as_object().unwrap().clone());
     let definition = r#"{"wave1":{"placement":{"mode":"fixed","slots":{"4":{"id":9,"multi":[5],"drop":{"3":{"probability":1,"count":2},"10":{"probability":1,"count":4294967296}}}}}}}"#;
     let metadata = r#"{"schema_version":1,"quest_id":23,"enemy_metadata":{"9":{"objecttype":0,"animationeffect":null}},"waves":{"wave1":{"mode":"fixed","slots":{"4":{"bosstype":null}}}}}"#;
+    let party = serde_json::from_value(resumable["party_snapshot"].clone()).unwrap();
+    use reorsg_client::quest::checkpoint::{AutoMode, InitialWaveInput, prepare_initial_wave};
+    let mut first = prepare_initial_wave(
+        InitialWaveInput {
+            quest_id: 23,
+            run_id: 1,
+            seed: 42,
+            auto_mode: AutoMode::Manual,
+            speed: 1,
+            party: &party,
+            party_revision: 7,
+            quest: definition,
+            metadata,
+            fingerprints: resumable.clone(),
+        },
+        &sources,
+        |roster, _| {
+            assert_eq!(roster.allies[0].battle.actor.hp.current_hp, 100.0);
+            roster.enemies[0].battle.actor.hp.current_hp = 0.0;
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(first.drops.drop_results.len(), 2);
+    assert!(first.awaiting_checkpoint());
+    let first_checkpoint = first.encode_next_checkpoint(&hash).unwrap();
+    first
+        .confirm_next_checkpoint(&hash, &first_checkpoint)
+        .unwrap();
+    assert!(!first.awaiting_checkpoint());
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
     resumable["panel_slots"][0]["effect"] = json!("normal_attack_damage_2_0");
