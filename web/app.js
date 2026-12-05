@@ -8,7 +8,7 @@ import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
-import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
+import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
 import {countImportDirectory} from "./data/asset-import-directory.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
@@ -271,7 +271,7 @@ async function start(networkOnly, allowSchemaOnly) {
       "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
   }
   const prepared = await prepareStartupDictionaries({
-    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation,
+    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
   });
   if (!prepared.ok) return prepared;
   const indexed = await runtime.setIndex(sceneIndex);
@@ -514,13 +514,18 @@ async function selectRecoveryFolder() {
 }
 
 async function prepareStartupDictionaries({
-  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation,
+  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
     return ok(null);
   } catch (error) {
-    if (sceneAssets.localAssetSource || error.name !== "NotFoundError") throw error;
+    if (sceneAssets.localAssetSource) throw error;
+    if (networkOnly && await repairActiveDictionaryGeneration()) {
+      await sceneAssets.prepareDictionaries();
+      return ok(null);
+    }
+    if (error.name !== "NotFoundError") throw error;
   }
   if (source === null) return fail("辞書の取得に必要な GameAssets Release 情報がありません。");
   dictionaryUnverified.hidden = false;

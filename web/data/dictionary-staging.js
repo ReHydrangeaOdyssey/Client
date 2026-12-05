@@ -13,6 +13,7 @@ function policy(method, ...args) {
 }
 
 async function downloadDictionary(path, limit) {
+  if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
   const options = {networkOnly: true, limit};
   let response = await fetchBytes(path, options);
   if (!response.ok && !response.diagnostic && ["network", "missing"].includes(response.kind)) {
@@ -73,10 +74,10 @@ async function readVerifiedDictionary(directory, extension, metadata) {
   const source = await directory.getDirectoryHandle(extension);
   const file = await (await source.getFileHandle(FILENAME)).getFile();
   if (file.size !== metadata.sizeBytes)
-    throw new Error(`Dictionary generation size mismatch: ${extension}`);
+    throw Object.assign(new Error(`Dictionary generation size mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
   const bytes = await file.arrayBuffer();
   if (await digest(bytes) !== metadata.sha256)
-    throw new Error(`Dictionary generation SHA-256 mismatch: ${extension}`);
+    throw Object.assign(new Error(`Dictionary generation SHA-256 mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
   return bytes;
 }
 
@@ -115,7 +116,7 @@ export async function prepareDictionaryGeneration(options) {
   });
 }
 
-async function readActiveRevision(directory) {
+async function readActiveRecord(directory) {
   let handle;
   try {
     handle = await directory.getFileHandle("active.json");
@@ -125,8 +126,42 @@ async function readActiveRevision(directory) {
   }
   const file = await handle.getFile();
   if (file.size > policy("jsonByteLimit")) throw new Error("Dictionary active record exceeds the size limit");
-  const record = policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
-  return record.active_revision;
+  return policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
+}
+
+export async function repairActiveDictionaryGeneration() {
+  return withLocks(["reorsg-data-write"], async () => {
+    let dictionary;
+    try {
+      dictionary = await opfsDirectory(["assets", "dict"]);
+    } catch (error) {
+      if (error.name === "NotFoundError") return false;
+      throw error;
+    }
+    const active = await readActiveRecord(dictionary);
+    if (!active) return false;
+    const generation = await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)], true);
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const {sha256, size_bytes: sizeBytes} = active.files[key];
+      const metadata = {sha256, sizeBytes};
+      try {
+        await readVerifiedDictionary(generation, key, metadata);
+        continue;
+      } catch (error) {
+        if (!["NotFoundError", "DictionaryIntegrityError"].includes(error.name)) throw error;
+      }
+      const path = `assets/dict/${key}/${FILENAME}`;
+      const bytes = await downloadDictionary(path, sizeBytes);
+      if (bytes.byteLength !== sizeBytes || await digest(bytes) !== sha256)
+        throw new Error(`有効な辞書世代と配布ファイルが一致しません: ${path}`);
+      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+      const target = await generation.getDirectoryHandle(key, {create: true});
+      await writeFile(target, FILENAME, bytes);
+      await readVerifiedDictionary(generation, key, metadata);
+    }
+    return true;
+  });
 }
 
 export async function activateDictionaryGeneration(generation, {
@@ -139,7 +174,7 @@ export async function activateDictionaryGeneration(generation, {
     throw new Error("Invalid dictionary generation");
   return withLocks(["reorsg-data-write"], async () => {
     const dictionary = await opfsDirectory(["assets", "dict"]);
-    const currentRevision = await readActiveRevision(dictionary);
+    const currentRevision = (await readActiveRecord(dictionary))?.active_revision ?? null;
     if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
     if (currentRevision !== null && typeof prepareActivation !== "function")
       throw new Error("Dictionary replacement requires Scene validation");

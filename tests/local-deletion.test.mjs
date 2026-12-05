@@ -9,7 +9,7 @@ import {questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../we
 import {GameAssets} from "../web/data/game-assets.js";
 import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
-import {activateDictionaryGeneration} from "../web/data/dictionary-staging.js";
+import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -167,6 +167,8 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
   const files = Object.fromEntries(keys.map(key=>[key,{sha256,sizeBytes:body.length}]));
   const release = {releaseId:99,releaseTag:"test"};
   const path = "assets/dict/active.json";
+  const savedFetch = globalThis.fetch;
+  const savedLocation = Object.getOwnPropertyDescriptor(globalThis,"location");
   try {
     for (const key of keys) env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`,body);
     const first = await activateDictionaryGeneration({generationId:1,validationLevel:"schema_only",files},
@@ -176,7 +178,25 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files},
       {...release,baseActiveRevision:1}), /requires Scene validation/);
     assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
-  } finally { env.restore(); }
+    const png = "assets/dict/generations/1/png/assets_dict.json";
+    env.files.delete(png);
+    Object.defineProperty(globalThis,"location",{configurable:true,value:{protocol:"https:"}});
+    globalThis.fetch = async requested => {
+      assert.equal(requested,"./assets/dict/png/assets_dict.json");
+      return new Response("[]");
+    };
+    await assert.rejects(repairActiveDictionaryGeneration(), /assets\/dict\/png/);
+    assert.equal(env.files.has(png),false);
+    globalThis.fetch = async () => new Response(body);
+    assert.equal(await repairActiveDictionaryGeneration(),true);
+    assert.equal(new TextDecoder().decode(env.files.get(png)),body);
+    assert.deepEqual(JSON.parse(env.files.get(path)),first);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedLocation) Object.defineProperty(globalThis,"location",savedLocation);
+    else delete globalThis.location;
+    env.restore();
+  }
 });
 
 test("managed catalog resumes offline and accepts only same-build gap filling", async () => {
