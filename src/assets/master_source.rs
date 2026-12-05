@@ -2,6 +2,7 @@ mod attack_component;
 mod battle_values;
 mod main_component;
 pub use battle_values::BattleValues;
+pub use main_component::QuestMainComponent;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

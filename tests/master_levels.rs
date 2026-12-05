@@ -59,7 +59,7 @@ fn skill_battle_values_keep_each_effects_units_and_order() {
     use game_logic::model::{
         SkillMasterDataEffectData, SkillTargetRange, SkillTargetSide, StatusAbnormalityID,
     };
-    let status = records[1].quest_main_component(0.0).unwrap();
+    let status = records[1].quest_main_component(0.0).unwrap().component;
     assert_eq!(status.effect.target_range, SkillTargetRange::All);
     assert_eq!(status.effect.target_side, SkillTargetSide::Enemy);
     let Some(SkillMasterDataEffectData::StatusAbnormality(data)) = status.effect.effect_data else {
@@ -68,12 +68,17 @@ fn skill_battle_values_keep_each_effects_units_and_order() {
     assert_eq!(data.status_abnormality_id, StatusAbnormalityID::Blindness);
     assert_eq!(data.application_rate, 0.60);
     let revive = parse_published_csv(&skill("FRIEND_ONE_REVIVE", "2", "0")).unwrap();
-    let revive = revive[0].quest_main_component(0.0).unwrap();
+    let revive = revive[0].quest_main_component(0.0).unwrap().component;
     let Some(SkillMasterDataEffectData::Heal(data)) = revive.effect.effect_data else {
         panic!("Expected revival effect");
     };
     assert!(data.can_heal_incapacitated);
     assert_eq!(data.heal_rate, 0.25);
+    let buff = parse_published_csv(&skill("FRIEND_SLASH_BUFF_ATK", "2", "0")).unwrap();
+    let buff = buff[0].quest_main_component(0.0).unwrap();
+    assert_eq!(buff.component.effect.target_side, SkillTargetSide::Ally);
+    assert!(buff.matches_attribute(game_logic::model::CharacterAttribute::Slash));
+    assert!(!buff.matches_attribute(game_logic::model::CharacterAttribute::Pierce));
     for invalid in [
         "ENEMY_STATUS_BLIND,DAMAGE_X2,0,0,3",
         "RND_2_5,DAMAGE_X2+DAMAGE_X2,4,0,3",
