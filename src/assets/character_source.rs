@@ -35,6 +35,23 @@ pub struct CharacterSource {
     pub loadout: CharacterLoadout,
 }
 
+impl CharacterSource {
+    pub fn battle_stats(
+        &self,
+    ) -> Result<game_logic::model::PartyCharacterStatus, game_logic::Error> {
+        use game_logic::model::{PartyCharacterStatus, SpeedRank};
+
+        // Initial maximum HP is the source HP converted once to battle f32.
+        Ok(PartyCharacterStatus {
+            id: self.id,
+            max_hp: self.hp as f32,
+            attack: f32::from(self.attack),
+            defense: f32::from(self.defense),
+            speed: SpeedRank::try_from(u32::from(self.speed))?,
+        })
+    }
+}
+
 pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
     let mut records = BTreeMap::new();
     for row in csv::records(text, HEADER)? {

@@ -41,7 +41,8 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
                 ally.character_id
             ));
         }
-        if !(0.0..=source.hp as f32).contains(&ally.state.hp.value()) {
+        let stats = source.battle_stats().map_err(|error| error.to_string())?;
+        if !(0.0..=stats.max_hp).contains(&ally.state.hp.value()) {
             return Err(format!(
                 "Saved Quest Character {} HP exceeds its valid range",
                 ally.character_id
@@ -66,7 +67,8 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
                 enemy.enemy_id
             ));
         }
-        if !(0.0..=source.hp as f32).contains(&enemy.state.hp.value()) {
+        let stats = source.battle_stats(enemy.enemy_id)?;
+        if !(0.0..=stats.max_hp).contains(&enemy.state.hp.value()) {
             return Err(format!(
                 "Saved Quest enemy {} HP exceeds its valid range",
                 enemy.enemy_id

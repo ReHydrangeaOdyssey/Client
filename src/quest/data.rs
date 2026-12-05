@@ -18,6 +18,20 @@ pub struct EnemyData {
 const MAX_ATTRIBUTE_ID: u8 = 3;
 const MAX_SPEED_RANK: u8 = 32;
 impl EnemyData {
+    pub fn battle_stats(&self, id: u32) -> Result<game_logic::model::PartyCharacterStatus, String> {
+        use game_logic::model::{PartyCharacterStatus, SpeedRank};
+
+        self.validate()?;
+        // Enemy JSON stats are rounded to battle f32 at the input boundary.
+        Ok(PartyCharacterStatus {
+            id,
+            max_hp: self.hp as f32,
+            attack: self.attack as f32,
+            defense: self.defense as f32,
+            speed: SpeedRank::try_from(u32::from(self.speed)).map_err(|error| error.to_string())?,
+        })
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.skill1 != 0 && self.skill1 == self.skill2 {
             return Err("duplicate enemy SkillID".into());
