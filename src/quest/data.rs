@@ -44,10 +44,13 @@ impl EnemyData {
             || self.speed > MAX_SPEED_RANK
             || [self.hp, self.attack, self.defense]
                 .iter()
-                .any(|value| !value.is_finite() || *value < 0.0)
+                .any(|value| *value < 0.0 || !(*value as f32).is_finite())
             || [&self.skill1, &self.skill2]
                 .iter()
-                .any(|skill| matches!(skill, EnemySkill::Name(name) if name.is_empty()))
+                .any(|skill| match skill {
+                    EnemySkill::Id(id) => *id == u32::MAX,
+                    EnemySkill::Name(name) => name.is_empty(),
+                })
         {
             return Err("invalid enemy status".into());
         }

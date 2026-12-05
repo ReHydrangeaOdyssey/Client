@@ -80,6 +80,10 @@ fn enemy_fields_and_wave_references_are_strict() {
     for (field, invalid) in [
         ("attribute", json!(4)),
         ("hp", json!(-1)),
+        ("hp", json!(f64::MAX)),
+        ("attack", json!(f64::MAX)),
+        ("defense", json!(f64::MAX)),
+        ("skill1", json!(u32::MAX)),
         ("speed", json!(33)),
         ("skill1", json!("")),
         ("gold", json!(4294967296_u64)),
