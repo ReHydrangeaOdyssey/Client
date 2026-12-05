@@ -501,6 +501,12 @@ impl Characters {
         }
     }
 
+    pub fn request_current(&self, id: &Value, request: &Value) -> bool {
+        self.values
+            .get(&id.to_string())
+            .is_some_and(|c| c.request != 0.0 && Some(c.request) == safe_integer(request))
+    }
+
     fn finish_attack_movement(c: &mut Character) -> Result<bool, &'static str> {
         let mut attack = c.attack.clone().ok_or("missing attack movement")?;
         attack.missing_movement = false;

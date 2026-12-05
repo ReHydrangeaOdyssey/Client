@@ -180,6 +180,28 @@ export class GameAssets {
     const model = this.#modelFiles.get(structure_ref);
     return ok(model ? {...model, armatureName:armature_name} : null);
   }
+  async readFallbackImage(path) {
+    const marker = this.#published;
+    if (!marker) return fail("検証済みの代替画像がありません。");
+    const result = await boundary(async () => {
+      const directory = await opfsDirectory(stagePath(marker.source, marker.revision));
+      const manifest = await readFile(directory, MANIFEST);
+      if (await digest(manifest) !== marker.revision)
+        return corruptData("game_assets", MANIFEST, "hash_mismatch");
+      const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(manifest)));
+      if (!parsed.ok) return parsed;
+      const entry = parsed.value.files.find(entry => entry.kind === "fallback_asset" && entry.path === path);
+      if (!entry) return fail("指定の代替画像が配布目録にありません。");
+      const checked = await checkedBytes(entry, await readFile(directory, entry.sha256));
+      if (!checked.ok) return checked;
+      const mime = this.#wasm.image_mime(path.split(".").at(-1), checked.value);
+      const bitmap = await createImageBitmap(new Blob([checked.value], {type:mime}));
+      if (this.#published === marker) return ok(bitmap);
+      bitmap.close();
+      return fail("照合中にゲームデータが更新されました。");
+    });
+    return result.ok ? result.value : result;
+  }
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),

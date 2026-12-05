@@ -36,9 +36,27 @@ export class QuestPresentation {
   cancel(...args) { return JSON.parse(this.#core.call("cancel", JSON.stringify(args))); }
   movementEvent(...args) { return JSON.parse(this.#core.call("movementEvent", JSON.stringify(args))); }
   missingAttackMovement(...args) { return JSON.parse(this.#core.call("missingAttackMovement", JSON.stringify(args))); }
-  async loadMovement(assets, {id, request, name, serial = null, model}) {
-    const current = () => JSON.parse(this.#core.call("movementCurrent",
+  #movementCurrent({id, request, name, serial = null}) {
+    return JSON.parse(this.#core.call("movementCurrent",
       JSON.stringify([id, request, name, serial]))).value === true;
+  }
+  async loadCharacterVisual(assets, gameAssets, movement, fallbackPath) {
+    const animation = await this.loadMovement(assets, movement);
+    if (animation) return {kind:"animation", resource:animation};
+    if (!fallbackPath || !this.#movementCurrent(movement)) return null;
+    const fallback = await gameAssets.readFallbackImage(fallbackPath);
+    // The missing movement can advance while the fallback image is loading.
+    const current = JSON.parse(this.#core.call("requestCurrent",
+      JSON.stringify([movement.id, movement.request]))).value === true;
+    if (!current) {
+      if (fallback.ok) fallback.value.close();
+      return null;
+    }
+    if (!fallback.ok) throw new Error(fallback.error);
+    return {kind:"image", resource:fallback.value};
+  }
+  async loadMovement(assets, {id, request, name, serial = null, model}) {
+    const current = () => this.#movementCurrent({id, request, name, serial});
     if (!current()) return null;
     if (model) {
       try {

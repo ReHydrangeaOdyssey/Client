@@ -101,6 +101,7 @@ impl QuestPresentation {
             "movementCurrent" => Ok(json!(
                 self.characters.movement_current(&a[0], &a[1], &a[2], &a[3])
             )),
+            "requestCurrent" => Ok(json!(self.characters.request_current(&a[0], &a[1]))),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
             "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),
