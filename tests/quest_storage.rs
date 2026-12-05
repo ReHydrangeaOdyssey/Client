@@ -162,6 +162,19 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let restored = reorsg_client::quest::checkpoint::restore_wave_controls(&snapshot).unwrap();
+    assert_eq!(restored.random.state(), u64::MAX);
+    assert_eq!(
+        restored.panels.map(|panel| panel.tray_type()),
+        [0, 1, 5, 6, 0]
+    );
+    assert_eq!(
+        restored
+            .enemy_registration_remaining_seconds
+            .value()
+            .to_bits(),
+        0x3fc00000
+    );
     for (field, value) in [
         ("hp", json!(1)),
         ("remaining_wait_seconds", json!("40000000")),

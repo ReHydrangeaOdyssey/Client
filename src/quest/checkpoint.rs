@@ -1,6 +1,8 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
 use crate::quest::data::{F32Bits, U64Decimal};
+use crate::quest::runtime::{PANEL_COUNT, Panel};
+use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 
 mod placement;
@@ -251,6 +253,56 @@ pub enum PanelEffect {
     #[serde(rename = "normal_attack_damage_2_0")]
     NormalAttackDamageDouble,
 }
+
+impl PanelSlot {
+    fn runtime_panel(self) -> Panel {
+        match self.effect {
+            None => Panel::None,
+            Some(PanelEffect::SkillGaugeUp) => Panel::SkillGaugeUp,
+            Some(PanelEffect::NormalAttackDamageOneAndHalf) => Panel::DamageOneAndHalf,
+            Some(PanelEffect::NormalAttackDamageDouble) => Panel::DamageDouble,
+        }
+    }
+}
+
+/// Wave controls are assigned directly from the checkpoint before battle input is enabled.
+pub struct WaveControls {
+    pub random: Random,
+    pub panels: [Panel; PANEL_COUNT],
+    pub auto_mode: AutoMode,
+    pub speed_multiplier: u8,
+    pub enemy_registration_remaining_seconds: F32Bits,
+    pub play_time_enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct SavedWaveControls {
+    prng_state: U64Decimal,
+    panel_slots: [PanelSlot; PANEL_COUNT],
+    quest_auto_mode: AutoMode,
+    quest_speed_multiplier: u8,
+    enemy_registration_remaining_seconds: F32Bits,
+    play_time_enabled: bool,
+}
+
+pub fn restore_wave_controls(snapshot: &serde_json::Value) -> Result<WaveControls, &'static str> {
+    let error = "Invalid saved Quest Wave controls";
+    let saved = SavedWaveControls::deserialize(snapshot).map_err(|_| error)?;
+    if !panels_in_order(&saved.panel_slots)
+        || !matches!(saved.quest_speed_multiplier, 1 | 2 | 4)
+        || saved.enemy_registration_remaining_seconds.value() < 0.0
+    {
+        return Err(error);
+    }
+    Ok(WaveControls {
+        random: Random::from_state(saved.prng_state.0),
+        panels: saved.panel_slots.map(PanelSlot::runtime_panel),
+        auto_mode: saved.quest_auto_mode,
+        speed_multiplier: saved.quest_speed_multiplier,
+        enemy_registration_remaining_seconds: saved.enemy_registration_remaining_seconds,
+        play_time_enabled: saved.play_time_enabled,
+    })
+}
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropResult {
@@ -427,20 +479,13 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str>
             .is_none_or(|index| index == 0 || u32::try_from(index).is_err())
         || snapshot["opening_abilities_applied"].as_bool() != Some(true)
         || snapshot["ally_hit_combo"].as_u64() != Some(0)
-        || !matches!(
-            snapshot["quest_auto_mode"].as_str(),
-            Some("manual" | "auto")
-        )
-        || !matches!(snapshot["quest_speed_multiplier"].as_u64(), Some(1 | 2 | 4))
         || ["action_queue", "skill_queue", "reserved_actions"]
             .iter()
             .any(|key| !snapshot[key].as_array().is_some_and(Vec::is_empty))
     {
         return Err(invalid);
     }
-    for key in ["quest_initial_seed", "prng_state"] {
-        U64Decimal::deserialize(&snapshot[key]).map_err(|_| invalid)?;
-    }
+    U64Decimal::deserialize(&snapshot["quest_initial_seed"]).map_err(|_| invalid)?;
     for key in [
         "formation_fingerprint_sha256",
         "wave_definition_fingerprint_sha256",
@@ -450,12 +495,7 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str>
             return Err(invalid);
         }
     }
-    let panels =
-        <[PanelSlot; crate::quest::runtime::PANEL_COUNT]>::deserialize(&snapshot["panel_slots"])
-            .map_err(|_| invalid)?;
-    if !panels_in_order(&panels) {
-        return Err(invalid);
-    }
+    restore_wave_controls(snapshot)?;
     Ok(())
 }
 
@@ -469,10 +509,7 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             .map(F32Bits::value)
             .map_err(|_| error)
     };
-    if snapshot["current_turn"].as_u64() != Some(0)
-        || float(&snapshot["enemy_registration_remaining_seconds"])? < 0.0
-        || !snapshot["play_time_enabled"].is_boolean()
-    {
+    if snapshot["current_turn"].as_u64() != Some(0) {
         return Err(error);
     }
     let calculation: CalculationFingerprints =
