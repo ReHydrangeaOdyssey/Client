@@ -1,5 +1,6 @@
 import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
 import {allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+import {validateImportFormat} from "./asset-import-format.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -165,14 +166,17 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
 }
 
 export async function saveMatchedImport({
-  paths, validatedFile, deletionGeneration, allowOverride = false, approvedHashes = new Map(),
+  paths, file, deletionGeneration, allowOverride = false, approvedHashes = new Map(),
 }) {
   const checked = assetPolicy("assetOperationDestinations", paths);
   if (!checked.ok) throw new Error(checked.error);
-  if (!validatedFile.size) throw new Error("空の素材は保存できません。");
+  const extension = file.name.split(".").at(-1);
+  if (!checked.value.every(path => path.endsWith("." + extension)))
+    throw new Error("素材と保存先の拡張子が一致しません。");
   return withLocks(["reorsg-data-write"], async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
-    return replaceImportedAsset(checked.value, validatedFile, allowOverride === true ? approvedHashes : new Map());
+    await validateImportFormat(file, extension);
+    return replaceImportedAsset(checked.value, file, allowOverride === true ? approvedHashes : new Map());
   });
 }

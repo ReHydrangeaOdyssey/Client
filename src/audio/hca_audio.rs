@@ -10,6 +10,29 @@ const MAX_FRAME_SCORE: i32 = 600;
 const SCORE_SCALE: i32 = 10;
 const MAX_TOTAL_SCORE: i32 = MAX_PROBE_FRAMES as i32 * 50 * SCORE_SCALE;
 
+fn checked_info(bytes: &[u8]) -> Result<HcaInfo, &'static str> {
+    let probe = HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|_| "Invalid HCA header")?;
+    let info = probe.info();
+    if info.sampling_rate != SAMPLE_RATE
+        || !(1..=2).contains(&info.channel_count)
+        || info.block_count == 0
+    {
+        return Err("HCA requires 22050 Hz and one or two channels");
+    }
+    // The final frame ends at header size plus frame size times frame count.
+    let end =
+        u64::from(info.header_size) + u64::from(info.block_size) * u64::from(info.block_count);
+    if end > bytes.len() as u64 {
+        return Err("Truncated HCA");
+    }
+    Ok(info.clone())
+}
+
+#[wasm_bindgen]
+pub fn validate_hca_import(bytes: &[u8]) -> Result<(), JsValue> {
+    checked_info(bytes).map(|_| ()).map_err(JsValue::from_str)
+}
+
 fn combined_key(key: u64, subkey: u16) -> u64 {
     // CRI key = base * ((subkey << 16) | ((u16)~subkey + 2)), modulo 2^64.
     if subkey == 0 {
@@ -140,22 +163,7 @@ impl HcaStream {
     }
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: Vec<u8>, cached_key: &str, subkey: u16) -> Result<HcaStream, JsValue> {
-        let probe = HcaDecoder::from_reader(Cursor::new(bytes.as_slice()))
-            .map_err(|_| JsValue::from_str("Invalid HCA header"))?;
-        let info = probe.info().clone();
-        if info.sampling_rate != SAMPLE_RATE
-            || !(1..=2).contains(&info.channel_count)
-            || info.block_count == 0
-        {
-            return Err(JsValue::from_str(
-                "HCA requires 22050 Hz and one or two channels",
-            ));
-        }
-        let end = (info.header_size as u64) + (info.block_size as u64) * (info.block_count as u64);
-        if end > bytes.len() as u64 {
-            return Err(JsValue::from_str("Truncated HCA"));
-        }
-        drop(probe);
+        let info = checked_info(&bytes).map_err(JsValue::from_str)?;
         let key = if info.encryption_enabled {
             Some(find_key(&bytes, &info, cached_key, subkey).map_err(|e| JsValue::from_str(&e))?)
         } else {
