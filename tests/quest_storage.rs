@@ -177,7 +177,22 @@ fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
         apply(state.clone(), "receive", &json!([1])),
         Err("所持数の上限です")
     );
+    let plan = apply(state.clone(), "rewardRecoveryPlan", &json!([1])).unwrap()["answer"].clone();
+    assert_eq!(plan["items"][0]["reduction"], 1);
+    let repaired = apply(state.clone(), "receiveRecovered", &json!([1, plan])).unwrap();
+    assert_eq!(repaired["state"]["balances"]["2"], 9_007_199_254_740_991u64);
+    assert_eq!(repaired["answer"]["recovery_reductions"], plan);
+    assert_eq!(
+        apply(
+            repaired["state"].clone(),
+            "receiveRecovered",
+            &json!([1, plan])
+        )
+        .unwrap(),
+        repaired
+    );
     state["balances"]["2"] = json!(9007199254740990u64);
+    assert!(apply(state.clone(), "receiveRecovered", &json!([1, plan])).is_err());
     let received = apply(state, "receive", &json!([1])).unwrap();
     assert_eq!(
         received["state"]["balances"],

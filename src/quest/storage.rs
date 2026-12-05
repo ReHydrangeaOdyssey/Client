@@ -128,6 +128,33 @@ fn reward_items<'a>(
     Ok(items.chain((!gold.is_null()).then_some(gold)))
 }
 
+fn reward_totals(
+    fixed: &Value,
+    drops: &Value,
+    gold: &Value,
+) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+    let mut totals = std::collections::BTreeMap::<u64, u64>::new();
+    for line in reward_items(fixed, drops, gold)? {
+        let id = count(&line["item_id"]).ok_or("Invalid reward Item ID")?;
+        let amount = count(&line["count"]).ok_or("Invalid reward count")?;
+        let total = totals.entry(id).or_default();
+        // Item total = sum of its awarded lines.
+        *total = total
+            .checked_add(amount)
+            .filter(|total| *total <= MAX_SAFE)
+            .ok_or("Quest reward total exceeds the amount limit")?;
+    }
+    Ok(totals)
+}
+
+fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
+    match state["balances"].get(id.to_string()) {
+        Some(value) => integer(value).ok_or("Offline balance is invalid"),
+        None if id > 4 => Ok(0),
+        None => Err("Required offline balance is missing"),
+    }
+}
+
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
     if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
@@ -140,7 +167,7 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let episode = a.get(4).unwrap_or(&empty);
     let gold = &a[5];
     episode_points(episode)?;
-    let _ = reward_items(&a[2], &a[3], gold)?;
+    reward_totals(&a[2], &a[3], gold)?;
     let existing = &state["results"][&key];
     if !existing.is_null() {
         if existing["quest_id"] != a[1]
@@ -177,21 +204,13 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
-    for item in reward_items(
+    for (item_id, amount) in reward_totals(
         &result["fixed_rewards"],
         &result["drops"],
         &result["gold_reward"],
     )? {
-        let item_id = count(&item["item_id"])
-            .filter(|v| *v <= u64::from(u32::MAX))
-            .ok_or("所持数または報酬データが不正です")?;
         let id = item_id.to_string();
-        let amount = count(&item["count"]).ok_or("所持数または報酬データが不正です")?;
-        let before = match state["balances"].get(&id) {
-            Some(value) => integer(value).ok_or("Offline balance is invalid")?,
-            None if item_id > 4 => 0,
-            None => return Err("Required offline balance is missing"),
-        };
+        let before = offline_balance(state, item_id)?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
         let balance = before
             .checked_add(amount)
@@ -231,6 +250,95 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
         .push(json!(run));
     Ok(result)
 }
+fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'static str> {
+    let id = count(run).ok_or("Invalid reward Run")?;
+    let result = &state["results"][id.to_string()];
+    let revision = integer(&state["offline_balance_revision"])
+        .filter(|revision| *revision < MAX_SAFE)
+        .ok_or("保存世代の上限です")?;
+    if result["result_finalized"] != true
+        || result["reward_applied"] != false
+        || applied(state, id)?
+    {
+        return Err("受取待ちのQuest結果がありません");
+    }
+    // Required reduction = max(0, current amount + finalized increment - the maximum).
+    let shortage = |before: u64, delta: u64| (before + delta).saturating_sub(MAX_SAFE);
+    let mut items = Vec::new();
+    for (id, delta) in reward_totals(
+        &result["fixed_rewards"],
+        &result["drops"],
+        &result["gold_reward"],
+    )? {
+        let before = offline_balance(state, id)?;
+        let reduction = shortage(before, delta);
+        if reduction > 0 {
+            items.push(json!({"item_id":id,"before":before,"reduction":reduction}));
+        }
+    }
+    let mut episode = Vec::new();
+    if let Some(points) = result.get("episode_pt_by_character_id") {
+        let points = episode_points(points)?;
+        if !points.is_empty() {
+            let saved = episode_points(&state["episode_pt_by_character_id"])?;
+            for (id, delta) in points {
+                let before = saved.get(id).and_then(integer).unwrap_or(0);
+                let reduction =
+                    shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
+                if reduction > 0 {
+                    episode.push(json!({"character_id":id.parse::<u32>().map_err(|_| "Invalid Character ID")?,
+                        "before":before,"reduction":reduction}));
+                }
+            }
+        }
+    }
+    if items.is_empty() && episode.is_empty() {
+        return Ok(Value::Null);
+    }
+    Ok(
+        json!({"quest_run_id":id,"offline_balance_revision":revision,"items":items,"episode":episode}),
+    )
+}
+
+fn receive_recovered(
+    state: &mut Value,
+    run: &Value,
+    confirmed: &Value,
+) -> Result<Value, &'static str> {
+    let key = count(run).ok_or("Invalid reward Run")?.to_string();
+    if state["results"][&key]["reward_applied"] == true {
+        return receive(state, run);
+    }
+    let plan = recovery_plan(state, run)?;
+    if plan.is_null() || &plan != confirmed {
+        return Err("確定前に残高が変更されました。必要な減少量を確認してください");
+    }
+    for (field, id_field, balances) in [
+        ("items", "item_id", "balances"),
+        ("episode", "character_id", "episode_pt_by_character_id"),
+    ] {
+        for entry in plan[field]
+            .as_array()
+            .ok_or("Invalid reward recovery plan")?
+        {
+            let id = integer(&entry[id_field]).ok_or("Invalid reward recovery ID")?;
+            let before = integer(&entry["before"]).ok_or("Invalid reward recovery balance")?;
+            let reduction =
+                count(&entry["reduction"]).ok_or("Invalid reward recovery reduction")?;
+            // The only deduction is the revalidated and confirmed shortage for that amount.
+            state[balances][id.to_string()] = json!(
+                before
+                    .checked_sub(reduction)
+                    .ok_or("Invalid reward recovery reduction")?
+            );
+        }
+    }
+    let mut result = receive(state, run)?;
+    result["recovery_reductions"] = plan;
+    state["results"][key] = result.clone();
+    Ok(result)
+}
+
 fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     Ok(results(state)?
         .values()
@@ -270,6 +378,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
         "results" => state.clone(),
         "finalize" => finalize(&mut state, a)?,
         "receive" => receive(&mut state, &a[0])?,
+        "rewardRecoveryPlan" => recovery_plan(&state, &a[0])?,
+        "receiveRecovered" => receive_recovered(&mut state, &a[0], &a[1])?,
         "acknowledge" => {
             let key = count(&a[0])
                 .ok_or("先に報酬を受け取ってください")?
