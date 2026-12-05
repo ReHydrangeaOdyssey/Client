@@ -41,6 +41,12 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
                 ally.character_id
             ));
         }
+        if !(0.0..=source.hp as f32).contains(&ally.state.hp.value()) {
+            return Err(format!(
+                "Saved Quest Character {} HP exceeds its valid range",
+                ally.character_id
+            ));
+        }
     }
     let enemies = sources
         .quest_enemies

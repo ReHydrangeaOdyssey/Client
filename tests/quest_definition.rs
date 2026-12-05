@@ -66,6 +66,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(validate_saved_stats(&snapshot, &sources).is_ok());
     for (path, invalid) in [
         ("/ally_states/0/state/skill_gauge", json!(101)),
+        ("/ally_states/0/state/hp", json!("42c80001")),
         ("/enemy_states/0/state/skill_gauge", json!(1)),
         ("/enemy_states/0/state/hp", json!("3f000001")),
         ("/enemy_states/0/enemy_id", json!(10)),
