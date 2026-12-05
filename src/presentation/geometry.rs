@@ -223,10 +223,7 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SkillTiming {
-    start: f32,
-    span: f32,
-    position_spans: [f32; 9],
-    repeat_span: f32,
+    movements: Vec<Value>,
     timing_gate: u8,
     range: SkillTimingRange,
     gx: u8,
@@ -262,17 +259,23 @@ impl SkillTiming {
         .any(|axis| axis > 2)
             || self.timing_gate > 1
             || self.hit_group_index >= self.repeat_count
-            || [self.start, self.span, self.repeat_span]
-                .into_iter()
-                .chain(self.position_spans)
-                .any(|seconds| !seconds.is_finite() || seconds < 0.0)
         {
             return Err(invalid);
         }
+        let seconds = |name| super::animation_assets::movement_seconds(&self.movements, name);
+        let start = seconds("blank")?;
+        let span = seconds("span")?;
+        let repeat_span = seconds("span_repeat")?;
+        let mut position_spans = [0.0; 9];
+        for (slot, name) in position_spans.iter_mut().zip([
+            "span1", "span2", "span3", "span4", "span5", "span6", "span7", "span8", "span9",
+        ]) {
+            *slot = seconds(name)?;
+        }
         let column = if self.side_flag { self.gx } else { 2 - self.gx };
         // D = B + P[3*GY + column], or fma(S, coefficient, B).
-        let base = if self.position_spans.iter().any(|&seconds| seconds != 0.0) {
-            self.start + self.position_spans[usize::from(3 * self.gy + column)]
+        let base = if position_spans.iter().any(|&seconds| seconds != 0.0) {
+            start + position_spans[usize::from(3 * self.gy + column)]
         } else {
             let coefficient = if self.timing_gate == 1 {
                 self.record_index as f32
@@ -286,11 +289,11 @@ impl SkillTiming {
                     SkillTimingRange::Other => 0.0,
                 }
             };
-            self.span.mul_add(coefficient, self.start)
+            span.mul_add(coefficient, start)
         };
         // For multiple groups, D_final = fma(R, group_index, D).
         let delay = if self.repeat_count > 1 {
-            self.repeat_span.mul_add(self.hit_group_index as f32, base)
+            repeat_span.mul_add(self.hit_group_index as f32, base)
         } else {
             base
         };

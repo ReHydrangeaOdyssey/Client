@@ -5,13 +5,20 @@ use serde_json::json;
 fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
     use reorsg_client::presentation::geometry::hit_delay;
     let mut timing = json!({"skillTiming":{
-        "start":0.25, "span":0.5, "positionSpans":[0,0,0,0,0,0.75,0,0,0],
-        "repeatSpan":1.0, "timingGate":1, "range":"horizontal_row", "gx":0, "gy":1,
+        "movements":[{"name":"blank","sourceDuration":15},{"name":"span","sourceDuration":30},
+            {"name":"span_repeat","sourceDuration":60},{"name":"span6","sourceDuration":45}],
+        "timingGate":1, "range":"horizontal_row", "gx":0, "gy":1,
         "representativeGx":1, "representativeGy":1, "sideFlag":false,
         "recordIndex":3, "hitGroupIndex":1, "repeatCount":2
     }});
     assert_eq!(hit_delay(&timing), Ok(2.0));
-    timing["skillTiming"]["positionSpans"] = json!([0; 9].to_vec());
+    let movements = timing["skillTiming"]["movements"].as_array_mut().unwrap();
+    movements[3]["sourceDuration"] = json!(-1);
+    assert!(hit_delay(&timing).is_err());
+    timing["skillTiming"]["movements"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
     assert_eq!(hit_delay(&timing), Ok(2.75));
     timing["skillTiming"]["timingGate"] = json!(0);
     assert_eq!(hit_delay(&timing), Ok(2.25));
