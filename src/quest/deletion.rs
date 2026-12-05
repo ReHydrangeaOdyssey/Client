@@ -3,11 +3,12 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
-const CATEGORIES: [&str; 12] = [
+const CATEGORIES: [&str; 13] = [
     "currency:1",
     "currency:2",
     "currency:3",
     "currency:4",
+    "currency:all",
     "ownership",
     "history",
     "episode",
@@ -29,6 +30,7 @@ pub fn options() -> Value {
         {"id":"currency:2","label":"ゴールド","after":"残高を0にする"},
         {"id":"currency:3","label":"騎士ポイント","after":"残高を0にする"},
         {"id":"currency:4","label":"騎士メダル","after":"残高を0にする"},
+        {"id":"currency:all","label":"全オフラインItem残高","after":"全Itemの残高を0にする"},
         {"id":"ownership","label":"ガチャ所持キャラクター","after":"全所持を消去する。再配布・返金は行わない"},
         {"id":"history","label":"確認済みQuest・報酬履歴","after":"明細を消去する。再付与防止情報は残す"},
         {"id":"episode","label":"Episode Pt","after":"累計を消去する"},
@@ -63,7 +65,7 @@ fn categories(v: &Value) -> Result<BTreeSet<String>, &'static str> {
     for value in v.as_array().ok_or("Invalid deletion selection")? {
         let name = value
             .as_str()
-            .filter(|s| CATEGORIES.contains(s))
+            .filter(|s| CATEGORIES.contains(s) || currency_id(s).is_some())
             .ok_or("Invalid deletion category")?;
         if !selected.insert(name.to_owned()) {
             return Err("Duplicate deletion category");
@@ -73,6 +75,58 @@ fn categories(v: &Value) -> Result<BTreeSet<String>, &'static str> {
         return Err("Select at least one deletion category");
     }
     Ok(selected)
+}
+fn currency_id(category: &str) -> Option<u32> {
+    crate::serialization::json::canonical_u32(category.strip_prefix("currency:")?)
+        .ok()
+        .filter(|id| *id > 0)
+}
+
+fn selected_items(
+    state: &Value,
+    selected: &BTreeSet<String>,
+    master_ids: &Value,
+) -> Result<BTreeSet<u32>, &'static str> {
+    if !selected.iter().any(|name| name.starts_with("currency:")) {
+        return Ok(BTreeSet::new());
+    }
+    let mut known: BTreeSet<_> = (1..=4).collect();
+    if let Some(ids) = master_ids.as_array() {
+        for id in ids {
+            known.insert(
+                id.as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                    .filter(|id| *id > 0)
+                    .ok_or("Invalid Item Master ID")?,
+            );
+        }
+    } else if !master_ids.is_null() {
+        return Err("Invalid Item Master IDs");
+    }
+    for id in state["balances"]
+        .as_object()
+        .ok_or("Invalid Item balances")?
+        .keys()
+    {
+        known.insert(
+            crate::serialization::json::canonical_u32(id)
+                .ok()
+                .filter(|id| *id > 0)
+                .ok_or("Invalid saved Item ID")?,
+        );
+    }
+    let chosen: BTreeSet<_> = selected
+        .iter()
+        .filter_map(|name| currency_id(name))
+        .collect();
+    if !chosen.is_subset(&known) {
+        return Err("Unknown Item selected");
+    }
+    Ok(if selected.contains("currency:all") {
+        known
+    } else {
+        chosen
+    })
 }
 fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
     path.starts_with("assets/")
@@ -184,10 +238,29 @@ pub fn prepare(
     }
     // Validate selected economic fields before showing a confirmation, without mutating the source.
     let mut preview = state.clone();
+    let items = selected_items(state, &selected, &selection["masterItemIds"])?;
     if economic {
-        apply_economy(&mut preview, &selected)?;
+        apply_economy(&mut preview, &selected, &items)?;
     }
-    let summary = summary(state, &selected, &confirmed);
+    let mut summary = summary(state, &selected, &confirmed);
+    if !items.is_empty() {
+        summary.retain(|entry| {
+            !entry["category"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("currency:"))
+        });
+        let targets: Vec<_> = items
+            .iter()
+            .map(|id| {
+                let before = state["balances"][id.to_string()].as_u64().unwrap_or(0);
+                json!({"item_id":id,"before":before})
+            })
+            .collect();
+        summary.push(
+            json!({"category":"currency","label":"オフラインItem残高","after":"残高を0にする",
+            "count":items.len(),"targets":targets}),
+        );
+    }
     Ok(
         json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state}),
     )
@@ -238,16 +311,24 @@ fn applied(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
         })
         .collect()
 }
-fn apply_economy(state: &mut Value, selected: &BTreeSet<String>) -> Result<(), &'static str> {
+fn apply_economy(
+    state: &mut Value,
+    selected: &BTreeSet<String>,
+    items: &BTreeSet<u32>,
+) -> Result<(), &'static str> {
     let mut balance_changed = false;
-    for id in 1..=4 {
-        if selected.contains(&format!("currency:{id}")) {
-            let key = id.to_string();
-            let value = state["balances"][&key]
+    for &id in items {
+        let key = id.to_string();
+        let value = match state["balances"].get(&key) {
+            Some(value) => value
                 .as_u64()
-                .filter(|v| *v <= MAX_SAFE)
-                .ok_or("Invalid selected balance")?;
-            balance_changed |= value != 0;
+                .filter(|value| *value <= MAX_SAFE)
+                .ok_or("Invalid selected balance")?,
+            None if id > 4 => 0,
+            None => return Err("Invalid selected balance"),
+        };
+        balance_changed |= value != 0;
+        if id <= 4 || value != 0 {
             state["balances"][key] = json!(0);
         }
     }
@@ -331,7 +412,8 @@ pub fn commit(
     }
     let selected = categories(&confirmed["categories"])?;
     if !state.is_null() {
-        apply_economy(&mut state, &selected)?;
+        let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
+        apply_economy(&mut state, &selected, &items)?;
     }
     let id = counter(&control["next_operation_id"])?;
     if id == 0 {

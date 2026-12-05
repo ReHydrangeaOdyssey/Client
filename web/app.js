@@ -581,6 +581,10 @@ function installLocalControllers(runtime,view,audio,showError) {
   const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
     runtime.questVoice.stop();view.assets.invalidateDictionaries();
     deletionChannel.postMessage({changed:true});
+  },state=>{
+    const balances=runtime.gameAssets.itemBalances(state);
+    if(!balances.ok)throw new Error(balances.error);
+    return balances.value;
   });
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
   view.onCommit = name => {runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);};

@@ -57,6 +57,40 @@ fn economic_delete_is_atomic_and_preserves_identity_and_unselected_data() {
 }
 
 #[test]
+fn additional_item_deletion_freezes_the_master_and_saved_balance_union() {
+    let mut original = state();
+    original["balances"]["8"] = json!(12);
+    let control = d::initial_control();
+    let plan = |categories, ids| {
+        d::prepare(
+            &original,
+            &control,
+            &json!({"categories":categories,"assetPaths":[],"masterItemIds":ids}),
+            &json!([]),
+            &json!([]),
+        )
+        .unwrap()
+    };
+    let all = plan(["currency:all"], [5, 7]);
+    assert_eq!(
+        all["summary"][0]["targets"],
+        json!([
+            {"item_id":1,"before":8},{"item_id":2,"before":7},{"item_id":3,"before":6},
+            {"item_id":4,"before":5},{"item_id":5,"before":0},{"item_id":7,"before":0},{"item_id":8,"before":12}
+        ])
+    );
+    let changed = plan(["currency:all"], [5, 9]);
+    assert!(d::commit(original.clone(), control.clone(), &all, &changed).is_err());
+    let single = plan(["currency:8"], [5, 7]);
+    let result = d::commit(original, control, &single, &single).unwrap();
+    assert_eq!(
+        result["state"]["balances"],
+        json!({"1":8,"2":7,"3":6,"4":5,"8":0})
+    );
+    assert_eq!(result["state"]["offline_balance_revision"], 5);
+}
+
+#[test]
 fn file_deletion_confirms_paths_and_recovers_only_unfinished_targets() {
     let allowed = json!(["assets/voice/a.hca", "assets/data/master.json"]);
     let files = json!([

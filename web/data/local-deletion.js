@@ -33,8 +33,16 @@ async function snapshot() {
   return offlineTransaction((state,control)=>({answer:{state:state??null,control}}));
 }
 export class LocalDeletion {
-  constructor(allowedPaths,invalidate=()=>{}){this.allowedPaths=allowedPaths;this.invalidate=invalidate;}
+  constructor(allowedPaths,invalidate=()=>{},balanceRows=()=>[]){this.allowedPaths=allowedPaths;this.invalidate=invalidate;this.balanceRows=balanceRows;}
   status(){return snapshot();}
+  options(){return offlineTransaction(state=>({answer:[
+    ...deletionPolicy("options"), ...(state===undefined?[]:this.balanceRows(state))
+      .filter(row=>row.item_id>4).map(row=>({id:"currency:"+row.item_id,label:row.name})),
+  ]}));}
+  #selection(selection,state){
+    if(!selection.categories.some(category=>category.startsWith("currency:"))||state===undefined)return selection;
+    return {...selection,masterItemIds:this.balanceRows(state).map(row=>row.item_id)};
+  }
   async choices(){return withLocks(LOCKS,async()=>{
     const allowed=await this.allowedPaths();
     const files=await inspect(allowed);
@@ -42,12 +50,12 @@ export class LocalDeletion {
   });}
   async preview(selection){return withLocks(LOCKS,async()=>{
     const allowed=selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed),{state,control}=await snapshot();
-    return deletionPolicy("prepare",state,control,selection,files,allowed);
+    return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,allowed);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
     const allowed=confirmed.selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed);
     await offlineTransaction((state,control)=>{
-      const current=deletionPolicy("prepare",state??null,control,confirmed.selection,files,allowed);
+      const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,allowed);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
       const result={control:committed.control,answer:null};
       if(state!==undefined)result.state=committed.state;

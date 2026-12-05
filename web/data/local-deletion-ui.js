@@ -1,5 +1,3 @@
-import {deletionPolicy} from "./offline-store.js";
-
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 export class LocalDeletionUI {
   constructor(service,{onComplete=()=>{},onOpen=()=>{}}={}) {
@@ -29,14 +27,14 @@ export class LocalDeletionUI {
     await this.run(async()=>{
       const {control}=await this.service.status();
       if(control.pending){this.recovery(control.pending);return;}
-      this.select();
+      await this.select();
     });
     if(!this.dialog.querySelector("button"))this.action("閉じる",()=>this.dialog.close());
   }
-  select() {
+  async select() {
     this.page("削除するデータを選択");
     const fields=element("fieldset"),checks=[];this.dialog.append(fields);
-    for(const option of deletionPolicy("options")){
+    for(const option of await this.service.options()){
       const label=element("label"),input=element("input");input.type="checkbox";input.value=option.id;
       label.append(input,document.createTextNode(option.label));fields.append(label,element("br"));checks.push(input);
     }
@@ -64,7 +62,12 @@ export class LocalDeletionUI {
     this.page("削除内容の確認");
     this.dialog.append(element("p","この操作は取り消せません。選択していないデータとゲームの配布物は残ります。"));
     const list=element("ul");
-    for(const item of plan.summary)list.append(element("li",`${item.label} (${item.category}): ${item.count}件 — ${item.after}${item.targets.length?" / 対象ID: "+JSON.stringify(item.targets):""}`));
+    for(const item of plan.summary){
+      const targets=item.category==="currency"
+        ? item.targets.map(({item_id,before})=>`Item #${item_id}（残高 ${before}）`).join("、")
+        : item.targets.length?JSON.stringify(item.targets):"";
+      list.append(element("li",`${item.label} (${item.category}): ${item.count}件 — ${item.after}${targets?" / "+targets:""}`));
+    }
     for(const file of plan.files)list.append(element("li",`${file.path} (${file.size} bytes)`));
     this.dialog.append(list);
     this.action("確認したデータを削除",async()=>{
