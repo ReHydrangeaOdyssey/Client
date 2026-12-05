@@ -9,7 +9,7 @@ import {describeDisplayModel} from "../graphics/animation-assets.js";
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
 const MANIFEST = "game_assets_manifest.json";
-const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
+export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
@@ -54,6 +54,7 @@ export class GameAssets {
   #modelLoads = new Map();
   #modelFiles = new Map();
   #published = null;
+  #characterFallback = null;
   #build;
   #playerId;
   constructor(wasm, source, build, playerId = () => null) {
@@ -186,28 +187,80 @@ export class GameAssets {
     const model = this.#modelFiles.get(structure_ref);
     return ok(model ? {...model, armatureName:armature_name} : null);
   }
+  async prepareCharacterFallback(staticEntry, {redownload = false} = {}) {
+    if (!this.#source) return corruptData("game_assets", CHARACTER_FALLBACK, "missing_release_source");
+    const result = await boundary(async () => guardedWrite(await generation(), async () => {
+      const directory = await opfsDirectory(["assets", "fallback_assets"], true);
+      const control = await opfsDirectory(["cache", "game_assets", String(this.#source.release_id)], true);
+      const recordName = "character-fallback.json";
+      let record;
+      if (!redownload) {
+        try {
+          record = JSON.parse(DECODER.decode(await readFile(control, recordName)));
+        } catch (error) {
+          if (error?.name !== "NotFoundError") throw error;
+        }
+      }
+      const acquiredManifest = !record;
+      if (acquiredManifest) {
+        const manifest = await expectedManifest(this.#source);
+        if (!manifest.ok) return {...manifest, path: CHARACTER_FALLBACK};
+        record = {source: this.#source, manifest: new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(manifest.value), sha256: await digest(manifest.value)};
+      }
+      if (typeof record.manifest !== "string")
+        return corruptData("game_assets", CHARACTER_FALLBACK, "invalid_saved_manifest");
+      const bytes = new TextEncoder().encode(record.manifest);
+      if (record.source?.release_id !== this.#source.release_id ||
+          record.source?.release_tag !== this.#source.release_tag || await digest(bytes) !== record.sha256)
+        return corruptData("game_assets", CHARACTER_FALLBACK, "invalid_saved_manifest");
+      const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(bytes)));
+      if (!parsed.ok) return corruptData("game_assets", CHARACTER_FALLBACK, parsed.error);
+      const entry = parsed.value.files.find(file => file.kind === "fallback_asset" && file.path === CHARACTER_FALLBACK);
+      if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "missing_manifest_entry");
+      if (staticEntry && (staticEntry.size_bytes !== entry.size_bytes || staticEntry.sha256 !== entry.sha256))
+        return corruptData("game_assets", CHARACTER_FALLBACK, "static_manifest_mismatch");
+      let image;
+      if (!redownload) {
+        try {
+          image = await readFile(directory, "character.png");
+        } catch (error) {
+          if (error?.name !== "NotFoundError") throw error;
+        }
+      }
+      const received = image ? ok(image) : await download(clientDataUrl(CHARACTER_FALLBACK), entry.size_bytes);
+      if (!received.ok) return {...received, path: CHARACTER_FALLBACK};
+      const checked = await checkedBytes(entry, received.value);
+      if (!checked.ok) return checked;
+      const decoded = await boundary(() => decodeFile(this.#wasm, entry, checked.value, {}));
+      if (!decoded.ok) return corruptData("game_assets", CHARACTER_FALLBACK, decoded.error);
+      if (!image) {
+        await writeFile(directory, "character.png", checked.value);
+        const saved = await checkedBytes(entry, await readFile(directory, "character.png"));
+        if (!saved.ok) return saved;
+      }
+      if (acquiredManifest) await writeFile(control, recordName, JSON.stringify(record));
+      this.#characterFallback = entry;
+      return ok(null);
+    }));
+    return result.ok ? result.value : {...result, path: CHARACTER_FALLBACK};
+  }
+
   async readCharacterFallbackImage() {
-    const marker = this.#published;
-    if (!marker) return fail("検証済みの代替画像がありません。");
+    const entry = this.#characterFallback;
+    if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_not_ready");
     const result = await boundary(async () => {
-      const directory = await opfsDirectory(stagePath(marker.source, marker.revision));
-      const manifest = await readFile(directory, MANIFEST);
-      if (await digest(manifest) !== marker.revision)
-        return corruptData("game_assets", MANIFEST, "hash_mismatch");
-      const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(manifest)));
-      if (!parsed.ok) return parsed;
-      const entry = parsed.value.files.find(entry => entry.kind === "fallback_asset" && entry.path === CHARACTER_FALLBACK);
-      if (!entry) return fail("指定の代替画像が配布目録にありません。");
-      const checked = await checkedBytes(entry, await readFile(directory, entry.sha256));
+      const directory = await opfsDirectory(["assets", "fallback_assets"]);
+      const checked = await checkedBytes(entry, await readFile(directory, "character.png"));
       if (!checked.ok) return checked;
       const mime = this.#wasm.image_mime("png", checked.value);
       const bitmap = await createImageBitmap(new Blob([checked.value], {type:mime}));
-      if (this.#published === marker) return ok(bitmap);
+      if (this.#characterFallback === entry) return ok(bitmap);
       bitmap.close();
-      return fail("照合中にゲームデータが更新されました。");
+      return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
     });
-    return result.ok ? result.value : result;
+    return result.ok ? result.value : corruptData("game_assets", CHARACTER_FALLBACK, result.error);
   }
+
   async prepare({redownload = false, onProgress = () => {}} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),

@@ -7,7 +7,7 @@ import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
-import {GameAssets} from "./data/game-assets.js";
+import {CHARACTER_FALLBACK, GameAssets} from "./data/game-assets.js";
 import {expectedDictionaryDigests} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
 import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
@@ -344,6 +344,11 @@ async function start(networkOnly, allowSchemaOnly) {
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
   });
   if (!prepared.ok) return prepared;
+  const fallback = await runtime.gameAssets.prepareCharacterFallback(
+    distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
+    {redownload: networkOnly},
+  );
+  if (!fallback.ok) return fallback;
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);

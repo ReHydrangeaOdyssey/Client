@@ -301,12 +301,21 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   };
   try {
     const original = new GameAssets(core, source, "fixture-build");
+    const staticEntry = {size_bytes: png.length, sha256: pngHash};
+    assert.equal((await original.prepareCharacterFallback({...staticEntry, size_bytes: 1})).diagnostic,
+      "static_manifest_mismatch");
+    const fallbackReady = await original.prepareCharacterFallback(staticEntry);
+    assert.equal(fallbackReady.ok, true, JSON.stringify(fallbackReady));
+    const fallbackPathInOpfs = "assets/fallback_assets/character.png";
+    const savedImage = env.files.get(fallbackPathInOpfs);
+    assert.ok(savedImage);
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
     online = false;
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
     assert.equal((await resumed.prepare()).failures.length, 2);
+    assert.equal((await resumed.prepareCharacterFallback(staticEntry)).ok, true);
     const fallback = await resumed.readCharacterFallbackImage();
     assert.equal(fallback.ok,true,JSON.stringify(fallback));
     assert.equal(fallback.value.closed,false);
@@ -314,10 +323,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     fallback.value.close();
     const fallbackCopy = [...env.files.keys()].find(path => path.endsWith("/" + pngHash));
     assert.ok(fallbackCopy);
-    const savedFallback = env.files.get(fallbackCopy);
-    env.files.set(fallbackCopy,Buffer.alloc(png.length));
+
+    env.files.set(fallbackPathInOpfs,Buffer.alloc(png.length));
     assert.equal((await resumed.readCharacterFallbackImage()).diagnostic,"hash_mismatch");
-    env.files.set(fallbackCopy,savedFallback);
+    env.files.set(fallbackPathInOpfs,savedImage);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
     assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
       assert.fail("must reject an unavailable table before preparing a draw");
