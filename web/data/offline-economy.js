@@ -1,0 +1,112 @@
+import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
+import {deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+
+const INVENTORY_PATH = ["settings", "gacha"];
+const INVENTORY_FILE = "owned_characters.json";
+
+async function inventoryCopy() {
+  try {
+    const directory = await opfsDirectory(INVENTORY_PATH);
+    return await directory.getFileHandle(INVENTORY_FILE);
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+function economyOperation(state, operation, ...args) {
+  const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state ?? null), operation, JSON.stringify(args)));
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+function checkedInventory(state) {
+  return economyOperation(state, "economyInventory").answer;
+}
+
+async function synchronizeInventory(inventory, copy) {
+  const text = JSON.stringify(inventory);
+  if (copy && await (await copy.getFile()).text() === text) return false;
+  const directory = await opfsDirectory(INVENTORY_PATH, true);
+  await writeFile(directory, INVENTORY_FILE, text);
+  const saved = await (await directory.getFileHandle(INVENTORY_FILE)).getFile();
+  if (await saved.text() !== text) throw new Error("所持データの保存内容を確認できません。");
+  return true;
+}
+
+function observedTimeMilliseconds() {
+  const clock = globalThis.performance;
+  if (typeof clock?.now !== "function" || clock.timeOrigin === undefined) return Date.now();
+  const origin = clock.timeOrigin;
+  const elapsed = clock.now();
+  return Number.isFinite(origin) && Number.isFinite(elapsed) ? origin + elapsed : null;
+}
+
+export async function prepareOfflineEconomy(initialState) {
+  return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
+    const copy = await inventoryCopy();
+    const snapshot = await offlineTransaction((state, control, initialized) => {
+      deletionPolicy("guard", control, null);
+      if (state !== undefined)
+        return {answer: {
+          inventory: checkedInventory(state),
+          latestReceipt: economyOperation(state, "latestGachaReceipt").answer,
+        }, economyInitialized: true};
+      if (initialized !== undefined || copy)
+        throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
+      const initial = initialState();
+      if (!initial.ok) throw new Error(initial.error);
+      return {state: initial.value, answer: {
+        inventory: checkedInventory(initial.value), latestReceipt: null,
+      }, economyInitialized: true};
+    }, true);
+
+    const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
+    return {
+      state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
+      recoveredDraw: synced.ok && synced.value ? snapshot.latestReceipt : null,
+      latestDraw: synced.ok ? snapshot.latestReceipt : null,
+    };
+  });
+}
+
+export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null}) {
+  const locks = ["offline-economy-write", "reorsg-data-write"];
+  if (operationId === null) locks.unshift("reorsg-quest-run");
+  return withLocks(locks, async () => {
+    const snapshot = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      const inventory = checkedInventory(state);
+      const receipt = operationId === null ? null : economyOperation(state, "gachaReceipt", operationId).answer;
+      return {answer: {inventory, receipt}};
+    });
+    const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
+    if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
+    if (operationId !== null) {
+      return snapshot.receipt ? ok(snapshot.receipt) : fail("確定済みの抽選結果が見つかりません。");
+    }
+
+    const admitted = await offlineTransaction(state => {
+      economyOperation(state, "gachaPreflight", currency, draws);
+      const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
+      const seed = economyOperation(state, "gachaSeed", timeUs, playerId).answer;
+      const issued = economyOperation(state, "allocateGacha");
+      return {answer: {id: issued.answer, timeUs, playerId, seed}};
+    });
+    const proposal = await prepareDraw(admitted);
+    if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
+    const committed = await offlineTransaction(state => {
+      const issued = economyOperation(state, "allocateGacha");
+      if (issued.answer !== admitted.id) throw new Error("抽選操作が更新されました。");
+      const result = economyOperation(issued.state, "commitGacha", {
+        ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,
+        seed: admitted.seed, player_id: admitted.playerId,
+      });
+      return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
+    }, true);
+    const synced = await boundary(() => synchronizeInventory(committed.inventory, null));
+    if (!synced.ok) return {...synced, kind: "recovery_required", operationId: admitted.id};
+    return ok(committed.receipt);
+  });
+}

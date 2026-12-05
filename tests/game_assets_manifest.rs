@@ -1,0 +1,177 @@
+use reorsg_client::assets::game_assets::manifest;
+use serde_json::json;
+
+fn entry(kind: &str, path: &str) -> String {
+    json!({"schema_version":1,"files":[{"kind":kind,"path":path,"size_bytes":1,"sha256":"a".repeat(64)}]}).to_string()
+}
+
+#[test]
+fn permanent_gacha_failures_are_separate_from_quest_readiness() {
+    use reorsg_client::assets::catalog::Catalog;
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+    let path = "./assets/gacha/gacha_rare_0.json";
+    let manifest_text = entry("gacha_json", path);
+    let files = BTreeMap::from([(path.to_owned(), "{".to_owned())]);
+    let parsed = sources(&manifest(&manifest_text).unwrap(), &files).unwrap();
+    assert!(parsed.gacha_blockers[path].contains("invalid_gacha_table"));
+    assert!(!parsed.gacha_blockers[path].contains("missing_gacha_table"));
+    let incomplete = sources(&manifest(&manifest_text).unwrap(), &BTreeMap::new()).unwrap();
+    assert!(incomplete.gacha_blockers[path].contains("unavailable_gacha_table"));
+    assert!(!incomplete.gacha_blockers[path].contains("missing_gacha_table"));
+    assert!(
+        parsed.gacha_blockers["./assets/gacha/gacha_normal_0.json"].contains("missing_gacha_table")
+    );
+    assert!(
+        !parsed
+            .blockers
+            .iter()
+            .any(|blocker| blocker.contains("gacha"))
+    );
+    let mut catalog = Catalog::default();
+    catalog
+        .validate(&manifest_text, &serde_json::to_string(&files).unwrap())
+        .unwrap();
+    assert_eq!(catalog.gacha_ready("rare", 0)["ok"], false);
+    assert_eq!(catalog.gacha_ready("rare", 1)["kind"], "not_in_scope");
+    assert!(catalog.gacha_draw_input("rare", 0, None).is_err());
+
+    let characters = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    let characters = (1..=4).fold(characters.to_owned(), |mut csv, id| {
+        use std::fmt::Write;
+        writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
+        csv
+    });
+    let rows = [
+        ("./assets/data/character/character_master.csv", "character_csv", characters),
+        ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,Description\n1,{},\n",
+            reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
+        ("./assets/data/skill/skill_master.csv", "skill_csv",
+         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
+        (path, "gacha_json", r#"{"R":[1],"SR":[2],"SSR":[3],"UR":[4]}"#.into()),
+    ];
+    let manifest_text = json!({"schema_version":1,"files": rows.iter().map(|(path,kind,text)| {
+        json!({"path":path,"kind":kind,"size_bytes":text.len(),"sha256":"a".repeat(64)})
+    }).collect::<Vec<_>>()});
+    let files: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|(path, _, text)| (path, text))
+        .collect();
+    catalog
+        .validate(
+            &manifest_text.to_string(),
+            &serde_json::to_string(&files).unwrap(),
+        )
+        .unwrap();
+    let input = catalog.gacha_draw_input("rare", 0, Some(&[2, 2])).unwrap();
+    assert_eq!(input["table_sha256"], "a".repeat(64));
+    assert_eq!(input["currency"], "HolyStone");
+    assert!(catalog.gacha_draw_input("rare", 0, Some(&[5])).is_err());
+}
+
+#[test]
+fn numeric_masters_require_kind_directories() {
+    for kind in ["character", "skill", "ability", "tactics"] {
+        let name = format!("{kind}_csv");
+        assert!(
+            manifest(&entry(
+                &name,
+                &format!("./assets/data/{kind}/{kind}_master.csv")
+            ))
+            .is_ok()
+        );
+        assert!(manifest(&entry(&name, &format!("./assets/data/{kind}_master.csv"))).is_err());
+        assert!(manifest(&entry(&name, "./assets/data/other.csv")).is_err());
+    }
+    assert!(
+        manifest(&entry(
+            "formation_csv",
+            "./assets/data/formation/formation.csv"
+        ))
+        .is_ok()
+    );
+    assert!(manifest(&entry("formation_csv", "./assets/formation/formation.csv")).is_err());
+    assert!(manifest(&entry("offline_item_csv", "./assets/data/items.csv")).is_ok());
+    assert!(manifest(&entry("enemy_json", "./assets/enemies.json")).is_err());
+}
+
+#[test]
+fn client_display_inputs_use_their_own_manifest_kinds() {
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+    assert!(manifest(&entry("scene_json", "./assets/scene/title.json")).is_ok());
+    assert!(manifest(&entry("scene_json", "./assets/scene/scene_index.json")).is_err());
+    assert!(manifest(&entry("scene_json", "./assets/scene/nested/title.json")).is_err());
+    assert!(
+        manifest(&entry(
+            "fallback_asset",
+            "./assets/fallback_assets/title.png"
+        ))
+        .is_ok()
+    );
+    assert!(manifest(&entry("fallback_asset", "./assets/materials/title.png")).is_err());
+    let path = "./assets/display/collection.json";
+    let manifest = manifest(&entry("display_dictionary", path)).unwrap();
+    let files = |text: &str| BTreeMap::from([(path.to_owned(), text.to_owned())]);
+    assert!(sources(&manifest, &files(r#"{"1001":50123}"#)).is_ok());
+    for invalid in [r#"{"1001":-1}"#, r#"{"../1":4}"#, r#"{"1001":1,"1001":2}"#] {
+        assert!(sources(&manifest, &files(invalid)).is_err());
+    }
+}
+#[test]
+fn auxiliary_paths_cannot_be_reclassified_as_reward_catalogs() {
+    for (kind, path) in [
+        (
+            "quest_metadata_json",
+            "./assets/data/quest_metadata/42.json",
+        ),
+        (
+            "character_quest_display_json",
+            "./assets/data/character/character_quest_display.json",
+        ),
+        (
+            "skill_quest_display_json",
+            "./assets/data/skill/skill_quest_display.json",
+        ),
+    ] {
+        assert!(manifest(&entry(kind, path)).is_ok());
+        assert!(manifest(&entry("quest_rewards_json", path)).is_err());
+    }
+    for id in ["042", "4294967296", "nested/42"] {
+        assert!(
+            manifest(&entry(
+                "quest_metadata_json",
+                &format!("./assets/data/quest_metadata/{id}.json")
+            ))
+            .is_err()
+        );
+    }
+}
+#[test]
+fn distributed_display_dictionaries_reject_invalid_schema_and_missing_master_ids() {
+    use reorsg_client::assets::game_assets::sources;
+    use std::collections::BTreeMap;
+
+    let path = "./assets/data/skill/skill_quest_display.json";
+    let manifest = manifest(&entry("skill_quest_display_json", path)).unwrap();
+    let validate = |text: &str| {
+        sources(
+            &manifest,
+            &BTreeMap::from([(path.to_owned(), text.to_owned())]),
+        )
+    };
+    assert!(validate(r#"{"schema_version":1,"skills":{}}"#).is_ok());
+    assert_eq!(
+        validate(r#"{"schema_version":1,"skills":{"7":{"voice":null,"skillcost":0}}}"#)
+            .err()
+            .as_deref(),
+        Some("invalid_display_reference")
+    );
+    assert_eq!(
+        validate(r#"{"schema_version":2,"skills":{}}"#)
+            .err()
+            .as_deref(),
+        Some("invalid_display_dictionary")
+    );
+    assert!(validate(r#"{"schema_version":1,"skills":{},"skills":{}}"#).is_err());
+}

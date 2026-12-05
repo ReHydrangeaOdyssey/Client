@@ -1,0 +1,608 @@
+use super::{Outcome, Point, geometry, lerp, point};
+use crate::serialization::value::{integer, number, safe_integer};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+const JUMP_SECONDS: f64 = 0.20;
+const JUMP_HEIGHT: f64 = 120.0;
+const FINISH_SECONDS: f64 = 0.25;
+const RUN_SECONDS: f64 = 1.0;
+const EXIT_SECONDS: f64 = 2.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MovementKind {
+    Jump,
+    Run,
+    Exit,
+}
+
+struct Movement {
+    start: Point,
+    elapsed: f64,
+    delay: f64,
+    kind: MovementKind,
+}
+struct Damage {
+    remaining: f64,
+    options: u32,
+    ready: bool,
+}
+#[derive(Clone)]
+struct Attack {
+    phase: &'static str,
+    jumping: bool,
+    second: &'static str,
+    destination: Option<Point>,
+    remaining: f64,
+}
+struct Character {
+    base: Point,
+    home: Point,
+    destination: Point,
+    current: Point,
+    center: Point,
+    head: Point,
+    center_y: f64,
+    head_y: f64,
+    scale: f64,
+    request: f64,
+    consumed: bool,
+    movement: Option<Movement>,
+    attack: Option<Attack>,
+    damage: Option<Damage>,
+    previous_voice: i64,
+    display: super::character_motion::Motion,
+    revival: Option<super::revival::Revival>,
+}
+
+#[derive(Default)]
+pub struct Characters {
+    values: BTreeMap<String, Character>,
+    last_request: f64,
+}
+
+impl Characters {
+    pub fn add(&mut self, id: &Value, base: &Value, options: &Value) -> Outcome {
+        let error = "invalid character position";
+        if self.values.contains_key(&id.to_string()) {
+            return Err(error);
+        }
+        let base = point(base).ok_or(error)?;
+        let home = options
+            .get("home")
+            .map(point)
+            .unwrap_or(Some(base))
+            .ok_or(error)?;
+        let center_y = options
+            .get("centerY")
+            .map(number)
+            .unwrap_or(Some(geometry::CENTER_Y))
+            .ok_or(error)?;
+        let head_y = options
+            .get("headY")
+            .map(number)
+            .unwrap_or(Some(geometry::HEAD_Y))
+            .ok_or(error)?;
+        let scale = options
+            .get("scale")
+            .map(number)
+            .unwrap_or(Some(geometry::CHARACTER_SCALE))
+            .filter(|v| *v >= 0.0)
+            .ok_or(error)?;
+        let mid = options
+            .get("mid")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or(json!({"x":0.0,"y":center_y}));
+        let top = options
+            .get("top")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or(json!({"x":0.0,"y":head_y}));
+        let offsets = geometry::offsets(&json!({"scale":scale,"mid":mid,"top":top}))?;
+        let center = point(&offsets["center"]).ok_or(error)?;
+        let head = point(&offsets["head"]).ok_or(error)?;
+        self.values.insert(
+            id.to_string(),
+            Character {
+                base,
+                home,
+                destination: home,
+                current: home,
+                center,
+                head,
+                center_y,
+                head_y,
+                scale,
+                request: 0.0,
+                consumed: false,
+                movement: None,
+                attack: None,
+                damage: None,
+                previous_voice: -1,
+                display: super::character_motion::Motion::default(),
+                revival: None,
+            },
+        );
+        Ok(Value::Null)
+    }
+    pub fn begin_request(&mut self, id: &Value, request: &Value) -> Outcome {
+        let error = "stale motion request";
+        let request = safe_integer(request)
+            .filter(|v| *v > self.last_request)
+            .ok_or(error)?;
+        let character = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        self.last_request = request;
+        character.request = request;
+        character.consumed = false;
+        character.movement = None;
+        character.attack = None;
+        character.damage = None;
+        character.revival = None;
+        character.display.cancel();
+        Ok(Value::Null)
+    }
+    pub fn reset_voices(&mut self) {
+        for character in self.values.values_mut() {
+            character.previous_voice = -1;
+        }
+    }
+    pub fn has(&self, id: &Value) -> bool {
+        self.values.contains_key(&id.to_string())
+    }
+    pub fn normal_attack_voice(&mut self, id: &Value, request: &Value, input: &Value) -> Outcome {
+        if !self.has(id) {
+            return Ok(Value::Null);
+        }
+        let combo = input["comboCount"]
+            .as_u64()
+            .ok_or("invalid attack-start combo")?;
+        let tray = input["trayType"]
+            .as_u64()
+            .ok_or("invalid voice tray type")?;
+        // Voice = 16 when pre-hit combo >= 2, otherwise 17 for tray >= 5, else 15.
+        let voice = if combo >= 2 {
+            16
+        } else if tray >= 5 {
+            17
+        } else {
+            15
+        };
+        self.numbered_voice(id, request, input, voice)
+    }
+    pub fn numbered_voice(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        input: &Value,
+        voice: i64,
+    ) -> Outcome {
+        let Some(character) = self.values.get_mut(&id.to_string()) else {
+            return Ok(Value::Null);
+        };
+        if Some(character.request) != safe_integer(request) || character.consumed {
+            return Err("stale voice request");
+        }
+        match input["side"].as_str() {
+            Some("LEFT") => return Ok(Value::Null),
+            Some("RIGHT") => {}
+            _ => return Err("invalid voice side"),
+        }
+        if voice <= 0 || character.previous_voice == voice {
+            return Ok(Value::Null);
+        }
+        let character_id = input["characterId"]
+            .as_u64()
+            .filter(|v| *v < u64::from(u32::MAX))
+            .ok_or("invalid voice character ID")?;
+        let prologue = input["prologue"].as_bool().ok_or("invalid voice context")?;
+        let prefix = if prologue { "prologue_char" } else { "vo_char" };
+        let reference = format!("voice/{prefix}_{character_id:04}_{voice:03}_hca.hca");
+        // Shared numbered state changes on request, even if decoding or playback later fails.
+        character.previous_voice = voice;
+        Ok(json!({"voiceNumber":voice,"reference":reference}))
+    }
+    pub fn conversation_voice(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        input: &Value,
+        start: bool,
+    ) -> Outcome {
+        if !self.has(id) {
+            return Ok(Value::Null);
+        }
+        let character = &self.values[&id.to_string()];
+        if Some(character.request) != safe_integer(request) || character.consumed {
+            return Err("stale voice request");
+        }
+        if let Some(name) = input["explicitName"].as_str().filter(|s| !s.is_empty()) {
+            return Ok(json!({"explicitName":name}));
+        }
+        self.numbered_voice(id, request, input, if start { 13 } else { 14 })
+    }
+    pub fn jump(&mut self, id: &Value, request: &Value, destination: &Value) -> Outcome {
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("stale motion event")?;
+        if Some(c.request) != number(request) || c.request == 0.0 || c.consumed {
+            return Err("stale motion event");
+        }
+        let destination = point(destination).ok_or("jump destination required")?;
+        start_jump(c, destination);
+        Ok(Value::Null)
+    }
+    pub fn snapshot(&self, id: &Value) -> Outcome {
+        let c = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown character")?;
+        Ok(
+            json!({"base":c.base,"home":c.home,"destination":c.destination,"current":c.current,
+            "center":c.center,"head":c.head,"centerY":c.center_y,"headY":c.head_y,"scale":c.scale,
+            "motion":c.attack.as_ref().map(|a|a.phase),"display":c.display.snapshot()}),
+        )
+    }
+    pub fn run(&mut self, id: &Value, request: &Value, input: &Value) -> Outcome {
+        let error = "Invalid run request";
+        let exiting = input["exiting"].as_bool().ok_or(error)?;
+        let delay = number(&input["delaySeconds"])
+            .filter(|v| *v >= 0.0 && *v <= if exiting { 0.25 } else { 0.5 })
+            .ok_or(error)?;
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        if Some(c.request) != safe_integer(request) || c.consumed {
+            return Err("Stale run request");
+        }
+        let destination = if exiting {
+            Point {
+                x: c.current.x - 1280.0,
+                y: c.current.y + 720.0,
+            }
+        } else {
+            point(&input["destination"]).ok_or(error)?
+        };
+        if !destination.x.is_finite() || !destination.y.is_finite() {
+            return Err(error);
+        }
+        if !c.display.start_run(exiting)? {
+            c.consumed = true;
+            if !exiting {
+                c.current = destination;
+                c.destination = destination;
+                c.movement = None;
+                c.attack = None;
+            }
+            return Ok(json!({"started":false}));
+        }
+        c.attack = None;
+        c.consumed = true;
+        c.destination = destination;
+        c.movement = Some(Movement {
+            start: c.current,
+            elapsed: 0.0,
+            delay: if delay < 0.016 { 0.0 } else { delay },
+            kind: if exiting {
+                MovementKind::Exit
+            } else {
+                MovementKind::Run
+            },
+        });
+        Ok(json!({"started":true,"se":if exiting { None } else { Some(57) }}))
+    }
+    pub fn hit(&self, id: &Value, pointer: &Value) -> Outcome {
+        let c = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown character")?;
+        geometry::body_hit(pointer, &json!(c.current), &json!(c.center))
+    }
+    pub fn motion_command(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        operation: &str,
+        input: &Value,
+    ) -> Outcome {
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown character")?;
+        if Some(c.request) != safe_integer(request) {
+            return Err("Stale character motion request");
+        }
+        if operation == "reviveEvents" {
+            return Ok(c.revival.as_mut().map_or_else(|| json!([]), |r| r.take()));
+        }
+        let revival = if operation == "revive" {
+            Some(super::revival::Revival::new(
+                input,
+                c.display.revived_hp()?,
+            )?)
+        } else {
+            None
+        };
+        let result = c.display.call(operation, input)?;
+        if operation == "revive" {
+            c.revival = revival;
+            c.current = c.home;
+            c.destination = c.home;
+            c.movement = None;
+            c.attack = None;
+            c.damage = None;
+        } else if result["visible"] == false || (operation == "victory" && result["name"] == "win")
+        {
+            c.movement = None;
+            c.attack = None;
+        }
+        Ok(result)
+    }
+    pub fn draw_order(&self, id: &Value, flags: &Value) -> Outcome {
+        let c = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown character")?;
+        geometry::draw_order(&json!(c.current), flags)
+    }
+    pub fn set_home(&mut self, id: &Value, home: &Value) -> Outcome {
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("invalid character home")?;
+        c.home = point(home).ok_or("invalid character home")?;
+        Ok(Value::Null)
+    }
+    pub fn begin_attack(&mut self, id: &Value, request: &Value, options: &Value) -> Outcome {
+        let error = "attack display inputs required";
+        if !options.is_object() {
+            return Err(error);
+        }
+        if self
+            .values
+            .get(&id.to_string())
+            .and_then(|c| c.attack.as_ref())
+            .is_some_and(|a| !matches!(a.phase, "wait" | "complete"))
+        {
+            return Err("attack display busy");
+        }
+        let boss = integer(&options["bossType"])
+            .filter(|v| *v >= 0.0)
+            .ok_or(error)?;
+        let kind = integer(&options["type"])
+            .filter(|v| *v >= 0.0)
+            .ok_or(error)?;
+        let tray = integer(&options["trayType"])
+            .filter(|v| *v >= 0.0)
+            .ok_or(error)?;
+        let targetless = options["targetless"].as_bool().ok_or(error)?;
+        let special = if targetless {
+            false
+        } else {
+            options["special"].as_bool().ok_or(error)?
+        };
+        let jumping = boss < 2.0 && kind != 4.0;
+        let destination = if jumping {
+            Some(point(&geometry::attack_destination(options)?).ok_or(error)?)
+        } else {
+            None
+        };
+        self.begin_request(id, request)?;
+        let second = if targetless {
+            boss > 1.0 && tray > 4.0
+        } else {
+            special
+        };
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("stale motion request")?;
+        c.attack = Some(Attack {
+            phase: "attack_in",
+            jumping,
+            second: if second { "attack2" } else { "attack" },
+            destination,
+            remaining: 0.0,
+        });
+        c.display.lock_attack();
+        Ok(Value::Null)
+    }
+    pub fn cancel(&mut self, id: &Value, request: &Value) -> Outcome {
+        let c = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("stale cancellation")?;
+        if Some(c.request) != number(request) {
+            return Err("stale cancellation");
+        }
+        c.attack = None;
+        c.movement = None;
+        c.damage = None;
+        c.request = 0.0;
+        c.revival = None;
+        c.consumed = true;
+        c.display.cancel();
+        Ok(Value::Null)
+    }
+    pub fn movement_event(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        motion: &Value,
+        event: &Value,
+    ) -> Outcome {
+        let error = "stale movement event";
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        let mut attack = c.attack.clone().ok_or(error)?;
+        if Some(c.request) != number(request)
+            || motion.as_str() != Some(attack.phase)
+            || !matches!(
+                attack.phase,
+                "attack_in" | "attack" | "attack2" | "attack_out" | "landing"
+            )
+        {
+            return Err(error);
+        }
+        let event = integer(event)
+            .filter(|v| [0.0, 1.0, 2.0].contains(v))
+            .ok_or("invalid MovementEvent")?;
+        if event == 0.0 {
+            return Ok(json!({"completed":false}));
+        }
+        match attack.phase {
+            "attack_in" | "attack_out" => {
+                let outbound = attack.phase == "attack_in";
+                if attack.jumping {
+                    start_jump(
+                        c,
+                        if outbound {
+                            attack.destination.ok_or("jump destination required")?
+                        } else {
+                            c.home
+                        },
+                    );
+                    attack.phase = if outbound { "outbound" } else { "homebound" };
+                } else {
+                    attack.phase = if outbound { attack.second } else { "complete" };
+                }
+            }
+            "landing" => attack.phase = "wait",
+            _ if attack.jumping => {
+                c.movement = None;
+                attack.remaining = FINISH_SECONDS;
+                attack.phase = "finish_wait";
+            }
+            _ => attack.phase = "attack_out",
+        }
+        let completed = matches!(attack.phase, "complete" | "wait");
+        if completed {
+            c.display.cancel();
+        }
+        c.attack = Some(attack);
+        Ok(json!({"completed":completed}))
+    }
+    pub fn continue_attack(&mut self, id: &Value, request: &Value) -> Outcome {
+        let error = "stale attack progression";
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        if Some(c.request) != number(request) {
+            return Err(error);
+        }
+        let a = c.attack.as_mut().ok_or(error)?;
+        a.phase = match a.phase {
+            "await_attack" => a.second,
+            "await_return" => "attack_out",
+            _ => return Err("attack queue progression not ready"),
+        };
+        Ok(Value::Null)
+    }
+    pub fn schedule_damage(&mut self, id: &Value, request: &Value, timing: &Value) -> Outcome {
+        let error = "stale damage request";
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        if Some(c.request) != number(request) || c.request == 0.0 {
+            return Err(error);
+        }
+        if c.damage.is_some() {
+            return Err("damage display already pending");
+        }
+        c.damage = Some(Damage {
+            remaining: geometry::hit_delay(timing)?,
+            options: timing["options"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok())
+                .ok_or("damage options required")?,
+            ready: false,
+        });
+        Ok(Value::Null)
+    }
+    pub fn take_damage(&mut self, id: &Value, request: &Value, motion_locked: &Value) -> Outcome {
+        let error = "stale damage request";
+        let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
+        if Some(c.request) != number(request) {
+            return Err(error);
+        }
+        let locked = motion_locked.as_bool().ok_or(error)? || c.display.locked();
+        if c.damage
+            .as_ref()
+            .is_none_or(|damage| !damage.ready || (locked && damage.options & 8 == 0))
+        {
+            return Ok(json!(false));
+        }
+        c.damage = None;
+        Ok(json!(true))
+    }
+    pub fn clear(&mut self) {
+        self.values.clear();
+    }
+    pub fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
+        for c in self.values.values_mut() {
+            if let Some(revival) = c.revival.as_mut() {
+                revival.advance(seconds);
+            }
+            if let Some(delay) = c.damage.as_mut() {
+                // Positive timers only subtract this update; eligibility starts on the next update.
+                delay.ready = delay.remaining <= 0.0;
+                if !delay.ready {
+                    delay.remaining -= seconds;
+                }
+            }
+            if let Some(a) = c.attack.as_mut().filter(|a| a.phase == "finish_wait") {
+                a.remaining = (a.remaining - seconds).max(0.0);
+                if a.remaining == 0.0 {
+                    a.phase = "await_return";
+                }
+            }
+            let Some(m) = c.movement.as_mut() else {
+                continue;
+            };
+            let elapsed = (seconds - m.delay).max(0.0);
+            m.delay = (m.delay - seconds).max(0.0);
+            m.elapsed += elapsed;
+            let duration = match m.kind {
+                MovementKind::Jump => JUMP_SECONDS,
+                MovementKind::Run => RUN_SECONDS,
+                MovementKind::Exit => EXIT_SECONDS,
+            };
+            let p = (m.elapsed / duration).min(1.0);
+            // Normal run P=S+(D-S)*u^(1/8); exit is linear. Jump adds 4*height*u*(1-u).
+            let ratio = if m.kind == MovementKind::Run {
+                p.powf(1.0 / 8.0)
+            } else {
+                p
+            };
+            let height = if m.kind == MovementKind::Jump {
+                4.0 * JUMP_HEIGHT * p * (1.0 - p)
+            } else {
+                0.0
+            };
+            c.current = Point {
+                x: lerp(m.start.x, c.destination.x, ratio),
+                y: lerp(m.start.y, c.destination.y, ratio) + height,
+            };
+            if p == 1.0 {
+                let kind = m.kind;
+                c.movement = None;
+                if kind == MovementKind::Run {
+                    c.display.finish_run()?;
+                }
+                if let Some(a) = c.attack.as_mut() {
+                    a.phase = match a.phase {
+                        "outbound" => "await_attack",
+                        "homebound" => "landing",
+                        other => other,
+                    };
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn start_jump(character: &mut Character, destination: Point) {
+    character.consumed = true;
+    character.destination = destination;
+    character.movement = Some(Movement {
+        start: character.current,
+        elapsed: 0.0,
+        delay: 0.0,
+        kind: MovementKind::Jump,
+    });
+}

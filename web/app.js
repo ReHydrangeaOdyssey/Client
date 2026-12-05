@@ -1,0 +1,694 @@
+import {ServerRuntime} from "./api/server-runtime.js";
+import {AudioSystem} from "./audio/audio-system.js";
+import {SceneRuntime} from "./scene/scene-runtime.js";
+import {SceneView} from "./scene/scene-view.js";
+import {SceneAssets} from "./scene/scene-assets.js";
+import {WebGLRenderer} from "./graphics/webgl-renderer.js";
+import {validateStaticSources} from "./data/data-validation.js";
+import {boundary, fail, ok} from "./shared/io.js";
+import {prepareDistribution} from "./data/distribution.js";
+import {GameAssets} from "./data/game-assets.js";
+import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
+import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
+import {countImportDirectory} from "./data/asset-import-directory.js";
+import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
+import {prepareOfflineEconomy} from "./data/offline-economy.js";
+import {QuestPartyStorage} from "./quest/quest-party-storage.js";
+import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
+import {QuestRewardView} from "./quest/quest-reward-view.js";
+import {QuestStartSettings} from "./quest/quest-start-settings.js";
+import {QuestPresentation} from "./quest/quest-presentation.js";
+import {QuestVoiceController} from "./quest/quest-voice.js";
+import {LocalDeletion} from "./data/local-deletion.js";
+import {LocalDeletionUI} from "./data/local-deletion-ui.js";
+import {setRustCore} from "./shared/rust-core.js";
+
+const message = document.querySelector("#message");
+const startupProgress = document.querySelector("#startup-progress");
+const startupLoadingImage = document.querySelector("#startup-loading-image");
+const startupProgressCount = document.querySelector("#startup-progress-count");
+const retry = document.querySelector("#retry");
+const recovery = document.querySelector("#recovery");
+const redownload = document.querySelector("#redownload");
+const dictionaryUnverified = document.querySelector("#dictionary-unverified");
+const recoveryFiles = document.querySelector("#recovery-asset-files");
+const recoveryFolder = document.querySelector("#recovery-asset-folder");
+const pendingList = document.querySelector("#recovery-pending-list");
+const importResult = document.querySelector("#recovery-import-result");
+let starting = false;
+let activeView = null;
+let activeAudio = null;
+let activeRuntime = null;
+let pendingDispose = null;
+let recoveryAssets = null;
+let importing = false;
+
+export function currentRuntime() { return activeRuntime; }
+
+async function initialize(networkOnly = false, allowSchemaOnly = false) {
+  if (starting || importing) return;
+  starting = true;
+  recoveryAssets = null;
+  recoveryFiles.disabled = true;
+  recoveryFolder.disabled = true;
+  pendingList.disabled = true;
+  document.querySelector("#startup").hidden = false;
+  if (startupLoadingImage) startupLoadingImage.hidden = false;
+  recovery.hidden = true;
+  dictionaryUnverified.hidden = true;
+  message.textContent = "起動用データを確認しています…";
+  const result = await boundary(() => start(networkOnly, allowSchemaOnly));
+  if (startupLoadingImage) startupLoadingImage.hidden = true;
+  if (startupProgress) startupProgress.hidden = true;
+  if (startupProgressCount) startupProgressCount.hidden = true;
+  const outcome = result.ok ? result.value : result;
+  if (!outcome.ok) {
+    activeRuntime?.server?.destroy();
+    const dispose=pendingDispose??activeRuntime?.disposeLocalControllers;
+    dispose?.();pendingDispose=null;activeRuntime=null;
+    activeView?.destroy();activeView=null;
+    activeAudio?.destroy();activeAudio=null;
+    document.querySelector("#loading").hidden=true;
+    message.textContent = [outcome.error,outcome.path,outcome.diagnostic].filter(Boolean).join("\n");
+    redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
+    recoveryFiles.disabled = recoveryAssets === null;
+    recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
+    pendingList.disabled = recoveryAssets === null;
+    recovery.hidden = false;
+  }
+  starting = false;
+}
+
+async function start(networkOnly, allowSchemaOnly) {
+  if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
+    return fail("HTTPSとオフライン保存に対応したブラウザーで開いてください。");
+  const wasm = await import("./pkg/reorsg_client.js");
+  await wasm.default();
+  setRustCore(wasm);
+  await recoverAssetOperations();
+  const distribution = await prepareDistribution({networkOnly,
+    clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
+    validateCandidate: (files, unavailable, scenePaths) =>
+      validateStaticSources(wasm, files, unavailable, scenePaths),
+    onProgress(task, completed, total) {
+      message.textContent = task;
+      startupProgress.hidden = false;
+      startupProgressCount.hidden = total === null;
+      if (total === null) {
+        startupProgress.removeAttribute("value");
+      } else {
+        startupProgress.max = total;
+        startupProgress.value = completed;
+        startupProgressCount.textContent = `${completed} / ${total}`;
+      }
+    },
+  });
+  if (!distribution.ok) return distribution;
+  const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  document.querySelector("#asset-recovery-help").textContent=config.local_asset_source===true
+    ? "素材は配信PCのClient/assetsサブモジュールから読み込みます。不足する辞書・素材をその場所へ用意してタイトルを再試行してください。Sceneの変更は再ビルドが必要です。ブラウザーからの素材取込はこの構成では利用しません。"
+    : "素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。";
+  if (config.entry_scene !== "title")
+    return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
+  activeRuntime?.server.destroy();
+  activeRuntime?.disposeLocalControllers();
+  activeRuntime = null;
+  activeView?.destroy();
+  activeAudio?.destroy();
+  const showError = text => {
+    const error = document.querySelector("#error");
+    error.textContent = text; error.hidden = false;
+  };
+  const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
+  const audio = new AudioSystem(showError);
+  activeAudio = audio;
+  const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
+    audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const view = new SceneView(renderer, sceneAssets, {
+    audio,
+    setLoading: value => { document.querySelector("#loading").hidden = !value; },
+    onError: showError,
+    isCurrent: ticket => ticket.version === distribution.value.version
+      && ticket.generation === sceneAssets.dictionaryGenerationId,
+  });
+  activeView = view;
+  const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
+  const {deletion,deletionUI,notifyDictionaryActivation}=installLocalControllers(runtime,view,audio,showError);
+  pendingDispose=runtime.disposeLocalControllers;
+  runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version,
+    () => runtime.server?.session.state.player_id ?? null);
+  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
+  const dataRetry = document.querySelector("#game-data-retry");
+  const dataTask = document.querySelector("#game-data-task");
+  const dataProgress = document.querySelector("#game-data-progress");
+  const dataProgressCount = document.querySelector("#game-data-progress-count");
+  const drawResult = document.querySelector("#offline-draw-result");
+  const inventoryRetry = document.querySelector("#offline-inventory-retry");
+  const itemBalances = document.querySelector("#offline-item-balances");
+  itemBalances.open = false;
+  itemBalances.hidden = true;
+  itemBalances.ontoggle = () => {
+    if (itemBalances.open && activeRuntime === runtime) void showOfflineItemBalances(runtime);
+  };
+  drawResult.hidden = true;
+  drawResult.open = false;
+  inventoryRetry.disabled = false;
+  let economyRefresh = null;
+  const refreshOfflineEconomy = () => {
+    if (economyRefresh) return economyRefresh;
+    inventoryRetry.disabled = true;
+    economyRefresh = (async () => {
+      const economy = await boundary(() => prepareOfflineEconomy(() => runtime.gameAssets.initialEconomyState()));
+      if (activeRuntime !== runtime) return;
+      runtime.offlineEconomy = economy;
+      if (!economy.ok) showError(economy.error);
+      showOfflineDraw(drawResult, economy);
+      if (itemBalances.open) void showOfflineItemBalances(runtime);
+    })().finally(() => {
+      economyRefresh = null;
+      if (activeRuntime === runtime) inventoryRetry.disabled = false;
+    });
+    return economyRefresh;
+  };
+  inventoryRetry.onclick = refreshOfflineEconomy;
+  let resumeCandidate = null;
+  const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
+  const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
+  const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
+  const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
+  questRecoveryPanel.hidden = true;
+  questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+  const showQuestRecovery = result => {
+    runtime.questRecovery = result;
+    questRecoveryPanel.hidden = result?.kind !== "corrupt";
+    questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.error;
+    questRecoveryDelete.hidden = typeof result?.checkpointDigest !== "string";
+  };
+  const verifyQuestResume = async () => {
+    const candidate = resumeCandidate;
+    if (!candidate) return;
+    const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
+    if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
+    showQuestRecovery(verified.ok ? candidate : {
+      ...verified, kind: "corrupt", checkpointDigest: candidate.checkpointDigest,
+    });
+  };
+  const showDataStatus = result => {
+    if (activeRuntime !== runtime) return;
+    const status = document.querySelector("#game-data-status");
+    const failures = result.failures ?? [result];
+    status.textContent = result.ok ? "" : failures
+      .map(({error, path, diagnostic}) => [error, path, diagnostic].filter(Boolean).join(" "))
+      .join("\n");
+    status.hidden = result.ok;
+    dataRetry.hidden = result.ok || source === null;
+  };
+  const prepareGameData = async redownload => {
+    dataRetry.disabled = true;
+    try {
+      showDataStatus(await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
+        if (activeRuntime !== runtime) return;
+        dataTask.textContent = task;
+        dataTask.hidden = dataProgress.hidden = false;
+        dataProgressCount.hidden = total === null;
+        if (total === null) dataProgress.removeAttribute("value");
+        else {
+          dataProgress.max = total;
+          dataProgress.value = completed;
+          dataProgressCount.textContent = `${completed} / ${total}`;
+        }
+      }}));
+      if (activeRuntime === runtime) await verifyQuestResume();
+      if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
+        await refreshOfflineEconomy();
+      }
+      if (activeRuntime !== runtime) return;
+      runtime.questPartyState = await runtime.questParty.read();
+      if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
+    }
+    finally {
+      if (activeRuntime === runtime) {
+        dataRetry.disabled = false;
+        dataTask.hidden = dataProgress.hidden = dataProgressCount.hidden = true;
+      }
+    }
+  };
+  dataRetry.onclick = () => prepareGameData(true);
+  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"), () => {
+    void restoreQuest().then(restored => {
+      if (restored && activeRuntime === runtime) return prepareGameData(false);
+    });
+  });
+  const disposeLocal = runtime.disposeLocalControllers;
+  runtime.disposeLocalControllers = () => {
+    questRecoveryPanel.hidden = true;
+    questRecoveryRetry.onclick = questRecoveryDelete.onclick = null;
+    inventoryRetry.onclick = null;
+    rewardView.destroy();
+    disposeLocal();
+  };
+  pendingDispose = runtime.disposeLocalControllers;
+  const restoreQuest = async () => {
+    const recovery = await readQuestRecovery();
+    if (activeRuntime !== runtime) return false;
+    resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
+    showQuestRecovery(resumeCandidate ? null : recovery);
+    if (!recovery.ok) {
+      if (recovery.kind !== "corrupt") showError(recovery.error);
+      return false;
+    }
+    rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
+    return recovery.value.kind !== "reward";
+  };
+  let questRecoveryBusy = false;
+  const runQuestRecovery = async work => {
+    if (questRecoveryBusy || activeRuntime !== runtime) return;
+    questRecoveryBusy = true;
+    questRecoveryRetry.disabled = questRecoveryDelete.disabled = true;
+    try {
+      await work();
+    } finally {
+      questRecoveryBusy = false;
+      if (activeRuntime === runtime) questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+    }
+  };
+  questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
+    if (await restoreQuest()) await prepareGameData(false);
+  });
+  questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
+    const failed = runtime.questRecovery;
+    if (failed?.kind !== "corrupt" || !window.confirm("Quest の再開データを削除しますか？")) return;
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
+    if (activeRuntime !== runtime) return;
+    if (!removed.ok) { questRecoveryStatus.textContent = removed.error; return; }
+    if (await restoreQuest()) await prepareGameData(false);
+  });
+  const sceneRetry = document.querySelector("#scene-retry");
+  const sceneVersion = distribution.value.version;
+  let sceneRequest = 0;
+  sceneRetry.hidden = true;
+  const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
+    ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
+  view.activate = async (reference, activationId) => {
+    const request = ++sceneRequest;
+    sceneRetry.hidden = true;
+    const available = await prepareSceneDictionaries();
+    if (!available.ok) return available;
+    if (activeRuntime !== runtime || request !== sceneRequest) return fail("Scene操作が更新されました。");
+    const result = await runtime.activate(reference, {
+      activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
+    });
+    const name = result.retryScene;
+    if (activeRuntime === runtime && request === sceneRequest && name &&
+        distribution.value.files.some(entry => entry.required_for === "scene" &&
+          entry.path === "assets/scene/" + name + ".json")) {
+      sceneRetry.hidden = false;
+      sceneRetry.onclick = async () => {
+        sceneRetry.disabled = true;
+        try {
+          const repaired = await distribution.value.repairScene(name, (bytes, scene) =>
+            JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
+          if (activeRuntime !== runtime || request !== sceneRequest) return;
+          if (!repaired.ok) { showError(repaired.error); return; }
+          const available = await prepareSceneDictionaries();
+          if (activeRuntime !== runtime || request !== sceneRequest) return;
+          if (!available.ok) { showError(available.error); return; }
+          const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+          if (!entered.ok) showError(entered.error);
+          else {
+            sceneRetry.hidden = true;
+            document.querySelector("#error").hidden = true;
+          }
+        } finally {
+          sceneRetry.disabled = false;
+        }
+      };
+    }
+    return result;
+  };
+  const savedDeletion = await boundary(()=>deletion.status());
+  if(!savedDeletion.ok)showError(savedDeletion.error);
+  if(savedDeletion.ok&&savedDeletion.value.control.pending){
+    // Recovery must remain reachable even when a removed title asset cannot be prepared.
+    runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
+    deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
+    await deletionUI.open();pendingDispose=null;return ok(runtime);
+  }
+  if (!sceneAssets.localAssetSource) {
+    recoveryAssets = sceneAssets;
+    document.querySelector("#asset-recovery-help").textContent =
+      "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
+  }
+  const prepared = await prepareStartupDictionaries({
+    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
+  });
+  if (!prepared.ok) return prepared;
+  const indexed = await runtime.setIndex(sceneIndex);
+  if (!indexed.ok) return indexed;
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
+  if (!entered.ok) return entered;
+  runtime.server = new ServerRuntime(wasm, config);
+  activeRuntime = runtime;
+  itemBalances.hidden = false;
+  pendingDispose=null;
+  document.querySelector("#startup").hidden = true;
+  // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
+  void restoreQuest().then(() => {
+    if (activeRuntime === runtime) return prepareGameData(false);
+  });
+  return ok(runtime);
+
+}
+
+async function showOfflineItemBalances(runtime) {
+  const status = document.querySelector("#offline-item-balance-status");
+  const list = document.querySelector("#offline-item-balance-list");
+  status.textContent = "残高を確認しています…";
+  list.replaceChildren();
+  const read = await boundary(() => offlineTransaction(state => ({
+    answer: state === undefined ? fail("オフライン経済は未初期化です。") : runtime.gameAssets.itemBalances(state),
+  })));
+  if (activeRuntime !== runtime) return;
+  const result = read.ok ? read.value : read;
+  status.textContent = result.ok ? "" : result.error;
+  if (!result.ok) return;
+  list.replaceChildren(...result.value.map(({name, amount}) => {
+    const item = document.createElement("li");
+    item.textContent = `${name}：${amount}`;
+    return item;
+  }));
+}
+
+function showOfflineDraw(panel, economy) {
+  const receipt = economy.ok ? economy.value.latestDraw : null;
+  const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
+  const status = panel.querySelector("#offline-draw-status");
+  const awardsList = panel.querySelector("#offline-draw-awards");
+  panel.querySelector("#offline-inventory-retry").hidden = !syncFailure;
+  panel.hidden = !receipt && !syncFailure;
+  if (syncFailure) {
+    status.textContent = syncFailure.error;
+    awardsList.replaceChildren();
+    panel.open = true;
+    return;
+  }
+  if (!receipt) return;
+  const recovered = economy.value.recoveredDraw !== null;
+  status.textContent = recovered
+    ? `操作 ${receipt.gacha_operation_id} の確定結果を復元しました。`
+    : `操作 ${receipt.gacha_operation_id}`;
+  const awards = receipt.awarded.map(({character_id, owned_instance_id}) => {
+    const item = document.createElement("li");
+    item.textContent = `Character ID ${character_id}（所持個体 ${owned_instance_id}）`;
+    return item;
+  });
+  awardsList.replaceChildren(...awards);
+  if (recovered) panel.open = true;
+}
+
+async function importRecoveryFiles(selectFiles) {
+  if (!recoveryAssets || importing || starting) return;
+  importing = true;
+  const buttons = [recoveryFiles, recoveryFolder, pendingList, retry, redownload, dictionaryUnverified];
+  const previouslyDisabled = buttons.map(button => button.disabled);
+  for (const button of buttons) button.disabled = true;
+  try {
+    const files = await selectFiles();
+    if (files === null) return;
+    importResult.hidden = false;
+    if (files.length === 0) {
+      importResult.textContent = "取り込み対象のファイルがありません。";
+      return;
+    }
+    const expected = await deletionGeneration();
+    const counts = new Map();
+    for (const {name, size} of files) {
+      if (size > 0) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const results = [];
+    for (const file of files) {
+      importResult.textContent = `素材取り込み ${results.length} / ${files.length}`;
+      if (file.size > 0 && counts.get(file.name) > 1) {
+        results.push(`${file.name}: 同じ元ファイル名が複数あります。`);
+        continue;
+      }
+      const options = {sceneAssets: recoveryAssets, file, deletionGeneration: expected};
+      let result = await boundary(() => importSelectedAsset(options));
+      if (result.ok && result.value.status === "selection_required") {
+        const {generationId, hash, groups} = result.value;
+        const group = await chooseImportGroup(file.name, groups);
+        if (group !== null)
+          result = await boundary(() => importSelectedAsset({...options, selection: {generationId, hash, group}}));
+      }
+      if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
+        const {generationId, hash} = result.value;
+        const assignment = await choosePendingAssignment(file.name);
+        result = assignment === null ? ok({status: "skipped"}) : await boundary(() =>
+          importSelectedAsset({...options, pending: {...assignment, generationId, hash}}));
+      }
+      const description = !result.ok ? result.error : {
+        dictionary_matched: "保存済み（Runtime 未検証）",
+        unmatched: "辞書に元ファイル名が見つかりません。",
+        selection_required: "保存先候補の選択が必要です。",
+        unmatched_saved: "保留に保存しました（描画・再生には使用しません）。",
+        skipped: "保存を見送りました。",
+      }[result.value.status] ?? result.value.status;
+      results.push(`${file.name}: ${description}`);
+    }
+    importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
+  } catch (error) {
+    importResult.hidden = false;
+    importResult.textContent = error.message;
+  } finally {
+    buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
+    recoveryFiles.value = "";
+    importing = false;
+  }
+}
+
+async function showPendingAssets() {
+  if (!recoveryAssets || starting || importing) return;
+  pendingList.disabled = true;
+  const source = recoveryAssets;
+  const output = document.querySelector("#recovery-pending-list-result");
+  output.hidden = false;
+  output.textContent = "保留素材を確認しています…";
+  const result = await boundary(listPendingAssets);
+  if (recoveryAssets !== source) return;
+  pendingList.disabled = false;
+  if (!result.ok) {
+    output.textContent = result.error;
+    return;
+  }
+  const rows = result.value.map(({id, name, category, targetId, status, issue}) => {
+    const row = document.createElement("p");
+    const target = targetId === null ? "" : ` / ${targetId}`;
+    const state = issue ?? (status === "invalid" ? "要修復" : "保留中");
+    row.textContent = `${name} — ${category}${target} — ${state}`;
+    if (status !== "invalid") {
+      const resolve = document.createElement("button");
+      resolve.type = "button";
+      resolve.textContent = "辞書で再照合";
+      resolve.onclick = () => void resolveRecoveryPendingAsset(Number(id), name);
+      row.append(" ", resolve);
+    }
+    return row;
+  });
+  output.replaceChildren(...rows);
+  if (rows.length === 0) output.textContent = "保留素材はありません。";
+}
+
+async function resolveRecoveryPendingAsset(id, name) {
+  if (!recoveryAssets || starting || importing) return;
+  importing = true;
+  let refresh = false;
+  try {
+    const options = {sceneAssets: recoveryAssets, id, deletionGeneration: await deletionGeneration()};
+    let group = null;
+    let result = await resolvePendingAsset(options);
+    if (result.status === "selection_required") {
+      group = await chooseImportGroup(name, result.groups);
+      if (group === null) return;
+      result = await resolvePendingAsset({...options, group});
+    }
+    importResult.hidden = false;
+    if (result.status !== "matched_pending_confirmation") {
+      importResult.textContent = `${name}: 現在の辞書では保存先を確定できません。`;
+      return;
+    }
+    const confirmation = `${name} を次の保存先へ追加しますか？\n${result.receipt.paths.join("\n")}`;
+    if (!window.confirm(confirmation)) return;
+    const saved = await resolvePendingAsset({...options, group, confirmed: result.receipt});
+    if (saved.status !== "dictionary_matched") throw new Error("確認後に辞書の照合結果が変わりました。");
+    importResult.textContent = `${name}: 保存済み（Runtime 未検証）`;
+    refresh = true;
+  } catch (error) {
+    importResult.hidden = false;
+    importResult.textContent = error.message ?? String(error);
+  } finally {
+    importing = false;
+    if (refresh) await showPendingAssets();
+  }
+}
+
+async function choosePendingAssignment(name) {
+  const dialog = document.querySelector("#recovery-import-pending");
+  const category = document.querySelector("#recovery-pending-category");
+  const target = document.querySelector("#recovery-pending-target");
+  const label = document.querySelector("#recovery-pending-target-label");
+  document.querySelector("#recovery-pending-file").textContent = name;
+  category.value = "";
+  target.value = "";
+  const showTarget = () => {
+    const character = category.value.includes("Character");
+    label.hidden = target.disabled = !character;
+    target.required = character;
+  };
+  category.onchange = showTarget;
+  showTarget();
+  dialog.returnValue = "";
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === "save"
+    ? {category: category.value, targetId: target.disabled ? null : target.valueAsNumber}
+    : null;
+}
+
+async function chooseImportGroup(name, groups) {
+  const dialog = document.querySelector("#recovery-import-candidates");
+  const select = document.querySelector("#recovery-candidate-group");
+  const paths = document.querySelector("#recovery-candidate-paths");
+  document.querySelector("#recovery-candidate-file").textContent = name;
+  const options = Object.entries(groups).map(([hash, destinations]) =>
+    new Option(destinations.map(path => "./assets/" + path).join("、"), hash));
+  select.replaceChildren(new Option("候補を選択してください", ""), ...options);
+  const renderPaths = () => {
+    paths.textContent = (groups[select.value] ?? []).map(path => "./assets/" + path).join("、");
+  };
+  select.onchange = renderPaths;
+  renderPaths();
+  dialog.returnValue = "";
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === "apply" && Object.hasOwn(groups, select.value) ? select.value : null;
+}
+
+async function selectRecoveryFolder() {
+  let directory;
+  try {
+    directory = await window.showDirectoryPicker({mode: "read"});
+  } catch (error) {
+    if (error.name === "AbortError") return null;
+    throw error;
+  }
+  importResult.hidden = false;
+  importResult.textContent = "件数集計中…";
+  try {
+    return await countImportDirectory(directory);
+  } catch (error) {
+    throw new Error(`件数を集計できませんでした（count_failed）。フォルダを再選択してください。 ${error.message}`, {cause: error});
+  }
+}
+
+async function prepareStartupDictionaries({
+  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
+}) {
+  try {
+    await sceneAssets.prepareDictionaries();
+    return ok(null);
+  } catch (error) {
+    if (sceneAssets.localAssetSource) throw error;
+    if (networkOnly && await repairActiveDictionaryGeneration()) {
+      await sceneAssets.prepareDictionaries();
+      return ok(null);
+    }
+    if (error.name !== "NotFoundError") throw error;
+  }
+  if (source === null) return fail("辞書の取得に必要な GameAssets Release 情報がありません。");
+  dictionaryUnverified.hidden = false;
+  if (!allowSchemaOnly) return fail("辞書の初回取得には、配布元の SHA-256 一覧が必要です。");
+
+  message.textContent = "素材辞書を取得して検証しています…";
+  const generation = await prepareDictionaryGeneration({validationLevel: "schema_only"});
+  const activated = await activateDictionaryGeneration(generation, {
+    releaseId: source.release_id,
+    releaseTag: source.release_tag,
+    baseActiveRevision: null,
+  });
+  notifyDictionaryActivation(activated.generation_id);
+  await sceneAssets.prepareDictionaries();
+  dictionaryUnverified.hidden = true;
+  return ok(null);
+}
+
+function installLocalControllers(runtime,view,audio,showError) {
+  const startSettings = new QuestStartSettings(document.querySelector("#quest-start-settings"));
+  startSettings.setScene(null);
+  runtime.questPresentation = new QuestPresentation();
+  runtime.questEvents = new EventTarget();
+  runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
+    event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),showError);
+  const lifecycle = new AbortController();
+  let foregroundSerial=0;
+  const foreground = async value => {
+    const serial=++foregroundSerial;
+    runtime.questPresentation.setForeground(value);
+    if(!value)runtime.questVoice.setForeground(false);
+    try{await audio.setForeground(value);}catch(error){showError(error.message);}
+    if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
+  };
+  document.addEventListener("visibilitychange", () => foreground(!document.hidden),{signal:lifecycle.signal});
+  window.addEventListener("pagehide", () => foreground(false),{signal:lifecycle.signal});
+  window.addEventListener("pageshow", () => foreground(!document.hidden),{signal:lifecycle.signal});
+  const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
+  deletionChannel.onmessage = () => location.reload();
+  const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
+  dictionaryChannel.onmessage = ({data}) => {
+    const generationId = data?.generation_id;
+    if (view.assets.localAssetSource || !Number.isSafeInteger(generationId) || generationId < 1
+        || generationId === view.assets.dictionaryGenerationId) return;
+    runtime.questVoice.stop();
+    view.assets.invalidateDictionaries();
+  };
+  const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
+    runtime.questVoice.stop();view.assets.invalidateDictionaries();
+    deletionChannel.postMessage({changed:true});
+  },state=>{
+    const balances=runtime.gameAssets.itemBalances(state);
+    if(!balances.ok)throw new Error(balances.error);
+    return balances.value;
+  });
+  const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
+  view.onCommit = name => {
+    runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
+    startSettings.setScene(name);
+  };
+  let frame;
+  const tick = now => {runtime.questVoice.tick(now);frame=requestAnimationFrame(tick);};
+  frame=requestAnimationFrame(tick);
+  runtime.disposeLocalControllers = () => {
+    cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
+    startSettings.setScene(null);
+  };
+  runtime.questPresentation.setForeground(!document.hidden);
+  runtime.questVoice.setForeground(!document.hidden);
+  return {
+    deletion, deletionUI,
+    notifyDictionaryActivation: generationId => dictionaryChannel.postMessage({generation_id: generationId}),
+  };
+}
+
+retry.addEventListener("click", () => initialize(false));
+recoveryFiles.addEventListener("change", () => void importRecoveryFiles(() => [...recoveryFiles.files]));
+recoveryFolder.addEventListener("click", () => void importRecoveryFiles(selectRecoveryFolder));
+pendingList.addEventListener("click", () => void showPendingAssets());
+redownload.addEventListener("click", () => initialize(true));
+dictionaryUnverified.addEventListener("click", () => {
+  if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {
+    void initialize(false, true);
+  }
+});
+document.querySelector("#reload").addEventListener("click", () => location.reload());
+initialize();

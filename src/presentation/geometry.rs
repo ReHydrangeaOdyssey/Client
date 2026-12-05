@@ -1,0 +1,244 @@
+use super::{Outcome, Point, point};
+use crate::serialization::value::{integer, number, safe_integer};
+use serde_json::{Value, json};
+
+const BODY_RADIUS_SQUARED: f64 = 9216.0;
+const FACE_RADIUS_SQUARED: f64 = 14400.0;
+pub const CHARACTER_SCALE: f64 = 0.8;
+pub const CENTER_Y: f64 = 84.0;
+pub const HEAD_Y: f64 = 204.0;
+
+pub fn dispatch(method: &str, args: &Value) -> Outcome {
+    match method {
+        "fieldPosition" => field(args, false),
+        "fieldPointer" => field(args, true),
+        "characterOffsets" => offsets(&args[0]),
+        "armatureAnchor" => anchor(&args[0]),
+        "localZOrder" => draw_order(&args[0], &args[1]),
+        "bodyHit" => body_hit(&args[0], &args[1], &args[2]),
+        "nearestFace" => nearest_face(&args[0], &args[1]),
+        "attackDestination" => attack_destination(&args[0]),
+        "attackEffect" => super::attack_effect::select(&args[0]),
+        "hitDelay" => hit_delay(&args[0]).map(|v| json!(v)),
+        "formationPosition" => formation(&args[0], &args[1], &args[2]),
+        "viewOffset" => view_offset(&args[0], &args[1], &args[2]),
+        _ => Err("unknown geometry operation"),
+    }
+}
+
+fn field(args: &Value, inverse: bool) -> Outcome {
+    let error = if inverse {
+        "invalid field inverse"
+    } else {
+        "invalid field transform"
+    };
+    let p = point(&args[0]).ok_or(error)?;
+    let origin = point(&args[1]).ok_or(error)?;
+    let width = number(&args[2]["width"])
+        .filter(|v| *v > 0.0)
+        .ok_or(error)?;
+    let height = number(&args[2]["height"])
+        .filter(|v| *v > 0.0)
+        .ok_or(error)?;
+    let camera = point(&args[3]).ok_or(error)?;
+    let scale = number(&args[3]["scale"])
+        .filter(|v| *v != 0.0)
+        .ok_or(error)?;
+    // Forward F=T+A+scale*(P+O); inverse P=(F-T-A)/scale-O.
+    let output = if inverse {
+        Point {
+            x: (p.x - camera.x - width / 2.0) / scale - origin.x,
+            y: (p.y - camera.y - height / 2.0) / scale - origin.y,
+        }
+    } else {
+        Point {
+            x: camera.x + width / 2.0 + scale * (p.x + origin.x),
+            y: camera.y + height / 2.0 + scale * (p.y + origin.y),
+        }
+    };
+    Ok(json!(output))
+}
+
+pub fn offsets(options: &Value) -> Outcome {
+    let error = "invalid bone offset";
+    let scale = options
+        .get("scale")
+        .map(number)
+        .unwrap_or(Some(CHARACTER_SCALE))
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    let mid = options
+        .get("mid")
+        .map(point)
+        .unwrap_or(Some(Point {
+            x: 0.0,
+            y: CENTER_Y,
+        }))
+        .ok_or(error)?;
+    let top = options
+        .get("top")
+        .map(point)
+        .unwrap_or(Some(Point { x: 0.0, y: HEAD_Y }))
+        .ok_or(error)?;
+    // Scale each bone offset once; only center coordinates truncate toward zero.
+    Ok(
+        json!({"center":{"x":(mid.x*scale).trunc(),"y":(mid.y*scale).trunc()},
+        "head":{"x":top.x*scale,"y":top.y*scale}}),
+    )
+}
+
+fn anchor(bounds: &Value) -> Outcome {
+    let error = "invalid armature bounds";
+    let p = point(bounds).ok_or(error)?;
+    let width = number(&bounds["width"])
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    let height = number(&bounds["height"])
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    // Offset=(-bx,-by); normalized anchor divides by each nonzero extent.
+    Ok(
+        json!({"offset":{"x":-p.x,"y":-p.y}, "anchor": if width != 0.0 && height != 0.0 {
+        json!({"x":-p.x/width,"y":-p.y/height}) } else { Value::Null }}),
+    )
+}
+
+pub fn draw_order(position: &Value, flags: &Value) -> Outcome {
+    let error = "draw ordering inputs required";
+    let p = point(position).ok_or(error)?;
+    let side = flags["sideFlag"].as_bool().ok_or(error)?;
+    let state = integer(&flags["state"]).ok_or(error)?;
+    let boss = integer(&flags["bossType"]).ok_or(error)?;
+    if flags["dead"] == true {
+        return Ok(Value::Null);
+    }
+    // Priority = 10*(100*clamp(900-trunc(y),0,1079)+clamp(trunc((trunc(x)+160)/16),0,99)).
+    let py = (900.0 - p.y.trunc()).clamp(0.0, 1079.0);
+    let px = ((p.x.trunc() + 160.0) / 16.0).trunc().clamp(0.0, 99.0);
+    let priority = if state == 2.0 && boss > 1.0 {
+        1080000.0
+    } else {
+        10.0 * (100.0 * py + px)
+    };
+    Ok(if priority > 0.0 {
+        json!(priority + if side { 1300002.0 } else { 1300001.0 })
+    } else {
+        Value::Null
+    })
+}
+
+pub fn body_hit(pointer: &Value, position: &Value, center: &Value) -> Outcome {
+    let error = "invalid hit coordinates";
+    let a = point(pointer).ok_or(error)?;
+    let b = point(position).ok_or(error)?;
+    let c = point(center).ok_or(error)?;
+    // Squared distance to scaled center, inclusive radius 96.
+    let distance = (a.x - b.x - c.x).powi(2) + (a.y - b.y - c.y).powi(2);
+    Ok(json!(if distance <= BODY_RADIUS_SQUARED {
+        distance
+    } else {
+        -1.0
+    }))
+}
+
+fn nearest_face(pointer: &Value, targets: &Value) -> Outcome {
+    let error = "invalid face targets";
+    let p = point(pointer).ok_or(error)?;
+    let targets = targets.as_array().ok_or(error)?;
+    let mut nearest = Value::Null;
+    let mut distance = FACE_RADIUS_SQUARED;
+    for target in targets {
+        let t = point(&target["position"]).ok_or(error)?;
+        // Strict radius 120; equal distances keep input order.
+        let candidate = (p.x - t.x).powi(2) + (p.y - t.y).powi(2);
+        if candidate < distance {
+            distance = candidate;
+            nearest = target["id"].clone();
+        }
+    }
+    Ok(nearest)
+}
+
+pub fn attack_destination(options: &Value) -> Outcome {
+    let kind = integer(&options["type"]).ok_or("attack type/target required")?;
+    let has_target = options["hasTarget"]
+        .as_bool()
+        .ok_or("attack type/target required")?;
+    let d = if has_target && (kind == 2.0 || (kind == 3.0 && options["followUp"] == true)) {
+        integer(&options["gridAxis"])
+            .filter(|v| (0.0..=2.0).contains(v))
+            .ok_or("target grid axis required")?
+            - 1.0
+    } else if has_target && kind == 3.0 {
+        let flags = safe_integer(&options["targetFlags"])
+            .filter(|v| *v >= 0.0)
+            .ok_or("target flags required")?;
+        if flags % 2.0 == 1.0 { 0.5 } else { -0.5 }
+    } else {
+        0.0
+    };
+    // Destination = CENTER + (-104*d, 52*d), without target averaging.
+    Ok(json!({"x":-94.0-104.0*d,"y":-93.0+52.0*d}))
+}
+
+pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
+    let error = "hit timing inputs required";
+    let kind = integer(&options["type"]).ok_or(error)?;
+    let side = options["sideFlag"].as_bool().ok_or(error)?;
+    let start = number(&options["start"])
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    let span = number(&options["span"])
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    let flip = number(&options["spanFlip"])
+        .filter(|v| *v >= 0.0)
+        .ok_or(error)?;
+    let coefficient = if kind == 1.0 || kind == 4.0 {
+        let gx = integer(&options["gx"])
+            .filter(|v| (0.0..=2.0).contains(v))
+            .ok_or("GX required")?;
+        if side { gx } else { 2.0 - gx }
+    } else if kind == 2.0 {
+        integer(&options["gy"])
+            .filter(|v| (0.0..=2.0).contains(v))
+            .ok_or("GY required")?
+    } else {
+        return Ok(start);
+    };
+    // Delay = start + selected span * directional target-order coefficient.
+    Ok(start
+        + if flip != 0.0 {
+            flip * (2.0 - coefficient)
+        } else {
+            span * coefficient
+        })
+}
+
+fn formation(grid: &Value, field: &Value, reversed: &Value) -> Outcome {
+    let error = "invalid field position";
+    let grid = integer(grid)
+        .filter(|v| (1.0..=9.0).contains(v))
+        .ok_or(error)?;
+    let (x, y, reverse) = match field.as_str() {
+        Some("LEFT") => (-288.0, 4.0, false),
+        Some("RIGHT") => (100.0, -190.0, true),
+        Some("CENTER") => (-94.0, -93.0, reversed.as_bool().ok_or(error)?),
+        _ => return Err(error),
+    };
+    // i=9-grid, u=(i%3)-1, v=floor(i/3)-1; reverse v only.
+    let i = 9.0 - grid;
+    let u = i % 3.0 - 1.0;
+    let v = ((i / 3.0).floor() - 1.0) * if reverse { -1.0 } else { 1.0 };
+    Ok(json!({"x":x+104.0*(v-u),"y":y+52.0*(u+v)}))
+}
+
+fn view_offset(world: &Value, origin: &Value, size: &Value) -> Outcome {
+    let error = "invalid view offset";
+    let p = point(world).ok_or(error)?;
+    let o = point(origin).ok_or(error)?;
+    let w = number(&size["width"]).filter(|v| *v >= 0.0).ok_or(error)?;
+    let h = number(&size["height"]).filter(|v| *v >= 0.0).ok_or(error)?;
+    // Offset = world + origin + half logical display size.
+    Ok(json!({"x":p.x+o.x+w/2.0,"y":p.y+o.y+h/2.0}))
+}

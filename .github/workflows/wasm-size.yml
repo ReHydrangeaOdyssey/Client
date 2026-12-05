@@ -1,0 +1,134 @@
+name: WASM size
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm-size:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out Client
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Check out code dependencies
+        run: git submodule update --init --recursive -- GameLogic third_party/vgmstream
+
+      - name: Install Rust WASM target
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
+
+      - name: Identify Rust compiler
+        id: rust-version
+        shell: bash
+        run: echo "hash=$(rustc +stable -vV | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Cache Cargo dependencies and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            target
+            GameLogic/target
+          key: cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-version.outputs.hash }}-${{ hashFiles('**/Cargo.lock', '.github/workflows/*.yml') }}
+          restore-keys: |
+            cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-version.outputs.hash }}-
+
+      - name: Check native Client and shared core
+        run: |
+          cargo +stable fmt --all --check
+          cargo +stable test --locked --all-targets --all-features
+          cargo +stable clippy --locked --all-targets --all-features -- -D warnings
+          cargo +stable test --locked --manifest-path GameLogic/Cargo.toml
+
+      - name: Check WASM Client
+        run: cargo +stable clippy --locked --target wasm32-unknown-unknown --all-features -- -D warnings
+
+      - name: Check dependency direction
+        run: |
+          cargo +stable metadata --locked --offline --no-deps --all-features --format-version 1 > metadata.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path('metadata.json').read_text())
+          root = next(p for p in data['packages'] if Path(p['manifest_path']).resolve() == Path('Cargo.toml').resolve())
+          assert all(d['name'] not in {'game-server', 'public-api', 'private-api', 'guild-battle-coordinator'} for d in root['dependencies'])
+          assert all(not d.get('path') or d['name'] == 'GameLogic' for d in root['dependencies'])
+          PY
+
+      - name: Build release WASM
+        run: cargo +stable build --locked --release --target wasm32-unknown-unknown
+
+      - name: Identify matching wasm-bindgen CLI
+        id: wasm-bindgen-version
+        shell: bash
+        run: |
+          version="$(python3 -c 'import pathlib, tomllib; lock = tomllib.loads(pathlib.Path("Cargo.lock").read_text()); print(next(p["version"] for p in lock["package"] if p["name"] == "wasm-bindgen"))')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "$HOME/.cache/wasm-bindgen-cli/bin" >> "$GITHUB_PATH"
+
+      - name: Cache wasm-bindgen CLI
+        id: wasm-bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/wasm-bindgen-cli
+          key: wasm-bindgen-cli-v1-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ steps.wasm-bindgen-version.outputs.version }}
+
+      - name: Install matching wasm-bindgen CLI on cache miss
+        if: steps.wasm-bindgen-cache.outputs.cache-hit != 'true'
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen-version.outputs.version }}
+        run: cargo +stable install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked --root "$HOME/.cache/wasm-bindgen-cli"
+
+      - name: Verify wasm-bindgen CLI version
+        env:
+          WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen-version.outputs.version }}
+        run: test "$(wasm-bindgen --version)" = "wasm-bindgen $WASM_BINDGEN_VERSION"
+
+      - name: Generate distribution WASM
+        run: |
+          wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
+            target/wasm32-unknown-unknown/release/reorsg_client.wasm
+
+      - name: Execute shared core fixtures on WASM
+        run: |
+          cargo +stable build --locked --target wasm32-unknown-unknown --features contract-tests
+          wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
+          printf '{"type":"commonjs"}' > target/contract-wasm/package.json
+          node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
+
+      - name: Check Client asynchronous ownership contracts with Rust core
+        run: node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs tests/scene-runtime.test.mjs tests/audio.test.mjs tests/local-deletion.test.mjs
+
+      - name: Check local asset server routing without production assets
+        run: python3 -B tests/test_local_asset_server.py
+
+      - name: Enforce 25 MB uncompressed WASM limit
+        shell: python
+        run: |
+          import pathlib
+          import sys
+
+          MAX_WASM_BYTES = 25_000_000
+          output = pathlib.Path("dist/pkg")
+          expected = output / "reorsg_client_bg.wasm"
+          if not expected.is_file():
+              sys.exit("::error::Distribution WASM is missing")
+
+          failed = False
+          for path in sorted(output.rglob("*.wasm")):
+              size = path.stat().st_size
+              print(f"{path}: {size:,} bytes / {MAX_WASM_BYTES:,} bytes")
+              if size == 0 or size > MAX_WASM_BYTES:
+                  print(f"::error file={path}::WASM must be non-empty and at most {MAX_WASM_BYTES} bytes; got {size}")
+                  failed = True
+          sys.exit(1 if failed else 0)

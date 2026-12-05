@@ -1,0 +1,79 @@
+import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
+import {parseWidgets,widgetPose} from "./widget-animation.js";
+import {loadPlistAtlas} from "./plist-sprite.js";
+import {assetPolicy} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
+
+function plan(method,...args) {
+  const result=JSON.parse(rustCore().animation_assets(method,JSON.stringify(args)));
+  if(!result.ok)throw new Error(result.error);
+  return result.value;
+}
+export class AnimationDependencies {
+  constructor(file,assets){this.file=file;this.assets=assets;this.atlases=new Map();this.images=new Map();this.paths=new Set();}
+  async initialize(){
+    for(const ext of ["plist","png","jpg"])for(const path of await this.assets.paths(ext,true))this.paths.add("./assets/"+path);
+  }
+  resolve(reference, base = this.file) {
+    const result = assetPolicy("resolve", reference, base, [...this.paths]);
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  }
+  async atlas(path) {
+    if(this.atlases.has(path))return;
+    const atlas=await loadPlistAtlas({plist:path},this.assets);this.atlases.set(path,atlas);
+  }
+  async sprite(name,plist=null) {
+    if(typeof name!=="string"||!name)throw new Error("Missing display image");
+    const scope=plist?this.resolve(plist):null;if(plist&&!scope)throw new Error("Unresolved display atlas");
+    if(scope)await this.atlas(scope);
+    const selected=plan("sprite",name,scope,[...this.atlases].map(([path,atlas])=>({path,frames:[...atlas.frames.keys()]})));
+    if(selected.atlas){const {path,frame}=selected.atlas,key=path+"#"+frame;if(!this.images.has(key))this.images.set(key,await this.atlases.get(path).sprite(frame));return this.images.get(key);}
+    const candidates=selected.candidates;
+    for(const candidate of candidates){const file=this.resolve(candidate);if(file){if(!this.images.has(file))this.images.set(file,await this.assets.image({file}));return this.images.get(file);}}
+    throw new Error("Unresolved animation image");
+  }
+  dispose(){for(const atlas of this.atlases.values())atlas.dispose();for(const image of this.images.values())image.close();this.atlases.clear();this.images.clear();}
+}
+function geometry(matrix,image,px,py,fraction=1) {
+  return plan("geometry",matrix,image.width,image.height,px,py,fraction);
+}
+async function armatureRuntime(model,key,deps) {
+  const selected=plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),key);
+  // Validate all images in the set before publishing any part of it.
+  for(const armature of model.armatures.values())for(const bone of armature.bones.values())for(const d of bone.displays) {
+    if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
+    const t=plan("texture",d.name,[...model.textures.values()]);d.image=await deps.sprite(d.name,d.plist??t?.plist);
+    Object.assign(d,plan("dimensions",t,d.image.width,d.image.height));
+  }
+  const armature=model.armatures.get(selected),movement=armature.movements.get(key);
+  const evaluate=elapsed=>{
+    const result=pose(armature,movement,elapsed);
+    return {finished:result.finished,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
+  };
+  evaluate.hitTiming=()=>hitTiming(armature);
+  return evaluate;
+}
+async function widgetRuntime(root,key,deps) {
+  const model=parseWidgets(root),action=model.actions.get(key);if(!action)throw new Error("Unknown widget action key");
+  for(const node of model.nodes)if(node.image)node.sprite=await deps.sprite(node.image);
+  return elapsed=>{
+    const result=widgetPose(model,action,elapsed);
+    return {finished:result.finished,nodes:result.draw.map(d=>{
+      const image=d.node.sprite;
+      return {image,...geometry(d.matrix,image,d.node.ax,d.node.ay,d.fraction),tint:d.tint,interactive:false};
+    })};
+  };
+}
+export async function decodeAnimation(data,assets) {
+  if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
+  const loaded=await assets.bytes(data.file),model=parseExportJson(loaded.bytes),deps=new AnimationDependencies(data.file,assets);
+  try {
+    await deps.initialize();
+    const dependencies=plan("dependencies",model.kind,model.raw,data.file);
+    for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
+    for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
+    const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps):await widgetRuntime(model.raw,data.key,deps);
+    return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
+  }catch(error){deps.dispose();throw error;}
+}

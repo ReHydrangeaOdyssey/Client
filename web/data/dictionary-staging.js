@@ -1,0 +1,205 @@
+import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
+import {allocateLocalId, withLocks} from "./offline-store.js";
+
+const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
+const FILENAME = "assets_dict.json";
+const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
+const GENERATIONS_PATH = ["assets", "dict", "generations"];
+
+function policy(method, ...args) {
+  const result = assetPolicy(method, ...args);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+async function downloadDictionary(path, limit) {
+  if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
+  const options = {networkOnly: true, limit};
+  let response = await fetchBytes(path, options);
+  if (!response.ok && !response.diagnostic && ["network", "missing"].includes(response.kind)) {
+    response = await fetchBytes(path, options);
+  }
+  if (!response.ok) throw new Error(`素材辞書を取得できません: ${path}（${response.error}）`);
+  return response.value;
+}
+
+export async function stageDictionaryGeneration({validationLevel, digestListText}) {
+  if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
+
+  let expected;
+  switch (validationLevel) {
+    case "digest_verified":
+      expected = policy("dictionaryDigests", digestListText);
+      break;
+    case "schema_only":
+      break;
+    default:
+      throw new Error("Invalid dictionary validation level");
+  }
+
+  const limit = policy("jsonByteLimit");
+  const generationId = await allocateLocalId("generation_id");
+  const staging = await opfsDirectory(STAGING_PATH, true);
+  const name = String(generationId);
+  const directory = await staging.getDirectoryHandle(name, {create: true});
+  const files = {};
+  try {
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const path = `assets/dict/${key}/${FILENAME}`;
+      const bytes = await downloadDictionary(path, limit);
+      const sha256 = await digest(bytes);
+      if (expected && sha256 !== expected[key]) throw new Error(`Dictionary SHA-256 mismatch: ${path}`);
+      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+
+      const target = await directory.getDirectoryHandle(key, {create: true});
+      await writeFile(target, FILENAME, bytes);
+      const saved = await (await target.getFileHandle(FILENAME)).getFile();
+      if (saved.size !== bytes.byteLength || await digest(await saved.arrayBuffer()) !== sha256)
+        throw new Error(`Dictionary staging readback failed: ${path}`);
+      files[key] = {sha256, sizeBytes: saved.size};
+    }
+  } catch (error) {
+    try {
+      await staging.removeEntry(name, {recursive: true});
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], error.message);
+    }
+    throw error;
+  }
+  return {generationId, validationLevel, files};
+}
+
+async function readVerifiedDictionary(directory, extension, metadata) {
+  const source = await directory.getDirectoryHandle(extension);
+  const file = await (await source.getFileHandle(FILENAME)).getFile();
+  if (file.size !== metadata.sizeBytes)
+    throw Object.assign(new Error(`Dictionary generation size mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
+  const bytes = await file.arrayBuffer();
+  if (await digest(bytes) !== metadata.sha256)
+    throw Object.assign(new Error(`Dictionary generation SHA-256 mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
+  return bytes;
+}
+
+async function placeDictionaryGeneration(generation) {
+  const name = String(generation.generationId);
+  const staging = await opfsDirectory(STAGING_PATH);
+  const source = await staging.getDirectoryHandle(name);
+  const generations = await opfsDirectory(GENERATIONS_PATH, true);
+  // Each call owns a newly allocated IndexedDB ID, including on retry.
+  const target = await generations.getDirectoryHandle(name, {create: true});
+  try {
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const metadata = generation.files[key];
+      const bytes = await readVerifiedDictionary(source, key, metadata);
+      const directory = await target.getDirectoryHandle(key, {create: true});
+      await writeFile(directory, FILENAME, bytes);
+      await readVerifiedDictionary(target, key, metadata);
+    }
+  } catch (error) {
+    try {
+      await generations.removeEntry(name, {recursive: true});
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], error.message);
+    }
+    throw error;
+  }
+  await staging.removeEntry(name, {recursive: true});
+}
+
+export async function prepareDictionaryGeneration(options) {
+  return withLocks(["reorsg-data-write"], async () => {
+    const generation = await stageDictionaryGeneration(options);
+    await placeDictionaryGeneration(generation);
+    return generation;
+  });
+}
+
+async function readActiveRecord(directory) {
+  let handle;
+  try {
+    handle = await directory.getFileHandle("active.json");
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+  const file = await handle.getFile();
+  if (file.size > policy("jsonByteLimit")) throw new Error("Dictionary active record exceeds the size limit");
+  return policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
+}
+
+export async function repairActiveDictionaryGeneration() {
+  return withLocks(["reorsg-data-write"], async () => {
+    let dictionary;
+    try {
+      dictionary = await opfsDirectory(["assets", "dict"]);
+    } catch (error) {
+      if (error.name === "NotFoundError") return false;
+      throw error;
+    }
+    const active = await readActiveRecord(dictionary);
+    if (!active) return false;
+    const generation = await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)], true);
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const {sha256, size_bytes: sizeBytes} = active.files[key];
+      const metadata = {sha256, sizeBytes};
+      try {
+        await readVerifiedDictionary(generation, key, metadata);
+        continue;
+      } catch (error) {
+        if (!["NotFoundError", "DictionaryIntegrityError"].includes(error.name)) throw error;
+      }
+      const path = `assets/dict/${key}/${FILENAME}`;
+      const bytes = await downloadDictionary(path, sizeBytes);
+      if (bytes.byteLength !== sizeBytes || await digest(bytes) !== sha256)
+        throw new Error(`有効な辞書世代と配布ファイルが一致しません: ${path}`);
+      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+      const target = await generation.getDirectoryHandle(key, {create: true});
+      await writeFile(target, FILENAME, bytes);
+      await readVerifiedDictionary(generation, key, metadata);
+    }
+    return true;
+  });
+}
+
+export async function activateDictionaryGeneration(generation, {
+  releaseId, releaseTag, baseActiveRevision, prepareActivation,
+}) {
+  if (!Number.isSafeInteger(releaseId) || releaseId < 1 || typeof releaseTag !== "string" || !releaseTag)
+    throw new Error("Invalid dictionary release identity");
+  if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
+      || !["schema_only", "digest_verified"].includes(generation.validationLevel))
+    throw new Error("Invalid dictionary generation");
+  return withLocks(["reorsg-data-write"], async () => {
+    const dictionary = await opfsDirectory(["assets", "dict"]);
+    const currentRevision = (await readActiveRecord(dictionary))?.active_revision ?? null;
+    if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
+    if (currentRevision !== null && typeof prepareActivation !== "function")
+      throw new Error("Dictionary replacement requires Scene validation");
+    // Active revision advances once per successful publication.
+    const revision = (currentRevision ?? 0) + 1;
+    if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
+    const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
+    const files = {};
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const metadata = generation.files[key];
+      const bytes = await readVerifiedDictionary(directory, key, metadata);
+      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+      files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
+    }
+    const record = {
+      generation_id: generation.generationId, active_revision: revision,
+      release_id: releaseId, release_tag: releaseTag,
+      validation_level: generation.validationLevel, files,
+    };
+    const text = JSON.stringify(record);
+    const checked = policy("dictionaryGeneration", text);
+    // On first installation there is no displayed Scene or existing generation to replace.
+    if (prepareActivation) await prepareActivation(checked);
+    await writeFile(dictionary, "active.json", text);
+    return record;
+  });
+}

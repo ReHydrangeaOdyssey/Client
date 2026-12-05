@@ -1,0 +1,248 @@
+import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+
+import {rustCore} from "../shared/rust-core.js";
+
+import {offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
+function reduce(state, operation, ...args) {
+  const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
+  if (!result.ok) return result;
+  Object.assign(state, result.value.state);
+  return ok(result.value.answer);
+}
+
+async function transaction(change, mode = "readwrite") {
+  const result=await boundary(()=>offlineTransaction((state,control)=>{
+    deletionPolicy("guard",control,null);
+    if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
+    const answer=change(state);
+    if(!answer.ok)throw new Error(answer.error);
+    return {state,answer};
+  },mode==="readwrite"));
+  return result.ok?result.value:result;
+}
+
+export async function questBlocksDataSwitch() {
+  try {
+    const directory = await opfsDirectory([".cache"]);
+    await directory.getFileHandle("quest.json");
+    return true;
+  } catch (error) {
+    if (error.name !== "NotFoundError") throw error;
+  }
+  return offlineTransaction(state => {
+    if (state === undefined) return {answer: false};
+    const pending = reduce(structuredClone(state), "pendingReward");
+    if (!pending.ok) throw new Error(pending.error);
+    return {answer: pending.value !== null};
+  });
+}
+
+export async function acquireQuestLease() {
+  if (!navigator.locks) return fail("このブラウザーではQuestの排他保存を利用できません");
+  return new Promise(resolve => {
+    const request = navigator.locks.request("reorsg-quest-run", {mode: "exclusive", ifAvailable: true},
+      async lock => {
+        if (!lock) { resolve(fail("別のタブでQuestを実行中です")); return; }
+        let release;
+        let held = true;
+        const done = new Promise(end => { release = end; });
+        let pending = 0;
+        let closing = false;
+        const lease = {
+          async perform(work) {
+            if (!held || closing) return fail("Questの実行権がありません");
+            pending++;
+            try { return await work(); }
+            finally { pending--; if (closing && pending === 0) release(); }
+          },
+          release() {
+            closing = true;
+            if (pending === 0) release();
+            return request;
+          },
+        };
+        resolve(ok(new QuestStorage(lease,await generation())));
+        await done;
+        held = false;
+      });
+    request.catch(error => resolve(fail(error.message)));
+  });
+}
+
+export async function readQuestRecovery() {
+  const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
+  if (!existing.ok) return existing;
+  if (!existing.value) return ok({kind: "home"});
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  try {
+    return await acquired.value.recoveryState();
+  } finally {
+    await acquired.value.release();
+  }
+}
+
+export async function discardUnavailableCheckpoint(expectedDigest) {
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  try {
+    return await acquired.value.discardUnavailableCheckpoint(expectedDigest);
+  } finally {
+    await acquired.value.release();
+  }
+}
+
+export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null) {
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  try {
+    const recovery = await storage.recoveryState();
+    if (!recovery.ok) return recovery;
+    if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
+      return fail("このQuest報酬は既に更新されました。");
+    if (acknowledge) return await storage.acknowledge(runId);
+    if (recovery.value.result.reward_applied === true) return await storage.receive(runId);
+    if (confirmedRecovery !== null) return await storage.receiveRecovered(runId, confirmedRecovery);
+    const plan = await storage.rewardRecoveryPlan(runId);
+    if (!plan.ok) return plan;
+    if (plan.value !== null) return {
+      ...fail("報酬を受け取るための空き容量が不足しています。"),
+      kind: "capacity",
+      plan: plan.value,
+    };
+    return await storage.receive(runId);
+  } finally {
+    await storage.release();
+  }
+}
+
+class QuestStorage {
+  #lease;
+  #busy = false;
+  constructor(lease, epoch) { this.#lease = lease; this.#generation = epoch; }
+  #generation;
+  release() { return this.#lease.release(); }
+  async #exclusive(work) {
+    if (this.#busy) return fail("Questの保存処理中です");
+    this.#busy = true;
+    try {
+      const result = await boundary(() => this.#lease.perform(()=>guardedWrite(this.#generation,work,["offline-economy-write","reorsg-data-write"])));
+      return result.ok ? result.value : result;
+    }
+    finally { this.#busy = false; }
+  }
+  allocateRun(capacity) {
+    return this.#exclusive(() => transaction(state => reduce(state, "allocateRun", capacity)));
+  }
+  checkRewardCapacity(capacity) {
+    return this.#exclusive(() => transaction(state => reduce(state, "checkRewardCapacity", capacity), "readonly"));
+  }
+  results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
+  finalize(runId, questId, fixedRewards, drops, episodePoints = {}, goldReward = null) {
+    return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints, goldReward)));
+  }
+  receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
+  rewardRecoveryPlan(runId) {
+    return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
+  }
+  receiveRecovered(runId, plan) {
+    return this.#exclusive(() => transaction(state => reduce(state, "receiveRecovered", runId, plan)));
+  }
+  acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }
+  readCheckpoint() {
+    return this.#exclusive(async () => {
+      const result = await boundary(async () => {
+        const directory = await opfsDirectory([".cache"]);
+        const handle = await directory.getFileHandle("quest.json");
+        return (await handle.getFile()).text();
+      });
+      return result;
+    });
+  }
+  recoveryState() {
+    return this.#exclusive(async () => {
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const pending = reduce(state.value, "pendingReward");
+      if (!pending.ok || pending.value !== null) return pending;
+      let directory, file;
+      try {
+        directory = await opfsDirectory([".cache"]);
+        file = await (await directory.getFileHandle("quest.json")).getFile();
+      } catch (error) {
+        if (error.name === "NotFoundError") return ok({kind: "home"});
+        return fail(error.message);
+      }
+      const recovered = reduce(state.value, "recovery", await file.text());
+      if (!recovered.ok || recovered.value.kind === "resume_confirmation") {
+        const checkpointDigest = await digest(await file.arrayBuffer());
+        return recovered.ok ? {...recovered, checkpointDigest} :
+          {...recovered, kind:"corrupt", checkpointDigest};
+      }
+      if (recovered.value.kind !== "completed") return recovered;
+      const result = recovered.value.result;
+      if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
+        return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
+      await directory.removeEntry("quest.json");
+      return ok({kind:"home"});
+    });
+  }
+  saveCheckpoint(text, validate) {
+    return this.#exclusive(async () => {
+      const validated = validate(text);
+      if (!validated.ok) return validated;
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const permitted = reduce(state.value, "canSave", text);
+      if (!permitted.ok) return permitted;
+      const result = await boundary(async () => {
+        const directory = await opfsDirectory([".cache"], true);
+        await writeFile(directory, "quest.pending.json", text);
+        const handle = await directory.getFileHandle("quest.pending.json");
+        const saved = await (await handle.getFile()).text();
+        const checked = validate(saved);
+        if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
+        // createWritable keeps the prior committed file until close succeeds.
+        await writeFile(directory, "quest.json", saved);
+        const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+        if (committed !== saved || !validate(committed).ok) return fail("再開データの読戻し検証に失敗しました");
+        return ok(null);
+      });
+      return result.ok ? result.value : result;
+    });
+  }
+  deleteCheckpoint(expectedRunId, explicitlyDeclined = false) {
+    return this.#exclusive(async () => {
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const permitted = reduce(state.value, "canDelete", expectedRunId, explicitlyDeclined);
+      if (!permitted.ok) return permitted;
+      const removed = await boundary(async () => {
+        const directory = await opfsDirectory([".cache"]);
+        const handle = await directory.getFileHandle("quest.json");
+        const matches = reduce(state.value, "matchesCheckpoint", await (await handle.getFile()).text(), expectedRunId);
+        if (!matches.ok) return matches;
+        await directory.removeEntry("quest.json");
+        return ok(null);
+      });
+      return removed.ok ? removed.value : removed;
+    });
+  }
+  discardUnavailableCheckpoint(expectedDigest) {
+    return this.#exclusive(async () => {
+      const state = await transaction(value => ok(structuredClone(value)), "readonly");
+      if (!state.ok) return state;
+      const pending = reduce(state.value, "pendingReward");
+      if (!pending.ok) return pending;
+      if (pending.value !== null) return fail("受け取り確認待ちの Quest 報酬があります。");
+      const directory = await opfsDirectory([".cache"]);
+      const handle = await directory.getFileHandle("quest.json");
+      if (typeof expectedDigest !== "string" ||
+          await digest(await (await handle.getFile()).arrayBuffer()) !== expectedDigest)
+        return fail("保存データが更新されました。再試行して確認してください。");
+      await directory.removeEntry("quest.json");
+      return ok(null);
+    });
+  }
+}

@@ -1,0 +1,62 @@
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn local_deletion(method: &str, input: &str) -> String {
+    let result = serde_json::from_str::<serde_json::Value>(input)
+        .map_err(|_| "Invalid deletion input")
+        .and_then(|a| {
+            use crate::quest::deletion as d;
+            match method {
+                "initial" => Ok(d::initial_control()),
+                "options" => Ok(d::options()),
+                "guard" => d::guard(&a[0], &a[1]),
+                "category" => {
+                    d::file_category(a[0].as_str().ok_or("Invalid deletion path")?, &a[1])
+                }
+                "prepare" => d::prepare(&a[0], &a[1], &a[2], &a[3], &a[4]),
+                "commit" => d::commit(a[0].clone(), a[1].clone(), &a[2], &a[3]),
+                "resume" => d::resume(&a[0], &a[1]),
+                "progress" => {
+                    d::progress(a[0].clone(), a[1].as_str().ok_or("Invalid completed path")?)
+                }
+                "finish" => d::finish(a[0].clone()),
+                _ => Err("Unknown deletion operation"),
+            }
+        });
+    crate::serialization::value::response(result)
+}
+
+#[wasm_bindgen]
+pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
+    let result = serde_json::from_str(state)
+        .and_then(|state| serde_json::from_str(args).map(|args| (state, args)))
+        .map_err(|_| "不正なQuest保存データです".to_owned())
+        .and_then(|(state, args)| crate::quest::storage::apply(state, operation, &args));
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
+pub fn enemy_display_selections(input: &str) -> String {
+    let result = crate::quest::enemy_display::Selections::parse(input)
+        .and_then(|value| serde_json::to_value(value).map_err(|error| error.to_string()));
+    crate::platform::response(result)
+}
+
+#[wasm_bindgen]
+pub fn quest_start_settings(input: &str, strict: bool) -> String {
+    crate::serialization::value::response(crate::quest::start_settings::parse(input, strict))
+}
+
+#[wasm_bindgen]
+pub fn quest_party_edit(input: &str, check_only: bool) -> String {
+    let result = serde_json::from_str::<serde_json::Value>(input)
+        .map_err(|_| "編成データが不正です。")
+        .and_then(|a| {
+            if check_only {
+                crate::quest::party_storage::revision(&a[2]).map(|_| serde_json::Value::Null)
+            } else {
+                crate::quest::party_storage::candidate(&a[0], &a[1], &a[2])
+            }
+        });
+    crate::serialization::value::response(result)
+}

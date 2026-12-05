@@ -1,0 +1,226 @@
+use super::View;
+use crate::presentation::scene_geometry;
+use crate::serialization::value::number;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+impl View {
+    fn register(
+        &mut self,
+        reference: String,
+        kind: &str,
+        data: &Value,
+        parent: Option<&str>,
+        depth: usize,
+        metadata: Value,
+    ) -> Result<(), &'static str> {
+        if depth > 8 || self.models.contains_key(&reference) {
+            return Err("Invalid nested asset reference");
+        }
+        if ![
+            "image",
+            "button",
+            "toggle button",
+            "window",
+            "animation",
+            "background",
+        ]
+        .contains(&kind)
+        {
+            return Err("Unknown Scene asset kind");
+        }
+        let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent});
+        if let Some(metadata) = metadata.as_object() {
+            for (k, v) in metadata {
+                model[k] = v.clone();
+            }
+        }
+        if kind == "toggle button" {
+            if !matches!(data["default"].as_str(), Some("on" | "off")) {
+                return Err("Invalid toggle default");
+            }
+            model["on"] = json!(data["default"] == "on");
+        }
+        model["matrix"] = if kind == "background" {
+            json!([1, 0, 0, 1, 0, 0])
+        } else {
+            scene_geometry::dispatch("transform", &json!([data]))?
+        };
+        self.models.insert(reference.clone(), model);
+        if let Some(events) = data["events"].as_array() {
+            for event in events {
+                if event["type"] == "show" {
+                    if kind != "toggle button" || !event["asset"].is_object() {
+                        return Err("Invalid show event");
+                    }
+                    let a = &event["asset"];
+                    let kind = a["group"].as_str().ok_or("Invalid nested asset kind")?;
+                    let name = a["name"].as_str().ok_or("Invalid nested asset name")?;
+                    let child = if kind == "animation" {
+                        format!("animation.{name}")
+                    } else {
+                        format!("ui.{kind}.{name}")
+                    };
+                    self.register(
+                        child,
+                        kind,
+                        &a["data"],
+                        Some(&reference),
+                        depth + 1,
+                        json!({"layer":a["layer"],"critical":a["critical"]==true}),
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+    fn groups(&mut self, scene: &Value) -> Result<(), &'static str> {
+        if let Some(groups) = scene["scroll_groups"].as_object() {
+            for (name, data) in groups {
+                if ["px", "py", "width", "height"]
+                    .iter()
+                    .any(|k| number(&data[k]).is_none())
+                    || !number(&data["width"]).is_some_and(|v| (1.0..=7680.0).contains(&v))
+                    || !number(&data["height"]).is_some_and(|v| (1.0..=4320.0).contains(&v))
+                    || !data["scroll_x"].is_boolean()
+                    || !data["scroll_y"].is_boolean()
+                {
+                    return Err("Invalid scroll group");
+                }
+                for reference in data["members"]
+                    .as_array()
+                    .ok_or("Invalid scroll group members")?
+                {
+                    let model = self
+                        .models
+                        .get_mut(reference.as_str().ok_or("Invalid scroll membership")?)
+                        .ok_or("Invalid scroll membership")?;
+                    if model.get("group").is_some() {
+                        return Err("Invalid scroll membership");
+                    }
+                    model["group"] = json!(name);
+                }
+                let mut group = data.clone();
+                group["x"] = json!(0);
+                group["y"] = json!(0);
+                self.groups.insert(name.clone(), group);
+            }
+        }
+        Ok(())
+    }
+    fn order(&mut self, scene: &Value) -> Result<(), &'static str> {
+        let mut seen = BTreeSet::new();
+        for reference in scene["asset_order"]
+            .as_array()
+            .ok_or("Invalid asset order")?
+        {
+            let reference = reference.as_str().ok_or("Invalid asset order")?;
+            if !self.models.contains_key(reference) || !seen.insert(reference.to_owned()) {
+                return Err("Invalid asset order");
+            }
+            self.order.push(reference.to_owned());
+        }
+        let mut children: Vec<_> = self
+            .models
+            .values()
+            .filter(|m| !m["parent"].is_null())
+            .collect();
+        children.sort_by(|a, b| {
+            number(&a["layer"])
+                .unwrap_or(-1.0)
+                .total_cmp(&number(&b["layer"]).unwrap_or(-1.0))
+        });
+        let mut layers = BTreeSet::new();
+        for child in children {
+            let layer = child["layer"]
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .filter(|v| *v <= self.order.len())
+                .ok_or("Invalid child layer")?;
+            if !layers.insert(layer) {
+                return Err("Invalid child layer");
+            }
+            self.order.insert(
+                layer,
+                child["ref"]
+                    .as_str()
+                    .ok_or("Invalid child reference")?
+                    .to_owned(),
+            );
+        }
+        Ok(())
+    }
+    pub(super) fn prepare(scene: &Value) -> Result<Self, &'static str> {
+        let mut state = Self::default();
+        if scene["assets"]["bgm"]
+            .as_object()
+            .is_none_or(|m| m.len() > 1)
+        {
+            return Err("Multiple simultaneous BGM entries are not defined");
+        }
+        for (kind, values) in scene["assets"]["ui"]
+            .as_object()
+            .ok_or("Invalid Scene UI")?
+        {
+            for (name, data) in values.as_object().ok_or("Invalid Scene asset collection")? {
+                state.register(
+                    format!("ui.{kind}.{name}"),
+                    kind,
+                    data,
+                    None,
+                    0,
+                    Value::Null,
+                )?;
+            }
+        }
+        for (name, data) in scene["assets"]["animation"]
+            .as_object()
+            .ok_or("Invalid Scene animations")?
+        {
+            state.register(
+                format!("animation.{name}"),
+                "animation",
+                data,
+                None,
+                0,
+                Value::Null,
+            )?;
+        }
+        state.groups(scene)?;
+        state.validate_events(scene)?;
+        let mut exclusive = BTreeMap::<&str, Vec<&Value>>::new();
+        for model in state
+            .models
+            .values()
+            .filter(|m| m["kind"] == "toggle button")
+        {
+            if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
+                if !model["parent"].is_null() {
+                    return Err("Exclusive child toggle is invalid");
+                }
+                exclusive.entry(group).or_default().push(model);
+            }
+        }
+        if exclusive
+            .values()
+            .any(|m| m.len() < 2 || m.iter().filter(|m| m["on"] == true).count() != 1)
+        {
+            return Err("Invalid exclusive toggle defaults");
+        }
+        state.order(scene)?;
+        if let Some(background) = scene["assets"]["background"]
+            .get("main")
+            .filter(|v| !v.is_null())
+        {
+            state.register(
+                "background.main".into(),
+                "background",
+                background,
+                None,
+                0,
+                Value::Null,
+            )?;
+        }
+        Ok(state)
+    }
+}

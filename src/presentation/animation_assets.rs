@@ -1,0 +1,191 @@
+use super::Outcome;
+use crate::serialization::value::number;
+use serde_json::{Value, json};
+
+fn stem(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.')
+        .map_or(name, |(base, ext)| if ext.is_empty() { name } else { base })
+        .to_lowercase()
+}
+
+fn references(value: &Value) -> Result<Vec<String>, &'static str> {
+    if value.is_null() {
+        return Ok(vec![]);
+    }
+    if let Some(text) = value.as_str() {
+        return if text.is_empty() {
+            Err("Invalid animation dependency")
+        } else {
+            Ok(vec![text.to_owned()])
+        };
+    }
+    value
+        .as_array()
+        .ok_or("Invalid animation dependency")?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .ok_or("Invalid animation dependency")
+        })
+        .collect()
+}
+
+pub fn dispatch(method: &str, a: &Value) -> Outcome {
+    match method {
+        "hitTiming" => hit_timing(&a[0]),
+        "dependencies" => {
+            let armature = a[0] == "armature";
+            let raw = &a[1];
+            let mut atlases = references(
+                &raw[if armature {
+                    "config_file_path"
+                } else {
+                    "textures"
+                }],
+            )?;
+            if armature && raw["config_file_path"].is_null() {
+                let file = a[2]
+                    .as_str()
+                    .ok_or("Invalid animation file")?
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("");
+                atlases.push(
+                    file.strip_suffix(".ExportJson")
+                        .map_or_else(|| file.to_owned(), |name| format!("{name}0.plist")),
+                );
+            }
+            Ok(
+                json!({"atlases":atlases,"images":references(&raw[if armature {"config_png_path"} else {"texturesPng"}])?}),
+            )
+        }
+        "sprite" => sprite(a),
+        "texture" => {
+            let name = a[0].as_str().ok_or("Missing display image")?;
+            let textures = a[1].as_array().ok_or("Invalid animation textures")?;
+            let found: Vec<_> = textures
+                .iter()
+                .filter(|t| t["name"].as_str().is_some_and(|n| stem(n) == stem(name)))
+                .collect();
+            if found.len() > 1 {
+                return Err("Ambiguous animation texture");
+            }
+            Ok(found.first().map_or(Value::Null, |v| (*v).clone()))
+        }
+        "dimensions" => {
+            let t = &a[0];
+            if !t.is_null()
+                && ((!t["width"].is_null() && t["width"] != a[1])
+                    || (!t["height"].is_null() && t["height"] != a[2]))
+            {
+                return Err("Animation texture dimensions disagree");
+            }
+            Ok(
+                json!({"pX":t.get("pX").unwrap_or(&json!(0.5)),"pY":t.get("pY").unwrap_or(&json!(0.5))}),
+            )
+        }
+        "geometry" => geometry(a),
+        "armature" => {
+            let candidates: Vec<_> = a[0]
+                .as_array()
+                .ok_or("Invalid animation armatures")?
+                .iter()
+                .filter(|v| v["movements"].as_array().is_some_and(|m| m.contains(&a[1])))
+                .collect();
+            if candidates.len() != 1 {
+                return Err("Missing or ambiguous animation key");
+            }
+            Ok(candidates[0]["name"].clone())
+        }
+        _ => Err("Unknown animation asset operation"),
+    }
+}
+
+fn hit_timing(movements: &Value) -> Outcome {
+    let movements = movements.as_array().ok_or("Invalid effect movements")?;
+    let mut result = json!({});
+    for (name, field) in [
+        ("blank", "start"),
+        ("span", "span"),
+        ("span_flip", "spanFlip"),
+    ] {
+        let mut found = movements.iter().filter(|m| m["name"] == name);
+        let duration = match found.next() {
+            None => 0.0,
+            Some(movement) => number(&movement["sourceDuration"])
+                .filter(|v| *v >= 0.0 && *v <= f64::from(u32::MAX) && v.fract() == 0.0)
+                .ok_or("Invalid hit-delay movement duration")?,
+        };
+        if found.next().is_some() {
+            return Err("Ambiguous hit-delay movement");
+        }
+        // Hit timing uses raw frame count * f32(1/60), never the playback fallback duration.
+        result[field] = json!((duration as f32) * (1.0f32 / 60.0));
+    }
+    Ok(result)
+}
+
+fn sprite(a: &Value) -> Outcome {
+    let name = a[0]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("Missing display image")?;
+    let mut found = Vec::new();
+    for atlas in a[2].as_array().ok_or("Invalid animation atlases")? {
+        if !a[1].is_null() && a[1] != atlas["path"] {
+            continue;
+        }
+        for frame in references(&atlas["frames"])? {
+            if stem(&frame) == stem(name) {
+                found.push(json!({"path":atlas["path"],"frame":frame}));
+            }
+        }
+    }
+    if found.len() > 1 {
+        return Err("Ambiguous animation sprite");
+    }
+    if let Some(frame) = found.pop() {
+        return Ok(json!({"atlas":frame}));
+    }
+    if !a[1].is_null() {
+        return Err("Display missing from specified atlas");
+    }
+    let candidates = if name.ends_with(".png") || name.ends_with(".jpg") {
+        vec![name.to_owned()]
+    } else {
+        vec![format!("{name}.png"), format!("{name}.jpg")]
+    };
+    Ok(json!({"candidates":candidates}))
+}
+
+fn geometry(a: &Value) -> Outcome {
+    let num = |v: &Value| number(v).ok_or("Invalid animation geometry");
+    let width = num(&a[1])?;
+    let height = num(&a[2])?;
+    // Centered quad translation = ((0.5 - pivot_x) * width, (0.5 - pivot_y) * height).
+    let offset = json!([
+        1,
+        0,
+        0,
+        1,
+        (0.5 - num(&a[3])?) * width,
+        (0.5 - num(&a[4])?) * height
+    ]);
+    let matrix = super::animation::dispatch("multiply", &json!([a[0], offset]))?;
+    let mut geometry = super::scene_geometry::dispatch(
+        "imageGeometry",
+        &json!([{"width":width,"height":height},{}]),
+    )?;
+    let fraction = num(&a[5])?;
+    for patch in geometry["patches"]
+        .as_array_mut()
+        .ok_or("Invalid animation geometry")?
+    {
+        // Loading-bar UV extent = full texture U extent * visible fraction.
+        patch["u1"] = json!(num(&patch["u1"])? * fraction);
+    }
+    Ok(json!({"matrix":matrix,"geometry":geometry}))
+}

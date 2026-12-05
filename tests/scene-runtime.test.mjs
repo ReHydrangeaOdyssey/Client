@@ -1,0 +1,540 @@
+import core from "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+import {runInNewContext} from "node:vm";
+import {webcrypto, createHash} from "node:crypto";
+import {SceneRuntime} from "../web/scene/scene-runtime.js";
+import {resolveBindings} from "../web/scene/scene-bindings.js";
+import {SceneView} from "../web/scene/scene-view.js";
+import {SceneInput} from "../web/scene/scene-input.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
+import {prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
+import {validateStaticSources} from "../web/data/data-validation.js";
+
+test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
+  const sha256 = value => createHash("sha256").update(value).digest("hex");
+  const bodies = {
+    "runtime_config.json": '{"entry_scene":"title"}',
+    "assets/scene/scene_index.json": JSON.stringify({scenes:["home", "title"].map(scene_name => ({
+      scene_name, scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
+    }))}),
+    "assets/scene/title.json": JSON.stringify({version:2, scene:"title",
+      assets:{bgm:{},se:{},background:{},animation:{},
+        ui:{image:{},button:{}, "toggle button":{},window:{}}},
+      asset_order:[],critical:[],prefetch:[]}),
+    "assets/scene/home.json": "{}",
+  };
+  bodies["assets/scene/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"home"');
+  const files = Object.keys(bodies).sort().map(path => ({
+    path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
+    sha256: sha256(bodies[path]), required_for:path.endsWith("/home.json") ? "scene" : "client",
+  }));
+  const manifest = JSON.stringify({schema_version:2, client_build_id:7, files});
+  const version = sha256(manifest);
+  const record = {stage:"verified", operation_id:1, target_identity:{unit:"client", version},
+    manifest_sha256:sha256(manifest)};
+  const records = [];
+  let opfsConfig = "{}";
+  let homeDownload;
+  let homeFile;
+  let homeCache;
+  let activeVersion = version;
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    getFileHandle: async name => ({
+      getFile: async () => new Blob([name === "runtime_config.json"
+        ? opfsConfig : name === "home.json" ? homeFile : bodies["assets/scene/" + name]]),
+      createWritable: async () => ({
+        write: async bytes => {
+          assert.equal(name, "home.json");
+          homeFile = bytes;
+        },
+        close: async () => {},
+      }),
+    }),
+  };
+  const globals = {
+    location: new URL("https://client.invalid/"),
+    navigator: {locks:{request: async (_key, _options, callback) => callback({})},
+      storage:{getDirectory: async () => directory}},
+    fetch: async (path, options) => {
+      assert.notEqual(homeDownload, undefined, "offline startup must not fetch");
+      assert.equal(path, "./assets/scene/home.json");
+      assert.equal(options.headers["X-ReORSG-Redownload"], "1");
+      return new Response(homeDownload);
+    },
+    caches: {open: async name => ({
+      match: async url => {
+        const path = new URL(url).pathname.slice(1);
+        if (name === "reorsg-active") {
+          if (path === "active") return new Response("reorsg-static-" + activeVersion);
+          if (path === "static-update-journal") return Response.json(record);
+        }
+        if (path === "static_manifest.json") return new Response(manifest, {
+          headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
+        });
+        if (path.endsWith("/home.json")) return homeCache?.clone();
+        if (Object.hasOwn(bodies, path) && !path.endsWith("/home.json")) return new Response(bodies[path]);
+      },
+      put: async (url, value) => {
+        if (url.pathname.endsWith("/home.json")) homeCache = value.clone();
+        else records.push([url.pathname, await value.json()]);
+      },
+    })},
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = (clientBuildId = "7") => prepareDistribution({
+    clientBuildId, validateCandidate: (...args) => validateStaticSources(core, ...args),
+  });
+  assert.equal((await start("8")).diagnostic, "client_build_id_mismatch");
+  assert.equal((await start()).diagnostic, "size_mismatch");
+  assert.equal(records.length, 0);
+  opfsConfig = bodies["runtime_config.json"];
+  const ready = await start();
+  assert.equal(ready.ok, true);
+  assert.equal((await ready.value.readScene("title")).ok, true);
+  assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
+  assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
+  const validate = (bytes, name) => JSON.parse(core.validate_scene(new TextDecoder().decode(bytes), name));
+  const repair = () => ready.value.repairScene("home", validate);
+  activeVersion = "a".repeat(64);
+  assert.equal((await repair()).ok, false);
+  assert.equal(homeFile, undefined);
+  activeVersion = version;
+  homeDownload = bodies["assets/scene/home.json"].replace('"home"', '"swap"');
+  assert.equal((await repair()).diagnostic, "size_or_hash_mismatch");
+  assert.equal(homeFile, undefined);
+  homeDownload = bodies["assets/scene/home.json"];
+  assert.equal((await repair()).ok, true);
+  assert.equal((await ready.value.readScene("home")).ok, true);
+});
+
+test("initial distribution resumes only digest-matching staged files", async t => {
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const files = ["a.js", "b.js"].map(path => ({
+    path, size_bytes:path.length, sha256:hash(path),
+  }));
+  const manifest = JSON.stringify({version:hash(JSON.stringify(files)), files});
+  const stores = new Map();
+  const requests = [];
+  let lastId;
+  const db = {close() {}, transaction() {
+    const tx = {objectStore: () => ({
+      get() {
+        const request = {};
+        queueMicrotask(() => {
+          request.result = lastId;
+          request.onsuccess();
+          tx.oncomplete();
+        });
+        return request;
+      },
+      put: value => { lastId = value; },
+    })};
+    return tx;
+  }};
+  const globals = {
+    location:new URL("https://client.invalid/"),
+    navigator:{locks:{request:async (_name, _opts, callback) => callback({})}},
+    indexedDB:{open() {
+      const request = {result:db};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }},
+    caches:{open:async name => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const entries = stores.get(name);
+      return {
+        match:async url => entries.get(String(url))?.clone(),
+        put:async (url, response) => entries.set(String(url), response.clone()),
+      };
+    }},
+    fetch:async path => {
+      requests.push(path);
+      if (path === "./b.js") throw new Error("interrupted fixture");
+      return new Response(path === "./distribution.json" ? manifest : path.slice(2));
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = () => prepareDistribution({validateCandidate: () => assert.fail("incomplete input")});
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./distribution.json", "./a.js", "./b.js"]);
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./distribution.json", "./b.js"]);
+  stores.get("reorsg-staging-" + hash(manifest)).set("https://client.invalid/a.js", new Response("x.js"));
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests, ["./distribution.json", "./a.js", "./b.js"]);
+  assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+  assert.equal(lastId, 3);
+});
+
+test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const location = new URL("https://client.invalid/sw.js");
+  const handlers = new Map();
+  const activeName = "reorsg-static-" + "a".repeat(64);
+  let activePointer = activeName;
+  let markerVersion = "a".repeat(64);
+  const journal = {
+    stage: "verified", operation_id: 2,
+    target_identity: {unit: "client", version: markerVersion},
+    base_active_revision: null,
+    manifest_path: "distribution.json",
+  };
+  const workerManifest = () => JSON.stringify({version: markerVersion, files: [{path: "pkg/game.wasm"}]});
+  journal.manifest_sha256 = createHash("sha256").update(workerManifest()).digest("hex");
+  const network = [];
+  runInNewContext(worker, {
+    self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
+    URL, Response, Uint8Array, crypto:webcrypto,
+    caches: {open: async name => ({
+      match: async url => {
+        const path = String(url);
+        if (name === "reorsg-active" && path.endsWith("/active") && activePointer)
+          return new Response(activePointer);
+        if (name === "reorsg-active" && path.endsWith("/static-update-journal"))
+          return Response.json(journal);
+        if (name === activeName && path.endsWith("/distribution.json"))
+          return new Response(workerManifest());
+        if (name === activeName && url.endsWith("/index.html"))
+          return new Response("<main>Recovery fixture</main>");
+      },
+      put: async (url, response) => {
+        assert.equal(String(url), "https://client.invalid/active");
+        activePointer = await response.text();
+      },
+    })},
+    fetch: async request => {
+      network.push(request.url);
+      return new Response("network");
+    },
+  });
+  const request = (path, options) => {
+    let response;
+    handlers.get("fetch")({
+      request: new Request(new URL(path, location), options),
+      respondWith: value => { response = value; },
+    });
+    return response;
+  };
+  assert.equal((await request("/pkg/game.wasm?v=1")).type, "error");
+  assert.deepEqual(network, []);
+  assert.equal(await (await request("/__local_assets/demo.png")).text(), "network");
+  const recovery = await request("/pkg/game.wasm", {headers: {"X-ReORSG-Redownload": "1"}});
+  assert.equal(await recovery.text(), "network");
+  assert.equal(network.length, 2);
+  markerVersion = "b".repeat(64);
+  assert.equal(await (await request("/")).text(), "<main>Recovery fixture</main>");
+  assert.equal((await request("/distribution.json")).type, "error");
+  assert.equal((await request("/pkg/game.wasm")).type, "error");
+  assert.equal(network.length, 2);
+  activePointer = null;
+  assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
+  assert.equal(network.length, 3);
+  markerVersion = journal.target_identity.version;
+  const activate = async operationId => {
+    let reply;
+    let pending;
+    handlers.get("message")({
+      data: {type: "activate", version: markerVersion, operationId},
+      ports: [{postMessage: result => { reply = result.ok; }}],
+      waitUntil: task => { pending = task; },
+    });
+    await pending;
+    return reply;
+  };
+  assert.equal(await activate(1), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = "reorsg-static-" + "b".repeat(64);
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = null;
+  const digest = journal.manifest_sha256;
+  journal.manifest_sha256 = "0".repeat(64);
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.manifest_sha256 = digest;
+  assert.equal(await activate(2), true);
+  assert.equal(activePointer, activeName);
+});
+
+test("runtime scene reads reject missing and modified entries in the active cache", async () => {
+  const source = '{"synthetic":true}';
+  const files = [{
+    path: "assets/scene/title.json",
+    size_bytes: Buffer.byteLength(source),
+    sha256: createHash("sha256").update(source).digest("hex"),
+  }];
+  let cached;
+  const cache = {match: async url => {
+    assert.equal(url.href, "https://client.invalid/assets/scene/title.json");
+    return cached;
+  }};
+  const read = (name = "title") => readVerifiedScene(cache, files, "https://client.invalid/", name);
+  assert.equal((await read("other")).diagnostic, "unlisted_scene");
+  assert.equal((await read()).diagnostic, "missing_file");
+  cached = new Response("{}");
+  assert.equal((await read()).diagnostic, "size_mismatch");
+  cached = new Response(source.replace("true", "null"));
+  assert.equal((await read()).diagnostic, "hash_mismatch");
+  cached = new Response(source);
+  assert.equal(new TextDecoder().decode((await read()).value), source);
+});
+
+test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  const reads = [];
+  assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
+  assert.equal((await assets.paths("ExportJson")).size, 0);
+  assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
+  await assets.prepareDictionaries();
+  assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist", "exportjson"]);
+  assets.readFile = async parts => new Blob([parts[2] === "exportjson" ? "invalid" :
+    parts[2] === "png" ? '{"sample.png":{"path":"images/sample.png","paths":{}}}' : "{}"]);
+  await assert.rejects(assets.prepareDictionaries(), /素材辞書の内容が不正/);
+  assert.equal((await assets.paths("png")).size, 0);
+});
+
+test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  let reads = 0;
+  const name = "vo_char_1001_013_hca.hca";
+  assets.readFile = async () => {
+    reads++;
+    return new Blob([JSON.stringify({[name]:{path:"voice/" + name, paths:{}}})]);
+  };
+  assets.audio = async ({file}) => file;
+  await assets.paths("hca");
+  assert.equal(await assets.voice(name), "./assets/voice/" + name);
+  assert.equal(reads, 1);
+});
+
+test("a pending dictionary read cannot restore data after invalidation", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  let finish;
+  assets.readFile = () => new Promise(resolve => { finish = resolve; });
+  const pending = assets.paths("png");
+  assets.invalidateDictionaries();
+  finish(new Blob(["{}"]));
+  await assert.rejects(pending);
+  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/sample.png","paths":{}}}']);
+  assert.deepEqual([...await assets.paths("png")], ["images/sample.png"]);
+});
+
+test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
+  const previous=globalThis.fetch, requests=[];
+  globalThis.fetch=async path=>{
+    requests.push(path);
+    if(path==="./__local_assets/dict/png/assets_dict.json")return new Response(JSON.stringify({"sample.png":{path:"images/sample.png",paths:{}}}));
+    if(path==="./__local_assets/images/sample.png")return new Response("synthetic");
+    return new Response(null,{status:404});
+  };
+  try {
+    const assets=new SceneAssets({localAssetSource:true});
+    assert.equal(await(await assets.file("./assets/images/sample.png")).text(),"synthetic");
+    await assert.rejects(assets.file("./assets/images/other.png"),/not allowed by dictionary/);
+    await assert.rejects(assets.paths("hca"),/Client\/assets\/dict\/hca/);
+    assert.deepEqual(requests,["./__local_assets/dict/png/assets_dict.json","./__local_assets/images/sample.png","./__local_assets/dict/hca/assets_dict.json"]);
+  } finally { globalThis.fetch=previous; }
+});
+
+test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
+  const assets=new SceneAssets();
+  assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
+  assert.equal(await assets.importDictionary("png"),null);
+  await assert.rejects(assets.paths("png"), /OPFS.*assets\/dict\/active\.json/);
+  assert.equal((await assets.paths("png",true)).size,0);
+  const png = '{"background.png":{"path":"images/background.png","paths":{}}}';
+  const documents = {png, jpg:"{}", hca:"{}", usm:"{}", plist:"{}", exportjson:"{}"};
+  const files = Object.fromEntries(Object.entries(documents).map(([key,text])=>[key,{
+    size_bytes:Buffer.byteLength(text),sha256:createHash("sha256").update(text).digest("hex"),
+  }]));
+  const record = {generation_id:12, active_revision:3, release_id:9, release_tag:"test",
+    validation_level:"schema_only", files};
+  let activeText = JSON.stringify(record);
+  assets.readFile=async parts=>{
+    if(parts.at(-1)==="active.json")return new Blob([activeText]);
+    if(parts.includes("dict")){
+      assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
+      return new Blob([documents[parts[4]]]);
+    }
+    throw Object.assign(new Error("missing"),{name:"NotFoundError"});
+  };
+  activeText = '{"generation_id":99,' + activeText.slice(1);
+  await assert.rejects(assets.paths("png"), /Invalid dictionary generation JSON/);
+  await assert.rejects(assets.importDictionary("png"), /Invalid dictionary generation JSON/);
+  activeText = JSON.stringify(record);
+  documents.exportjson="[]";
+  await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
+  assert.equal(assets.dictionaries.size,0);
+  assert.equal(assets.dictionaryGenerationId,null);
+  documents.exportjson="{}";
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  let releaseWriter;
+  const writer = new Promise(resolve => { releaseWriter = resolve; });
+  let operation;
+  const storageDirectory = {
+    async getDirectoryHandle(name) {
+      if (name === "asset_ops" && !operation) {
+        throw Object.assign(new Error("missing"), {name:"NotFoundError"});
+      }
+      return storageDirectory;
+    },
+    async *entries() {
+      yield ["1", {kind:"directory", async getFileHandle() {
+        return {async getFile(){return new Blob([JSON.stringify(operation)]);}};
+      }}];
+    },
+  };
+  Object.defineProperty(globalThis, "navigator", {configurable:true,value:{storage:{
+    async getDirectory(){return storageDirectory;},
+  },locks:{request(name, options, work){
+    assert.equal(name, "reorsg-data-write");
+    assert.deepEqual(options, {mode:"shared"});
+    return writer.then(work);
+  }}}});
+  try {
+    const waiting = assets.file("./assets/images/background.png");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(assets.dictionaryGenerationId,null);
+    releaseWriter();
+    await assert.rejects(waiting,/辞書で許可された素材.*assets\/images\/background.png/);
+    operation = {schema_version:2, operation_id:1, kind:"multi_path_import", phase:"restoring", entries:[
+      {destination_path:"./assets/images/background.png",new_sha256:"a".repeat(64),new_size_bytes:2,
+        previous_existed:false,backup_path:null,previous_sha256:null},
+    ]};
+    await assert.rejects(assets.file("./assets/images/background.png"), /recovery_required.*background\.png/);
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
+  assert.equal(assets.dictionaryGenerationId,12);
+  assets.invalidateDictionaries();
+  assert.equal(assets.dictionaryGenerationId,null);
+});
+
+test("pointer release activates once and releases browser capture", async () => {
+  const captures=new Set(),activations=[],errors=[];
+  const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};
+  const state={models:new Map([["button.a",{data:{}}]])};
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:()=>true},current:state,sequence:0,refresh(){},
+    activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
+  const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
+  try {
+    input.press(event);
+    assert.equal(input.pointer.ref,"button.a");
+    input.release({...event,pointerId:2});
+    assert.equal(captures.has(1),true);
+    input.release(event);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1]]);
+    assert.equal(captures.size,0);
+    input.press(event);
+    input.cancel();
+    assert.equal(input.pointer,null);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(errors,[]);
+  } finally {input.destroy();}
+});
+
+test("Rust Scene state releases failed transitions and validates binding identity", async () => {
+  const needsCrypto = !globalThis.crypto;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  if (needsCrypto) Object.defineProperty(globalThis, "crypto", {value:webcrypto,configurable:true});
+  try {
+    const id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
+    const loading = [];
+    let ready;
+    const runtime = new SceneRuntime(core,{setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})});
+    assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",scene_id:id}]})).ok,true);
+    const pending = runtime.transition("title","version",0);
+    assert.equal(runtime.loading,true);
+    assert.equal((await runtime.transition("title","version",0)).ok,false);
+    ready({ok:false,error:"synthetic entry failure"});
+    assert.equal((await pending).error,"synthetic entry failure");
+    assert.equal(runtime.loading,false);
+    assert.deepEqual(loading,[true,false]);
+    const scene={scene:"title",assets:{ui:{button:{start:{}},"toggle button":{}}}};
+    const execute=()=>({ok:true,value:null});
+    assert.equal(runtime.registerBinding(scene,"ui.button.start",execute).ok,true);
+    const bindings=resolveBindings({[id]:{start:{action:"start"}}},new Map([["title",scene]]),new Map([["title",id]]),new Map([["start",{kind:"button",execute}]]));
+    assert.equal(bindings.ok,true);
+    assert.equal(bindings.value.get(id+"/ui.button.start"),execute);
+    assert.equal(runtime.registerCondition("condition1",execute).ok,false);
+  } finally {
+    if (needsCrypto) {
+      if (previous) Object.defineProperty(globalThis, "crypto", previous);
+      else delete globalThis.crypto;
+    }
+  }
+});
+
+test("Rust Scene models update sprite state while JS retains image handles", async () => {
+  const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
+    prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
+  const assets={image:async()=>({width:16,height:16,close(){}})};
+  const view=new SceneView(renderer,assets);
+  const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
+    state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
+  const refs=["ui.toggle button.a","ui.toggle button.b"];
+  const scene={assets:{ui:{"toggle button":{a:toggle("on"),b:toggle("off")}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const prepared=await view.prepare(scene,{});
+  assert.equal(prepared.ok,true);
+  assert.equal(view.commit(prepared.value).ok,true);
+  const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
+  assert.equal((await view.toggle(refs[1])).value,true);
+  assert.equal(view.current.models.get(refs[0]).on,false);
+  assert.equal(renderer.nodes[1].image,image);
+  assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
+  assert.equal(renderer.nodes[1].interactive,false);
+  const displayed = view.current;
+  let released = 0;
+  const candidate = {image:async()=>({width:16,height:16,close(){released++;}})};
+  const required = {...scene,critical:[refs[0]]};
+  assert.equal((await view.validateCritical(required,candidate)).ok,true);
+  assert.equal(released,2);
+  candidate.image=async()=>{throw new Error("candidate image missing");};
+  assert.match((await view.validateCritical(required,candidate)).error,/candidate image missing/);
+  assert.equal(view.current,displayed);
+  await view.dispose(view.current);
+  await view.dispose(view.current);
+});
+
+test("startup recovery stays available when storage initialization is unavailable",async()=>{
+  const names=["window","document","navigator","location"];
+  const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  const elements=new Map();let reloads=0;
+  const element=id=>{
+    if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:"",handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}});
+    return elements.get(id);
+  };
+  try {
+    for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
+      document:{querySelector:element},location:{reload(){reloads++;}}}))
+      Object.defineProperty(globalThis,name,{value,configurable:true});
+    await import("../web/app.js");await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(element("#recovery").hidden,false);
+    assert.match(element("#message").textContent,/HTTPS/);
+    assert.equal(element("#redownload").disabled,true);
+    element("#reload").handlers.click();assert.equal(reloads,1);
+  } finally {
+    for(const [name,descriptor] of previous){
+      if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
+    }
+  }
+});

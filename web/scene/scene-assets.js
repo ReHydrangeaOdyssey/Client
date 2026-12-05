@@ -1,0 +1,223 @@
+import {decodeAnimation} from "../graphics/animation-assets.js";
+import {decodePlistSprite} from "../graphics/plist-sprite.js";
+import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
+import {requireSettledAssetOperations} from "../data/asset-operation-recovery.js";
+
+import {rustCore} from "../shared/rust-core.js";
+const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
+const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
+function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
+async function dictionaryText(file, expected) {
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
+  if (expected && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
+  const bytes = await file.arrayBuffer();
+  if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
+  return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+}
+function dictionaryMetadata(text) {
+  const result = assetPolicy("dictionaryGeneration", text);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+export function dictionaryPaths(data, extension) {
+  const result = assetPolicy("dictionary", data, extension);
+  if (!result.ok) throw new Error(result.error);
+  return new Set(result.value);
+}
+export class SceneAssets {
+  #dictionaryEpoch = 0;
+  #dictionaryGenerationId = null;
+  #dictionaryPreparation = null;
+  #activationCandidate = false;
+  constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
+    this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
+    this.dictionaries=new Map();
+    this.localAssetSource=localAssetSource;
+  }
+  get dictionaryGenerationId() {
+    return this.#dictionaryGenerationId;
+  }
+  async readFile(parts) {
+    if(this.localAssetSource) {
+      if(parts[0]!=="assets"||!rustCore().local_asset_path(parts.slice(1).join('/')))
+        throw new Error("Invalid local asset path");
+      const path="./__local_assets/"+parts.slice(1).map(encodeURIComponent).join('/');
+      const response=await fetch(path,{cache:"no-store"});
+      if(!response.ok) {
+        const error=new Error("サブモジュール素材を取得できません: "+parts.join('/')+" (HTTP "+response.status+")");
+        error.name=response.status===404?"NotFoundError":"AssetFetchError";throw error;
+      }
+      return response.blob();
+    }
+    const directory=await opfsDirectory(parts.slice(0,-1));
+    return (await directory.getFileHandle(parts.at(-1))).getFile();
+  }
+  async #readDictionary(extension, optional = false, active = null) {
+    const key = extension.toLowerCase();
+    const path = ["assets", "dict"];
+    if (active) path.push("generations", String(active.generation_id));
+    path.push(key, "assets_dict.json");
+    let dictionary;
+    try {dictionary=await this.readFile(path);}
+    catch(error){
+      if(error.name==="NotFoundError"){
+        if(optional)return null;
+        if(this.localAssetSource)throw new Error("素材辞書が見つかりません: Client/"+path.join('/')+"。assetsサブモジュールとテストサーバーの起動設定を確認してください。");
+        throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
+      }
+      throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
+    }
+    try {
+      const text = await dictionaryText(dictionary, active?.files[key]);
+      const result = assetPolicy("dictionaryText", text, extension);
+      if (!result.ok) throw new Error(result.error);
+      return {paths: new Set(result.value), voiceText: extension === "hca" ? text : null};
+    }
+    catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
+  }
+  async paths(extension, optional = false) {
+    if (!this.localAssetSource) {
+      try {
+        if (!this.dictionaries.has(extension)) await this.prepareDictionaries();
+      } catch (error) {
+        if (optional && error.name === "NotFoundError") return new Set();
+        throw error;
+      }
+      const dictionary = this.dictionaries.get(extension);
+      if (!dictionary) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      return dictionary.paths;
+    }
+    if (!this.dictionaries.has(extension)) {
+      const epoch = this.#dictionaryEpoch;
+      const dictionary = await this.#readDictionary(extension, optional);
+      if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      if (!dictionary) return new Set();
+      if (!this.dictionaries.has(extension)) this.dictionaries.set(extension, dictionary);
+    }
+    return this.dictionaries.get(extension).paths;
+  }
+  prepareDictionaries() {
+    if (this.#dictionaryPreparation) return this.#dictionaryPreparation;
+    const preparation = this.#prepareDictionarySnapshot().finally(() => {
+      if (this.#dictionaryPreparation === preparation) this.#dictionaryPreparation = null;
+    });
+    this.#dictionaryPreparation = preparation;
+    return preparation;
+  }
+  async #readActiveDictionary() {
+    try {
+      const file = await this.readFile(ACTIVE_DICTIONARY);
+      return dictionaryMetadata(await dictionaryText(file));
+    } catch (error) {
+      const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + ACTIVE_DICTIONARY.join("/") + "（" + error.message + "）", {cause: error});
+      failure.name = error.name;
+      throw failure;
+    }
+  }
+  async forDictionaryGeneration(record) {
+    const candidate = new SceneAssets({
+      spriteDecoder: this.spriteDecoder,
+      animationDecoder: this.animationDecoder,
+      audioDecoder: this.audioDecoder,
+    });
+    candidate.#activationCandidate = true;
+    await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
+    return candidate;
+  }
+  async importDictionary(extension) {
+    if (this.localAssetSource || !EXTENSIONS.includes(extension))
+      throw new Error("素材取り込みに使用できない拡張子です: " + extension);
+    let active;
+    try {
+      active = await this.#readActiveDictionary();
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+    const key = extension.toLowerCase();
+    const file = await this.readFile([
+      "assets", "dict", "generations", String(active.generation_id), key, "assets_dict.json",
+    ]);
+    return {generationId: active.generation_id, text: await dictionaryText(file, active.files[key])};
+  }
+  async #prepareDictionarySnapshot(candidate = null) {
+    const epoch = this.#dictionaryEpoch;
+    const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());
+    const dictionaries = new Map();
+    for (const extension of EXTENSIONS) {
+      dictionaries.set(extension, await this.#readDictionary(extension, false, active));
+    }
+    if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+    this.#dictionaryEpoch++;
+    this.dictionaries = dictionaries;
+    this.#dictionaryGenerationId = active?.generation_id ?? 0;
+  }
+  invalidateDictionaries() {
+    this.#dictionaryEpoch++;
+    this.#dictionaryGenerationId = null;
+    this.#dictionaryPreparation = null;
+    this.dictionaries.clear();
+  }
+  async file(file) {
+    if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file);
+    if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
+    return navigator.locks.request("reorsg-data-write", {mode: "shared"}, () => this.#readSceneAsset(file));
+  }
+  async #readSceneAsset(file) {
+    if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
+    const path=file.slice(9), extension=path.split('.').at(-1);
+    if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
+    const paths = await this.paths(extension);
+    if(!paths.has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
+    if (!this.localAssetSource) await requireSettledAssetOperations(file);
+    let blob;
+    try{blob=await this.readFile(["assets",...path.split('/')]);}
+    catch(error){
+      if(this.localAssetSource)throw error;
+      if(error.name==="NotFoundError")throw new Error("辞書で許可された素材がブラウザー内の保存領域（OPFS）にありません: "+file+"。辞書とは別に、素材本体の読込みも必要です。");
+      throw new Error("素材を読み込めません: "+file+"（"+error.name+": "+error.message+"）");
+    }
+    if(!blob.size)throw new Error("Empty asset: "+file);
+    return blob;
+  }
+  async bytes(file) {
+    const blob=await this.file(file),bytes=await blob.arrayBuffer();
+    return {bytes,hash:await digest(bytes),extension:file.split('.').at(-1)};
+  }
+  async image(data) {
+    if(data.source) {
+      if(data.file!==undefined||data.uv!==undefined)throw new Error("Mixed file and plist source");
+      if(!this.spriteDecoder)throw new Error("unsupported_format: plist sprite decoder is not connected");
+      return this.spriteDecoder(data.source,this);
+    }
+    const {bytes,extension}=await this.bytes(data.file),signature=new Uint8Array(bytes);
+    let mime;
+    try{mime=rustCore().image_mime(extension,signature);}catch(error){throw new Error(String(error)+": "+data.file);}
+    return createImageBitmap(new Blob([bytes],{type:mime}),{premultiplyAlpha:"none",imageOrientation:"none"});
+  }
+  async animation(data) {
+    if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
+    return this.animationDecoder(data,this);
+  }
+  async audio(data) {
+    if(!this.audioDecoder)throw new Error("unsupported_format: HCA decoder is not connected");
+    return this.audioDecoder(data,this);
+  }
+  async voice(reference) {
+    await this.paths("hca");
+    const resolved=assetPolicy("voiceReferenceText",this.dictionaries.get("hca").voiceText,reference);
+    if(!resolved.ok)throw new Error(resolved.error);
+    let failure;
+    for(const file of resolved.value){
+      try{return await this.audio({file});}catch(error){failure=error;}
+    }
+    throw failure??new Error("Voice resource unavailable");
+  }
+  async deletionPaths() {
+    const paths=[];
+    for(const extension of EXTENSIONS)for(const path of await this.paths(extension,true))paths.push("assets/"+path);
+    for(const name of ["CUT","STICK","HIT","SHOOT"])paths.push(`assets/memorial/json/collection/${name}.json`);
+    return paths;
+  }
+}

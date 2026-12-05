@@ -1,0 +1,102 @@
+import core from "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-animation.js";
+import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
+import {base64, parsePlist} from "../web/graphics/plist.js";
+import {dictionaryPaths} from "../web/scene/scene-assets.js";
+import {AnimationDependencies} from "../web/graphics/animation-assets.js";
+
+const fixture = () => ({armature_data:[{name:"body",bone_data:[
+  {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
+  {name:"root",x:100,display_data:[{name:"root.png"}]},
+]}],animation_data:[{name:"body",mov_data:[{name:"walk",dr:10,mov_bone_data:[
+  {name:"root",frame_data:[{fi:0,x:0},{fi:10,x:100}]},
+]}]}]});
+const parse = value => parseExportJson(new TextEncoder().encode(JSON.stringify(value)));
+
+test("Rust animation assets select unique frames and apply pivot and UV corrections", async () => {
+  const deps = new AnimationDependencies("./assets/test.ExportJson",{});
+  const image = {width:100,height:40};
+  deps.atlases.set("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
+  assert.equal(await deps.sprite("hero"),image);
+  deps.atlases.set("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
+  await assert.rejects(deps.sprite("hero"),/Ambiguous animation sprite/);
+  const result = JSON.parse(core.animation_assets("geometry",JSON.stringify([[1,0,0,1,10,20],100,40,0,1,0.25])));
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.value.matrix,[1,0,0,1,60,0]);
+  assert.equal(result.value.geometry.patches[0].u1,0.25);
+});
+
+test("Rust armatures preserve parent evaluation and original draw order", () => {
+  const model = parse(fixture()), body = model.armatures.get("body");
+  assert.deepEqual(body.ordered.map(b => b.name), ["root","child"]);
+  const result = pose(body, body.movements.get("walk"), 5 / 60);
+  assert.deepEqual(result.draw.map(d => d.bone.name), ["child","root"]);
+  assert.equal(result.draw[0].matrix[4], 160);
+  assert.equal(result.draw[1].matrix[4], 150);
+  assert.equal(result.draw[0].display, body.bones.get("child").displays[0]);
+  assert.equal(result.finished, false);
+  const end = pose(body, body.movements.get("walk"), 1);
+  assert.equal(end.finished, true);
+  assert.equal(end.draw[1].matrix[4], 190);
+  const effect=fixture();
+  effect.animation_data[0].mov_data=[{name:"blank",dr:12},{name:"span",dr:6},{name:"span_flip"}];
+  const parsed=parse(effect).armatures.get("body");
+  assert.equal(parsed.movements.get("span_flip").duration,1);
+  assert.deepEqual(hitTiming(parsed),{start:Math.fround(12*Math.fround(1/60)),span:Math.fround(6*Math.fround(1/60)),spanFlip:0});
+  effect.animation_data[0].mov_data[0].dr=-1;
+  const negative=parse(effect).armatures.get("body");
+  assert.equal(negative.movements.get("blank").duration,1);
+  assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
+});
+
+test("Rust parsing rejects cycles and duplicate frames before publication", () => {
+  const cyclic = fixture(); cyclic.armature_data[0].bone_data[1].parent = "child";
+  assert.throws(() => parse(cyclic), /Cyclic/);
+  const duplicate = fixture(); duplicate.animation_data[0].mov_data[0].mov_bone_data[0].frame_data[1].fi = 0;
+  assert.throws(() => parse(duplicate), /Duplicate/);
+  assert.equal(easing(4,0.5),0.25);
+  assert.equal(easing(6,0.5),0.5);
+  assert.equal(easing(99,0.3),0.3);
+});
+
+test("Rust widgets preserve node identity, interpolation and parent opacity", () => {
+  const root = {designWidth:200,designHeight:100,widgetTree:{classname:"Panel",
+    options:{width:200,height:100,x:100,y:50,opacity:128},children:[{classname:"LoadingBar",
+      options:{name:"bar",width:100,height:20,x:10,y:20,percent:50,opacity:128}}]},
+    animation:{actionlist:[{name:"fill",unittime:0.1,actionnodelist:[{name:"bar",
+      actionframelist:[{frameid:0,positionx:10},{frameid:10,positionx:30}]}]}]}};
+  const model = parseWidgets(root), node = model.nodes[1];
+  node.sprite = Object.create({width:100,height:20});
+  assert.equal(node.parent, model.tree);
+  assert.equal(model.actions.get("fill").tracks.has(node), true);
+  const result = widgetPose(model, model.actions.get("fill"), 0.5);
+  assert.equal(result.draw[0].node, node);
+  assert.equal(result.draw[0].fraction, 0.5);
+  assert.deepEqual(result.draw[0].matrix, [0.5,0,0,1,-80,-30]);
+  assert.ok(Math.abs(result.draw[0].tint[3] - (128/255)**2) < 1e-12);
+  assert.equal(result.finished, false);
+  root.widgetTree.children.push(structuredClone(root.widgetTree.children[0]));
+  assert.throws(() => parseWidgets(root), /ambiguous/);
+});
+
+test("Rust plist adapters decode binary values and atlas geometry", () => {
+  const bytes = new Uint8Array(43), view = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("bplist00")); bytes.set([0x51,97,8],8);
+  bytes[17] = 1; bytes[18] = 1; view.setBigUint64(19,1n); view.setBigUint64(35,10n);
+  assert.equal(parsePlist(bytes.buffer), "a");
+  assert.deepEqual(base64("AAEC/w=="), Uint8Array.of(0,1,2,255));
+  const parsed = JSON.parse(core.animation("atlasFrames", JSON.stringify([{hero:{frame:"{0,0,4,8}",sourceSize:"{10,12}"}}])));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value[0][1].ox, 3);
+  assert.equal(parsed.value[0][1].oy, 2);
+});
+
+test("asset adapters expose validated paths and resolve texture dependencies", () => {
+  assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
+  assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
+  const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{});
+  deps.paths.add("./assets/unit/textures/hero.png");
+  assert.equal(deps.resolve("hero.png"),"./assets/unit/textures/hero.png");
+});

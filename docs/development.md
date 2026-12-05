@@ -1,0 +1,110 @@
+# 開発・検証・配布
+
+## 前提
+
+- Rust、`wasm32-unknown-unknown`ターゲット、Node.js、Python 3を使用する。
+- [GameLogic・vgmstream・GameAssets](../.gitmodules)はサブモジュール。GameAssetsは`assets/`に配置し、それぞれgitlinkが指すcommitを用意する。
+- wasm-bindgen CLIは[Cargo.lock](../Cargo.lock)の`wasm-bindgen`と同じバージョンを使う。
+- 以下のコマンドはリポジトリルートで実行する。offlineコマンドは未取得の依存をダウンロードしないため、不足時は失敗する。
+
+## 検証
+
+```sh
+cargo test --offline --locked --all-targets --all-features
+cargo build --offline --locked
+cargo clippy --offline --locked --all-targets --all-features -- -D warnings
+cargo fmt --check
+```
+
+WASMの共有契約Fixtureは次で実行する。
+
+```sh
+cargo build --offline --locked --target wasm32-unknown-unknown --features contract-tests
+wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
+node --input-type=commonjs -e "require('node:fs').writeFileSync('target/contract-wasm/package.json', JSON.stringify({type:'commonjs'}))"
+node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
+node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs tests/scene-runtime.test.mjs tests/audio.test.mjs tests/local-deletion.test.mjs
+```
+
+JavaScriptの接続層テストも生成済みWASMを使用するため、上記のWASM生成後に実行する。認証状態の代替JavaScript実装は使用しない。
+
+CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/workflows/wasm-size.yml)を参照。
+
+## 配布ビルド
+
+Scene入力はGameAssetsサブモジュールの`assets/scene/`を使う。取得にはGameAssetsへのアクセス権が必要。
+
+```sh
+git submodule update --init -- assets
+python tools/build.py
+```
+
+HTTPSで認証できず、GitHubのSSH認証を設定済みの場合は、一度の取得だけをSSHへ切り替えられる。`.gitmodules`のURLは変更しない。
+
+```sh
+git -c "url.git@github.com:.insteadOf=https://github.com/" submodule update --init -- assets
+```
+
+`assets/`直下がGameAssetsのリポジトリルートであり、`scene/`・`data/`・`dict/`・`quest/`を含む。既定のビルドはSceneを取り込む。管理データも配布する場合は下記の期待値目録を指定する。サブモジュール全体を公開先へコピーしない。`scene_index.json`はビルド時に`dist/assets/scene/`へ生成し、サブモジュールへ書き込まない。
+
+WASM検証CIは実素材を使用しないため、GameLogicとvgmstreamだけを取得する。GameAssetsの取得権限は配布ビルド環境で用意する。
+
+[tools/build.py](../tools/build.py)はScene入力を確認し、WASM・Webファイル・LICENSE・配布マニフェストを`dist/`へ生成する。Webのディレクトリ構造を保持し、既存の古い出力は自動削除しない。配布対象は生成されたマニフェストで管理する。
+
+```sh
+python tools/build.py --scenes /path/to/scenes
+```
+
+`--scenes`にはScene JSON群のディレクトリを指定する。省略時は`assets/scene`を使用する。開始Sceneは`title`固定で、`title.json`と本文の`scene: "title"`・`version: 2`を必須検証する。`--entry`による起動先変更はできない。API設定とGameAssets設定は、それぞれ`--api-config`、`--game-assets-config`で指定できる。入力検証や配布ビルドの成功は、ゲーム全体の実装完了を意味しない。
+
+管理データを含めるビルドでは、`--game-assets-config <固定Release設定JSON>`と`--game-assets-manifest <対応する期待値目録JSON>`を併せて指定する。設定は`game_assets_source.json`として配布マニフェストへ含める。入力ルートは`--managed-assets-root`（既定`assets`）、Sceneは`--scenes`を使う。列挙されたファイルのHash・Sizeが全件一致した場合だけコピーし、未列挙の素材は同梱しない。目録と設定が同じReleaseに属すること、入力の配布権限、実ReleaseのCORSは別途配備環境で確認する。設定形式の正本は[Loader設計](../../Specifications/design/programming/client/game_assets_loader.md)。HTTPSサーバーの`--build`にも同じ引数を渡せる。
+
+## HTTPSでの確認
+
+[tools/serve_https.py](../tools/serve_https.py)で生成済みの`dist/`を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。
+
+```sh
+python tools/serve_https.py --build --mode local --cert /path/to/server.crt --key /path/to/server.key
+```
+
+### 192.168.0.0/24の端末から開く
+
+`test/serve_https_local.*`と`test/serve_https_lan.*`は、起動前にScene入力から配布ビルドを実行する。ビルドに失敗した場合は配信を開始しない。`tools/serve_https.py`を直接使う場合は`--build`を付ける。既にビルド済みの出力だけを使うときは`--no-build`を指定する。Scene入力・配布設定は`--scenes`・`--api-config`・`--game-assets-config`で指定できる。起動先は`title`固定。
+
+配信PCのLAN側IPv4アドレスが`192.168.0.10`の場合は、次のように起動する。`--host`は実際のPCのアドレスに置き換える。`192.168.0.0/24`は許可する接続元の範囲であり、PC自身のアドレスではない。
+
+```powershell
+python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
+```
+
+同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は`dist/`外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
+
+`--directory`を省略するとClient直下の`dist/`を配信する。素材の入力ディレクトリを指定する引数ではない。サーバー起動時にも配信元と接続先URLを表示する。
+
+Windowsでは[test/serve_https_lan.bat](../test/serve_https_lan.bat)を実行し、PCのIPと許可範囲を対話入力してもよい。繰り返し使う場合は環境変数で指定できる。
+
+```powershell
+$env:REORSG_LAN_HOST = "192.168.0.10"
+$env:REORSG_LAN_NETWORK = "192.168.0.0/24"
+.\test\serve_https_lan.bat --cert C:\certs\server.crt --key C:\certs\server.key
+```
+
+証明書引数を省略した場合の既定値は、localが`.env/dev-local/server.crt`・`server.key`、lanが`.env/server.crt`・`server.key`。秘密鍵や認証情報をcommitしない。引数一覧と起動例は`python tools/serve_https.py --help`でも確認できる。
+
+### Sceneを置いても「未設定」と表示される場合
+
+`assets/scene/`はビルドの入力元であり、ブラウザーは配布済みの`runtime_config.json`と`assets/scene/scene_index.json`を使う。Sceneを置いた後はテスト起動スクリプトを再実行する。開始Sceneは`title`固定で、他Sceneへの代替起動は行わない。
+
+再ビルド後も以前の表示が出る場合、Service Workerが旧配布を返している可能性がある。HTTPキャッシュ無効化だけではこの保存は更新されない。開発時は`--port 8444`など未使用のポートで起動し、そのURLを開いて切り分ける（必要に応じてFirewallの許可ポートも変更する）。異なるポートは別Originとなり、元の端末保存データを削除せず確認できるが、元Originの取込素材・設定は引き継がない。現実装は異なる静的配布Versionへの更新に未対応で、自動的な全保存データ削除は行わない。
+
+### 素材辞書が見つからない場合
+
+ローカルテストは暫定的に`--asset-source submodule`を既定とし、`python tools/serve_https.py --build`で`Client/assets`の辞書・素材を読み取る。Sceneは従来どおりビルド時に取り込む。辞書・素材は`/__local_assets/`から必要時に取得し、OPFSへの事前配置は不要。サブモジュール自体への書込みやReleaseからの取得は行わない。この方式はテストサーバーが必要で、素材の完全オフライン利用を保証しない。
+
+`background.main`はシーン内の背景素材を指す。ローカル取得時の欠落エラーは`Client/assets/`以下の対象Pathを示す。古い`dist`には取得元設定がないため再ビルドする。OPFSを使う構成はビルド・配信とも`--asset-source opfs`を指定する。ローカル用の`dist`を一般の静的ホスティングへ配置しても専用素材URLは配信されない。
+
+辞書の欠落、辞書の形式不正、辞書には登録されている素材本体の欠落は別のエラーとして表示する。辞書と素材の読込み経路を確認し、元データやブラウザーの保存領域を削除して解決しようとしない。
+
+## ドキュメントの更新
+
+機能の実装・接続・制限が変わったら[実装状況](implementation-status.md)を更新する。READMEはリンク集として保ち、詳細手順はこのファイルへ記載する。

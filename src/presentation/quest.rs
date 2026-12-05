@@ -1,0 +1,111 @@
+use super::{Outcome, camera::Camera, characters::Characters, clock::ForegroundClock, geometry};
+use crate::serialization::value::number;
+use serde_json::{Value, json};
+
+pub struct QuestPresentation {
+    camera: Camera,
+    clock: ForegroundClock,
+    characters: Characters,
+    visible: bool,
+    voice: super::quest_voice::QuestVoice,
+}
+impl Default for QuestPresentation {
+    fn default() -> Self {
+        Self {
+            camera: Camera::default(),
+            clock: ForegroundClock::default(),
+            characters: Characters::default(),
+            visible: true,
+            voice: super::quest_voice::QuestVoice::default(),
+        }
+    }
+}
+impl QuestPresentation {
+    pub fn camera(&self) -> Value {
+        json!(self.camera.transform)
+    }
+    fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
+        if !self.visible {
+            return Ok(());
+        }
+        self.camera.advance(seconds);
+        self.characters.advance(seconds)?;
+        self.voice.advance(seconds, &mut self.characters);
+        Ok(())
+    }
+    pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
+        match method {
+            "project" | "unproject" => geometry::dispatch(
+                if method == "project" {
+                    "fieldPosition"
+                } else {
+                    "fieldPointer"
+                },
+                &json!([a[0], a[1], a[2], self.camera()]),
+            ),
+            "setForeground" => {
+                self.visible = a[0].as_bool().ok_or("invalid foreground state")?;
+                self.clock.set_foreground(self.visible);
+                Ok(Value::Null)
+            }
+            "advance" => {
+                let now = number(&a[0]).ok_or("invalid animation timestamp")?;
+                let seconds = self.clock.sample(now)?;
+                self.advance(seconds)?;
+                Ok(self.camera())
+            }
+            "changeSpeed" => {
+                let now = number(&a[0]).ok_or("invalid animation timestamp")?;
+                let speed = number(&a[1]).ok_or("invalid quest speed")?;
+                let seconds = self.clock.change_speed(now, speed)?;
+                self.advance(seconds)?;
+                Ok(Value::Null)
+            }
+            "zoom" => self.camera.zoom(&a[0], &a[1]),
+            "attackZoom" => self.camera.attack_zoom(&a[0]),
+            "damageShake" => self.camera.damage_shake(&a[0], &a[1]),
+            "returnCamera" => self.camera.return_camera(),
+            "resetCamera" => {
+                self.camera.reset();
+                Ok(Value::Null)
+            }
+            "shake" => self
+                .camera
+                .shake(number(&a[0]).ok_or("invalid shake amplitude")?),
+            "addCharacter" => self.characters.add(&a[0], &a[1], &a[2]),
+            "beginRequest" => self.characters.begin_request(&a[0], &a[1]),
+            "jump" => self.characters.jump(&a[0], &a[1], &a[2]),
+            "run" => self.characters.run(&a[0], &a[1], &a[2]),
+            "character" => self.characters.snapshot(&a[0]),
+            "motionCommand" => {
+                let operation = a[2].as_str().ok_or("Character motion operation required")?;
+                let result = self
+                    .characters
+                    .motion_command(&a[0], &a[1], operation, &a[3])?;
+                if operation == "endSkill" {
+                    self.camera.return_camera()?;
+                }
+                Ok(result)
+            }
+            "hitCharacter" => self.characters.hit(&a[0], &a[1]),
+            "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
+            "setHome" => self.characters.set_home(&a[0], &a[1]),
+            "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
+            "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),
+            "cancel" => self.characters.cancel(&a[0], &a[1]),
+            "movementEvent" => self.characters.movement_event(&a[0], &a[1], &a[2], &a[3]),
+            "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
+            "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
+            "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),
+            "clear" => {
+                self.camera.reset();
+                self.characters.clear();
+                self.voice = super::quest_voice::QuestVoice::default();
+                self.clock = ForegroundClock::default();
+                self.clock.set_foreground(self.visible);
+                Ok(Value::Null)
+            }
+            _ => self.voice.call(method, a, &mut self.characters),
+        }
+    }
+}

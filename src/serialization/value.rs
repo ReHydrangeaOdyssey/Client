@@ -1,0 +1,20 @@
+use serde_json::{Value, json};
+
+pub type Outcome = Result<Value, &'static str>;
+
+pub fn number(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|v| v.is_finite())
+}
+pub fn integer(value: &Value) -> Option<f64> {
+    number(value).filter(|v| v.fract() == 0.0)
+}
+pub fn safe_integer(value: &Value) -> Option<f64> {
+    integer(value).filter(|v| v.abs() <= 9_007_199_254_740_991.0)
+}
+pub fn response(outcome: Outcome) -> String {
+    match outcome {
+        Ok(value) => json!({"ok": true, "value": value}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
+    .to_string()
+}

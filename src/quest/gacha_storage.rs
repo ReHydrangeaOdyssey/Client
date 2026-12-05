@@ -1,0 +1,255 @@
+use super::data::U64Decimal;
+use crate::assets::gacha_source::Currency;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DrawCommit {
+    operation_id: u64,
+    currency: Currency,
+    time_us: U64Decimal,
+    seed: U64Decimal,
+    player_id: U64Decimal,
+    gacha_id: u32,
+    manifest_sha256: String,
+    table_sha256: String,
+    character_ids: Vec<u32>,
+}
+
+struct DrawCapacity {
+    item: String,
+    balance: u64,
+    free: Vec<usize>,
+}
+
+fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacity, &'static str> {
+    let inventory = super::storage::economy_inventory(state)?;
+    let (item, cost) = currency
+        .cost(draws)
+        .map_err(|_| "Invalid Gacha draw count")?;
+    let item = item.to_string();
+    // The post-draw balance is the committed balance minus the full operation cost.
+    let balance = state["balances"][&item]
+        .as_u64()
+        .and_then(|value| value.checked_sub(u64::from(cost)))
+        .ok_or("Insufficient Gacha currency")?;
+    let free: Vec<_> = inventory
+        .as_array()
+        .ok_or("Invalid Gacha inventory")?
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| item.is_null().then_some(index))
+        .take(draws as usize)
+        .collect();
+    if free.len() != draws as usize {
+        return Err("Insufficient Gacha inventory slots");
+    }
+    Ok(DrawCapacity {
+        item,
+        balance,
+        free,
+    })
+}
+
+pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static str> {
+    if super::storage::pending(state)? {
+        return Err("先にQuestの報酬を確認してください");
+    }
+    let currency = serde_json::from_value(args[0].clone()).map_err(|_| "Invalid Gacha currency")?;
+    let draws = args[1]
+        .as_u64()
+        .and_then(|draws| u32::try_from(draws).ok())
+        .ok_or("Invalid Gacha draw count")?;
+    capacity(state, currency, draws)?;
+    Ok(Value::Null)
+}
+
+pub(super) fn stored_time(value: &Value) -> Result<u64, &'static str> {
+    if let Some(value) = value.as_u64().filter(|value| *value <= MAX_SAFE_INTEGER) {
+        return Ok(value);
+    }
+    serde_json::from_value::<U64Decimal>(value.clone())
+        .map(|value| value.0)
+        .map_err(|_| "Invalid saved Gacha time")
+}
+
+pub(super) fn next_time(state: &Value, milliseconds: &Value) -> Result<Value, &'static str> {
+    let milliseconds = milliseconds.as_f64().ok_or("Invalid Gacha clock")?;
+    // Observed epoch microseconds = floor(epoch milliseconds × 1,000).
+    let observed = (milliseconds * 1_000.0).floor();
+    const U64_UPPER_BOUND: f64 = 18_446_744_073_709_551_616.0;
+    if milliseconds < 0.0 || !(0.0..U64_UPPER_BOUND).contains(&observed) {
+        return Err("Invalid Gacha clock");
+    }
+    let previous = stored_time(&state["last_gacha_time_us"])?;
+    // The committed clock advances even when two observations are equal or the clock goes backward.
+    let next = previous
+        .checked_add(1)
+        .ok_or("Gacha clock exhausted")?
+        .max(observed as u64);
+    Ok(json!(U64Decimal(next)))
+}
+
+pub(super) fn seed(time: &Value, player: &Value) -> Result<Value, &'static str> {
+    let time = U64Decimal::deserialize(time).map_err(|_| "Invalid offline draw time")?;
+    let player = U64Decimal::deserialize(player).map_err(|_| "Invalid offline draw PlayerID")?;
+    if player.0 == u64::MAX {
+        return Err("Invalid offline draw PlayerID");
+    }
+    // Draw seed = accepted epoch microseconds XOR the captured PlayerID.
+    Ok(json!(U64Decimal(time.0 ^ player.0)))
+}
+
+pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
+    let id = id
+        .as_u64()
+        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
+        .ok_or("Invalid Gacha operation ID")?;
+    let ledger = state["gacha_receipts"]
+        .as_object()
+        .ok_or("Invalid Gacha receipt ledger")?;
+    let key = id.to_string();
+    let Some(receipt) = ledger.get(&key) else {
+        return Ok(Value::Null);
+    };
+    validate_receipt(&key, receipt)?;
+    Ok(receipt.clone())
+}
+
+fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static str> {
+    let id = receipt["gacha_operation_id"]
+        .as_u64()
+        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id) && id.to_string() == key)
+        .ok_or("Invalid Gacha receipt identity")?;
+    let revision = receipt["inventory_revision"]
+        .as_u64()
+        .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
+        .ok_or("Invalid Gacha receipt revision")?;
+    if !receipt["offline_balance_revision"]
+        .as_u64()
+        .is_some_and(|revision| (1..=MAX_SAFE_INTEGER).contains(&revision))
+    {
+        return Err("Invalid Gacha receipt revision");
+    }
+    if Currency::deserialize(&receipt["currency"]).is_err()
+        || receipt["gacha_id"].as_u64() != Some(0)
+        || seed(&receipt["time_us"], &receipt["player_id"])? != receipt["seed"]
+        || !crate::assets::browser_policy::hash(&receipt["manifest_sha256"])
+        || !crate::assets::browser_policy::hash(&receipt["table_sha256"])
+    {
+        return Err("Invalid Gacha receipt provenance");
+    }
+    let awards = receipt["awarded"]
+        .as_array()
+        .filter(|awards| matches!(awards.len(), 1 | 10))
+        .ok_or("Invalid Gacha receipt awards")?;
+    let mut instance_ids = std::collections::BTreeSet::new();
+    for award in awards {
+        if award["character_id"]
+            .as_u64()
+            .is_none_or(|id| id >= u64::from(u32::MAX))
+            || award["owned_instance_id"]
+                .as_u64()
+                .is_none_or(|id| !(1..=MAX_SAFE_INTEGER).contains(&id) || !instance_ids.insert(id))
+        {
+            return Err("Invalid Gacha receipt award identity");
+        }
+    }
+    Ok((revision, id))
+}
+
+pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
+    let ledger = state["gacha_receipts"]
+        .as_object()
+        .ok_or("Invalid Gacha receipt ledger")?;
+    let mut latest = None;
+    for (key, receipt) in ledger {
+        let order = validate_receipt(key, receipt)?;
+        if latest
+            .as_ref()
+            .is_none_or(|(latest_order, _)| order > *latest_order)
+        {
+            latest = Some((order, receipt));
+        }
+    }
+    Ok(latest.map_or(Value::Null, |(_, receipt)| receipt.clone()))
+}
+
+fn advance(current: &Value) -> Result<u64, &'static str> {
+    // The next ID or revision is the last stored counter plus one.
+    current
+        .as_u64()
+        .filter(|value| *value < MAX_SAFE_INTEGER)
+        .map(|value| value + 1)
+        .ok_or("Gacha counter exhausted")
+}
+
+pub(super) fn allocate(state: &mut Value) -> Result<Value, &'static str> {
+    super::storage::economy_inventory(state)?;
+    let current = state["next_gacha_operation_id"].clone();
+    state["next_gacha_operation_id"] = json!(advance(&current)?);
+    Ok(current)
+}
+
+pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static str> {
+    super::storage::economy_inventory(state)?;
+    let draw: DrawCommit =
+        serde_json::from_value(data.clone()).map_err(|_| "Invalid Gacha result")?;
+    if draw.operation_id == 0
+        || draw.operation_id >= state["next_gacha_operation_id"].as_u64().unwrap_or(0)
+    {
+        return Err("Gacha operation was not issued");
+    }
+    let key = draw.operation_id.to_string();
+    if let Some(receipt) = state["gacha_receipts"].get(&key) {
+        validate_receipt(&key, receipt)?;
+        return Ok(receipt.clone());
+    }
+    if super::storage::pending(state)? {
+        return Err("先にQuestの報酬を確認してください");
+    }
+    if draw.player_id.0 == u64::MAX
+        || draw.gacha_id != 0
+        // The recorded seed must equal the bitwise XOR of the recorded time and player ID.
+        || draw.seed.0 != (draw.time_us.0 ^ draw.player_id.0)
+        || !crate::assets::browser_policy::hash(&data["manifest_sha256"])
+        || !crate::assets::browser_policy::hash(&data["table_sha256"])
+        || draw.time_us.0 <= stored_time(&state["last_gacha_time_us"])?
+        || draw.character_ids.contains(&u32::MAX)
+    {
+        return Err("Invalid Gacha result identity");
+    }
+    let draws = u32::try_from(draw.character_ids.len()).map_err(|_| "Invalid Gacha draw count")?;
+    let DrawCapacity {
+        item,
+        balance,
+        free,
+    } = capacity(state, draw.currency, draws)?;
+    let balance_revision = advance(&state["offline_balance_revision"])?;
+    let inventory_revision = advance(&state["inventory_revision"])?;
+    let mut next_instance = state["next_owned_instance_id"]
+        .as_u64()
+        .ok_or("Invalid Gacha inventory counter")?;
+    let mut awarded = Vec::with_capacity(free.len());
+    for (index, character_id) in free.into_iter().zip(draw.character_ids) {
+        let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
+        next_instance = advance(&json!(next_instance))?;
+        state["owned_characters"][index] = instance.clone();
+        awarded.push(instance);
+    }
+    let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,
+        "currency":draw.currency,"gacha_id":draw.gacha_id,"player_id":draw.player_id,
+        "manifest_sha256":draw.manifest_sha256,
+        "table_sha256":draw.table_sha256,"time_us":draw.time_us,"awarded":awarded,
+        "offline_balance_revision":balance_revision,"inventory_revision":inventory_revision});
+    state["balances"][item] = json!(balance);
+    state["offline_balance_revision"] = json!(balance_revision);
+    state["inventory_revision"] = json!(inventory_revision);
+    state["next_owned_instance_id"] = json!(next_instance);
+    state["last_gacha_time_us"] = json!(draw.time_us);
+    state["gacha_receipts"][key] = receipt.clone();
+    Ok(receipt)
+}

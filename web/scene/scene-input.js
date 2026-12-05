@@ -1,0 +1,108 @@
+import {rustCore} from "../shared/rust-core.js";
+import {renderGeometry} from "../graphics/scene-geometry.js";
+
+export class SceneInput {
+  #core = new (rustCore().SceneInputCore)();
+  policy(method,...args) {
+    const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
+    if(!result.ok)throw new Error(result.error);
+    return result.value;
+  }
+  get pointer(){return this.#core?this.policy("pointer"):null;}
+
+  constructor(view) {
+    this.view = view;
+    this.canvas = view.renderer.canvas;
+    this.pressedState = null;
+    this.listeners = new Map();
+    this.listen("pointerdown", event => this.press(event));
+    this.listen("pointermove", event => this.move(event));
+    this.listen("pointerup", event => this.release(event));
+    this.listen("wheel", event => this.wheel(event));
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      this.listen(type, event => {
+        if (this.policy("matches",event.pointerId)) this.cancel();
+      });
+    }
+  }
+
+  listen(type, handler) {
+    this.canvas.addEventListener(type, handler);
+    this.listeners.set(type, handler);
+  }
+
+  press(event) {
+    const view = this.view;
+    if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
+    view.audio?.unlock().catch(error => view.onError(error.message));
+    const hits = view.renderer.nodes.filter(node =>
+      node.interactive && view.renderer.hit(node, event.clientX, event.clientY));
+    if (!this.policy("press",event.pointerId,hits.map(node=>node.ref))) return;
+    this.pressedState = view.current;
+    this.canvas.setPointerCapture(event.pointerId);
+    view.refresh();
+  }
+
+  isInside(event) {
+    const renderer = this.view.renderer;
+    const node = renderer.nodes.find(node => node.ref === this.pointer?.ref);
+    return node?.interactive && renderer.hit(node, event.clientX, event.clientY);
+  }
+
+  move(event) {
+    if (!this.policy("matches",event.pointerId)) return;
+    if (!this.isInside(event)) this.cancel();
+  }
+
+  release(event) {
+    const view = this.view;
+    const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
+      this.pressedState === view.current,Boolean(this.isInside(event)));
+    if(!released)return;
+    const {pointer,valid}=released;
+    this.releaseCapture(pointer);
+    if(!valid)return;
+    const model = view.current.models.get(pointer.ref);
+    const activationId = ++view.sequence;
+    if (model.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
+    const action = view.activate?.(pointer.ref, activationId);
+    Promise.resolve(action)
+      .then(result => { if (result && !result.ok) view.onError(result.error); })
+      .catch(error => view.onError(error.message));
+  }
+
+  wheel(event) {
+    const view = this.view;
+    if (view.loading || !view.current || !view.renderer.view || event.deltaMode !== 0) return;
+    const viewport = view.renderer.view;
+    const rect = this.canvas.getBoundingClientRect();
+    const target = renderGeometry("wheel", viewport, {left:rect.left,top:rect.top},
+      event.clientX,event.clientY,event.deltaX,event.deltaY,
+      [...view.current.groups],Object.fromEntries(view.current.groupVisibility));
+    if (!target) return;
+    view.scroll(target.name, target.x, target.y);
+    event.preventDefault();
+  }
+
+  cancel() {
+    const pointer = this.#core?this.policy("cancel"):null;
+    this.releaseCapture(pointer);
+  }
+
+  releaseCapture(pointer) {
+    this.pressedState = null;
+    if (pointer && this.canvas.hasPointerCapture(pointer.id)) {
+      this.canvas.releasePointerCapture(pointer.id);
+    }
+    if (pointer && this.view.current) this.view.refresh();
+  }
+
+  destroy() {
+    this.cancel();
+    for (const [type, handler] of this.listeners) {
+      this.canvas.removeEventListener(type, handler);
+    }
+    this.listeners.clear();
+    this.#core?.free();this.#core=null;
+  }
+}

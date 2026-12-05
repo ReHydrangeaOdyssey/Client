@@ -1,0 +1,362 @@
+import "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {QuestPresentation} from "../web/quest/quest-presentation.js";
+import {QuestVoiceController} from "../web/quest/quest-voice.js";
+import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
+  bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
+
+const origin = {x: 0, y: 0};
+const size = {width: 1280, height: 720};
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
+  const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};
+  assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b"});
+  for(const effect of [-1,0])for(const [side,suffix] of [["LEFT","l"],["RIGHT","r"]]){
+    assert.deepEqual(attackEffect({...input,animationEffect:effect,side}).value,
+      {reuse:false,motion:"attack2",effect:`effect_hit_11_${suffix}`});
+  }
+  assert.deepEqual(attackEffect({...input,trayType:4}).value,{reuse:false,motion:"attack",effect:"effect_hit_05_l"});
+  assert.deepEqual(attackEffect({hasTarget:true}).value,{reuse:true});
+  const {animationEffect,...unresolved}=input;
+  assert.equal(attackEffect(unresolved).ok,false);
+});
+
+test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{
+  const p=new QuestPresentation(),input={side:"RIGHT",characterId:1001,prologue:false};
+  p.addCharacter(1,origin);p.addCharacter(2,origin);
+  const voice=(id,n)=>p.voiceEvent("numberedVoice",id,0,input,n).value;
+  assert.equal(voice(1,13).voiceNumber,13);
+  assert.equal(p.voiceEvent("conversationVoice",1,0,input,true).value,null);
+  assert.deepEqual(p.voiceEvent("conversationVoice",1,0,{...input,side:"LEFT",explicitName:"named"},true).value,{explicitName:"named"});
+  assert.equal(voice(1,13),null);assert.equal(voice(2,13).voiceNumber,13);
+  assert.equal(p.voiceEvent("initializeAction",1,false,"normal").value,false);
+  assert.equal(voice(2,13),null);
+  assert.equal(p.voiceEvent("initializeAction",2,true,"skill").value,true);
+  assert.equal(voice(1,13).voiceNumber,13);assert.equal(voice(2,13).voiceNumber,13);
+  const attacker={...input,id:1,request:0,kind:"reflection"};
+  p.voiceEvent("recordAttack",attacker);p.voiceEvent("recordAttack",{...attacker,id:2,side:"LEFT"});
+  assert.deepEqual(p.voiceEvent("clearSpeaker",null,[]).value,attacker);
+  assert.equal(p.voiceEvent("clearSpeaker",{id:"9999"},[{...attacker}]).value,null);
+  p.clear();assert.equal(p.voiceEvent("clearSpeaker",null,[]).value,null);
+});
+
+test("Voice wait separates fixed time, capped playback wait, skip and foreground clocks",()=>{
+  const p=new QuestPresentation();p.addCharacter(1,origin);p.advance(0);
+  const speaker={id:1,request:0,side:"RIGHT",characterId:1001,prologue:false};
+  p.voiceEvent("beginTalk","start",speaker);
+  assert.equal(p.voiceEvent("voiceEvents").value[0].voice.voiceNumber,13);
+  p.voiceEvent("voicePlaying",1);p.voiceEvent("skipTalk");
+  p.advance(1500);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.setForeground(false);p.advance(90000);p.setForeground(true);p.advance(90000);
+  p.advance(94999);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.advance(95001);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"conversationComplete");
+  p.voiceEvent("beginTalk","clear",speaker);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"clearPlate");
+  p.advance(95501);assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"prepareConversation");
+  p.advance(95702);assert.equal(p.voiceEvent("voiceEvents").value[0].voice.voiceNumber,14);
+  p.advance(96703);assert.deepEqual(p.voiceEvent("voiceEvents").value,[]);
+  p.voiceEvent("skipTalk");p.advance(96704);
+  assert.equal(p.voiceEvent("voiceEvents").value[0].kind,"conversationComplete");
+});
+
+test("cutin completion is independent of Voice and cancelled asynchronous loads stay silent",async()=>{
+  const p=new QuestPresentation();p.addCharacter(1,origin);
+  const loaded=[],played=[],errors=[];let complete;
+  const controller=new QuestVoiceController(p,{async play(resource){played.push(resource);return {ok:true};}},
+    {voice:name=>new Promise(resolve=>loaded.push({name,resolve}))},()=>{},error=>errors.push(error));
+  const input={side:"RIGHT",characterId:1001,prologue:false,reaction:false,skill:{category:1,voice:"18"}};
+  let plan,se;
+  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);},se(value){se=value;}});
+  assert.equal(plan.kind,"full");assert.equal(se,82);complete();assert.equal((await completion).ready,true);
+  controller.stop();loaded[0].resolve({hash:"stale"});await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(played,[]);assert.deepEqual(errors,[]);
+  assert.equal(p.voiceEvent("beginCutin",1,0,{...input,reaction:true,skill:{code:76,flags:0},maxHp:10,currentHp:10}).value,null);
+  assert.equal(p.voiceEvent("beginCutin",1,0,{...input,skill:null}).ok,false);
+  controller.setForeground(false);controller.direct("background");loaded[1].resolve({hash:"resumed"});
+  await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(played,[]);
+  controller.setForeground(true);await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(played,[{hash:"resumed"}]);
+  controller.destroy();
+});
+
+test("normal attack Voice uses pre-hit combo before tray type", () => {
+  for (const [comboCount, expected] of [
+    [0, [15,15,15,15,15,17,17,17]],
+    [1, [15,15,15,15,15,17,17,17]],
+    [2, [16,16,16,16,16,16,16,16]],
+    [8, [16,16,16,16,16,16,16,16]],
+  ]) {
+    const view = new QuestPresentation();
+    for (let trayType=0;trayType<=7;trayType++) {
+      view.addCharacter(trayType, origin);
+      view.beginRequest(trayType, trayType+1);
+      const result=view.normalAttackVoice(trayType,trayType+1,{side:"RIGHT",characterId:1001,comboCount,trayType,prologue:false});
+      assert.deepEqual(result.value,{voiceNumber:expected[trayType],reference:`voice/vo_char_1001_0${expected[trayType]}_hca.hca`});
+    }
+  }
+});
+
+test("character display locks, idle priorities and death callbacks follow resolved Battle state",()=>{
+  const view=new QuestPresentation();view.addCharacter(1,origin);view.beginRequest(1,1);
+  const call=(operation,input)=>view.motionCommand(1,1,operation,input);
+  const conditions={hp:20,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  assert.equal(call("conditions",conditions).value.name,"flatline");
+  assert.equal(call("ride",true).value.name,"def_wait");
+  assert.equal(call("conditions",{...conditions,statuses:[0]}).value.name,"def_wait");
+  assert.equal(call("conditions",{...conditions,statuses:[4]}).value.name,"flatline");
+  call("conditions",{...conditions,hp:100});call("ride",false);
+  assert.equal(call("damage",128).value.name,"wait");
+  const hit=call("damage",256).value;
+  assert.equal(hit.name,"escape");assert.equal(hit.locked,true);
+  assert.deepEqual(call("damage",0).value,hit);
+  call("conditions",{...conditions,hp:0,incapacitated:true});call("pendingReaction",1);
+  assert.equal(call("complete",{serial:hit.serial,name:"escape",event:0}).value.locked,true);
+  assert.equal(call("complete",{serial:hit.serial,name:"escape",event:1}).value.name,"flatline");
+  call("pendingReaction",-1);
+  const dead=call("checkLife").value;
+  assert.equal(dead.name,"dead");assert.equal(dead.visible,true);
+  assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).value.visible,false);
+  assert.equal(call("complete",{serial:dead.serial,name:"dead",event:2}).ok,false);
+  call("conditions",{...conditions,hp:50});
+  const revived=call("revive",{side:"RIGHT",hasFace:true}).value;
+  assert.equal(revived.name,"wait");assert.equal(revived.visible,true);assert.equal(revived.occupied,true);
+  assert.deepEqual(view.character(1).value.current,origin);
+  const skill=call("useSkill").value;
+  assert.equal(call("complete",{serial:skill.serial,name:"skill_in",event:1}).ok,false);
+  assert.equal(call("endSkill",true).value.name,"skill_in");
+  const ending=call("endSkill",false).value;
+  assert.equal(ending.name,"skill_out");
+  assert.equal(call("complete",{serial:ending.serial,name:"skill_out",event:2}).value.name,"wait");
+  const win=call("victory").value;
+  assert.equal(win.name,"win");assert.equal(win.loop,false);
+  assert.equal(call("complete",{serial:win.serial,name:"win",event:1}).ok,false);
+  view.beginRequest(1,2);assert.equal(call("ride",true).ok,false);
+});
+
+test("revival displays Battle HP after foreground delay, truncates numbers and consumes notifications once",()=>{
+  const p=new QuestPresentation();p.advance(0);
+  const state={hp:42.75,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  for(const [id,side,hasFace] of [[1,"RIGHT",true],[2,"LEFT",true],[3,"RIGHT",false]]){
+    p.addCharacter(id,{x:10,y:20},{home:origin});p.beginRequest(id,id);
+    p.motionCommand(id,id,"conditions",state);
+    assert.equal(p.motionCommand(id,id,"revive",{side,hasFace}).ok,true);
+    assert.deepEqual(p.character(id).value.current,origin);
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,id===1?[{kind:"faceHeal",effect:true}]:[]);
+  }
+  p.advance(249);
+  assert.deepEqual(p.motionCommand(1,1,"reviveEvents").value,[]);
+  p.setForeground(false);p.advance(1000);p.setForeground(true);p.advance(2000);
+  assert.deepEqual(p.motionCommand(1,1,"reviveEvents").value,[]);
+  p.advance(2001);
+  for(const id of [1,2,3]){
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,
+      [{kind:"hpUpdate",hp:42.75},{kind:"recoveryNumber",value:42}]);
+    assert.deepEqual(p.motionCommand(id,id,"reviveEvents").value,[]);
+  }
+  p.motionCommand(1,1,"revive",{side:"RIGHT",hasFace:false});p.cancel(1,1);p.advance(3000);
+  assert.equal(p.motionCommand(1,1,"reviveEvents").ok,false);
+  assert.deepEqual(p.motionCommand(1,0,"reviveEvents").value,[]);
+});
+
+test("run completion restores idle while clear exit stays relative and dead actors never run",()=>{
+  const view=new QuestPresentation();view.addCharacter(1,origin);view.beginRequest(1,1);
+  const alive={hp:100,maxHp:100,statuses:[],incapacitated:false,defenseWait:false};
+  view.motionCommand(1,1,"conditions",alive);view.advance(0);
+  const run={exiting:false,delaySeconds:0.25,destination:{x:100,y:0}};
+  assert.deepEqual(view.run(1,1,run).value,{started:true,se:57});
+  assert.equal(view.run(1,1,run).ok,false);
+  view.advance(250);assert.deepEqual(view.character(1).value.current,origin);
+  view.advance(750);near(view.character(1).value.current.x,100*Math.pow(0.5,1/8));
+  view.setForeground(false);view.advance(10000);view.setForeground(true);view.advance(20000);
+  view.advance(20500);
+  const arrived=view.character(1).value;
+  assert.deepEqual(arrived.current,{x:100,y:0});assert.equal(arrived.display.name,"wait");assert.equal(arrived.display.occupied,true);
+  view.beginRequest(1,2);assert.equal(view.run(1,2,{exiting:true,delaySeconds:0}).value.se,null);
+  view.advance(22500);
+  const exited=view.character(1).value;
+  assert.deepEqual(exited.current,{x:-1180,y:720});assert.equal(exited.display.name,"run");assert.equal(exited.display.occupied,false);
+  view.motionCommand(1,2,"conditions",{...alive,hp:0,incapacitated:true});view.beginRequest(1,3);
+  assert.equal(view.run(1,3,{...run,destination:{x:5,y:6}}).value.started,false);
+  assert.deepEqual(view.character(1).value.current,{x:5,y:6});assert.equal(view.character(1).value.display.visible,false);
+});
+
+test("attack Voice suppression is per character and survives subsequent requests", () => {
+  const view=new QuestPresentation();
+  const input={side:"RIGHT",characterId:7,comboCount:0,trayType:4,prologue:true};
+  assert.equal(view.normalAttackVoice(1,1,input).value,null);
+  view.addCharacter(1,origin); view.addCharacter(2,origin);
+  view.beginRequest(1,1); view.beginRequest(2,2);
+  assert.equal(view.normalAttackVoice(1,1,{...input,side:"LEFT"}).value,null);
+  assert.equal(view.normalAttackVoice(1,1,{...input,comboCount:-1}).ok,false);
+  assert.equal(view.normalAttackVoice(1,1,input).value.reference,"voice/prologue_char_0007_015_hca.hca");
+  // No playback acknowledgement is sent: even a missing sound must suppress the next request.
+  view.beginRequest(1,3);
+  assert.equal(view.normalAttackVoice(1,1,{...input,comboCount:2}).ok,false);
+  assert.equal(view.normalAttackVoice(1,3,input).value,null);
+  assert.equal(view.normalAttackVoice(2,2,input).value.voiceNumber,15);
+  assert.equal(view.normalAttackVoice(1,3,{...input,comboCount:2}).value.voiceNumber,16);
+  assert.equal(view.normalAttackVoice(1,3,input).value.voiceNumber,15);
+});
+
+test("field anchor projection and inverse use the same transform", () => {
+  const world = {x: -288, y: 4};
+  for (const [camera, expected] of [
+    [{x: 0, y: 0, scale: 1}, {x: 352, y: 364}],
+    [{x: 300, y: -50, scale: 1.5}, {x: 508, y: 316}],
+    [{x: -100, y: 50, scale: 1.25}, {x: 180, y: 415}],
+  ]) {
+    assert.deepEqual(fieldPosition(world, origin, size, camera).value, expected);
+    assert.deepEqual(fieldPointer(expected, origin, size, camera).value, world);
+  }
+  const offset = {x: 17, y: -11};
+  const camera = {x: 12, y: 20, scale: 1.25};
+  assert.deepEqual(fieldPointer(fieldPosition(world, offset, size, camera).value, offset, size, camera).value, world);
+  assert.equal(fieldPointer(origin, origin, size, {x: 0, y: 0, scale: 0}).ok, false);
+});
+
+test("bone offsets scale once and body/face boundaries differ", () => {
+  const offsets = characterOffsets().value;
+  assert.equal(offsets.center.y, 67);
+  near(offsets.head.y, 163.2);
+  assert.equal(characterOffsets({mid: {x: -2, y: -3}}).value.center.y, -2);
+  assert.equal(bodyHit({x: 96, y: 67}, origin, offsets.center).value, 9216);
+  assert.equal(bodyHit({x: 96.01, y: 67}, origin, offsets.center).value, -1);
+  assert.equal(nearestFace(origin, [{id: 1, position: {x: 120, y: 0}}]).value, null);
+  assert.equal(nearestFace(origin, [{id: 1, position: {x: 100, y: 0}}, {id: 2, position: {x: 99, y: 0}}]).value, 2);
+  assert.deepEqual(armatureAnchor({x: -10, y: -20, width: 100, height: 200}).value.anchor, {x: 0.1, y: 0.1});
+  assert.equal(armatureAnchor({x: 0, y: 0, width: 0, height: 10}).value.anchor, null);
+});
+
+test("Z priority uses local position, side flag and explicit boss state", () => {
+  const flags = {sideFlag: false, state: 0, bossType: 1};
+  assert.equal(localZOrder(origin, flags).value, 2200101);
+  assert.equal(localZOrder(origin, {...flags, sideFlag: true}).value, 2200102);
+  assert.equal(localZOrder(origin, {...flags, state: 2, bossType: 2}).value, 2380001);
+  assert.equal(localZOrder(origin, {...flags, dead: true}).value, null);
+  assert.equal(localZOrder({x: -1000, y: 2000}, flags).value, null);
+});
+
+test("attack destination uses the supplied first target, not target averaging", () => {
+  for (const [axis, expected] of [[0, {x: 10, y: -145}], [1, {x: -94, y: -93}], [2, {x: -198, y: -41}]]) {
+    assert.deepEqual(attackDestination({type: 2, hasTarget: true, gridAxis: axis}).value, expected);
+    assert.deepEqual(attackDestination({type: 3, followUp: true, hasTarget: true, gridAxis: axis}).value, expected);
+  }
+  assert.deepEqual(attackDestination({type: 3, hasTarget: true, targetFlags: 0}).value, {x: -42, y: -119});
+  assert.deepEqual(attackDestination({type: 3, hasTarget: true, targetFlags: 1}).value, {x: -146, y: -67});
+  assert.deepEqual(attackDestination({type: 2, hasTarget: false}).value, {x: -94, y: -93});
+  assert.equal(attackDestination({type: 2, hasTarget: true}).ok, false);
+});
+
+test("shake replaces only shake and returns to saved zoom target", () => {
+  const view = new QuestPresentation();
+  view.advance(0);
+  view.zoom("LEFT");
+  view.advance(100);
+  view.shake(36);
+  view.advance(130);
+  near(view.camera.x, 264); near(view.camera.y, -86); near(view.camera.scale, 1.325);
+  view.advance(610);
+  assert.deepEqual(view.camera, {x: 300, y: -50, scale: 1.5});
+  view.shake(10);
+  view.returnCamera();
+  view.advance(710);
+  near(view.camera.x, 150);
+  assert.equal(view.returnCamera().value, false);
+  view.advance(810);
+  assert.deepEqual(view.camera, {x: 0, y: 0, scale: 1});
+  view.shake(36); view.resetCamera(); view.advance(1000);
+  assert.deepEqual(view.camera, {x: 0, y: 0, scale: 1});
+});
+
+test("zoom and damage shake require the specified display flags", () => {
+  const view = new QuestPresentation();
+  const flags = {trayType: 5, multipleBosses: false, zoomLeft: true, enemy: false, suppressZoom: false, trickFlags: 0};
+  assert.equal(view.attackZoom({...flags, trayType: 4}).value, false);
+  assert.equal(view.attackZoom({...flags, multipleBosses: true}).value, false);
+  assert.equal(view.attackZoom({...flags, trickFlags: 1}).value, false);
+  assert.equal(view.attackZoom({...flags, enemy: true, suppressZoom: true}).value, false);
+  assert.equal(view.attackZoom(flags).value, true);
+  assert.equal(view.attackZoom(flags).value, false);
+  assert.equal(view.damageShake(4, 64).value, false);
+  assert.equal(view.damageShake(5, 0).value, false);
+  assert.equal(view.damageShake(5, 64).ok, true);
+});
+
+test("jump attack waits for MovementEvent, queue progression and landing", () => {
+  const view = new QuestPresentation();
+  view.addCharacter(1, origin); view.advance(0);
+  view.beginAttack(1, 1, {bossType: 1, type: 2, trayType: 5, targetless: true, hasTarget: true, gridAxis: 1});
+  view.movementEvent(1, 1, "attack_in", 0);
+  assert.equal(view.character(1).value.motion, "attack_in");
+  view.movementEvent(1, 1, "attack_in", 1);
+  assert.equal(view.movementEvent(1, 1, "attack_in", 1).ok, false);
+  view.advance(100);
+  near(view.character(1).value.current.y, 73.5);
+  view.advance(200);
+  assert.equal(view.character(1).value.motion, "await_attack");
+  view.continueAttack(1, 1);
+  assert.equal(view.character(1).value.motion, "attack");
+  view.movementEvent(1, 1, "attack", 2);
+  assert.equal(view.continueAttack(1, 1).ok, false);
+  view.advance(450); view.continueAttack(1, 1);
+  view.setHome(1, {x: 10, y: 20});
+  assert.equal(view.movementEvent(1, 1, "attack_out", 2).value.completed, false);
+  view.advance(650);
+  assert.deepEqual(view.character(1).value.current, {x: 10, y: 20});
+  assert.equal(view.character(1).value.motion, "landing");
+  assert.equal(view.movementEvent(1, 1, "landing", 1).value.completed, true);
+  assert.equal(view.movementEvent(1, 1, "landing", 1).ok, false);
+  assert.equal(view.character(1).value.motion, "wait");
+});
+
+test("nonjump attack2 branch and stale generation remain separate", () => {
+  const view = new QuestPresentation(); view.addCharacter(1, origin);
+  view.beginAttack(1, 1, {bossType: 2, type: 1, trayType: 5, targetless: true});
+  view.movementEvent(1, 1, "attack_in", 1);
+  assert.equal(view.character(1).value.motion, "attack2");
+  view.movementEvent(1, 1, "attack2", 1);
+  assert.equal(view.movementEvent(1, 1, "attack_out", 1).value.completed, true);
+  assert.equal(view.character(1).value.motion, "complete");
+  view.beginRequest(1, 2);
+  assert.equal(view.movementEvent(1, 1, "attack_out", 1).ok, false);
+});
+
+test("damage delay is independent, pauses hidden, and can defer display", () => {
+  const timing = {type: 1, sideFlag: true, gx: 2, start: 0.1, span: 0.2, spanFlip: 0.3, flipped: false, options:0};
+  near(hitDelay({...timing, spanFlip:0}).value, 0.5);
+  near(hitDelay(timing).value, 0.1);
+  near(hitDelay({...timing, flipped: true}).value, 0.1);
+  near(hitDelay({...timing, type: 2, gy: 1, flipped: true}).value, 0.4);
+  const view = new QuestPresentation(); view.addCharacter(1, origin); view.beginRequest(1, 1);
+  view.advance(0); view.scheduleDamage(1, 1, timing);
+  view.setForeground(false); view.advance(10000); view.setForeground(true); view.advance(20000);
+  assert.equal(view.takeDamage(1, 1, false).value, false);
+  view.advance(20500);
+  assert.equal(view.takeDamage(1, 1, false).value, false);
+  view.setForeground(false);view.advance(20500.5);
+  assert.equal(view.takeDamage(1,1,false).value,false);
+  view.setForeground(true);
+  view.advance(20501);
+  assert.equal(view.takeDamage(1, 1, true).value, false);
+  assert.equal(view.takeDamage(1, 1, false).value, true);
+  assert.equal(view.takeDamage(1, 1, false).value, false);
+  view.scheduleDamage(1,1,{...timing,start:0,options:8});view.advance(20502);
+  assert.equal(view.takeDamage(1,1,true).value,true);
+});
+
+test("speed scales presentation only and cancelled/cleared requests cannot restart", () => {
+  const view = new QuestPresentation();
+  view.addCharacter(1, origin); view.advance(0); view.changeSpeed(0, 2);
+  view.beginRequest(1, 1); view.jump(1, 1, {x: 100, y: 0});
+  view.advance(50);
+  assert.deepEqual(view.character(1).value.current, {x: 50, y: 120});
+  view.cancel(1, 1); view.advance(100);
+  assert.deepEqual(view.character(1).value.current, {x: 50, y: 120});
+  assert.equal(view.jump(1, 1, origin).ok, false);
+  view.setForeground(false); view.clear(); view.addCharacter(1, origin);
+  assert.equal(view.beginRequest(1, 1).ok, false);
+  view.beginRequest(1, 2); view.jump(1, 2, {x: 100, y: 0});
+  view.advance(200); view.advance(500);
+  assert.deepEqual(view.character(1).value.current, origin);
+});

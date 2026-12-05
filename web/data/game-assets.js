@@ -1,0 +1,296 @@
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
+import {corruptData} from "./data-validation.js";
+import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
+import {questBlocksDataSwitch} from "../quest/quest-storage.js";
+import {saveOfflineDraw} from "./offline-economy.js";
+
+import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
+
+const MANIFEST = "game_assets_manifest.json";
+const DECODER = new TextDecoder("utf-8", {fatal: true});
+// Preserve BOM bytes so each CSV parser decides its own header contract.
+const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
+const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
+
+function stagePath(source, revision) {
+  return ["cache", "game_assets", String(source.release_id), revision];
+}
+
+async function readFile(directory, name) {
+  return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
+}
+
+async function checkedBytes(entry, bytes) {
+  if (bytes.byteLength !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+  if (await digest(bytes) !== entry.sha256) return corruptData("game_assets", entry.path, "hash_mismatch");
+  return ok(bytes);
+}
+
+async function decodeFile(wasm,entry,bytes,files) {
+  if(entry.kind==="scene_json") {
+    // Scene bytes also belong to the validated Client build; both expectations must agree.
+    const parts=entry.path.slice(2).split("/");
+    const directory=await opfsDirectory(parts.slice(0,-1));
+    const current=await checkedBytes(entry,await readFile(directory,parts.at(-1)));
+    if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
+  }
+  if(entry.kind==="fallback_asset") {
+    const mime=wasm.image_mime(entry.path.split(".").at(-1),bytes);
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
+    bitmap.close();
+    return;
+  }
+  files[entry.path]=(["formation_csv","offline_item_csv"].includes(entry.kind)?CSV_DECODER:DECODER).decode(bytes);
+}
+
+export class GameAssets {
+  #wasm;
+  #source;
+  #core;
+  #published = null;
+  #build;
+  #playerId;
+  constructor(wasm, source, build, playerId = () => null) {
+    this.#wasm = wasm;
+    this.#source = source;
+    this.#build = build;
+    this.#playerId = playerId;
+    this.#core = new wasm.GameAssetsCore();
+  }
+  get status() { return JSON.parse(this.#core.status()); }
+  get hasPublishedCandidate() { return this.#published !== null; }
+  get characterIds() { return JSON.parse(this.#core.ids(false)); }
+  get questIds() { return JSON.parse(this.#core.ids(true)); }
+  validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
+  questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
+  gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
+  async saveDraw(kind, id, draws, prepareDraw) {
+    const marker = this.#published;
+    if (!marker) return fail("検証済みの抽選データがありません。");
+    const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
+    if (!input.ok) return input;
+    const saved = await boundary(() => saveOfflineDraw({
+      currency: input.value.currency,
+      draws,
+      playerId: this.#playerId() ?? "0",
+      prepareDraw: async admission => {
+        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+        const proposal = await prepareDraw(admission, input.value.table);
+        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+        const verified = JSON.parse(this.#core.gacha_draw_input(kind, id, JSON.stringify(proposal.character_ids) ?? "null"));
+        if (!verified.ok) throw new Error(verified.error);
+        return {
+          character_ids: proposal.character_ids,
+          gacha_id: id,
+          manifest_sha256: marker.revision,
+          table_sha256: verified.value.table_sha256,
+        };
+      },
+    }));
+    return saved.ok ? saved.value : saved;
+  }
+  initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
+  itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
+  questRewardCapacity(id, partyText) {
+    return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
+  }
+  async verifyQuestCheckpoint(checkpoint) {
+    const marker = this.#published;
+    if (!marker) return fail("再開に必要な検証済みゲームデータがありません。");
+    const verified = await boundary(async () => {
+      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+      const manifest = await readFile(stage, MANIFEST);
+      if (await digest(manifest) !== marker.revision)
+        return corruptData("game_assets", MANIFEST, "hash_mismatch");
+      const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
+      if (!plan.ok) return plan;
+      let quest, metadata;
+      for (const entry of plan.value.entries) {
+        if (marker.unavailable.includes(entry.path))
+          return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
+        const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+        if (!checked.ok) return checked;
+        if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
+        if (entry.kind === "quest_json") {
+          quest = DECODER.decode(checked.value);
+          const wave = this.#wasm.quest_checkpoint_wave(quest, plan.value.wave_index);
+          if (await digest(wave) !== plan.value.wave_digest)
+            return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
+        }
+      }
+      if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
+      return JSON.parse(this.#wasm.validate_quest_wave_plans(checkpoint, quest, metadata));
+    });
+    return verified.ok ? verified.value : verified;
+  }
+  updateEnemyDisplay(saved, selection, models) {
+    return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), JSON.stringify(models)));
+  }
+  async prepare({redownload = false, onProgress = () => {}} = {}) {
+    if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
+    const result = await boundary(async () => guardedWrite(await generation(),
+      () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
+        const prepared = await boundary(() => this.#prepare(redownload, onProgress));
+        const status = prepared.ok ? prepared.value : prepared;
+        if (!this.#published) this.#core.set_status(JSON.stringify(status));
+        return status;
+      })));
+    return result.ok ? result.value : result;
+  }
+  async #prepare(redownload, onProgress) {
+    if (!redownload) {
+      const saved = await this.#local(onProgress);
+      // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
+      if (saved.kind !== "missing") return saved;
+    }
+    onProgress("ゲームデータの目録を確認中", 0, null);
+    const received = await expectedManifest(this.#source);
+    if (!received.ok) return received;
+    const text = DECODER.decode(received.value);
+    const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
+    if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+    const revision = await digest(received.value);
+    const stage = await opfsDirectory(stagePath(this.#source, revision), true);
+    const journal = {
+      operation_id: await allocateLocalId("operation_id"),
+      target_identity: {unit: "game_assets_candidate", source: this.#source},
+      manifest_sha256: revision,
+      files: parsed.value.files,
+    };
+    const recordStage = status => writeFile(stage, "update-journal.json",
+      JSON.stringify({...journal, stage: status}));
+    await recordStage("staging");
+    const files = {};
+    const failures = [];
+    let sharedFailure = false;
+    const total = parsed.value.files.length;
+    let completed = 0;
+    onProgress("ゲームデータを取得・検証中", completed, total);
+    for (const entry of parsed.value.files) {
+      if (!redownload) {
+        const saved = await this.#readEntry(stage, entry, files);
+        if (saved.ok) {
+          onProgress("ゲームデータを取得・検証中", ++completed, total);
+          continue;
+        }
+      }
+      const prepared = await boundary(() => this.#stageFile(entry, stage, files));
+      const outcome = prepared.ok ? prepared.value : prepared;
+      if (!outcome.ok) {
+        failures.push({...outcome, path: entry.path});
+        if (!FEATURE_FILES.has(entry.kind)) sharedFailure = true;
+      } else {
+        onProgress("ゲームデータを取得・検証中", ++completed, total);
+      }
+    }
+    // Keep verified files available for staging recovery while the collection is incomplete.
+    const previous = this.#published;
+    const unavailable = failures.map(failure => failure.path);
+    const extendsPrevious = previous?.revision === revision && previous.build === this.#build
+      && previous.source.release_id === this.#source.release_id
+      && previous.source.release_tag === this.#source.release_tag
+      && unavailable.length < previous.unavailable.length
+      && unavailable.every(path => previous.unavailable.includes(path));
+    if (failures.length && (sharedFailure || (previous && !extendsPrevious))) return {...failures[0], failures};
+    const candidate = new this.#wasm.GameAssetsCore();
+    try {
+      const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
+      if (result.kind === "corrupt") return result;
+      if (failures.length) result.failures = failures;
+      candidate.set_status(JSON.stringify(result));
+      await writeFile(stage, MANIFEST, received.value);
+      if (!failures.length) await recordStage("verified");
+      return await withLocks(["reorsg-quest-run"], async () => {
+        if (await questBlocksDataSwitch())
+          return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
+            kind: "deferred"};
+        const control = await opfsDirectory(["cache", "game_assets"], true);
+        const marker = {revision, source: this.#source, build: this.#build, unavailable};
+        await writeFile(control, "candidate.json", JSON.stringify(marker));
+        const previousCore = this.#core;
+        this.#core = candidate;
+        this.#published = marker;
+        previousCore.free();
+        return result;
+      });
+    } finally {
+      if (this.#core !== candidate) candidate.free();
+    }
+  }
+  async #stageFile(entry, stage, files) {
+    const received = await download(clientDataUrl(entry.path), entry.size_bytes);
+    if (!received.ok) return received;
+    const checked = await checkedBytes(entry, received.value);
+    if (!checked.ok) return checked;
+    await writeFile(stage, entry.sha256, checked.value);
+    return this.#readEntry(stage, entry, files);
+  }
+  async #readEntry(stage, entry, files) {
+    const saved = await boundary(async () => {
+      const handle = await stage.getFileHandle(entry.sha256);
+      const file = await handle.getFile();
+      if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+      const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
+      if (!checked.ok) return checked;
+      await decodeFile(this.#wasm, entry, checked.value, files);
+      return ok(null);
+    });
+    return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
+  }
+  async #local(onProgress) {
+    onProgress("保存済みゲームデータの目録を確認中", 0, null);
+    let marker;
+    try {
+      const control = await opfsDirectory(["cache", "game_assets"]);
+      marker = JSON.parse(DECODER.decode(await readFile(control, "candidate.json")));
+    } catch (error) {
+      if (error.name === "NotFoundError") return {...fail("ゲームデータが未取得です。"), kind: "missing"};
+      return corruptData("game_assets", MANIFEST, "invalid_local_marker");
+    }
+    if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");
+    if (!assetPolicy("source", marker?.source).ok) return corruptData("game_assets", MANIFEST, "invalid_source");
+    const saved = await boundary(() => this.#readStage(marker, onProgress));
+    return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
+  }
+  async #readStage({source, revision, build, unavailable = []}, onProgress) {
+    const stage = await opfsDirectory(stagePath(source, revision));
+    const raw = await readFile(stage, MANIFEST);
+    if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
+    const text = DECODER.decode(raw);
+    const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
+    if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+    const featurePaths = new Set(parsed.value.files.filter(entry => FEATURE_FILES.has(entry.kind))
+      .map(entry => entry.path));
+    if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
+      return corruptData("game_assets", MANIFEST, "invalid_local_marker");
+    const skipped = new Set(unavailable);
+    const failures = [];
+    const files = {};
+    const total = parsed.value.files.length;
+    onProgress("保存済みゲームデータを検証中", 0, total);
+    let completed = 0;
+    for (const entry of parsed.value.files) {
+      if (skipped.has(entry.path)) {
+        failures.push({...fail("ゲームデータを取得できませんでした。再ダウンロードしてください。"), path: entry.path});
+        continue;
+      }
+      const checked = await this.#readEntry(stage, entry, files);
+      if (!checked.ok) {
+        if (!FEATURE_FILES.has(entry.kind)) return checked;
+        failures.push(checked);
+        continue;
+      }
+      onProgress("保存済みゲームデータを検証中", ++completed, total);
+    }
+    return this.#validate(text, files, failures, {source, revision, build, unavailable});
+  }
+  #validate(manifest, files, failures, marker) {
+    const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
+    if (result.kind !== "corrupt") {
+      if (failures.length) result.failures = failures;
+      this.#core.set_status(JSON.stringify(result));
+      this.#published = marker;
+    }
+    return result;
+  }
+}

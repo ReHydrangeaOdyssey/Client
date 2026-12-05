@@ -1,0 +1,136 @@
+use super::{PlannedEnemy, WavePlan};
+use crate::quest::checkpoint::{DropResult, EvaluatedEnemy, MAX_DROP_SLOTS};
+use crate::quest::data::{F32Bits, MAX_OFFLINE_AMOUNT};
+use crate::quest::metadata::Metadata;
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Deserialize)]
+struct History {
+    drop_slot_count: usize,
+    drop_results: Vec<DropResult>,
+    drop_evaluated_enemies: Vec<EvaluatedEnemy>,
+    final_wave_guaranteed_drop_reserved: bool,
+    final_wave_guaranteed_drop_claimed: bool,
+}
+
+struct Enemy<'a> {
+    plan: &'a PlannedEnemy,
+    eligible_for_reservation: bool,
+}
+
+pub(super) fn validate(
+    snapshot: &Value,
+    plans: &[WavePlan],
+    metadata: &Metadata,
+    resume: u32,
+) -> Result<(), String> {
+    let final_wave = plans.last().ok_or("Missing final Quest Wave")?.wave_index;
+    let mut enemies = BTreeMap::new();
+    for plan in plans {
+        for enemy in &plan.enemies {
+            let object_type = metadata
+                .enemy(enemy.identity.enemy_id)
+                .map(|enemy| enemy.objecttype);
+            let eligible_for_reservation = match object_type {
+                Some(0 | 2) => plan.wave_index == final_wave,
+                Some(1) => false,
+                _ => return Err("Missing or invalid Quest enemy object type".into()),
+            };
+            enemies.insert(
+                (plan.wave_index, enemy.identity.formation_slot_id),
+                Enemy {
+                    plan: enemy,
+                    eligible_for_reservation,
+                },
+            );
+        }
+    }
+
+    let history = History::deserialize(snapshot).map_err(|error| error.to_string())?;
+    let reserved = enemies.values().any(|enemy| {
+        enemy.eligible_for_reservation
+            && enemy.plan.drop.values().any(|drop| drop.probability == 1.0)
+    });
+    if history.final_wave_guaranteed_drop_reserved != reserved
+        || history.drop_slot_count != history.drop_results.len()
+        || history.drop_slot_count > MAX_DROP_SLOTS
+    {
+        return Err("Invalid Quest checkpoint drop reservation or slot count".into());
+    }
+    let mut evaluated = BTreeSet::new();
+    for record in &history.drop_evaluated_enemies {
+        let key = (record.wave_index, record.enemy_position);
+        if record.wave_index > resume || !enemies.contains_key(&key) || !evaluated.insert(key) {
+            return Err("Invalid or duplicate Quest evaluated enemy".into());
+        }
+    }
+    validate_initial_zero_hp(&snapshot["enemy_states"], &evaluated, resume)?;
+    validate_results(&history, &enemies, &evaluated, reserved)
+}
+
+fn validate_initial_zero_hp(
+    states: &Value,
+    evaluated: &BTreeSet<(u32, u8)>,
+    resume: u32,
+) -> Result<(), String> {
+    let states = states
+        .as_array()
+        .ok_or("Missing saved Quest enemy states")?;
+    for enemy in states {
+        let hp = F32Bits::deserialize(&enemy["state"]["hp"]).map_err(|error| error.to_string())?;
+        let position =
+            u8::deserialize(&enemy["formation_slot_id"]).map_err(|error| error.to_string())?;
+        if hp.value() == 0.0 && !evaluated.contains(&(resume, position)) {
+            return Err(format!(
+                "Missing initial HP-zero reward entry for Wave {resume}, slot {position}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_results(
+    history: &History,
+    enemies: &BTreeMap<(u32, u8), Enemy<'_>>,
+    evaluated: &BTreeSet<(u32, u8)>,
+    reserved: bool,
+) -> Result<(), String> {
+    let invalid = "Invalid Quest checkpoint drop result";
+    let mut latest_wave = 0;
+    let mut latest_item = BTreeMap::new();
+    let mut claimed = false;
+    for (index, result) in history.drop_results.iter().enumerate() {
+        let key = (result.wave_index, result.enemy_position);
+        let enemy = enemies
+            .get(&key)
+            .filter(|_| evaluated.contains(&key))
+            .ok_or(invalid)?;
+        let drop = enemy
+            .plan
+            .drop
+            .get(&result.item_id.to_string())
+            .ok_or(invalid)?;
+        if result.wave_index < latest_wave
+            || latest_item
+                .insert(key, result.item_id)
+                .is_some_and(|previous| previous >= result.item_id)
+            || result.item_id == 0
+            || !(1..=MAX_OFFLINE_AMOUNT).contains(&result.count)
+            || result.count != drop.count
+            || !(drop.probability > 0.0 && drop.probability <= 1.0)
+        {
+            return Err(invalid.into());
+        }
+        latest_wave = result.wave_index;
+        claimed |= enemy.eligible_for_reservation && drop.probability == 1.0;
+        if reserved && !claimed && index == MAX_DROP_SLOTS - 1 {
+            return Err("Quest checkpoint used the reserved slot for a general drop".into());
+        }
+    }
+    if claimed != history.final_wave_guaranteed_drop_claimed {
+        return Err("Quest checkpoint guaranteed drop claim mismatch".into());
+    }
+    Ok(())
+}

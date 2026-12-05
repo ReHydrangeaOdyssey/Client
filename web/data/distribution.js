@@ -1,0 +1,252 @@
+import {corruptData} from "./data-validation.js";
+import {allocateLocalId, withLocks} from "./offline-store.js";
+import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
+
+async function verifiedBytes(body, entry, kind) {
+  if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
+  const bytes = await body.arrayBuffer();
+  if (await digest(bytes) !== entry.sha256) return corruptData(kind, entry.path, "hash_mismatch");
+  return ok(bytes);
+}
+
+export async function readVerifiedScene(cache, files, baseUrl, name) {
+  const path = "assets/scene/" + name + ".json";
+  const entry = files.find(file => file.path === path);
+  if (!entry) return corruptData("scene", path, "unlisted_scene");
+  const response = await cache.match(new URL("./" + path, baseUrl));
+  if (!response) return corruptData("scene", path, "missing_file");
+  return verifiedBytes(await response.blob(), entry, "scene");
+}
+
+export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate, onProgress = () => {}} = {}) {
+  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress})));
+  return result.ok?result.value:result;
+}
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress}) {
+  onProgress("配布目録を確認中", 0, null);
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const baseUrl = location.href;
+  const manifestPath = clientBuildId === null ? "distribution.json" : "static_manifest.json";
+  const manifestUrl = new URL("./" + manifestPath, baseUrl);
+  const control = await caches.open("reorsg-active");
+  const activeUrl = new URL("./active", baseUrl);
+  const active = await control.match(activeUrl);
+  const activeName = active ? await active.text() : null;
+  if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
+    return corruptData("manifest", manifestPath, "invalid_active_reference");
+  const reuseActive = activeName !== null && !networkOnly;
+  let downloaded;
+  let savedManifestHash;
+  if (reuseActive) {
+    const activeCache = await caches.open(activeName);
+    const saved = await activeCache.match(manifestUrl);
+    if (!saved) return corruptData("manifest", manifestPath, "missing_cached_file");
+    savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
+    downloaded = await readBoundedBody(saved, limit.value);
+  } else {
+    downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value});
+  }
+  if (downloaded.diagnostic === "size_mismatch")
+    return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
+  if (!downloaded.ok) return downloaded;
+  const manifestHash = await digest(downloaded.value);
+  if (reuseActive && savedManifestHash !== manifestHash)
+    return corruptData("manifest", manifestPath, "raw_manifest_hash_mismatch");
+  const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
+  if (!parsed.ok) return corruptData("manifest", manifestPath, "invalid_json");
+  let manifest;
+  let plannerInput = parsed.value;
+  if (clientBuildId !== null) {
+    const identity = assetPolicy("staticManifestV2", parsed.value);
+    if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
+    if (String(identity.value.client_build_id) !== clientBuildId)
+      return corruptData("manifest", manifestPath, "client_build_id_mismatch");
+    const {files} = JSON.parse(parsed.value);
+    manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
+    if (manifest.files.some(entry => ["static_manifest.json", "distribution.json"].includes(entry.path)))
+      return corruptData("manifest", manifestPath, "invalid_manifest_entry");
+    plannerInput = JSON.stringify(manifest);
+  }
+  const planned = assetPolicy("manifest", plannerInput);
+  if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
+  manifest ??= JSON.parse(parsed.value);
+  if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
+  if (clientBuildId === null &&
+      await digest(new TextEncoder().encode(JSON.stringify(manifest.files))) !== manifest.version)
+    return corruptData("manifest", manifestPath, "hash_mismatch");
+  const result = await boundary(async () => {
+    if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
+      return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
+    const cache = await caches.open("reorsg-static-" + manifest.version);
+    const unavailable = new Map();
+    const scenePaths = new Set(manifest.files.filter(entry =>
+      entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
+      !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
+      .map(entry => entry.path));
+    const readScene = name => unavailable.get("assets/scene/" + name + ".json")
+      ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
+    async function repairScene(name, validateScene) {
+      const path = "assets/scene/" + name + ".json";
+      if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
+      const index = manifest.files.findIndex(entry => entry.path === path);
+      const entry = manifest.files[index];
+      const result = await boundary(() => withLocks(["reorsg-data-write"], async () => {
+        const current = await control.match(activeUrl);
+        if (!current || await current.text() !== "reorsg-static-" + manifest.version)
+          return fail("使用中の配布集合が変更されました。");
+        const bytes = await fetchBytes(path, {networkOnly: true, limit: entry.size_bytes});
+        if (!bytes.ok) return bytes;
+        if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+          return corruptData("scene", path, "size_or_hash_mismatch");
+        const validated = validateScene(bytes.value, name);
+        if (!validated.ok) return corruptData("scene", path, validated.error);
+        const parts = planned.value.files[index].parts;
+        const parent = await opfsDirectory(parts.slice(0, -1), true);
+        const fileName = parts.at(-1);
+        await writeFile(parent, fileName, bytes.value);
+        const handle = await parent.getFileHandle(fileName);
+        const saved = await verifiedBytes(await handle.getFile(), entry, "scene");
+        if (!saved.ok) return saved;
+        await cache.put(new URL("./" + path, baseUrl), new Response(saved.value, {
+          headers: {"Content-Type": "application/json"},
+        }));
+        const ready = await readVerifiedScene(cache, manifest.files, baseUrl, name);
+        if (!ready.ok) return ready;
+        unavailable.delete(path);
+        return ok(null);
+      }));
+      return result.ok ? result.value : result;
+    }
+    const journalUrl = new URL("./static-update-journal", baseUrl);
+    const journal = reuseActive ? null : {
+      operation_id: await allocateLocalId("operation_id"),
+      target_identity: {unit: "client", version: manifest.version},
+      base_active_revision: activeName,
+      manifest_path: manifestPath,
+      manifest_sha256: manifestHash,
+      files: manifest.files,
+    };
+    const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
+    if (!reuseActive) await recordStage("staging");
+    const stagingName = "reorsg-staging-" + manifestHash;
+    const stagingCache = reuseActive ? null : await caches.open(stagingName);
+    const staged = new Map();
+    const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
+    onProgress(task, 0, manifest.files.length);
+    for (const entry of manifest.files) {
+      const acquired = await (async () => {
+      const url = new URL("./" + entry.path, baseUrl);
+      let bytes;
+      if (reuseActive) {
+        const cached = await cache.match(url);
+        if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+        bytes = await verifiedBytes(await cached.blob(), entry, "static");
+      } else {
+        const cached = networkOnly ? null : await stagingCache.match(url);
+        if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
+        if (!bytes?.ok) {
+          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
+          if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
+          if (!bytes.ok) return bytes;
+          if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+            return corruptData("static", entry.path, "size_or_hash_mismatch");
+          await stagingCache.put(url, new Response(bytes.value));
+        }
+      }
+      return bytes;
+      })();
+      if (!acquired.ok) {
+        if (!scenePaths.has(entry.path)) return acquired;
+        unavailable.set(entry.path, acquired);
+        continue;
+      }
+      staged.set(entry.path, acquired.value);
+      onProgress(task, staged.size, manifest.files.length);
+    }
+    if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
+    const validated = await validateCandidate(staged, unavailable, scenePaths);
+    if (!validated.ok) return validated;
+    const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
+    const runtimeConfig = readJson("runtime_config.json");
+    const sceneIndex = readJson("assets/scene/scene_index.json");
+    const sourcePath = "game_assets_source.json";
+    const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
+    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene, repairScene};
+    if (reuseActive) {
+      const record = await control.match(journalUrl);
+      const pending = record ? await record.json().catch(() => null) : null;
+      if (pending?.stage === "verified" &&
+          Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
+          pending.target_identity?.unit === "client" &&
+          pending.target_identity.version === manifest.version &&
+          pending.manifest_sha256 === manifestHash) {
+        for (const [index, entry] of manifest.files.entries()) {
+          if (unavailable.has(entry.path)) continue;
+          const parts = planned.value.files[index].parts;
+          const readback = await boundary(async () => {
+            const parent = await opfsDirectory(parts.slice(0, -1));
+            const handle = await parent.getFileHandle(parts.at(-1));
+            return verifiedBytes(await handle.getFile(), entry, "static");
+          });
+          if (!readback.ok) return corruptData("static", entry.path, readback.error);
+          if (!readback.value.ok) return readback.value;
+        }
+        await control.put(journalUrl, Response.json({...pending, stage: "committed"}));
+      }
+      return ok(distribution);
+    }
+    // No existing file is touched until every candidate byte sequence has been verified.
+    const directory = await opfsDirectory([], true);
+    onProgress("配布ファイルを保存中", 0, manifest.files.length);
+    for (const [index, entry] of manifest.files.entries()) {
+      if (unavailable.has(entry.path)) continue;
+      const bytes = {value: staged.get(entry.path)};
+      const parts = planned.value.files[index].parts;
+      let parent = directory;
+      for (const part of parts.slice(0, -1))
+        parent = await parent.getDirectoryHandle(part, {create: true});
+      await writeFile(parent, parts.at(-1), bytes.value);
+      const handle = await parent.getFileHandle(parts.at(-1));
+      const saved = await verifiedBytes(await handle.getFile(), entry, "static");
+      if (!saved.ok) return saved;
+      const url = new URL("./" + entry.path, location.href);
+      const type = planned.value.files[index].content_type;
+      await cache.put(url, new Response(saved.value, {headers: {"Content-Type": type}}));
+      const cached = await cache.match(url);
+      if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+      const verified = await verifiedBytes(await cached.blob(), entry, "static");
+      if (!verified.ok) return verified;
+      onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
+    }
+    // The completion marker is published only after the entire immutable set is verified.
+    await cache.put(manifestUrl, new Response(downloaded.value, {
+      headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
+    }));
+    if (clientBuildId !== null)
+      await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
+    await recordStage("verified");
+    const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
+    await navigator.serviceWorker.ready;
+    const worker = registration.active;
+    if (!worker) return fail("オフライン起動を有効にできませんでした");
+    const current = await control.match(activeUrl);
+    if ((current ? await current.text() : null) !== activeName)
+      return fail("保存済み配布の参照が変更されました。再試行してください。");
+    const activated = await new Promise(resolve => {
+      const channel = new MessageChannel();
+      const timeout = setTimeout(() => resolve(false), 10000);
+      channel.port1.onmessage = event => {
+        clearTimeout(timeout);
+        channel.port1.close();
+        resolve(event.data?.ok === true);
+      };
+      worker.postMessage({type: "activate", version: manifest.version, operationId: journal.operation_id}, [channel.port2]);
+    });
+    if (!activated) return fail("オフライン保存の確定に失敗しました");
+    await recordStage("committed");
+    await caches.delete(stagingName);
+    return ok(distribution);
+  });
+  return result.ok ? result.value : result;
+}

@@ -1,0 +1,502 @@
+use reorsg_client::quest::storage::apply;
+use serde_json::{Value, json};
+
+#[test]
+fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
+    use reorsg_client::assets::{character_source, game_assets::Sources};
+    use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
+    let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    let duplicate = format!("{header}9,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
+    assert!(
+        character_source::parse(&duplicate)
+            .err()
+            .unwrap()
+            .contains("duplicate SkillID")
+    );
+    let mut sources = Sources {
+        characters: character_source::parse(&format!("{header}9,0,0,100,1,1,1,1,0,0,0,0,0,0\n2,0,1,100,1,1,1,1,0,0,0,0,0,0\n3,0,0,100,1,1,1,1,0,0,0,0,0,0\n")).unwrap(),
+        ..Default::default()
+    };
+    for id in 1..=4 {
+        sources.items.insert(
+            id.to_string(),
+            OfflineItem {
+                name: String::new(),
+                description: String::new(),
+            },
+        );
+    }
+    let initial = initial_state(&sources).unwrap();
+    assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
+    assert_eq!(
+        initial["owned_characters"][0],
+        json!({"owned_instance_id":1,"character_id":3})
+    );
+    assert_eq!(
+        initial["owned_characters"][1],
+        json!({"owned_instance_id":2,"character_id":9})
+    );
+    assert_eq!(initial["next_owned_instance_id"], 3);
+    let mut catalog = reorsg_client::assets::catalog::Catalog::default();
+    let path = "./assets/data/offline_items.csv";
+    let csv =
+        "ID,Name,Description\n1,聖王石,\n2,ゴールド,\n3,騎士ポイント,\n4,騎士メダル,\n10, ,\n";
+    catalog
+        .validate(
+            &json!({"schema_version":1,"files":[{
+                "path":path,"kind":"offline_item_csv","size_bytes":csv.len(),"sha256":"a".repeat(64)
+            }]})
+            .to_string(),
+            &json!({(path):csv}).to_string(),
+        )
+        .unwrap();
+    let mut balances = initial.clone();
+    balances["balances"]["8"] = json!(42);
+    let rows = catalog.item_balances(&balances).unwrap();
+    assert_eq!(
+        rows[4],
+        json!({"item_id":8,"name":"Item #8（Master未収録）","amount":42})
+    );
+    assert_eq!(rows[5], json!({"item_id":10,"name":"Item #10","amount":0}));
+    assert!(
+        initial["owned_characters"].as_array().unwrap()[2..]
+            .iter()
+            .all(Value::is_null)
+    );
+    let mut funded = initial.clone();
+    funded["balances"]["1"] = json!(50);
+    let issued = apply(funded, "allocateGacha", &json!([])).unwrap();
+    let draw = json!([{
+        "operation_id": issued["answer"], "currency":"HolyStone", "time_us":"1234",
+        "seed":"9223372036854777042", "player_id":"9223372036854775808",
+        "gacha_id":0, "manifest_sha256":"b".repeat(64),
+        "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
+    }]);
+    assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
+    for (field, invalid) in [
+        ("player_id", json!(u64::MAX.to_string())),
+        ("seed", json!("43")),
+        ("manifest_sha256", json!("bad")),
+        ("gacha_id", json!(1)),
+    ] {
+        let mut invalid_draw = draw.clone();
+        invalid_draw[0][field] = invalid;
+        assert!(apply(issued["state"].clone(), "commitGacha", &invalid_draw).is_err());
+    }
+    let mut future = initial.clone();
+    future["last_gacha_time_us"] = json!("9007199254740992");
+    assert_eq!(
+        apply(future.clone(), "gachaClock", &json!([1.5])).unwrap()["answer"],
+        "9007199254740993"
+    );
+    assert!(apply(future.clone(), "gachaClock", &json!([-0.1])).is_err());
+    assert!(
+        apply(
+            future.clone(),
+            "gachaClock",
+            &json!([18_446_744_073_709_552f64])
+        )
+        .is_err()
+    );
+    future["last_gacha_time_us"] = json!("1500");
+    assert_eq!(
+        apply(future.clone(), "gachaClock", &json!([1.5])).unwrap()["answer"],
+        "1501"
+    );
+    future["last_gacha_time_us"] = json!(u64::MAX.to_string());
+    assert!(apply(future, "gachaClock", &json!([1.5])).is_err());
+    let mut full = issued["state"].clone();
+    for index in 0..991 {
+        full["owned_characters"][index] = json!({"owned_instance_id":index + 1,"character_id":3});
+    }
+    full["next_owned_instance_id"] = json!(992);
+    assert!(apply(full, "commitGacha", &draw).is_err());
+    let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    assert_eq!(committed["answer"]["player_id"], "9223372036854775808");
+    assert_eq!(committed["answer"]["manifest_sha256"], "b".repeat(64));
+    assert_eq!(committed["answer"]["gacha_id"], 0);
+    assert_eq!(committed["answer"]["currency"], "HolyStone");
+    assert_eq!(committed["state"]["balances"]["1"], 0);
+    assert_eq!(
+        committed["state"]["owned_characters"][2],
+        json!({"owned_instance_id":3,"character_id":3})
+    );
+    assert_eq!(
+        committed["state"]["owned_characters"][11],
+        json!({"owned_instance_id":12,"character_id":3})
+    );
+    assert_eq!(
+        apply(committed["state"].clone(), "commitGacha", &draw).unwrap(),
+        committed
+    );
+    let mut corrupt_receipt = committed["state"].clone();
+    corrupt_receipt["gacha_receipts"]["1"]["seed"] = json!("0");
+    assert!(apply(corrupt_receipt.clone(), "latestGachaReceipt", &json!([])).is_err());
+    assert!(apply(corrupt_receipt.clone(), "gachaReceipt", &json!([1])).is_err());
+    assert!(apply(corrupt_receipt, "commitGacha", &draw).is_err());
+    let rows = (0..1001)
+        .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
+        .collect::<String>();
+    sources.characters = character_source::parse(&format!("{header}{rows}")).unwrap();
+    assert!(initial_state(&sources).is_err());
+}
+
+#[test]
+fn party_edits_require_the_current_revision() {
+    use reorsg_client::quest::party_storage::candidate;
+    let created = candidate(&Value::Null, &json!({"formation_id":7}), &json!(0)).unwrap();
+    assert_eq!(created["revision"], 1);
+    assert_eq!(created["schema_version"], 3);
+    assert!(candidate(&created, &json!({}), &json!(0)).is_err());
+    assert!(candidate(&Value::Null, &json!({}), &json!(1)).is_err());
+    assert_eq!(
+        candidate(&created, &json!({"formation_id":8}), &json!(1)).unwrap()["revision"],
+        2
+    );
+}
+
+#[test]
+fn rewards_commit_once_and_acknowledgment_gates_next_run() {
+    assert!(apply(Value::Null, "allocateRun", &json!([])).is_err());
+    let initialized = json!({"initialized":true,"applied_runs":[],"next_run_id":1,"offline_balance_revision":0,
+        "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
+    let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
+    let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
+    assert!(
+        apply(initialized.clone(), "allocateRun", &excess)
+            .unwrap_err()
+            .contains("Item #4")
+    );
+    let mut state = apply(initialized, "allocateRun", &capacity).unwrap()["state"].clone();
+    assert_eq!(state["next_run_id"], 2);
+    let actor = json!({"character_id":1001,"state":{"hp":"3f000000","remaining_wait_seconds":"00000000",
+        "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
+        "order_score":"00000000","act_time_enabled":true,"individual_turn_count":0}});
+    let hash = "a".repeat(64);
+    let snapshot = json!({"quest_run_id":1,"schema_version":4,"quest_id":23,"resume_wave_index":1,
+        "quest_initial_seed":"0","prng_state":"18446744073709551615",
+        "formation_fingerprint_sha256":hash,"wave_definition_fingerprint_sha256":hash,
+        "quest_definition_fingerprint_sha256":hash,
+        "action_queue":[],"skill_queue":[],"reserved_actions":[],
+        "opening_abilities_applied":true,"ally_hit_combo":0,
+        "quest_auto_mode":"manual","quest_speed_multiplier":1,
+        "panel_slots":[
+            {"index":0,"effect":null},{"index":1,"effect":"skill_gauge_up"},
+            {"index":2,"effect":"normal_attack_damage_1_5"},
+            {"index":3,"effect":"normal_attack_damage_2_0"},{"index":4,"effect":null}
+        ],
+        "current_turn":0,"last_ally_attacker_character_id":1001,
+        "party_snapshot":{"members":[{"character_id":1001}]},
+        "calculation_master_fingerprints":{
+            "character": hash, "skill": hash, "ability": hash,
+            "quest_rewards": hash, "offline_item": hash, "quest_metadata": hash
+        },
+        "display_metadata_fingerprints":{"character_quest_display":hash,"skill_quest_display":null},
+        "enemy_registration_remaining_seconds":"3fc00000","play_time_enabled":true,
+        "ally_states":[actor.clone()],"enemy_states":[actor]});
+    let current = json!([snapshot.to_string()]);
+    assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let restored = reorsg_client::quest::checkpoint::restore_wave_controls(&snapshot).unwrap();
+    assert_eq!(restored.random.state(), u64::MAX);
+    assert_eq!(
+        restored.panels.map(|panel| panel.tray_type()),
+        [0, 1, 5, 6, 0]
+    );
+    assert_eq!(
+        restored
+            .enemy_registration_remaining_seconds
+            .value()
+            .to_bits(),
+        0x3fc00000
+    );
+    for (field, value) in [
+        ("hp", json!(1)),
+        ("remaining_wait_seconds", json!("40000000")),
+        ("speed_current", json!(33)),
+        ("act_time_enabled", Value::Null),
+        ("order_score", json!("7f800000")),
+        ("individual_turn_count", json!(-1)),
+    ] {
+        let mut invalid = snapshot.clone();
+        invalid["ally_states"][0]["state"][field] = value;
+        assert!(apply(state.clone(), "canSave", &json!([invalid.to_string()])).is_err());
+        assert!(apply(state.clone(), "recovery", &json!([invalid.to_string()])).is_err());
+    }
+    for (path, value) in [
+        ("/quest_id", json!(4294967296u64)),
+        ("/resume_wave_index", json!(0)),
+        ("/prng_state", json!("18446744073709551616")),
+        ("/quest_initial_seed", json!(0)),
+        (
+            "/quest_definition_fingerprint_sha256",
+            json!("A".repeat(64)),
+        ),
+        ("/opening_abilities_applied", json!(false)),
+        ("/reserved_actions", json!([{}])),
+        ("/quest_speed_multiplier", json!(3)),
+        ("/panel_slots/1/index", json!(0)),
+        ("/panel_slots/1/effect", json!("unknown")),
+        ("/current_turn", json!(1)),
+        ("/last_ally_attacker_character_id", json!(1002)),
+        ("/ally_states/0/character_id", json!(1002)),
+        ("/enemy_states/0/state/individual_turn_count", json!(1)),
+        (
+            "/calculation_master_fingerprints/quest_metadata",
+            json!("A".repeat(64)),
+        ),
+        (
+            "/display_metadata_fingerprints/skill_quest_display",
+            json!(false),
+        ),
+    ] {
+        let mut invalid = snapshot.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        let args = json!([invalid.to_string()]);
+        assert!(apply(state.clone(), "canSave", &args).is_err());
+        assert!(apply(state.clone(), "recovery", &args).is_err());
+    }
+    let old_schema_four = json!(["{\"quest_run_id\":1,\"schema_version\":4}"]);
+    assert!(apply(state.clone(), "canSave", &old_schema_four).is_err());
+    for version in [json!(3), json!(null), json!("4")] {
+        let old = json!([json!({"quest_run_id":1,"schema_version":version}).to_string()]);
+        assert!(apply(state.clone(), "recovery", &old).is_err());
+        assert!(apply(state.clone(), "canSave", &old).is_err());
+    }
+    state["balances"]["4"] = json!(0);
+    state["balances"]["2"] = json!(10);
+    state["episode_pt_by_character_id"] = json!({"1001":75});
+    let args = json!([1,7,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
+        {"1001":125,"1002":100},{"item_id":2,"count":315}]);
+    let finalized = apply(state, "finalize", &args).unwrap();
+    let state = finalized["state"].clone();
+    assert_eq!(
+        apply(state.clone(), "finalize", &args).unwrap()["answer"],
+        finalized["answer"]
+    );
+    assert!(apply(state.clone(), "allocateRun", &capacity).is_err());
+    assert!(apply(state.clone(), "canSave", &current).is_err());
+    let mut missing_balance = state.clone();
+    missing_balance["balances"] = json!({});
+    assert!(apply(missing_balance, "receive", &json!([1])).is_err());
+    let mut overflowing_episode = state.clone();
+    overflowing_episode["episode_pt_by_character_id"]["1001"] = json!(9_007_199_254_740_991u64);
+    assert!(apply(overflowing_episode, "receive", &json!([1])).is_err());
+    let first = apply(state, "receive", &json!([1])).unwrap();
+    let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
+    assert_eq!(first, again);
+    assert_eq!(again["state"]["balances"]["4"], 5);
+    assert_eq!(again["state"]["balances"]["2"], 325);
+    assert_eq!(again["state"]["balances"]["5"], 4294967296u64);
+    assert_eq!(
+        again["state"]["episode_pt_by_character_id"],
+        json!({"1001":200,"1002":100})
+    );
+    assert_eq!(again["state"]["offline_balance_revision"], 1);
+    let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
+    assert_eq!(
+        apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap()["answer"],
+        2
+    );
+    let mut erased = acknowledged["state"].clone();
+    erased["results"] = json!({});
+    assert!(apply(erased.clone(), "finalize", &args).is_err());
+    assert!(apply(erased.clone(), "receive", &json!([1])).is_err());
+    assert!(apply(erased.clone(), "recovery", &current).is_err());
+    assert!(apply(erased, "canSave", &current).is_err());
+}
+
+#[test]
+fn reward_balance_overflow_is_rejected_at_the_safe_integer_boundary() {
+    let mut state = json!({"initialized":true,"applied_runs":[],"next_run_id":2,"offline_balance_revision":0,"balances":{"1":0,"2":9007199254740991u64},"results":{"1":{
+        "quest_run_id":1,"quest_id":7,"result_finalized":true,"reward_applied":false,"reward_receipt_acknowledged":false,
+        "fixed_rewards":[{"item_id":1,"count":2}],"drops":[],"gold_reward":{"item_id":2,"count":1}}}});
+    assert_eq!(
+        apply(state.clone(), "receive", &json!([1])),
+        Err("所持数の上限です".into())
+    );
+    let plan = apply(state.clone(), "rewardRecoveryPlan", &json!([1])).unwrap()["answer"].clone();
+    assert_eq!(plan["items"][0]["reduction"], 1);
+    let repaired = apply(state.clone(), "receiveRecovered", &json!([1, plan])).unwrap();
+    assert_eq!(repaired["state"]["balances"]["2"], 9_007_199_254_740_991u64);
+    assert_eq!(repaired["answer"]["recovery_reductions"], plan);
+    assert_eq!(
+        apply(
+            repaired["state"].clone(),
+            "receiveRecovered",
+            &json!([1, plan])
+        )
+        .unwrap(),
+        repaired
+    );
+    state["balances"]["2"] = json!(9007199254740990u64);
+    assert!(apply(state.clone(), "receiveRecovered", &json!([1, plan])).is_err());
+    let received = apply(state, "receive", &json!([1])).unwrap();
+    assert_eq!(
+        received["state"]["balances"],
+        json!({"1":2,"2":9007199254740991u64})
+    );
+    assert_eq!(received["state"]["results"]["1"]["reward_applied"], true);
+}
+#[test]
+fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
+    use reorsg_client::quest::{
+        Controller,
+        reward_totals::{self, RewardLine, RewardMember},
+    };
+    let members = [
+        RewardMember {
+            character_id: 1001,
+            episode_effect_level: Some(2),
+        },
+        RewardMember {
+            character_id: 1002,
+            episode_effect_level: None,
+        },
+    ];
+    let mut controller = Controller::default();
+    assert!(controller.reward_totals(13, &[1, 2], &members).is_err());
+    controller.begin(1, 1).unwrap();
+    controller.checkpoint_committed().unwrap();
+    controller.outcome(true, false).unwrap();
+    let rewards = controller.reward_totals(13, &[1, 2], &members).unwrap();
+    assert_eq!(rewards.gold, 16);
+    let fixed = [
+        RewardLine {
+            item_id: 2,
+            count: 30,
+        },
+        RewardLine {
+            item_id: 4,
+            count: 1,
+        },
+    ];
+    let drops = [
+        RewardLine {
+            item_id: 4,
+            count: 2,
+        },
+        RewardLine {
+            item_id: 2,
+            count: 10,
+        },
+        RewardLine {
+            item_id: 4,
+            count: 5,
+        },
+    ];
+    let finalized = reward_totals::finalize(170, &fixed, &drops, &[2, 3], &members).unwrap();
+    assert_eq!(
+        finalized.gold_reward,
+        Some(RewardLine {
+            item_id: 2,
+            count: 315
+        })
+    );
+    assert_eq!(finalized.fixed_rewards, [fixed[1]]);
+    assert_eq!(finalized.drops, [drops[0], drops[2]]);
+    assert_eq!(
+        rewards.episode_pt_by_character_id,
+        [(1001, 150), (1002, 100)].into()
+    );
+    assert!(
+        controller
+            .reward_totals(9_007_199_254_740_991, &[1], &members)
+            .is_err()
+    );
+}
+#[test]
+fn enemy_gold_uses_primary_slots_and_the_evaluated_ledger() {
+    use reorsg_client::quest::{
+        reward_totals::enemy_gold,
+        runtime::placement::{Enemy, FixedEnemy, Placement, prepare},
+    };
+    let fixed_enemy = |id, slot| FixedEnemy {
+        enemy: Enemy {
+            id,
+            drop: Default::default(),
+        },
+        slot,
+        multi: vec![],
+    };
+    let waves = prepare(
+        &[
+            Placement::Fixed(vec![fixed_enemy(7, 9), fixed_enemy(8, 2)]),
+            Placement::Fixed(vec![fixed_enemy(7, 4)]),
+        ],
+        0,
+        1,
+    )
+    .unwrap()
+    .waves;
+    let status = |gold| {
+        serde_json::from_value(json!({
+            "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
+            "skill1":0,"skill2":0,"gold":gold
+        }))
+        .unwrap()
+    };
+    let enemy_status = [("7".to_owned(), status(15)), ("8".to_owned(), status(500))].into();
+    assert_eq!(
+        enemy_gold(&waves, &enemy_status, &[(1, 9), (2, 4)].into()).unwrap(),
+        30
+    );
+    assert!(enemy_gold(&waves, &enemy_status, &[(1, 1)].into()).is_err());
+    assert!(enemy_gold(&waves, &enemy_status, &[(3, 4)].into()).is_err());
+}
+
+#[test]
+fn quest_capacity_bounds_auto_gold_and_four_possible_drops_without_a_roll() {
+    use reorsg_client::quest::{
+        Definition,
+        data::Reward,
+        reward_capacity,
+        reward_totals::RewardMember,
+        runtime::placement::{Drop, Enemy, FixedEnemy, Placement},
+    };
+    let enemy = |id, probability, count| Enemy {
+        id,
+        drop: [(5, Drop { probability, count })].into(),
+    };
+    let status = |gold| {
+        serde_json::from_value(json!({
+            "attribute":0,"hp":1.0,"attack":0.0,"defense":0.0,"speed":1,
+            "skill1":0,"skill2":0,"gold":gold
+        }))
+        .unwrap()
+    };
+    let definition = Definition {
+        enemy_status: [
+            ("1".to_string(), status(20)),
+            ("2".to_string(), status(100)),
+        ]
+        .into(),
+        waves: vec![
+            Placement::Fixed(vec![FixedEnemy {
+                enemy: enemy(1, 0.0, 999),
+                slot: 1,
+                multi: vec![2, 3],
+            }]),
+            Placement::Auto {
+                min_count: 1,
+                max_count: 3,
+                candidates: vec![enemy(1, 1.0, 8), enemy(2, 0.5, 5)],
+            },
+        ],
+    };
+    let members = [RewardMember {
+        character_id: 1,
+        episode_effect_level: Some(1),
+    }];
+    let capacity = reward_capacity::upper_bound(
+        &definition,
+        &[Reward {
+            item_id: 2,
+            count: 11,
+        }],
+        &[2],
+        &members,
+    )
+    .unwrap();
+    assert_eq!(capacity.item_amounts, [(2, 397), (5, 32)].into());
+    assert_eq!(capacity.episode_pt_by_character_id, [(1, 125)].into());
+}

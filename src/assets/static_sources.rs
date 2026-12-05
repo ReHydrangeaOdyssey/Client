@@ -1,0 +1,88 @@
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+const INDEX: &str = "assets/scene/scene_index.json";
+fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
+    json!({"ok":false,"dataType":kind,"path":path,"error":diagnostic})
+}
+
+#[derive(Default)]
+pub struct StaticSources {
+    files: BTreeSet<String>,
+    decoded: BTreeMap<String, Value>,
+}
+impl StaticSources {
+    pub fn declare_missing_scene(&mut self, path: &str) {
+        if path.starts_with("assets/scene/") && path.ends_with(".json") {
+            self.files.insert(path.to_owned());
+            self.decoded.remove(path);
+        }
+    }
+    pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
+        self.files.insert(path.to_owned());
+        if !path.ends_with(".json") && !path.ends_with(".webmanifest") {
+            return json!({"ok":true});
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return failure("static", path, "invalid_json_or_encoding");
+        };
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        let Ok(value) = crate::serialization::json::parse::<Value>(text) else {
+            return failure("static", path, "invalid_json_or_encoding");
+        };
+        if let Some(name) = path
+            .strip_prefix("assets/scene/")
+            .and_then(|p| p.strip_suffix(".json"))
+            && path != INDEX
+            && let Err(error) = crate::ui::scene::Scene::parse(text, name)
+        {
+            return failure("scene", path, &error);
+        }
+        self.decoded.insert(path.to_owned(), value);
+        json!({"ok":true})
+    }
+    pub fn finish(&self) -> Value {
+        let Some(config) = self.decoded.get("runtime_config.json") else {
+            return failure("static", "runtime_config.json", "missing_config_or_index");
+        };
+        let Some(index) = self.decoded.get(INDEX) else {
+            return failure("static", "runtime_config.json", "missing_config_or_index");
+        };
+        let invalid_source = match self.decoded.get("game_assets_source.json") {
+            Some(value) => super::release_source::source(value).is_err(),
+            None => config["game_assets"] == true,
+        };
+        if invalid_source {
+            return failure(
+                "static",
+                "game_assets_source.json",
+                "invalid_release_source",
+            );
+        }
+        let Some(scenes) = index["scenes"]
+            .as_array()
+            .filter(|scenes| scenes.iter().all(|s| s["scene_name"].is_string()))
+        else {
+            return failure("static", "runtime_config.json", "missing_config_or_index");
+        };
+        let scene_count = self
+            .files
+            .iter()
+            .filter(|path| path.starts_with("assets/scene/") && path.as_str() != INDEX)
+            .count();
+        if scene_count != scenes.len()
+            || scenes.iter().any(|s| {
+                !self.files.contains(&format!(
+                    "assets/scene/{}.json",
+                    s["scene_name"].as_str().unwrap_or_default()
+                ))
+            })
+            || config["entry_scene"] != "title"
+            || !scenes.iter().any(|s| s["scene_name"] == "title")
+            || !self.decoded.contains_key("assets/scene/title.json")
+        {
+            return failure("scene", "runtime_config.json", "unresolved_scene");
+        }
+        json!({"ok":true,"value":index})
+    }
+}

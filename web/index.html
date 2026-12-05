@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151b28">
+<meta name="client-build-id" content="">
+<title>ReORSG</title>
+<link rel="stylesheet" href="./style.css">
+<link rel="manifest" href="./manifest.webmanifest">
+</head>
+<body>
+<main>
+<canvas id="scene" aria-label="ゲーム画面"></canvas>
+<section id="startup" role="status">
+<h1>ReORSG</h1>
+<img id="startup-loading-image" src="./loading.svg" alt="">
+<p id="message">起動しています…</p>
+<progress id="startup-progress" aria-label="配布処理の進捗" hidden></progress>
+<span id="startup-progress-count" hidden></span>
+<div id="recovery" hidden>
+<p>タイトルを準備できませんでした。保存済みデータは削除していません。</p>
+<p id="asset-recovery-help">素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。</p>
+<label>ファイルを追加 <input id="recovery-asset-files" type="file" multiple disabled></label>
+<button id="recovery-asset-folder" type="button" disabled>フォルダを追加</button>
+<pre id="recovery-import-result" aria-live="polite" hidden></pre>
+<button id="recovery-pending-list" type="button" disabled>保留素材を確認</button>
+<div id="recovery-pending-list-result" aria-live="polite" hidden></div>
+<button id="retry">タイトルを再試行</button>
+<button id="redownload">配布データを再ダウンロード</button>
+<button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>
+<button id="reload">ページを再読込</button>
+</div>
+</section>
+<dialog id="recovery-import-candidates" aria-labelledby="recovery-candidate-title">
+<form method="dialog">
+<h2 id="recovery-candidate-title">素材の保存先候補を選択</h2>
+<p id="recovery-candidate-file"></p>
+<label>候補グループ <select id="recovery-candidate-group" required></select></label>
+<p id="recovery-candidate-paths"></p>
+<button value="apply">選択した保存先に追加</button>
+<button value="skip" formnovalidate>保存先を選ばず保留へ進む</button>
+</form>
+</dialog>
+<dialog id="recovery-import-pending">
+<form method="dialog">
+<h2>未一致の素材を保留</h2>
+<p id="recovery-pending-file"></p>
+<label>区分 <select id="recovery-pending-category" required>
+<option value="">区分を選択</option>
+<option>BGM</option><option>SE</option><option>Voice</option>
+<option>Character</option><option>SD Character</option><option>Character Icon</option>
+</select></label>
+<label id="recovery-pending-target-label" hidden>Character ID
+<input id="recovery-pending-target" type="number" min="0" max="4294967294" step="1" disabled>
+</label>
+<button value="save">保留に保存</button>
+<button value="skip" formnovalidate>保存せず次へ</button>
+</form>
+</dialog>
+<div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
+<aside id="scene-notice">
+<p id="error" role="alert" hidden></p>
+<button id="scene-retry" hidden>シーンを再ダウンロード</button>
+</aside>
+<aside id="game-data-panel">
+<p id="game-data-task" hidden></p>
+<progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>
+<span id="game-data-progress-count" hidden></span>
+<p id="game-data-status" role="status" hidden></p>
+<details id="quest-start-settings" hidden>
+<summary>Quest 開始設定</summary>
+<form>
+<label>操作 <select name="auto_mode"><option value="manual">手動</option><option value="auto">自動</option></select></label>
+<label>速度 <select name="speed_multiplier"><option value="1">通常</option><option value="2">2倍</option><option value="4">4倍</option></select></label>
+<button type="submit" disabled>保存</button>
+<p role="status"></p>
+</form>
+</details>
+<details id="offline-item-balances" hidden>
+<summary>オフライン Item 残高</summary>
+<p id="offline-item-balance-status" role="status"></p>
+<ul id="offline-item-balance-list"></ul>
+</details>
+<section id="offline-quest-recovery" aria-labelledby="offline-quest-recovery-title" hidden>
+<h2 id="offline-quest-recovery-title">Quest の再開データを利用できません</h2>
+<p id="offline-quest-recovery-status" role="status"></p>
+<button id="offline-quest-recovery-retry" type="button">再試行</button>
+<button id="offline-quest-recovery-delete" type="button">保存データを削除</button>
+</section>
+<section id="offline-quest-reward" aria-labelledby="offline-quest-reward-title" hidden>
+<h2 id="offline-quest-reward-title">Quest 報酬</h2>
+<p id="offline-quest-reward-status" role="status"></p>
+<ul id="offline-quest-reward-items"></ul>
+<button id="offline-quest-reward-action" type="button">受け取る</button>
+</section>
+<details id="offline-draw-result" hidden>
+<summary>直近のオフラインガチャ結果</summary>
+<p id="offline-draw-status" role="status"></p>
+<ol id="offline-draw-awards"></ol>
+<button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
+</details>
+<button id="game-data-retry" hidden>ゲームデータを再ダウンロード</button>
+</aside>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,401 @@
+import core from "./wasm-core.mjs";
+import {createHash} from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {LocalDeletion} from "../web/data/local-deletion.js";
+import {generation,guardedWrite} from "../web/data/offline-store.js";
+import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
+import {discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
+import {GameAssets} from "../web/data/game-assets.js";
+import {prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
+import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
+import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
+
+// In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
+function browser() {
+  const records=new Map(),files=new Map(),held=new Set(),failures=new Set(),removed=[];
+  const notFound=()=>Object.assign(new Error("missing"),{name:"NotFoundError"});
+  const directory=(prefix="")=>({kind:"directory",
+    async getDirectoryHandle(name,{create=false}={}) {
+      const path=prefix+name+"/";
+      if(!create&&![...files.keys()].some(key=>key.startsWith(path)))throw notFound();
+      return directory(path);
+    },
+    async *entries(){
+      const names=new Set([...files.keys()].filter(key=>key.startsWith(prefix)).map(key=>key.slice(prefix.length).split('/')[0]));
+      for(const name of names){const path=prefix+name;
+        yield [name,files.has(path)?await this.getFileHandle(name):directory(path+"/")];}
+    },
+    async getFileHandle(name,{create=false}={}) {
+      const path=prefix+name;if(!create&&!files.has(path))throw notFound();
+      return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
+        async createWritable(){let staged;return {async write(value){staged=value;},async close(){if(failures.has(path))throw new Error("synthetic write failure");files.set(path,staged);},async abort(){}};}};
+    },
+    async removeEntry(name){const path=prefix+name;if(failures.has(path))throw new Error("synthetic delete failure");if(!files.delete(path))throw notFound();removed.push(path);}
+  });
+  const db={close(){},transaction(_name,mode){
+    const pending=new Map();let aborted=false;
+    const tx={abort(){aborted=true;setImmediate(()=>tx.onabort?.());},objectStore(){return {
+      get(key){const request={};queueMicrotask(()=>{request.result=structuredClone(records.get(key));request.onsuccess?.();});return request;},
+      put(value,key){assert.equal(mode,"readwrite");pending.set(key,structuredClone(value));}
+    };}};
+    setImmediate(()=>{if(!aborted){for(const [key,value] of pending)records.set(key,value);tx.oncomplete?.();}});return tx;
+  }};
+  const navigatorDescriptor=Object.getOwnPropertyDescriptor(globalThis,"navigator"),idbDescriptor=Object.getOwnPropertyDescriptor(globalThis,"indexedDB");
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{storage:{async getDirectory(){return directory();}},locks:{
+    async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
+  }}});
+  Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
+  return {records,files,held,failures,removed,restore(){
+    if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
+    if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
+  }};
+}
+
+test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
+  const env = browser();
+  const copy = "settings/gacha/owned_characters.json";
+  const owned = Array(1000).fill(null);
+  owned[0] = {owned_instance_id:1, character_id:1001};
+  const initial = {initialized:true, balances:{1:5,2:0,3:0,4:0}, results:{}, applied_runs:[],
+    episode_pt_by_character_id:{}, gacha_receipts:{}, owned_characters:owned,
+    next_run_id:1, next_owned_instance_id:2, next_gacha_operation_id:1,
+    offline_balance_revision:0, inventory_revision:0, last_gacha_time_us:0};
+  const noReinitialization = () => assert.fail("must preserve initialized state");
+  try {
+    env.failures.add(copy);
+    const first = await prepareOfflineEconomy(() => ({ok:true, value:initial}));
+    assert.equal(first.state.ok,true);
+    assert.equal(first.inventory.ok,false);
+    assert.equal(env.records.get("economy-initialized"),true);
+    assert.deepEqual(env.records.get("state"),initial);
+    env.failures.delete(copy);
+    assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
+    assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
+    env.held.add("reorsg-quest-run");
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
+    env.held.delete("reorsg-quest-run");
+    const pending = structuredClone(initial);
+    pending.results["1"] = {result_finalized:true,reward_receipt_acknowledged:false};
+    env.records.set("state",pending);
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}), /Quest/);
+    assert.deepEqual(env.records.get("state"),pending);
+    env.records.set("state",initial);
+    const performanceDescriptor = Object.getOwnPropertyDescriptor(globalThis,"performance");
+    try {
+      Object.defineProperty(globalThis,"performance",{
+        configurable:true,value:{timeOrigin:NaN,now:() => 0},
+      });
+      await assert.rejects(saveOfflineDraw({
+        currency:"HolyStone",draws:1,prepareDraw() {
+          assert.fail("must reject an invalid clock before preparing a draw");
+        },
+      }), /Invalid Gacha clock/);
+      assert.deepEqual(env.records.get("state"),initial);
+    } finally {
+      if (performanceDescriptor) Object.defineProperty(globalThis,"performance",performanceDescriptor);
+      else delete globalThis.performance;
+    }
+    await assert.rejects(saveOfflineDraw({
+      currency:"HolyStone",draws:1,prepareDraw({id}) {
+        assert.equal(id,1);
+        return {character_ids:[]};
+      },
+    }));
+    assert.deepEqual(env.records.get("state"),initial);
+    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,timeUs}) {
+      assert.equal(id,1);
+      assert.match(timeUs,/^[1-9][0-9]+$/);
+      env.failures.add(copy);
+      return {seed:timeUs,player_id:"0",gacha_id:0,manifest_sha256:"b".repeat(64),
+        table_sha256:"a".repeat(64),character_ids:[1001]};
+    }});
+    assert.equal(draw.kind,"recovery_required");
+    assert.equal(env.records.get("state").balances[1],0);
+    env.failures.delete(copy);
+    const afterRestart = await prepareOfflineEconomy(noReinitialization);
+    assert.deepEqual(afterRestart.recoveredDraw,env.records.get("state").gacha_receipts["1"]);
+    const alreadySynced = await prepareOfflineEconomy(noReinitialization);
+    assert.equal(alreadySynced.recoveredDraw,null);
+    assert.deepEqual(alreadySynced.latestDraw,afterRestart.recoveredDraw);
+    const replayed = await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization});
+    assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["1"]);
+    assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
+    env.records.delete("state");
+    env.files.delete(copy);
+    await assert.rejects(prepareOfflineEconomy(noReinitialization), /正本が見つかりません/);
+    assert.equal(env.records.has("state"),false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {
+  const env = browser();
+  const path = ".cache/quest.json";
+  const result = {quest_run_id:1,result_finalized:true,reward_applied:false,
+    reward_receipt_acknowledged:false,fixed_rewards:[],drops:[],gold_reward:{item_id:2,count:30}};
+  const state = {initialized:true,balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
+    next_run_id:3,results:{1:result}};
+  try {
+    env.records.set("state",state);
+    env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
+    assert.deepEqual((await readQuestRecovery()).value,{kind:"reward",result});
+    assert.equal(env.files.has(path),true);
+    assert.equal((await updateQuestReward(2,false)).ok,false);
+    const blocked = await updateQuestReward(1,false);
+    assert.equal(blocked.kind,"capacity");
+    assert.deepEqual(blocked.plan.items,[{item_id:2,before:Number.MAX_SAFE_INTEGER - 20,reduction:10}]);
+    assert.deepEqual(env.records.get("state"),state);
+    assert.equal((await updateQuestReward(1,false,blocked.plan)).value.reward_applied,true);
+    assert.equal((await readQuestRecovery()).value.result.reward_applied,true);
+    assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
+    assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
+    assert.equal((await updateQuestReward(1,true)).value.reward_receipt_acknowledged,true);
+    env.files.set(path,'{"quest_run_id":2,"schema_version":4}');
+    const corrupt = await readQuestRecovery();
+    assert.equal(corrupt.kind,"corrupt");
+    assert.equal(env.files.has(path),true);
+    env.files.set(path,'{"quest_run_id":2,"schema_version":3}');
+    assert.equal((await discardUnavailableCheckpoint(corrupt.checkpointDigest)).ok,false);
+    assert.equal(env.files.has(path),true);
+    const replacement = await readQuestRecovery();
+    env.records.get("state").results["2"] = {...result, quest_run_id:2};
+    assert.equal((await discardUnavailableCheckpoint(replacement.checkpointDigest)).ok,false);
+    assert.equal(env.files.has(path),true);
+    delete env.records.get("state").results["2"];
+    assert.equal((await discardUnavailableCheckpoint(replacement.checkpointDigest)).ok,true);
+    assert.equal(env.files.has(path),false);
+    env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
+    assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
+    assert.equal(env.files.has(path),false);
+  } finally { env.restore(); }
+});
+
+test("enemy display selection saves preserve the previous settings on a failed staged write", async () => {
+  const env = browser();
+  const path = "settings/enemy_display_selections.json";
+  const entry = {quest_id:10,enemy_id:9,orientation:"left",structure_ref:123,armature_name:"EnemyA"};
+  const initial = {schema_version:1,selections:[entry]};
+  const replacement = {...entry,armature_name:"EnemyB"};
+  const gameAssets = {updateEnemyDisplay(raw,selection) {
+    assert.deepEqual(JSON.parse(raw),initial);
+    return {ok:true,value:{schema_version:1,selections:[selection]}};
+  }};
+  try {
+    env.files.set(path,JSON.stringify(initial));
+    env.failures.add("settings/enemy_display_selections.pending.json");
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,false);
+    assert.deepEqual(await readEnemyDisplaySettings(),initial);
+    env.failures.clear();
+    assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,{123:["EnemyB"]},0)).ok,true);
+    assert.deepEqual((await readEnemyDisplaySettings()).selections,[replacement]);
+  } finally { env.restore(); }
+});
+
+test("initial dictionary publication and replacement have distinct Scene prerequisites", async () => {
+  const env = browser();
+  const body = "{}";
+  const sha256 = createHash("sha256").update(body).digest("hex");
+  const keys = ["png","jpg","hca","usm","plist","exportjson"];
+  const files = Object.fromEntries(keys.map(key=>[key,{sha256,sizeBytes:body.length}]));
+  const release = {releaseId:99,releaseTag:"test"};
+  const path = "assets/dict/active.json";
+  const savedFetch = globalThis.fetch;
+  const savedLocation = Object.getOwnPropertyDescriptor(globalThis,"location");
+  try {
+    for (const key of keys) env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`,body);
+    const first = await activateDictionaryGeneration({generationId:1,validationLevel:"schema_only",files},
+      {...release,baseActiveRevision:null});
+    assert.equal(first.active_revision,1);
+    assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
+    await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files},
+      {...release,baseActiveRevision:1}), /requires Scene validation/);
+    assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
+    const png = "assets/dict/generations/1/png/assets_dict.json";
+    env.files.delete(png);
+    Object.defineProperty(globalThis,"location",{configurable:true,value:{protocol:"https:"}});
+    globalThis.fetch = async requested => {
+      assert.equal(requested,"./assets/dict/png/assets_dict.json");
+      return new Response("[]");
+    };
+    await assert.rejects(repairActiveDictionaryGeneration(), /assets\/dict\/png/);
+    assert.equal(env.files.has(png),false);
+    globalThis.fetch = async () => new Response(body);
+    assert.equal(await repairActiveDictionaryGeneration(),true);
+    assert.equal(new TextDecoder().decode(env.files.get(png)),body);
+    assert.deepEqual(JSON.parse(env.files.get(path)),first);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedLocation) Object.defineProperty(globalThis,"location",savedLocation);
+    else delete globalThis.location;
+    env.restore();
+  }
+});
+
+test("managed catalog resumes offline and accepts only same-build gap filling", async () => {
+  const env = browser();
+  const originalFetch = globalThis.fetch;
+  const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
+    .map(name => "./assets/gacha/" + name);
+  const table = JSON.stringify({R:[1],SR:[2],SSR:[3],UR:[4]});
+  const itemNames = ["聖王石", "ゴールド", "騎士ポイント", "騎士メダル"];
+  const masterEntries = [
+    ["./assets/data/character/character_master.csv", "character_csv",
+      "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
+      [1,2,3,4].map(id => `${id},0,1,100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
+    ["./assets/data/items.csv", "offline_item_csv",
+      "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
+    ["./assets/data/skill/skill_master.csv", "skill_csv",
+      "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n"],
+  ];
+  const distinctTables = [
+    table,
+    JSON.stringify({R:[2],SR:[3],SSR:[4],UR:[1]}),
+    JSON.stringify({R:[3],SR:[4],SSR:[1],UR:[2]}),
+  ];
+  const entries = [...masterEntries, ...paths.map((path,index) => [path,"gacha_json",distinctTables[index]])];
+  const bodies = new Map(entries.map(([path,,body]) => [path,body]));
+  const manifest = JSON.stringify({schema_version:1, files:entries.map(([path,kind,body]) => ({
+    path, kind, size_bytes:Buffer.byteLength(body),
+    sha256:createHash("sha256").update(body).digest("hex"),
+  }))});
+  const source = {schema_version:1, release_id:42, release_tag:"fixture"};
+  const localOrigin = "https://client.invalid";
+  let online = true;
+  const available = new Set([...masterEntries.map(([path]) => path), paths[0]]);
+  Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
+  globalThis.fetch = async input => {
+    assert.equal(online, true, "saved candidates must not trigger network requests");
+    const url = String(input);
+    let response;
+    if (url.endsWith("/releases/42")) {
+      response = Response.json({id:42, tag_name:"fixture", assets:[{id:73,name:"game_assets_manifest.json"}]});
+    } else if (url.endsWith("/releases/assets/73")) {
+      response = new Response(manifest);
+    } else {
+      const path = "." + new URL(url).pathname;
+      response = available.has(path) ? new Response(bodies.get(path)) : new Response(null, {status:404});
+    }
+    Object.defineProperty(response, "url", {value:url});
+    return response;
+  };
+  try {
+    const original = new GameAssets(core, source, "fixture-build");
+    const initial = await original.prepare();
+    assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
+    online = false;
+    let playerId = null;
+    const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
+    assert.equal((await resumed.prepare()).failures.length, 2);
+    assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
+    assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
+      assert.fail("must reject an unavailable table before preparing a draw");
+    })).ok, false);
+    const funded = resumed.initialEconomyState();
+    assert.equal(funded.ok,true);
+    env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
+    const rejected = await resumed.saveDraw("normal", 0, 1, ({timeUs, seed, playerId}) => {
+      assert.equal(playerId,"0");
+      assert.equal(seed,timeUs);
+      return {character_ids:[999]};
+    });
+    assert.equal(rejected.ok,false);
+    assert.equal(env.records.get("state").next_gacha_operation_id,1);
+    assert.equal(env.records.get("state").balances[3],300);
+    const originalPlayerId = "9223372036854775808";
+    playerId = originalPlayerId;
+    const saved = await resumed.saveDraw("normal", 0, 1, (admitted, selectedTable) => {
+      assert.deepEqual(selectedTable,JSON.parse(table));
+      assert.equal(admitted.playerId,originalPlayerId);
+      assert.equal(admitted.seed,(BigInt(admitted.timeUs) ^ BigInt(originalPlayerId)).toString());
+      playerId = null;
+      return {character_ids:[2]};
+    });
+    assert.equal(saved.ok,true,JSON.stringify(saved));
+    assert.equal(saved.value.player_id,originalPlayerId);
+    assert.equal(saved.value.table_sha256,createHash("sha256").update(table).digest("hex"));
+    assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
+    assert.equal(env.records.get("state").balances[3],0);
+    assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],
+      {owned_instance_id:1,character_id:2});
+    online = true;
+    available.add(paths[1]);
+    assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);
+    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+    available.delete(paths[1]);
+    assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);
+    assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (locationDescriptor) Object.defineProperty(globalThis, "location", locationDescriptor);
+    else delete globalThis.location;
+    env.restore();
+  }
+});
+
+test("managed data switch waits for checkpoints and unacknowledged Quest rewards", async () => {
+  const env = browser();
+  try {
+    assert.equal(await questBlocksDataSwitch(), false);
+    env.files.set(".cache/quest.json", "synthetic checkpoint");
+    assert.equal(await questBlocksDataSwitch(), true);
+    env.files.delete(".cache/quest.json");
+    const result = {quest_run_id:1, result_finalized:true, reward_receipt_acknowledged:false};
+    env.records.set("state", {initialized:true, balances:{}, results:{"1":result}});
+    assert.equal(await questBlocksDataSwitch(), true);
+    env.records.set("state", {initialized:true, balances:{},
+      results:{"1":{...result, reward_receipt_acknowledged:true}}});
+    assert.equal(await questBlocksDataSwitch(), false);
+  } finally {
+    env.restore();
+  }
+});
+
+test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
+  const env=browser();
+  try{
+    env.files.set("settings/quest_party.json","party");env.files.set("cache/temp/a","temporary");
+    env.files.set("game_info.json","distribution");env.files.set("settings/token.json","authentication");
+    const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}));
+    // Establish a generation without depending on the synthetic party's contents.
+    await editor.read();const epoch=await generation();
+    const deletion=new LocalDeletion(async()=>[]);
+    const plan=await deletion.preview({categories:["party","cache"],assetPaths:[]});
+    env.failures.add("settings/quest_party.json");
+    const first=await deletion.execute(plan);assert.equal(first.complete,false);
+    assert.equal(env.files.has("cache/temp/a"),false);
+    assert.equal(env.records.get("deletion-control").pending.completed.length,1);
+    assert.equal((await guardedWrite(epoch,()=>{throw new Error("must not run");})).ok,false);
+    env.failures.clear();
+    assert.equal((await new LocalDeletion(async()=>[]).resume()).complete,true);
+    assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
+    assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
+    assert.equal((await editor.save({},0)).ok,false);
+    assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
+  }finally{env.restore();}
+});
+
+test("changed confirmation and competing Quest lease do not delete anything",async()=>{
+  const env=browser();
+  try{
+    env.files.set("config.cnf","old");const deletion=new LocalDeletion(async()=>[]);
+    const plan=await deletion.preview({categories:["settings"],assetPaths:[]});
+    env.files.set("config.cnf","new");await assert.rejects(deletion.execute(plan),/confirm.*again/);
+    assert.equal(env.records.has("deletion-control"),false);assert.equal(env.files.get("config.cnf"),"new");
+    const cache = {categories:["cache"],assetPaths:[]};
+    env.files.set("cache/temp/fixture","data");
+    const cachePlan = await deletion.preview(cache);
+    const journal = "cache/temp/asset_ops/1/journal.json";
+    env.files.set(journal,JSON.stringify({schema_version:2,operation_id:1,kind:"multi_path_import",
+      phase:"restoring",entries:[{destination_path:"./assets/sample.png",new_sha256:"a".repeat(64),
+        new_size_bytes:2,previous_existed:false,backup_path:null,previous_sha256:null}]}));
+    await assert.rejects(deletion.preview(cache), /recovery_required/);
+    await assert.rejects(deletion.execute(cachePlan), /recovery_required/);
+    assert.equal(env.files.has(journal),true);
+    assert.equal(env.files.has("cache/temp/fixture"),true);
+    env.held.add("reorsg-quest-run");await assert.rejects(deletion.preview({categories:["settings"],assetPaths:[]}));
+    assert.deepEqual(env.removed,[]);
+  }finally{env.restore();}
+});

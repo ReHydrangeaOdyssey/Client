@@ -1,0 +1,492 @@
+use super::reward_totals::GOLD_ITEM_ID;
+use serde_json::{Value, json};
+
+const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
+
+pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
+    if sources.characters.is_empty()
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| !sources.items.contains_key(*id))
+    {
+        return Err("Validated Character and OfflineItem masters are required");
+    }
+    let characters: Vec<_> = sources
+        .characters
+        .iter()
+        .filter(|(_, c)| c.bp == 0)
+        .map(|(id, _)| *id)
+        .collect();
+    let capacity = crate::assets::gacha_source::OWNERSHIP_LIMIT as usize;
+    if characters.len() > capacity {
+        return Err("Initial ownership exceeds capacity");
+    }
+    let mut owned = vec![Value::Null; capacity];
+    for (index, id) in characters.iter().enumerate() {
+        // Ascending Character IDs receive consecutive instance IDs, starting at one.
+        owned[index] = json!({"owned_instance_id":index + 1,"character_id":id});
+    }
+    Ok(
+        json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
+        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
+        "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
+        "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
+        "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
+    )
+}
+fn integer(v: &Value) -> Option<u64> {
+    v.as_u64().filter(|v| *v <= MAX_SAFE)
+}
+fn count(v: &Value) -> Option<u64> {
+    integer(v).filter(|v| *v > 0)
+}
+pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
+    let error = "オフライン経済の保存データが不正です。";
+    if state["initialized"] != true
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| integer(&state["balances"][*id]).is_none())
+        || integer(&state["offline_balance_revision"]).is_none()
+        || integer(&state["inventory_revision"]).is_none()
+        || count(&state["next_run_id"]).is_none()
+        || count(&state["next_gacha_operation_id"]).is_none()
+        || super::gacha_storage::stored_time(&state["last_gacha_time_us"]).is_err()
+        || !state["gacha_receipts"].is_object()
+    {
+        return Err(error);
+    }
+    results(state)?;
+    applied(state, 0)?;
+    episode_points(&state["episode_pt_by_character_id"])?;
+    let next = count(&state["next_owned_instance_id"]).ok_or(error)?;
+    let inventory = &state["owned_characters"];
+    let entries = inventory
+        .as_array()
+        .filter(|entries| entries.len() == crate::assets::gacha_source::OWNERSHIP_LIMIT as usize)
+        .ok_or(error)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in entries.iter().filter(|entry| !entry.is_null()) {
+        if count(&entry["owned_instance_id"]).is_none_or(|id| id >= next || !ids.insert(id))
+            || entry["character_id"]
+                .as_u64()
+                .is_none_or(|id| id >= u64::from(u32::MAX))
+        {
+            return Err(error);
+        }
+    }
+    Ok(inventory)
+}
+fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    let points = value.as_object().ok_or("Invalid Episode Pt details")?;
+    if points.iter().any(|(key, value)| {
+        !key.parse::<u32>()
+            .is_ok_and(|id| id != u32::MAX && id.to_string() == *key)
+            || integer(value).is_none()
+    }) {
+        return Err("Invalid Episode Pt details");
+    }
+    Ok(points)
+}
+fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    state["results"].as_object().ok_or("保存データが不正です")
+}
+pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
+    Ok(results(state)?
+        .values()
+        .any(|v| v["reward_receipt_acknowledged"] != true))
+}
+fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
+    let ledger = state["applied_runs"]
+        .as_array()
+        .ok_or("Invalid applied Run ledger")?;
+    if ledger.iter().any(|v| count(v).is_none()) {
+        return Err("Invalid applied Run ledger");
+    }
+    Ok(ledger.contains(&json!(run)))
+}
+fn reward_items<'a>(
+    fixed: &'a Value,
+    drops: &'a Value,
+    gold: &'a Value,
+) -> Result<impl Iterator<Item = &'a Value>, &'static str> {
+    let error = "不正な報酬明細です";
+    let fixed = fixed.as_array().ok_or(error)?;
+    let drops = drops
+        .as_array()
+        .filter(|drops| drops.len() <= 4)
+        .ok_or(error)?;
+    let items = fixed.iter().chain(drops);
+    if items.clone().any(|item| {
+        count(&item["item_id"])
+            .is_none_or(|id| id > u64::from(u32::MAX) || id == u64::from(GOLD_ITEM_ID))
+            || count(&item["count"]).is_none()
+    }) || (!gold.is_null()
+        && (gold["item_id"] != GOLD_ITEM_ID || count(&gold["count"]).is_none()))
+    {
+        return Err(error);
+    }
+    Ok(items.chain((!gold.is_null()).then_some(gold)))
+}
+
+fn reward_totals(
+    fixed: &Value,
+    drops: &Value,
+    gold: &Value,
+) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+    let mut totals = std::collections::BTreeMap::<u64, u64>::new();
+    for line in reward_items(fixed, drops, gold)? {
+        let id = count(&line["item_id"]).ok_or("Invalid reward Item ID")?;
+        let amount = count(&line["count"]).ok_or("Invalid reward count")?;
+        let total = totals.entry(id).or_default();
+        // Item total = sum of its awarded lines.
+        *total = total
+            .checked_add(amount)
+            .filter(|total| *total <= MAX_SAFE)
+            .ok_or("Quest reward total exceeds the amount limit")?;
+    }
+    Ok(totals)
+}
+
+fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
+    match state["balances"].get(id.to_string()) {
+        Some(value) => integer(value).ok_or("Offline balance is invalid"),
+        None if id > 4 => Ok(0),
+        None => Err("Required offline balance is missing"),
+    }
+}
+
+fn check_reward_capacity(state: &Value, bounds: &Value) -> Result<(), String> {
+    if integer(&state["offline_balance_revision"]).is_none_or(|revision| revision >= MAX_SAFE) {
+        return Err("保存世代の上限です".into());
+    }
+    let items = bounds["item_amounts"]
+        .as_object()
+        .ok_or("Quest報酬の上界がありません")?;
+    for (key, amount) in items {
+        let id = crate::serialization::json::canonical_u32(key)?;
+        if id == 0 {
+            return Err("Invalid reward Item ID".into());
+        }
+        let amount = integer(amount).ok_or("不正なQuest報酬の上界です")?;
+        let before = offline_balance(state, u64::from(id))?;
+        // Required extra headroom = max(0, current amount + reward bound - the amount limit).
+        let missing = (before + amount).saturating_sub(MAX_SAFE);
+        if missing > 0 {
+            return Err(format!(
+                "Item #{id} の報酬容量が不足しています。必要な追加容量: {missing}"
+            ));
+        }
+    }
+    let episode = episode_points(&bounds["episode_pt_by_character_id"])?;
+    if episode.is_empty() {
+        return Err("Quest編成のEpisode Pt上界がありません".into());
+    }
+    let saved = episode_points(&state["episode_pt_by_character_id"])?;
+    for (id, amount) in episode {
+        let amount = integer(amount).ok_or("不正なEpisode Pt上界です")?;
+        let before = saved.get(id).and_then(integer).unwrap_or(0);
+        // Episode Pt uses the same headroom calculation as Item balances.
+        let missing = (before + amount).saturating_sub(MAX_SAFE);
+        if missing > 0 {
+            return Err(format!(
+                "Character ID {id} のEpisode Pt容量が不足しています。必要な追加容量: {missing}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
+    let run = count(&a[0]).ok_or("不正なQuest結果です")?;
+    if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
+        || integer(&a[1]).is_none_or(|v| v > u64::from(u32::MAX))
+    {
+        return Err("不正なQuest結果です");
+    }
+    let key = run.to_string();
+    let empty = json!({});
+    let episode = a.get(4).unwrap_or(&empty);
+    let gold = &a[5];
+    episode_points(episode)?;
+    reward_totals(&a[2], &a[3], gold)?;
+    let existing = &state["results"][&key];
+    if !existing.is_null() {
+        if existing["quest_id"] != a[1]
+            || existing["fixed_rewards"] != a[2]
+            || existing["drops"] != a[3]
+            || existing["gold_reward"] != *gold
+            || existing.get("episode_pt_by_character_id").unwrap_or(&empty) != episode
+        {
+            return Err("確定済み結果と一致しません");
+        }
+        return Ok(existing.clone());
+    }
+    if applied(state, run)? {
+        return Err("Quest result was deleted; this Run is already applied");
+    }
+    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
+        "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
+        "gold_reward":gold,"episode_pt_by_character_id":episode});
+    state["results"][&key] = result.clone();
+    Ok(result)
+}
+fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
+    let key = count(run)
+        .ok_or("確定したQuest結果がありません")?
+        .to_string();
+    let mut result = state["results"][&key].clone();
+    if result["result_finalized"] != true {
+        return Err("確定したQuest結果がありません");
+    }
+    if result["reward_applied"] == true {
+        return Ok(result);
+    }
+    let run = count(run).ok_or("Invalid reward Run")?;
+    if applied(state, run)? {
+        return Err("Quest Run reward was already applied");
+    }
+    for (item_id, amount) in reward_totals(
+        &result["fixed_rewards"],
+        &result["drops"],
+        &result["gold_reward"],
+    )? {
+        let id = item_id.to_string();
+        let before = offline_balance(state, item_id)?;
+        // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
+        let balance = before
+            .checked_add(amount)
+            .filter(|n| *n <= MAX_SAFE)
+            .ok_or("所持数の上限です")?;
+        state["balances"][&id] = json!(balance);
+    }
+    if let Some(points) = result.get("episode_pt_by_character_id") {
+        let awarded = episode_points(points)?;
+        if !awarded.is_empty() {
+            episode_points(&state["episode_pt_by_character_id"])?;
+            for (id, amount) in awarded {
+                let before = state["episode_pt_by_character_id"]
+                    .get(id)
+                    .and_then(integer)
+                    .unwrap_or(0);
+                // Character total = previous Episode Pt + this run's finalized Episode Pt.
+                let total = before
+                    .checked_add(integer(amount).ok_or("Invalid Episode Pt details")?)
+                    .filter(|total| *total <= MAX_SAFE)
+                    .ok_or("Episode Pt exceeds the safe integer limit")?;
+                state["episode_pt_by_character_id"][id] = json!(total);
+            }
+        }
+    }
+    let revision = integer(&state["offline_balance_revision"])
+        .filter(|n| *n < MAX_SAFE)
+        .ok_or("保存世代の上限です")?
+        + 1;
+    state["offline_balance_revision"] = json!(revision);
+    result["offline_balance_revision"] = json!(revision);
+    result["reward_applied"] = json!(true);
+    state["results"][key] = result.clone();
+    state["applied_runs"]
+        .as_array_mut()
+        .ok_or("Invalid applied Run ledger")?
+        .push(json!(run));
+    Ok(result)
+}
+fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'static str> {
+    let id = count(run).ok_or("Invalid reward Run")?;
+    let result = &state["results"][id.to_string()];
+    let revision = integer(&state["offline_balance_revision"])
+        .filter(|revision| *revision < MAX_SAFE)
+        .ok_or("保存世代の上限です")?;
+    if result["result_finalized"] != true
+        || result["reward_applied"] != false
+        || applied(state, id)?
+    {
+        return Err("受取待ちのQuest結果がありません");
+    }
+    // Required reduction = max(0, current amount + finalized increment - the maximum).
+    let shortage = |before: u64, delta: u64| (before + delta).saturating_sub(MAX_SAFE);
+    let mut items = Vec::new();
+    for (id, delta) in reward_totals(
+        &result["fixed_rewards"],
+        &result["drops"],
+        &result["gold_reward"],
+    )? {
+        let before = offline_balance(state, id)?;
+        let reduction = shortage(before, delta);
+        if reduction > 0 {
+            items.push(json!({"item_id":id,"before":before,"reduction":reduction}));
+        }
+    }
+    let mut episode = Vec::new();
+    if let Some(points) = result.get("episode_pt_by_character_id") {
+        let points = episode_points(points)?;
+        if !points.is_empty() {
+            let saved = episode_points(&state["episode_pt_by_character_id"])?;
+            for (id, delta) in points {
+                let before = saved.get(id).and_then(integer).unwrap_or(0);
+                let reduction =
+                    shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
+                if reduction > 0 {
+                    episode.push(json!({"character_id":id.parse::<u32>().map_err(|_| "Invalid Character ID")?,
+                        "before":before,"reduction":reduction}));
+                }
+            }
+        }
+    }
+    if items.is_empty() && episode.is_empty() {
+        return Ok(Value::Null);
+    }
+    Ok(
+        json!({"quest_run_id":id,"offline_balance_revision":revision,"items":items,"episode":episode}),
+    )
+}
+
+fn receive_recovered(
+    state: &mut Value,
+    run: &Value,
+    confirmed: &Value,
+) -> Result<Value, &'static str> {
+    let key = count(run).ok_or("Invalid reward Run")?.to_string();
+    if state["results"][&key]["reward_applied"] == true {
+        return receive(state, run);
+    }
+    let plan = recovery_plan(state, run)?;
+    if plan.is_null() || &plan != confirmed {
+        return Err("確定前に残高が変更されました。必要な減少量を確認してください");
+    }
+    for (field, id_field, balances) in [
+        ("items", "item_id", "balances"),
+        ("episode", "character_id", "episode_pt_by_character_id"),
+    ] {
+        for entry in plan[field]
+            .as_array()
+            .ok_or("Invalid reward recovery plan")?
+        {
+            let id = integer(&entry[id_field]).ok_or("Invalid reward recovery ID")?;
+            let before = integer(&entry["before"]).ok_or("Invalid reward recovery balance")?;
+            let reduction =
+                count(&entry["reduction"]).ok_or("Invalid reward recovery reduction")?;
+            // The only deduction is the revalidated and confirmed shortage for that amount.
+            state[balances][id.to_string()] = json!(
+                before
+                    .checked_sub(reduction)
+                    .ok_or("Invalid reward recovery reduction")?
+            );
+        }
+    }
+    let mut result = receive(state, run)?;
+    result["recovery_reductions"] = plan;
+    state["results"][key] = result.clone();
+    Ok(result)
+}
+
+fn pending_reward(state: &Value) -> Result<Value, &'static str> {
+    Ok(results(state)?
+        .values()
+        .filter(|r| r["result_finalized"] == true && r["reward_receipt_acknowledged"] != true)
+        .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE))
+        .cloned()
+        .map(|r| json!({"kind":"reward","result":r}))
+        .unwrap_or(Value::Null))
+}
+fn checkpoint(text: &Value) -> Result<Value, &'static str> {
+    serde_json::from_str(text.as_str().ok_or("不正な再開データです")?)
+        .map_err(|_| "再開データが破損しています。保存データを保持しました。")
+}
+pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
+    if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
+        return Err("保存データが不正です".into());
+    }
+    results(&state)?;
+    let answer = match operation {
+        "economyInventory" => economy_inventory(&state)?.clone(),
+        "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
+        "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
+        "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
+        "gachaSeed" => super::gacha_storage::seed(&a[0], &a[1])?,
+        "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
+        "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
+        "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
+        "allocateRun" => {
+            if pending(&state)? {
+                return Err("先にQuestの報酬を確認してください".into());
+            }
+            check_reward_capacity(&state, &a[0])?;
+            let id = count(&state["next_run_id"])
+                .filter(|v| *v < MAX_SAFE)
+                .ok_or("QuestRunIDの上限です")?;
+            state["next_run_id"] = json!(id + 1);
+            json!(id)
+        }
+        "checkRewardCapacity" => {
+            check_reward_capacity(&state, &a[0])?;
+            Value::Null
+        }
+        "results" => state.clone(),
+        "finalize" => finalize(&mut state, a)?,
+        "receive" => receive(&mut state, &a[0])?,
+        "rewardRecoveryPlan" => recovery_plan(&state, &a[0])?,
+        "receiveRecovered" => receive_recovered(&mut state, &a[0], &a[1])?,
+        "acknowledge" => {
+            let key = count(&a[0])
+                .ok_or("先に報酬を受け取ってください")?
+                .to_string();
+            if state["results"][&key]["reward_applied"] != true {
+                return Err("先に報酬を受け取ってください".into());
+            }
+            state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
+            state["results"][&key].clone()
+        }
+        "pendingReward" => pending_reward(&state)?,
+        "recovery" => {
+            let snapshot = checkpoint(&a[0])?;
+            let run = count(&snapshot["quest_run_id"])
+                .ok_or("再開データが破損しています。保存データを保持しました。")?;
+            let result = &state["results"][run.to_string()];
+            if result.is_null() && applied(&state, run)? {
+                return Err("Deleted completed Quest cannot resume".into());
+            }
+            if result["result_finalized"] == true {
+                json!({"kind":"completed","result":result})
+            } else {
+                if snapshot["schema_version"].as_u64() != Some(4) {
+                    return Err("Unsupported checkpoint schema; saved data was preserved".into());
+                }
+                super::checkpoint::validate_scheduling(&snapshot)?;
+                json!({"kind":"resume_confirmation","checkpoint":a[0]})
+            }
+        }
+        "canSave" => {
+            let snapshot = checkpoint(&a[0])?;
+            if snapshot["schema_version"].as_u64() != Some(4) {
+                return Err("Unsupported checkpoint schema; saved data was preserved".into());
+            }
+            super::checkpoint::validate_scheduling(&snapshot)?;
+            let run = count(&snapshot["quest_run_id"])
+                .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
+                .ok_or("未採番のQuestRunIDです")?;
+            if pending(&state)?
+                || applied(&state, run)?
+                || state["results"][run.to_string()]["result_finalized"] == true
+            {
+                return Err("確定したQuest結果があるため戦闘データを更新できません".into());
+            }
+            Value::Null
+        }
+        "canDelete" => {
+            let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
+            if a[1] != true && state["results"][key]["reward_applied"] != true {
+                return Err("報酬の保存が完了していません".into());
+            }
+            Value::Null
+        }
+        "matchesCheckpoint" => {
+            if checkpoint(&a[0])?["quest_run_id"] != a[1] {
+                return Err("別のQuestの保存データです".into());
+            }
+            Value::Null
+        }
+        _ => return Err("不正なQuest保存操作です".into()),
+    };
+    Ok(json!({"state":state,"answer":answer}))
+}

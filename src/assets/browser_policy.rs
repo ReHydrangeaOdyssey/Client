@@ -1,0 +1,492 @@
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+const DICTIONARY_EXTENSIONS: [&str; 6] = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
+    let record: Value = crate::serialization::json::parse(text)
+        .map_err(|_| "Invalid dictionary generation JSON")?;
+    for key in ["generation_id", "active_revision", "release_id"] {
+        if !record[key]
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+        {
+            return Err("Invalid dictionary generation identity");
+        }
+    }
+    if record["release_tag"].as_str().is_none_or(str::is_empty)
+        || !matches!(
+            record["validation_level"].as_str(),
+            Some("schema_only" | "digest_verified")
+        )
+        || record
+            .get("manifest_sha256")
+            .is_some_and(|value| !hash(value))
+    {
+        return Err("Invalid dictionary generation metadata");
+    }
+    let files = record["files"]
+        .as_object()
+        .filter(|files| files.len() == DICTIONARY_EXTENSIONS.len())
+        .ok_or("Incomplete dictionary generation")?;
+    for extension in DICTIONARY_EXTENSIONS {
+        let file = files
+            .get(extension)
+            .ok_or("Incomplete dictionary generation")?;
+        if !file["size_bytes"].as_u64().is_some_and(|size| {
+            (1..=crate::serialization::json::MAX_JSON_BYTES as u64).contains(&size)
+        }) || !hash(&file["sha256"])
+        {
+            return Err("Invalid dictionary file metadata");
+        }
+    }
+    Ok(record)
+}
+
+fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct List {
+        files: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        sha256: String,
+    }
+    let list: List =
+        crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_digests")?;
+    let mut digests = BTreeMap::new();
+    for entry in list.files {
+        let extension = entry
+            .path
+            .strip_suffix("/assets_dict.json")
+            .filter(|ext| DICTIONARY_EXTENSIONS.contains(ext))
+            .ok_or("invalid_dictionary_digest_path")?;
+        if !hash(&json!(entry.sha256))
+            || digests.insert(extension.to_owned(), entry.sha256).is_some()
+        {
+            return Err("invalid_or_duplicate_dictionary_digest");
+        }
+    }
+    if digests.len() != DICTIONARY_EXTENSIONS.len() {
+        return Err("incomplete_dictionary_digests");
+    }
+    Ok(json!(digests))
+}
+
+pub fn local_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.chars().any(char::is_control)
+        && !path.contains(['\\', '?', '#', ':', '%'])
+        && path
+            .split('/')
+            .all(|p| !p.is_empty() && p != "." && p != "..")
+}
+
+pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static str> {
+    dictionary(data, "hca")?;
+    let mut candidates = BTreeSet::new();
+    for (name, entry) in data.as_object().ok_or("Invalid Voice dictionary")? {
+        let logical = name.strip_suffix("_hca.hca").unwrap_or(name);
+        if reference != name && reference != logical && reference != format!("voice/{name}") {
+            continue;
+        }
+        let paths = dictionary(&json!({(name):entry}), "hca")?;
+        for path in paths.as_array().ok_or("Invalid Voice dictionary paths")? {
+            candidates.insert(path.as_str().ok_or("Invalid Voice path")?.to_owned());
+        }
+    }
+    if candidates.is_empty() {
+        return Err("Voice reference is missing");
+    }
+    Ok(json!(
+        candidates
+            .into_iter()
+            .map(|path| format!("./assets/{path}"))
+            .collect::<Vec<_>>()
+    ))
+}
+pub fn hash(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+pub fn safe_asset(path: &str) -> bool {
+    local_path(path)
+        && !path.starts_with("assets/")
+        && ![
+            "scene",
+            "dict",
+            "asset_dictionary",
+            "data",
+            "formation",
+            "gacha",
+            "quest",
+            "master_data",
+            "fallback_assets",
+            ".scene_generated",
+        ]
+        .contains(&path.split('/').next().unwrap_or_default())
+}
+pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    let data = data.as_object().ok_or("Invalid AssetDictionary")?;
+    let mut paths = BTreeSet::new();
+    let suffix = format!(".{extension}");
+    for (name, entry) in data {
+        if !name.strip_suffix(&suffix).is_some_and(|n| {
+            !n.is_empty()
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_()-".contains(&b))
+        }) {
+            return Err("Invalid AssetDictionary entry");
+        }
+        let path = entry["path"]
+            .as_str()
+            .ok_or("Invalid AssetDictionary entry")?;
+        let groups = entry["paths"]
+            .as_object()
+            .ok_or("Invalid AssetDictionary entry")?;
+        if entry.get("sha256").is_some_and(|v| !hash(v)) {
+            return Err("Invalid AssetDictionary entry");
+        }
+        let allowed = if !path.is_empty() {
+            if !groups.is_empty() {
+                return Err("Ambiguous AssetDictionary path");
+            }
+            vec![path]
+        } else {
+            if groups.is_empty() {
+                return Err("Empty AssetDictionary paths");
+            }
+            let mut allowed = Vec::new();
+            for (key, values) in groups {
+                if !hash(&json!(key)) {
+                    return Err("Invalid AssetDictionary group");
+                }
+                for value in values
+                    .as_array()
+                    .filter(|a| !a.is_empty())
+                    .ok_or("Invalid AssetDictionary group")?
+                {
+                    allowed.push(
+                        value
+                            .as_str()
+                            .ok_or("Invalid or duplicate AssetDictionary path")?,
+                    );
+                }
+            }
+            allowed
+        };
+        for path in allowed {
+            if !safe_asset(path) || !path.ends_with(&suffix) || !paths.insert(path.to_owned()) {
+                return Err("Invalid or duplicate AssetDictionary path");
+            }
+        }
+    }
+    Ok(json!(paths))
+}
+
+fn import_extension(name: &str) -> Option<&str> {
+    let (_, extension) = name.rsplit_once('.')?;
+    matches!(
+        extension,
+        "png" | "jpg" | "hca" | "usm" | "plist" | "ExportJson"
+    )
+    .then_some(extension)
+}
+
+fn import_directory_entries(entries: &Value) -> Result<Value, &'static str> {
+    let entries = entries
+        .as_array()
+        .ok_or("Invalid import directory entries")?;
+    let mut ordered = BTreeMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let name = entry[0]
+            .as_str()
+            .filter(|name| !name.is_empty() && !matches!(*name, "." | "..") && !name.contains('/'))
+            .ok_or("Invalid import directory entry name")?;
+        match entry[1].as_str() {
+            Some("file") if import_extension(name).is_none() => continue,
+            Some("directory" | "file") => {}
+            _ => return Err("Invalid import directory entry kind"),
+        }
+        if ordered.insert(name, index).is_some() {
+            return Err("Duplicate import directory entry");
+        }
+    }
+    Ok(json!(ordered.into_values().collect::<Vec<_>>()))
+}
+
+fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
+    let size = arguments[2]
+        .as_u64()
+        .filter(|size| *size <= MAX_SAFE_INTEGER)
+        .ok_or("Invalid asset import size")?;
+    if size == 0 {
+        return Ok(json!({"status": "invalid", "reason": "empty_file"}));
+    }
+    let name = arguments[1].as_str().ok_or("Invalid asset import name")?;
+    let Some(extension) = import_extension(name) else {
+        return Ok(json!({"status": "invalid", "reason": "unsupported_extension"}));
+    };
+    let content_hash = arguments[3]
+        .as_str()
+        .filter(|_| hash(&arguments[3]))
+        .ok_or("Invalid imported asset hash")?;
+    let text = arguments[0]
+        .as_str()
+        .ok_or("Invalid AssetDictionary text")?;
+    let data: Value =
+        crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
+    dictionary(&data, extension)?;
+    let Some(entry) = data.get(name) else {
+        return Ok(json!({"status": "unmatched"}));
+    };
+    if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
+        return Ok(json!({"status": "matched", "paths": [path]}));
+    }
+    let groups = &entry["paths"];
+    let selection = if groups.get(content_hash).is_some() {
+        content_hash
+    } else if arguments[4].is_null() {
+        return Ok(json!({"status": "selection_required", "groups": groups}));
+    } else {
+        arguments[4]
+            .as_str()
+            .filter(|key| groups.get(key).is_some())
+            .ok_or("Invalid AssetDictionary candidate selection")?
+    };
+    Ok(json!({"status": "matched", "paths": groups[selection], "group": selection}))
+}
+
+pub fn manifest(value: &Value) -> Result<Value, &'static str> {
+    if !hash(&value["version"]) {
+        return Err("invalid_manifest");
+    }
+    let files = value["files"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .ok_or("invalid_manifest")?;
+    let mut paths = BTreeSet::new();
+    let mut plan = Vec::new();
+    for entry in files {
+        let path = entry["path"].as_str().ok_or("invalid_reference_or_size")?;
+        if !local_path(path)
+            || !hash(&entry["sha256"])
+            || !paths.insert(path)
+            || entry["size_bytes"]
+                .as_u64()
+                .is_none_or(|n| n > 9_007_199_254_740_991)
+        {
+            return Err("invalid_reference_or_size");
+        }
+        if path.starts_with("assets/")
+            && !path.starts_with("assets/scene/")
+            && !path.starts_with("assets/fallback_assets/")
+        {
+            return Ok(json!({"invalid_path":path}));
+        }
+        let mut parts: Vec<&str> = path.split('/').collect();
+        if !path.starts_with("assets/") {
+            parts.insert(0, "game");
+        }
+        let content_type = match path.rsplit('.').next() {
+            Some("wasm") => "application/wasm",
+            Some("js") => "text/javascript",
+            Some("css") => "text/css",
+            Some("html") => "text/html; charset=utf-8",
+            Some("svg") => "image/svg+xml",
+            _ => "application/json",
+        };
+        plan.push(json!({"parts":parts,"content_type":content_type}));
+    }
+    Ok(json!({"files":plan}))
+}
+
+fn static_manifest_v2(text: &str) -> Result<Value, &'static str> {
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Manifest {
+        schema_version: u32,
+        client_build_id: u64,
+        files: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        size_bytes: u64,
+        sha256: String,
+        required_for: String,
+    }
+
+    let manifest: Manifest = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+    if manifest.schema_version != 2
+        || !(1..=(1 << 48) - 1).contains(&manifest.client_build_id)
+        || manifest.files.is_empty()
+    {
+        return Err("invalid_static_manifest_identity");
+    }
+    let mut previous = "";
+    for entry in &manifest.files {
+        let path = entry
+            .path
+            .strip_prefix("./")
+            .ok_or("invalid_static_manifest_path")?;
+        if !local_path(path)
+            || path <= previous
+            || entry.size_bytes > 9_007_199_254_740_991
+            || !hash(&json!(entry.sha256))
+            || !matches!(entry.required_for.as_str(), "client" | "scene" | "optional")
+        {
+            return Err("invalid_static_manifest_entry");
+        }
+        previous = path;
+    }
+    Ok(json!({"client_build_id":manifest.client_build_id}))
+}
+pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
+    let reference = reference.replace('\\', "/");
+    if !local_path(&reference) || reference.chars().any(char::is_control) {
+        return Err("Unsafe dependency reference");
+    }
+    let paths: BTreeSet<&str> = paths
+        .iter()
+        .map(|p| p.as_str().ok_or("Invalid dependency path"))
+        .collect::<Result<_, _>>()?;
+    let directory = &base[..base.rfind('/').map_or(0, |i| i + 1)];
+    let mut folders = BTreeSet::from([directory.to_owned()]);
+    let children = |root: &str, folders: &mut BTreeSet<String>| {
+        for path in &paths {
+            if let Some(rest) = path.strip_prefix(root)
+                && let Some(slash) = rest.find('/')
+            {
+                folders.insert(format!("{root}{}", &rest[..slash + 1]));
+            }
+        }
+    };
+    children(directory, &mut folders);
+    let parts: Vec<&str> = directory.trim_end_matches('/').split('/').collect();
+    if parts.len() > 2
+        && [
+            "export",
+            "exportjson",
+            "json",
+            "armature",
+            "armatures",
+            "animation",
+            "animations",
+            "res",
+            "resources",
+            "texture",
+            "textures",
+            "atlas",
+            "atlases",
+            "image",
+            "images",
+            "sprites",
+            "assets",
+        ]
+        .contains(&parts.last().unwrap_or(&"").to_ascii_lowercase().as_str())
+    {
+        let parent = format!("{}/", parts[..parts.len() - 1].join("/"));
+        folders.insert(parent.clone());
+        children(&parent, &mut folders);
+    }
+    for part in [
+        reference.as_str(),
+        reference.rsplit('/').next().unwrap_or_default(),
+    ] {
+        let matches: Vec<String> = folders
+            .iter()
+            .map(|f| format!("{f}{part}"))
+            .filter(|p| paths.contains(p.as_str()))
+            .collect();
+        if matches.len() > 1 {
+            return Err("Ambiguous animation dependency");
+        }
+        if let Some(path) = matches.first() {
+            return Ok(json!(path));
+        }
+    }
+    Ok(Value::Null)
+}
+pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
+    match method {
+        "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
+        "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "dictionaryText" | "voiceReferenceText" => {
+            let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
+            let data = crate::serialization::json::parse(text)
+                .map_err(|_| "Invalid AssetDictionary JSON")?;
+            let argument = a[1]
+                .as_str()
+                .ok_or("Invalid AssetDictionary lookup argument")?;
+            if method == "dictionaryText" {
+                dictionary(&data, argument)
+            } else {
+                voice_reference(argument, &data)
+            }
+        }
+        "dictionaryDigests" => {
+            dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
+        }
+        "dictionaryGeneration" => {
+            dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
+        }
+        "dictionaryImportPlan" => dictionary_import_plan(a),
+        "assetImportDirectoryEntries" => import_directory_entries(&a[0]),
+        "addAssetAssignment" => super::import_assignments::add(
+            a[0].as_str().ok_or("Invalid asset assignments JSON")?,
+            a[1].as_u64().ok_or("Invalid asset import ID")?,
+            &a[2],
+        ),
+        "assetAssignments" => super::import_assignments::validate(
+            a[0].as_str().ok_or("Invalid asset assignments JSON")?,
+        ),
+        "removeAssetAssignment" => super::import_assignments::remove(
+            a[0].as_str().ok_or("Invalid asset assignments JSON")?,
+            a[1].as_u64().ok_or("Invalid asset import ID")?,
+        ),
+        "assetOperationJournal" => super::import_journal::validate(
+            a[0].as_str().ok_or("Invalid asset operation JSON")?,
+            a[1].as_u64().ok_or("Invalid asset operation ID")?,
+        ),
+        "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
+        "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
+        "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
+        "manifest" => {
+            let text = a[0].as_str().ok_or("invalid_manifest")?;
+            let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+            manifest(&value)
+        }
+        "resolve" => resolve(
+            a[0].as_str().ok_or("Invalid dependency reference")?,
+            a[1].as_str().ok_or("Invalid dependency base")?,
+            a[2].as_array().ok_or("Invalid dependency paths")?,
+        ),
+        "source" => super::release_source::metadata_url(&a[0]),
+        "releaseManifest" => {
+            let metadata =
+                crate::serialization::json::parse(a[1].as_str().ok_or("Invalid Release response")?)
+                    .map_err(|_| "Invalid Release response")?;
+            super::release_source::manifest_asset(&a[0], &metadata)
+        }
+        "revision" => {
+            if hash(&a[0]) {
+                Ok(Value::Null)
+            } else {
+                Err("invalid_revision")
+            }
+        }
+        _ => Err("Unknown asset policy"),
+    }
+}

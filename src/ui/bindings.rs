@@ -1,0 +1,46 @@
+use serde_json::{Value, json};
+
+pub fn resolve(input: &Value) -> Result<Value, &'static str> {
+    let registry = input["registry"]
+        .as_object()
+        .ok_or("不正なAction対応表です")?;
+    let scenes = &input["scenes"];
+    let index = input["index"].as_array().ok_or("不正なAction対応表です")?;
+    let handlers = &input["handlers"];
+    let mut bindings = Vec::new();
+    for (key, entries) in registry {
+        let id = key
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id > 0 && *id <= 9_007_199_254_740_991 && id.to_string() == *key)
+            .ok_or("不正なSceneIDまたはAction対応表です")?;
+        let entries = entries
+            .as_object()
+            .ok_or("不正なSceneIDまたはAction対応表です")?;
+        let name = index
+            .iter()
+            .find(|pair| pair[1].as_u64() == Some(id))
+            .and_then(|p| p[0].as_str())
+            .ok_or("Action対応表のSceneがありません")?;
+        let scene = &scenes[name];
+        if scene["scene"] != name {
+            return Err("Action対応表のSceneがありません");
+        }
+        for (name, entry) in entries {
+            if entry.as_object().is_none_or(|e| e.len() != 1) || !entry["action"].is_string() {
+                return Err("Actionの葉はaction文字列だけを指定してください");
+            }
+            let kinds: Vec<_> = ["button", "toggle button"]
+                .into_iter()
+                .filter(|kind| scene["assets"]["ui"][kind].get(name).is_some())
+                .collect();
+            let action = entry["action"].as_str().ok_or("不正なAction対応表です")?;
+            let handler = &handlers[action];
+            if kinds.len() != 1 || handler["kind"] != kinds[0] || handler["executable"] != true {
+                return Err("ActionのUI参照・種別・Controllerが未結線です");
+            }
+            bindings.push(json!([format!("{key}/ui.{}.{name}", kinds[0]), action]));
+        }
+    }
+    Ok(json!(bindings))
+}

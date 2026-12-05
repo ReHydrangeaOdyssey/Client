@@ -1,0 +1,123 @@
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct StaticSourcesCore(crate::assets::static_sources::StaticSources);
+#[wasm_bindgen]
+impl StaticSourcesCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn insert(&mut self, path: &str, bytes: &[u8]) -> String {
+        self.0.insert(path, bytes).to_string()
+    }
+    pub fn finish(&self) -> String {
+        self.0.finish().to_string()
+    }
+    pub fn declare_missing_scene(&mut self, path: &str) {
+        self.0.declare_missing_scene(path);
+    }
+}
+
+#[wasm_bindgen]
+pub fn image_source(method: &str, input: &str) -> String {
+    crate::serialization::value::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid image source arguments")
+            .and_then(|a| crate::assets::image_source::dispatch(method, &a)),
+    )
+}
+
+#[wasm_bindgen]
+pub fn image_mime(extension: &str, bytes: &[u8]) -> Result<String, JsValue> {
+    crate::assets::image_source::mime(extension, bytes)
+        .map(str::to_owned)
+        .map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
+pub fn local_asset_path(path: &str) -> bool {
+    crate::assets::browser_policy::local_path(path)
+}
+#[wasm_bindgen]
+pub fn safe_scene_asset(path: &str) -> bool {
+    crate::assets::browser_policy::safe_asset(path)
+}
+#[wasm_bindgen]
+pub fn asset_policy(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "Invalid asset policy input")
+        .and_then(|a| crate::assets::browser_policy::dispatch(method, &a));
+    crate::serialization::value::response(result)
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct GameAssetsCore(crate::assets::catalog::Catalog);
+#[wasm_bindgen]
+impl GameAssetsCore {
+    pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
+        crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
+    }
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn status(&self) -> String {
+        self.0.status().to_string()
+    }
+    pub fn set_status(&mut self, value: &str) -> Result<(), JsValue> {
+        self.0.set_status(
+            serde_json::from_str(value)
+                .map_err(|_| JsValue::from_str("Invalid GameAssets status"))?,
+        );
+        Ok(())
+    }
+    pub fn ids(&self, quest: bool) -> String {
+        self.0.ids(quest).to_string()
+    }
+    pub fn quest_ready(&self, id: &str) -> String {
+        self.0
+            .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
+            .to_string()
+    }
+    pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
+        self.0.gacha_ready(kind, id).to_string()
+    }
+    pub fn gacha_draw_input(&self, kind: &str, id: u32, awards: &str) -> String {
+        let result = crate::serialization::json::parse::<Option<Vec<u32>>>(awards)
+            .and_then(|awards| self.0.gacha_draw_input(kind, id, awards.as_deref()));
+        crate::platform::response(result)
+    }
+    pub fn initial_economy_state(&self) -> String {
+        crate::platform::response(self.0.initial_economy_state())
+    }
+    pub fn item_balances(&self, state: &str) -> String {
+        let result =
+            crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
+        crate::platform::response(result)
+    }
+    pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
+        let result = serde_json::from_str::<u32>(id)
+            .map_err(|_| "不正なQuestIDです。".to_owned())
+            .and_then(|id| self.0.quest_reward_capacity(id, party_text));
+        crate::platform::response(result)
+    }
+    pub fn update_enemy_display(&self, saved: &str, selection: &str, models: &str) -> String {
+        crate::platform::response(self.0.update_enemy_display(saved, selection, models))
+    }
+    pub fn validate(&mut self, manifest: &str, files: &str) -> String {
+        match self.0.validate(manifest,files) {
+            Ok(value)=>value,
+            Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),
+        }.to_string()
+    }
+    pub fn party(&self, text: &str) -> String {
+        match self.0.party(text) {
+            Ok(value) => serde_json::json!({"ok":true,"value":value}),
+            Err(error) => serde_json::json!({"ok":false,"error":error}),
+        }
+        .to_string()
+    }
+}
