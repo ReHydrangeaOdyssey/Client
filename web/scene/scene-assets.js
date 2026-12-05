@@ -122,6 +122,16 @@ export class SceneAssets {
     await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
     return candidate;
   }
+  async importDictionaryText(extension) {
+    if (this.localAssetSource || !EXTENSIONS.includes(extension))
+      throw new Error("素材取り込みに使用できない拡張子です: " + extension);
+    const active = await this.#readActiveDictionary();
+    const key = extension.toLowerCase();
+    const file = await this.readFile([
+      "assets", "dict", "generations", String(active.generation_id), key, "assets_dict.json",
+    ]);
+    return dictionaryText(file, active.files[key]);
+  }
   async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
     const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());

@@ -21,8 +21,9 @@
 <div id="recovery" hidden>
 <p>タイトルを準備できませんでした。保存済みデータは削除していません。</p>
 <p id="asset-recovery-help">素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。</p>
-<label>ファイルを追加 <input type="file" multiple disabled></label>
+<label>ファイルを追加 <input id="recovery-asset-files" type="file" multiple disabled></label>
 <label>フォルダを追加 <input type="file" webkitdirectory multiple disabled></label>
+<pre id="recovery-import-result" aria-live="polite" hidden></pre>
 <button id="retry">タイトルを再試行</button>
 <button id="redownload">配布データを再ダウンロード</button>
 <button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>

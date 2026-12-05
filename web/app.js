@@ -9,7 +9,8 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration} from "./data/dictionary-staging.js";
-import {recoverAssetOperations} from "./data/asset-operation-recovery.js";
+import {importSelectedAsset, recoverAssetOperations} from "./data/asset-operation-recovery.js";
+import {generation as deletionGeneration} from "./data/offline-store.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
@@ -25,17 +26,23 @@ const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
+const recoveryFiles = document.querySelector("#recovery-asset-files");
+const importResult = document.querySelector("#recovery-import-result");
 let starting = false;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
 let pendingDispose = null;
+let recoveryAssets = null;
+let importing = false;
 
 export function currentRuntime() { return activeRuntime; }
 
 async function initialize(networkOnly = false, allowSchemaOnly = false) {
-  if (starting) return;
+  if (starting || importing) return;
   starting = true;
+  recoveryAssets = null;
+  recoveryFiles.disabled = true;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
@@ -55,6 +62,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     document.querySelector("#loading").hidden=true;
     message.textContent = [outcome.error,outcome.path,outcome.diagnostic].filter(Boolean).join("\n");
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
+    recoveryFiles.disabled = recoveryAssets === null;
     recovery.hidden = false;
   }
   starting = false;
@@ -214,6 +222,11 @@ async function start(networkOnly, allowSchemaOnly) {
     notifyDictionaryActivation,
   });
   if (!prepared.ok) return prepared;
+  if (!sceneAssets.localAssetSource) {
+    recoveryAssets = sceneAssets;
+    document.querySelector("#asset-recovery-help").textContent =
+      "有効な辞書に一致する素材ファイルを追加できます。保存完了後にタイトルを再試行してください。";
+  }
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -226,6 +239,46 @@ async function start(networkOnly, allowSchemaOnly) {
   void prepareGameData(false);
   return ok(runtime);
 
+}
+
+async function importRecoveryFiles(files) {
+  if (!recoveryAssets || importing || starting || files.length === 0) return;
+  importing = true;
+  const buttons = [recoveryFiles, retry, redownload, dictionaryUnverified];
+  const previouslyDisabled = buttons.map(button => button.disabled);
+  for (const button of buttons) button.disabled = true;
+  importResult.hidden = false;
+  try {
+    const expected = await deletionGeneration();
+    const counts = new Map();
+    for (const {name, size} of files) {
+      if (size > 0) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const results = [];
+    for (const file of files) {
+      importResult.textContent = `素材取り込み ${results.length} / ${files.length}`;
+      if (file.size > 0 && counts.get(file.name) > 1) {
+        results.push(`${file.name}: 同じ元ファイル名が複数あります。`);
+        continue;
+      }
+      const result = await boundary(() => importSelectedAsset({
+        sceneAssets: recoveryAssets, file, deletionGeneration: expected,
+      }));
+      const description = !result.ok ? result.error : {
+        dictionary_matched: "保存済み（Runtime 未検証）",
+        unmatched: "辞書に元ファイル名が見つかりません。",
+        selection_required: "保存先候補の選択が必要です。",
+      }[result.value.status] ?? result.value.status;
+      results.push(`${file.name}: ${description}`);
+    }
+    importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
+  } catch (error) {
+    importResult.textContent = error.message;
+  } finally {
+    buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
+    recoveryFiles.value = "";
+    importing = false;
+  }
 }
 
 async function prepareStartupDictionaries({
@@ -314,6 +367,7 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
+recoveryFiles.addEventListener("change", () => void importRecoveryFiles([...recoveryFiles.files]));
 redownload.addEventListener("click", () => initialize(true));
 dictionaryUnverified.addEventListener("click", () => {
   if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {

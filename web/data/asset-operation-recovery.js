@@ -165,18 +165,24 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
   return operationId;
 }
 
-export async function saveMatchedImport({
-  paths, file, deletionGeneration, allowOverride = false, approvedHashes = new Map(),
-}) {
-  const checked = assetPolicy("assetOperationDestinations", paths);
-  if (!checked.ok) throw new Error(checked.error);
+export async function importSelectedAsset({sceneAssets, file, deletionGeneration}) {
+  if (!file.size) throw new Error("空の素材は保存できません。");
   const extension = file.name.split(".").at(-1);
-  if (!checked.value.every(path => path.endsWith("." + extension)))
-    throw new Error("素材と保存先の拡張子が一致しません。");
   return withLocks(["reorsg-data-write"], async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
-    await validateImportFormat(file, extension);
-    return replaceImportedAsset(checked.value, file, allowOverride === true ? approvedHashes : new Map());
+    const dictionary = await sceneAssets.importDictionaryText(extension);
+    const bytes = await file.arrayBuffer();
+    if (bytes.byteLength !== file.size) throw new Error("取り込み元のファイルが変更されました。");
+    const hash = await digest(bytes);
+    const match = assetPolicy("dictionaryImportPlan", dictionary, file.name, file.size, hash, null);
+    if (!match.ok) throw new Error(match.error);
+    if (match.value.status !== "matched") return match.value;
+    const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
+    if (!paths.ok) throw new Error(paths.error);
+    const snapshot = new Blob([bytes]);
+    await validateImportFormat(snapshot, extension);
+    await replaceImportedAsset(paths.value, snapshot, new Map());
+    return {status: "dictionary_matched"};
   });
 }
