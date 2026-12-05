@@ -30,6 +30,16 @@
 <button id="reload">ページを再読込</button>
 </div>
 </section>
+<dialog id="recovery-import-candidates" aria-labelledby="recovery-candidate-title">
+<form method="dialog">
+<h2 id="recovery-candidate-title">素材の保存先候補を選択</h2>
+<p id="recovery-candidate-file"></p>
+<label>候補グループ <select id="recovery-candidate-group" required></select></label>
+<p id="recovery-candidate-paths"></p>
+<button value="apply">選択した保存先に追加</button>
+<button value="skip" formnovalidate>このファイルをスキップ</button>
+</form>
+</dialog>
 <div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
 <aside id="scene-notice">
 <p id="error" role="alert" hidden></p>

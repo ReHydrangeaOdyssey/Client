@@ -165,19 +165,22 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
   return operationId;
 }
 
-export async function importSelectedAsset({sceneAssets, file, deletionGeneration}) {
+export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null}) {
   if (!file.size) throw new Error("空の素材は保存できません。");
   const extension = file.name.split(".").at(-1);
   return withLocks(["reorsg-data-write"], async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
-    const dictionary = await sceneAssets.importDictionaryText(extension);
+    const dictionary = await sceneAssets.importDictionary(extension);
     const bytes = await file.arrayBuffer();
     if (bytes.byteLength !== file.size) throw new Error("取り込み元のファイルが変更されました。");
     const hash = await digest(bytes);
-    const match = assetPolicy("dictionaryImportPlan", dictionary, file.name, file.size, hash, null);
+    if (selection && (selection.generationId !== dictionary.generationId || selection.hash !== hash))
+      throw new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。");
+    const match = assetPolicy("dictionaryImportPlan", dictionary.text, file.name, file.size, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
-    if (match.value.status !== "matched") return match.value;
+    if (match.value.status !== "matched")
+      return {...match.value, generationId: dictionary.generationId, hash};
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
     const snapshot = new Blob([bytes]);

@@ -271,13 +271,20 @@ async function importRecoveryFiles(selectFiles) {
         results.push(`${file.name}: 同じ元ファイル名が複数あります。`);
         continue;
       }
-      const result = await boundary(() => importSelectedAsset({
-        sceneAssets: recoveryAssets, file, deletionGeneration: expected,
-      }));
+      const options = {sceneAssets: recoveryAssets, file, deletionGeneration: expected};
+      let result = await boundary(() => importSelectedAsset(options));
+      if (result.ok && result.value.status === "selection_required") {
+        const {generationId, hash, groups} = result.value;
+        const group = await chooseImportGroup(file.name, groups);
+        result = group === null
+          ? ok({status: "skipped"})
+          : await boundary(() => importSelectedAsset({...options, selection: {generationId, hash, group}}));
+      }
       const description = !result.ok ? result.error : {
         dictionary_matched: "保存済み（Runtime 未検証）",
         unmatched: "辞書に元ファイル名が見つかりません。",
         selection_required: "保存先候補の選択が必要です。",
+        skipped: "保存先を選択しなかったため、取り込みを見送りました。",
       }[result.value.status] ?? result.value.status;
       results.push(`${file.name}: ${description}`);
     }
@@ -290,6 +297,26 @@ async function importRecoveryFiles(selectFiles) {
     recoveryFiles.value = "";
     importing = false;
   }
+}
+
+async function chooseImportGroup(name, groups) {
+  const dialog = document.querySelector("#recovery-import-candidates");
+  const select = document.querySelector("#recovery-candidate-group");
+  const paths = document.querySelector("#recovery-candidate-paths");
+  document.querySelector("#recovery-candidate-file").textContent = name;
+  const options = Object.entries(groups).map(([hash, destinations]) =>
+    new Option(destinations.map(path => "./assets/" + path).join("、"), hash));
+  select.replaceChildren(new Option("候補を選択してください", ""), ...options);
+  const renderPaths = () => {
+    paths.textContent = (groups[select.value] ?? []).map(path => "./assets/" + path).join("、");
+  };
+  select.onchange = renderPaths;
+  renderPaths();
+  dialog.returnValue = "";
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+  dialog.showModal();
+  await closed;
+  return dialog.returnValue === "apply" && Object.hasOwn(groups, select.value) ? select.value : null;
 }
 
 async function selectRecoveryFolder() {
