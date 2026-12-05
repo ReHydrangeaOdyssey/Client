@@ -45,11 +45,10 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
     let metadata: Value = json::parse(metadata)?;
     let plans: Vec<WavePlan> = serde_json::from_value(snapshot["wave_plans"].clone())
         .map_err(|error| error.to_string())?;
-    let resume = snapshot["resume_wave_index"]
-        .as_u64()
-        .ok_or("Invalid resume Wave")?;
+    let resume =
+        u32::deserialize(&snapshot["resume_wave_index"]).map_err(|_| "Invalid resume Wave")?;
     if resume == 0
-        || resume > plans.len() as u64
+        || resume as usize > plans.len()
         || plans.len()
             != quest
                 .as_object()
@@ -82,7 +81,7 @@ pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Resul
             &metadata["waves"][&key],
             &mut instances,
         )?;
-        if u64::from(plan.wave_index) == resume {
+        if plan.wave_index == resume {
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
     }

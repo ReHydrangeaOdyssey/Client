@@ -1,6 +1,6 @@
 use super::{PlannedEnemy, WavePlan};
 use crate::quest::checkpoint::{DropResult, EvaluatedEnemy, MAX_DROP_SLOTS};
-use crate::quest::data::MAX_OFFLINE_AMOUNT;
+use crate::quest::data::{F32Bits, MAX_OFFLINE_AMOUNT};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +23,7 @@ pub(super) fn validate(
     snapshot: &Value,
     plans: &[WavePlan],
     metadata: &Value,
-    resume: u64,
+    resume: u32,
 ) -> Result<(), String> {
     let final_wave = plans.last().ok_or("Missing final Quest Wave")?.wave_index;
     let mut enemies = BTreeMap::new();
@@ -60,14 +60,33 @@ pub(super) fn validate(
     let mut evaluated = BTreeSet::new();
     for record in &history.drop_evaluated_enemies {
         let key = (record.wave_index, record.enemy_position);
-        if u64::from(record.wave_index) > resume
-            || !enemies.contains_key(&key)
-            || !evaluated.insert(key)
-        {
+        if record.wave_index > resume || !enemies.contains_key(&key) || !evaluated.insert(key) {
             return Err("Invalid or duplicate Quest evaluated enemy".into());
         }
     }
+    validate_initial_zero_hp(&snapshot["enemy_states"], &evaluated, resume)?;
     validate_results(&history, &enemies, &evaluated, reserved)
+}
+
+fn validate_initial_zero_hp(
+    states: &Value,
+    evaluated: &BTreeSet<(u32, u8)>,
+    resume: u32,
+) -> Result<(), String> {
+    let states = states
+        .as_array()
+        .ok_or("Missing saved Quest enemy states")?;
+    for enemy in states {
+        let hp = F32Bits::deserialize(&enemy["state"]["hp"]).map_err(|error| error.to_string())?;
+        let position =
+            u8::deserialize(&enemy["formation_slot_id"]).map_err(|error| error.to_string())?;
+        if hp.value() == 0.0 && !evaluated.contains(&(resume, position)) {
+            return Err(format!(
+                "Missing initial HP-zero reward entry for Wave {resume}, slot {position}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_results(

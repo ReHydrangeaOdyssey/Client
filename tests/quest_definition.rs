@@ -99,7 +99,7 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
     .to_string();
     let snapshot = json!({
         "resume_wave_index":2,"ally_states":[{"character_instance_id":1}],
-        "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{}}],
+        "enemy_states":[{"character_instance_id":3,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4],"state":{"hp":"00000000"}}],
         "wave_plans":[
             {"wave_index":1,"enemies":[{"character_instance_id":2,"enemy_id":8,"formation_slot_id":3,
                 "occupied_slots":[1,3],"source_candidate_index":null,"bosstype":null,"drop":early_drops}]},
@@ -134,6 +134,22 @@ fn saved_wave_plans_match_fixed_slots_and_original_auto_candidate_indices() {
             "{path}"
         );
     }
+    let mut skipped_initial_reward = snapshot.clone();
+    skipped_initial_reward["drop_evaluated_enemies"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    skipped_initial_reward["drop_results"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    skipped_initial_reward["drop_slot_count"] = json!(3);
+    skipped_initial_reward["final_wave_guaranteed_drop_claimed"] = json!(false);
+    assert!(
+        validate_wave_plans(&skipped_initial_reward.to_string(), &quest, &metadata)
+            .unwrap_err()
+            .contains("Missing initial HP-zero reward entry")
+    );
     let mut stolen_reservation = snapshot;
     stolen_reservation["drop_results"][3] =
         json!({"wave_index":1,"enemy_position":3,"item_id":4,"count":4});
