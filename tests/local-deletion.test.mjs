@@ -238,6 +238,18 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const env = browser();
   const originalFetch = globalThis.fetch;
   const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const imageDecoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  const fallbackPath = "./assets/fallback_assets/fixture.png";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const pngHash = createHash("sha256").update(png).digest("hex");
+  const decodedImages = [];
+  Object.defineProperty(globalThis,"createImageBitmap",{configurable:true,value:async blob => {
+    assert.equal(blob.type,"image/png");
+    assert.deepEqual(Buffer.from(await blob.arrayBuffer()),png);
+    const image = { closed:false, close(){this.closed = true;} };
+    decodedImages.push(image);
+    return image;
+  }});
   const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
     .map(name => "./assets/gacha/" + name);
   const table = JSON.stringify({R:[1],SR:[2],SSR:[3],UR:[4]});
@@ -250,6 +262,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
       "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n"],
+    [fallbackPath, "fallback_asset", png],
   ];
   const distinctTables = [
     table,
@@ -293,6 +306,19 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
     assert.equal((await resumed.prepare()).failures.length, 2);
+    const fallback = await resumed.readFallbackImage(fallbackPath);
+    assert.equal(fallback.ok,true,JSON.stringify(fallback));
+    assert.equal(fallback.value.closed,false);
+    assert.ok(decodedImages.slice(0,-1).every(image => image.closed));
+    fallback.value.close();
+    assert.equal((await resumed.readFallbackImage("./assets/fallback_assets/unknown.png")).ok,false);
+    assert.equal((await resumed.readFallbackImage(paths[0])).ok,false);
+    const fallbackCopy = [...env.files.keys()].find(path => path.endsWith("/" + pngHash));
+    assert.ok(fallbackCopy);
+    const savedFallback = env.files.get(fallbackCopy);
+    env.files.set(fallbackCopy,Buffer.alloc(png.length));
+    assert.equal((await resumed.readFallbackImage(fallbackPath)).diagnostic,"hash_mismatch");
+    env.files.set(fallbackCopy,savedFallback);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
     assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
       assert.fail("must reject an unavailable table before preparing a draw");
@@ -356,6 +382,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.ok(!resumed.gachaReady("rare", 0).blockers.includes("unavailable_gacha_table"));
   } finally {
     globalThis.fetch = originalFetch;
+    if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);
+    else delete globalThis.createImageBitmap;
     if (locationDescriptor) Object.defineProperty(globalThis, "location", locationDescriptor);
     else delete globalThis.location;
     env.restore();
