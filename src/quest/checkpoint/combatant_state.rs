@@ -1,5 +1,9 @@
 use crate::assets::{game_assets::Sources, skill_code::MainEffect};
 use crate::quest::data::{F32Bits, present_option};
+use game_logic::model::{
+    AbilityBattleState, BuffDebuffEffectState, BuffDebuffState, CharacterBattle, SkillBattleState,
+    StatusAbnormalityID, StatusAbnormalityState,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -72,6 +76,65 @@ struct TemporarySkill {
 struct NextAttack {
     source_skill_id: u32,
     damage_multiplier: F32Bits,
+}
+
+impl From<SkillState> for SkillBattleState {
+    fn from(saved: SkillState) -> Self {
+        Self {
+            skill_id: saved.skill_id,
+            activation_count: saved.activation_count,
+        }
+    }
+}
+
+/// Restores shared combat fields into an actor built from the verified static inputs.
+pub fn restore_character_battle(
+    state: &serde_json::Value,
+    mut actor: CharacterBattle,
+    ally: bool,
+    wave: u32,
+) -> Result<CharacterBattle, String> {
+    let state = CombatantState::deserialize(state).map_err(|error| error.to_string())?;
+    state.validate(ally, wave)?;
+    let hp = state.hp.value();
+    if wave == 0 || !actor.hp.max_hp.is_finite() || hp > actor.hp.max_hp {
+        return Err("Invalid saved Quest combatant HP or Wave".into());
+    }
+    actor.hp.current_hp = hp;
+    actor.buff_debuff_state = BuffDebuffState::try_from(u32::from(state.buff_debuff_state))
+        .map_err(|error| error.to_string())?;
+    let correction = state.buff_debuff_effect;
+    actor.buff_debuff_effect = BuffDebuffEffectState {
+        attack_buff: correction.attack_buff.value(),
+        attack_debuff: correction.attack_debuff.value(),
+        defense_buff: correction.defense_buff.value(),
+        defense_debuff: correction.defense_debuff.value(),
+    };
+    actor.status_abnormalities = state
+        .status_abnormalities
+        .into_iter()
+        .map(|status| {
+            Ok(StatusAbnormalityState {
+                status_id: StatusAbnormalityID::try_from(u32::from(status.status_id))
+                    .map_err(|error| error.to_string())?,
+                elapsed_turns: status.elapsed_turns,
+                poison_cycle_turns: status.poison_cycle_turns,
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    actor.skill_state = state.skill_state.into();
+    actor.uf_skill_state = state.uf_skill_state.map(Into::into);
+    actor.ability_states = state
+        .ability_states
+        .into_iter()
+        .map(|ability| AbilityBattleState {
+            ability_id: ability.ability_id,
+            activation_count: ability.activation_count,
+            activated_this_turn: ability.activated_this_turn,
+            ally_ko_stack_count: ability.ally_ko_stack_count,
+        })
+        .collect();
+    Ok(actor)
 }
 
 impl Corrections {

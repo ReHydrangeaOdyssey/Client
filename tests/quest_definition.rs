@@ -629,6 +629,21 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
     ally["ability_states"] = json!([slot, slot]);
     let both = |enemy: Value| json!({"resume_wave_index":1,"ally_states":[{"state":ally}],"enemy_states":[{"state":enemy}]});
     assert!(validate_combatant_states(&both(state.clone())).is_ok());
+    let base = game_logic::model::CharacterBattle {
+        id: 42,
+        hp: game_logic::model::HitPoints {
+            max_hp: 2.0,
+            current_hp: 2.0,
+        },
+        ..Default::default()
+    };
+    let restored =
+        reorsg_client::quest::checkpoint::restore_character_battle(&ally, base, true, 1).unwrap();
+    assert_eq!(restored.id, 42);
+    assert_eq!(restored.hp.max_hp, 2.0);
+    assert_eq!(restored.hp.current_hp, 1.0);
+    assert_eq!(restored.buff_debuff_effect.attack_buff, 0.5);
+    assert_eq!(restored.ability_states.len(), 2);
     let mut carried = both(state.clone());
     carried["ally_states"][0]["state"]["individual_turn_count"] = json!(1);
     assert!(validate_combatant_states(&carried).is_err());
