@@ -81,6 +81,13 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}), /Quest/);
     assert.deepEqual(env.records.get("state"),pending);
     env.records.set("state",initial);
+    await assert.rejects(saveOfflineDraw({
+      currency:"HolyStone",draws:1,prepareDraw({id}) {
+        assert.equal(id,1);
+        return {character_ids:[]};
+      },
+    }));
+    assert.deepEqual(env.records.get("state"),initial);
     const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,timeUs}) {
       assert.equal(id,1);
       assert.match(timeUs,/^[1-9][0-9]+$/);

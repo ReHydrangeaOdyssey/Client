@@ -88,12 +88,14 @@ export async function saveOfflineDraw({currency, draws, prepareDraw, operationId
       economyOperation(state, "gachaPreflight", currency, draws);
       const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
       const issued = economyOperation(state, "allocateGacha");
-      return {state: issued.state, answer: {id: issued.answer, timeUs}};
-    }, true);
+      return {answer: {id: issued.answer, timeUs}};
+    });
     const proposal = await prepareDraw(admitted);
     if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
     const committed = await offlineTransaction(state => {
-      const result = economyOperation(state, "commitGacha", {
+      const issued = economyOperation(state, "allocateGacha");
+      if (issued.answer !== admitted.id) throw new Error("抽選操作が更新されました。");
+      const result = economyOperation(issued.state, "commitGacha", {
         ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,
       });
       return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
