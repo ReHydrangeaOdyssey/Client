@@ -6,7 +6,7 @@ import {importSelectedAsset} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
-import {discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
+import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
@@ -163,6 +163,52 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
   } finally {
     env.restore();
   }
+});
+
+test("Quest checkpoint save waits for asynchronous input and readback checks", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  env.records.set("state", {initialized:true, balances:{}, applied_runs:[], results:{},
+    offline_balance_revision:0, next_run_id:2});
+  const path = ".cache/quest.json";
+  const hash = "a".repeat(64);
+  const actor = {state:{hp:"3f800000", remaining_wait_seconds:"00000000",
+    remaining_wait_max_seconds:"00000000", speed_base:3, speed_current:3,
+    order_score:"00000000", act_time_enabled:true, individual_turn_count:0}};
+  const text = JSON.stringify({schema_version:4, quest_run_id:1, quest_id:1, resume_wave_index:1,
+    quest_initial_seed:"1", prng_state:"2", formation_fingerprint_sha256:hash,
+    wave_definition_fingerprint_sha256:hash, quest_definition_fingerprint_sha256:hash,
+    calculation_master_fingerprints:{character:hash, skill:hash, ability:hash, quest_rewards:hash,
+      offline_item:hash, quest_metadata:hash},
+    display_metadata_fingerprints:{character_quest_display:null, skill_quest_display:null},
+    action_queue:[], skill_queue:[], reserved_actions:[], ally_hit_combo:0,
+    opening_abilities_applied:true, quest_auto_mode:"manual", quest_speed_multiplier:1,
+    enemy_registration_remaining_seconds:"3fc00000", play_time_enabled:true,
+    panel_slots:Array.from({length:5}, (_, index) => ({index,effect:null})),
+    current_turn:0, last_ally_attacker_character_id:null, ally_states:[actor], enemy_states:[actor]});
+  const lease = await acquireQuestLease();
+  assert.equal(lease.ok, true, JSON.stringify(lease));
+  const storage = lease.value;
+  t.after(() => storage.release());
+  env.files.set(path, "previous checkpoint");
+  let validations = 0;
+  const rejected = await storage.saveCheckpoint(text, async () => {
+    await Promise.resolve();
+    const ok = ++validations !== 2;
+    return {ok};
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(env.files.get(path), "previous checkpoint");
+  validations = 0;
+  const saved = await storage.saveCheckpoint(text, async read => {
+    await Promise.resolve();
+    validations++;
+    assert.equal(read, text);
+    return {ok:true};
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.equal(validations, 3);
+  assert.equal(env.files.get(path), text);
 });
 
 test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {

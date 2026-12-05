@@ -190,7 +190,7 @@ class QuestStorage {
   }
   saveCheckpoint(text, validate) {
     return this.#exclusive(async () => {
-      const validated = validate(text);
+      const validated = await validate(text);
       if (!validated.ok) return validated;
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
@@ -201,12 +201,12 @@ class QuestStorage {
         await writeFile(directory, "quest.pending.json", text);
         const handle = await directory.getFileHandle("quest.pending.json");
         const saved = await (await handle.getFile()).text();
-        const checked = validate(saved);
+        const checked = await validate(saved);
         if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
         // createWritable keeps the prior committed file until close succeeds.
         await writeFile(directory, "quest.json", saved);
         const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
-        if (committed !== saved || !validate(committed).ok) return fail("再開データの読戻し検証に失敗しました");
+        if (committed !== saved || !(await validate(committed)).ok) return fail("再開データの読戻し検証に失敗しました");
         return ok(null);
       });
       return result.ok ? result.value : result;
