@@ -1,0 +1,64 @@
+use super::browser_policy::{hash, local_path, safe_asset};
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+pub fn validate(text: &str, directory_id: u64) -> Result<Value, &'static str> {
+    let journal: Value =
+        crate::serialization::json::parse(text).map_err(|_| "Invalid asset operation JSON")?;
+    if journal["schema_version"].as_u64() != Some(2)
+        || !(1..=MAX_SAFE_INTEGER).contains(&directory_id)
+        || journal["operation_id"].as_u64() != Some(directory_id)
+        || !matches!(
+            journal["kind"].as_str(),
+            Some("multi_path_import" | "character_set_replace")
+        )
+        || !matches!(
+            journal["phase"].as_str(),
+            Some("prepared" | "staged" | "installed" | "committed" | "restoring")
+        )
+    {
+        return Err("Invalid asset operation identity or phase");
+    }
+
+    let entries = journal["entries"]
+        .as_array()
+        .filter(|entries| !entries.is_empty())
+        .ok_or("Asset operation has no entries")?;
+    let operation_root = format!("./cache/temp/asset_ops/{directory_id}/");
+    let mut last_destination = "";
+    let mut backups = BTreeSet::new();
+    for entry in entries {
+        let path = entry["destination_path"]
+            .as_str()
+            .and_then(|path| path.strip_prefix("./assets/"))
+            .filter(|path| safe_asset(path) && *path > last_destination)
+            .ok_or("Invalid or unsorted asset operation destination")?;
+        last_destination = path;
+        if !hash(&entry["new_sha256"])
+            || !entry["new_size_bytes"]
+                .as_u64()
+                .is_some_and(|size| (1..=MAX_SAFE_INTEGER).contains(&size))
+        {
+            return Err("Invalid asset operation content");
+        }
+        match entry["previous_existed"].as_bool() {
+            Some(true) => {
+                let backup = entry["backup_path"]
+                    .as_str()
+                    .and_then(|path| path.strip_prefix(&operation_root))
+                    .filter(|path| local_path(path) && *path != "journal.json")
+                    .ok_or("Invalid asset operation backup path")?;
+                if !backups.insert(backup) || !hash(&entry["previous_sha256"]) {
+                    return Err("Invalid or duplicate asset operation backup");
+                }
+            }
+            Some(false)
+                if entry.get("backup_path").is_some_and(Value::is_null)
+                    && entry.get("previous_sha256").is_some_and(Value::is_null) => {}
+            _ => return Err("Invalid asset operation previous state"),
+        }
+    }
+    Ok(journal)
+}

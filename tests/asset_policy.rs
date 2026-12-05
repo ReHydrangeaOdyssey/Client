@@ -2,6 +2,34 @@ use reorsg_client::assets::browser_policy::{dictionary, local_path, manifest, re
 use serde_json::json;
 
 #[test]
+fn asset_operation_journal_binds_backup_and_destinations_to_the_operation() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let hash = "a".repeat(64);
+    let mut record = json!({
+        "schema_version":2, "operation_id":5, "kind":"multi_path_import", "phase":"staged",
+        "entries":[
+            {"destination_path":"./assets/a.png","new_sha256":hash,"new_size_bytes":2,
+             "previous_existed":true,"backup_path":"./cache/temp/asset_ops/5/backup/0",
+             "previous_sha256":hash},
+            {"destination_path":"./assets/b.png","new_sha256":hash,"new_size_bytes":2,
+             "previous_existed":false,"backup_path":null,"previous_sha256":null}
+        ]
+    });
+    let validate = |record: &serde_json::Value, id| {
+        dispatch("assetOperationJournal", &json!([record.to_string(), id]))
+    };
+    assert!(validate(&record, 5).is_ok());
+    assert!(validate(&record, 6).is_err());
+    record["entries"][0]["backup_path"] = json!("./cache/temp/asset_ops/6/backup/0");
+    assert!(validate(&record, 5).is_err());
+    record["entries"][0]["backup_path"] = json!("./cache/temp/asset_ops/5/backup/0");
+    record["entries"][1]["destination_path"] = json!("./assets/a.png");
+    assert!(validate(&record, 5).is_err());
+    record["entries"][1]["destination_path"] = json!("./assets/dict/active.json");
+    assert!(validate(&record, 5).is_err());
+}
+
+#[test]
 fn dictionary_cannot_grant_managed_or_traversing_paths() {
     assert_eq!(dictionary(&json!({}), "png").unwrap(), json!([]));
     let entry = |path| json!({"hero.png":{"path":path,"paths":{}}});
