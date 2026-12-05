@@ -41,6 +41,21 @@ fn skill_battle_values_keep_each_effects_units_and_order() {
         Some(0.60)
     );
     assert_eq!(records[2].battle_values().unwrap().main_value, Some(3000.0));
+    let rate = records[0].quest_attack_component(0.0).unwrap();
+    assert_eq!(rate.random_hit_range, Some((2, 5)));
+    assert_eq!(rate.effect.correction_value, 0.55);
+    assert_eq!(
+        rate.effect.target_side,
+        game_logic::model::SkillTargetSide::Enemy
+    );
+    let fixed = records[2].quest_attack_component(0.0).unwrap();
+    assert_eq!(fixed.random_hit_range, Some((3, 3)));
+    assert_eq!(
+        fixed.effect.damage_value_type,
+        game_logic::model::SkillDamageValueType::Fixed
+    );
+    assert_eq!(fixed.effect.correction_value, 3000.0);
+    assert!(records[1].quest_attack_component(0.0).is_err());
     for invalid in [
         "ENEMY_STATUS_BLIND,DAMAGE_X2,0,0,3",
         "RND_2_5,DAMAGE_X2+DAMAGE_X2,4,0,3",

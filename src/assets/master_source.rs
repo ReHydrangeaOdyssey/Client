@@ -1,3 +1,4 @@
+mod attack_component;
 mod battle_values;
 pub use battle_values::BattleValues;
 
