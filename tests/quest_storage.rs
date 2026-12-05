@@ -139,7 +139,18 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "remaining_wait_max_seconds":"3f800000","speed_base":3,"speed_current":3,
         "order_score":"00000000","act_time_enabled":true,"individual_turn_count":0}});
     let hash = "a".repeat(64);
-    let snapshot = json!({"quest_run_id":1,"schema_version":4,
+    let snapshot = json!({"quest_run_id":1,"schema_version":4,"quest_id":23,"resume_wave_index":1,
+        "quest_initial_seed":"0","prng_state":"18446744073709551615",
+        "formation_fingerprint_sha256":hash,"wave_definition_fingerprint_sha256":hash,
+        "quest_definition_fingerprint_sha256":hash,
+        "action_queue":[],"skill_queue":[],"reserved_actions":[],
+        "opening_abilities_applied":true,"ally_hit_combo":0,
+        "quest_auto_mode":"manual","quest_speed_multiplier":1,
+        "panel_slots":[
+            {"index":0,"effect":null},{"index":1,"effect":"skill_gauge_up"},
+            {"index":2,"effect":"normal_attack_damage_1_5"},
+            {"index":3,"effect":"normal_attack_damage_2_0"},{"index":4,"effect":null}
+        ],
         "current_turn":0,"last_ally_attacker_character_id":1001,
         "party_snapshot":{"members":[{"character_id":1001}]},
         "calculation_master_fingerprints":{
@@ -165,6 +176,19 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         assert!(apply(state.clone(), "recovery", &json!([invalid.to_string()])).is_err());
     }
     for (path, value) in [
+        ("/quest_id", json!(4294967296u64)),
+        ("/resume_wave_index", json!(0)),
+        ("/prng_state", json!("18446744073709551616")),
+        ("/quest_initial_seed", json!(0)),
+        (
+            "/quest_definition_fingerprint_sha256",
+            json!("A".repeat(64)),
+        ),
+        ("/opening_abilities_applied", json!(false)),
+        ("/reserved_actions", json!([{}])),
+        ("/quest_speed_multiplier", json!(3)),
+        ("/panel_slots/1/index", json!(0)),
+        ("/panel_slots/1/effect", json!("unknown")),
         ("/current_turn", json!(1)),
         ("/last_ally_attacker_character_id", json!(1002)),
         ("/ally_states/0/character_id", json!(1002)),

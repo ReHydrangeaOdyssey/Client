@@ -233,6 +233,13 @@ pub struct PanelSlot {
     pub effect: Option<PanelEffect>,
 }
 
+fn panels_in_order(panels: &[PanelSlot; crate::quest::runtime::PANEL_COUNT]) -> bool {
+    panels
+        .iter()
+        .enumerate()
+        .all(|(index, panel)| usize::from(panel.index) == index)
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 pub enum PanelEffect {
     #[serde(rename = "skill_gauge_up")]
@@ -321,10 +328,8 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
         }) {
             return Err("invalid last ally attacker".into());
         }
-        for (index, panel) in self.panel_slots.iter().enumerate() {
-            if usize::from(panel.index) != index {
-                return Err("invalid panel order".into());
-            }
+        if !panels_in_order(&self.panel_slots) {
+            return Err("invalid panel order".into());
         }
         self.validate_drops()?;
         let mut instances = std::collections::BTreeSet::new();
@@ -410,9 +415,52 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
     }
 }
 
+fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str> {
+    let invalid = "Invalid Quest checkpoint Wave-start boundary; saved data was preserved";
+    if snapshot["quest_id"]
+        .as_u64()
+        .is_none_or(|id| u32::try_from(id).is_err())
+        || snapshot["resume_wave_index"]
+            .as_u64()
+            .is_none_or(|index| index == 0 || u32::try_from(index).is_err())
+        || snapshot["opening_abilities_applied"].as_bool() != Some(true)
+        || snapshot["ally_hit_combo"].as_u64() != Some(0)
+        || !matches!(
+            snapshot["quest_auto_mode"].as_str(),
+            Some("manual" | "auto")
+        )
+        || !matches!(snapshot["quest_speed_multiplier"].as_u64(), Some(1 | 2 | 4))
+        || ["action_queue", "skill_queue", "reserved_actions"]
+            .iter()
+            .any(|key| !snapshot[key].as_array().is_some_and(Vec::is_empty))
+    {
+        return Err(invalid);
+    }
+    for key in ["quest_initial_seed", "prng_state"] {
+        U64Decimal::deserialize(&snapshot[key]).map_err(|_| invalid)?;
+    }
+    for key in [
+        "formation_fingerprint_sha256",
+        "wave_definition_fingerprint_sha256",
+        "quest_definition_fingerprint_sha256",
+    ] {
+        if !snapshot[key].as_str().is_some_and(valid_sha256) {
+            return Err(invalid);
+        }
+    }
+    let panels =
+        <[PanelSlot; crate::quest::runtime::PANEL_COUNT]>::deserialize(&snapshot["panel_slots"])
+            .map_err(|_| invalid)?;
+    if !panels_in_order(&panels) {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
 /// Validate the scheduling wire contract without inventing defaults for older Schema 4 data.
 /// Full state/master adapters must also check HP against resolved maximum HP and effect references.
 pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static str> {
+    validate_wave_start(snapshot)?;
     let error = "Quest保存データの行動順・HP形式が不正です。保存データを保持しました。";
     let float = |value: &serde_json::Value| {
         serde_json::from_value::<F32Bits>(value.clone())
