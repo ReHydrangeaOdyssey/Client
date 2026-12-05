@@ -103,6 +103,44 @@ impl Catalog {
             "blockers":candidate.gacha_blockers.get(&path),
             "error":"Gacha persistence integration is unavailable."})
     }
+    pub fn gacha_draw_input(
+        &self,
+        kind: &str,
+        id: u32,
+        awards: Option<&[u32]>,
+    ) -> Result<Value, String> {
+        if !matches!(kind, "rare" | "normal") || id != 0 {
+            return Err("Offline draw table is outside the supported scope".into());
+        }
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified offline draw data is unavailable")?;
+        let path = format!("./assets/gacha/gacha_{kind}_{id}.json");
+        let blockers = sources
+            .gacha_blockers
+            .get(&path)
+            .ok_or("Offline draw table is unavailable")?;
+        if let Some(reason) = blockers
+            .iter()
+            .find(|reason| reason.as_str() != "gacha_ownership_commit_unavailable")
+        {
+            return Err(format!("Offline draw table is unavailable: {reason}"));
+        }
+        let table = sources
+            .gacha_tables
+            .get(&path)
+            .ok_or("Offline draw table is unavailable")?;
+        if awards.is_some_and(|ids| ids.iter().any(|id| !table.contains_character(*id))) {
+            return Err("Offline draw includes a CharacterID outside the verified table".into());
+        }
+        let hash = sources
+            .gacha_table_fingerprints
+            .get(&path)
+            .ok_or("Offline draw table fingerprint is unavailable")?;
+        let (currency, _) = super::gacha_source::identity(&path)?;
+        Ok(json!({"table":table,"table_sha256":hash,"currency":currency}))
+    }
     pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
         let manifest = game_assets::manifest(manifest)?;
         let files: BTreeMap<String, String> =

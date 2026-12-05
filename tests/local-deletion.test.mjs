@@ -250,6 +250,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const resumed = new GameAssets(core, source, "fixture-build");
     assert.equal((await resumed.prepare()).failures.length, 2);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
+    assert.equal((await resumed.saveDraw("rare", 0, 1, () => {
+      assert.fail("must reject an unavailable table before preparing a draw");
+    })).ok, false);
     online = true;
     available.add(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);

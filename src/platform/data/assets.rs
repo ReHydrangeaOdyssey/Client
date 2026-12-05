@@ -85,6 +85,11 @@ impl GameAssetsCore {
     pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
         self.0.gacha_ready(kind, id).to_string()
     }
+    pub fn gacha_draw_input(&self, kind: &str, id: u32, awards: &str) -> String {
+        let result = crate::serialization::json::parse::<Option<Vec<u32>>>(awards)
+            .and_then(|awards| self.0.gacha_draw_input(kind, id, awards.as_deref()));
+        crate::platform::response(result)
+    }
     pub fn initial_economy_state(&self) -> String {
         crate::platform::response(self.0.initial_economy_state())
     }

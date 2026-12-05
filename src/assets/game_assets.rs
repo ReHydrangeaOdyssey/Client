@@ -170,6 +170,8 @@ pub struct Sources {
     pub tactics: BTreeMap<u32, crate::assets::tactics_source::TacticsSource>,
     pub abilities: BTreeMap<u32, crate::assets::ability_source::AbilitySource>,
     pub gacha_tables: BTreeMap<String, crate::assets::gacha_source::Table>,
+    #[serde(skip)]
+    pub gacha_table_fingerprints: BTreeMap<String, String>,
     pub gacha_blockers: BTreeMap<String, BTreeSet<String>>,
     pub formations: BTreeMap<u32, crate::assets::formation_source::Formation>,
     pub formation_fingerprint_sha256: Option<String>,
@@ -304,6 +306,9 @@ fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), S
         "gacha_json" => match crate::serialization::json::parse(text) {
             Ok(table) => {
                 result.gacha_tables.insert(entry.path.clone(), table);
+                result
+                    .gacha_table_fingerprints
+                    .insert(entry.path.clone(), entry.sha256.clone());
             }
             Err(_) => {
                 result

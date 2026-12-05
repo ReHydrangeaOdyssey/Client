@@ -2,6 +2,7 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from 
 import {corruptData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
+import {saveOfflineDraw} from "./offline-economy.js";
 
 import {download,expectedManifest,clientDataUrl} from "./asset-source.js";
 
@@ -61,6 +62,32 @@ export class GameAssets {
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
+  async saveDraw(kind, id, draws, prepareDraw) {
+    const marker = this.#published;
+    if (!marker) return fail("検証済みの抽選データがありません。");
+    const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
+    if (!input.ok) return input;
+    const saved = await boundary(() => saveOfflineDraw({
+      currency: input.value.currency,
+      draws,
+      prepareDraw: async admission => {
+        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+        const proposal = await prepareDraw(admission, input.value.table);
+        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+        const verified = JSON.parse(this.#core.gacha_draw_input(kind, id, JSON.stringify(proposal.character_ids) ?? "null"));
+        if (!verified.ok) throw new Error(verified.error);
+        return {
+          seed: proposal.seed,
+          player_id: proposal.player_id,
+          character_ids: proposal.character_ids,
+          gacha_id: id,
+          manifest_sha256: marker.revision,
+          table_sha256: verified.value.table_sha256,
+        };
+      },
+    }));
+    return saved.ok ? saved.value : saved;
+  }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   questRewardCapacity(id, partyText) {

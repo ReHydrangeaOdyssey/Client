@@ -58,6 +58,17 @@ pub fn identity(path: &str) -> Result<(Currency, u32), String> {
 }
 
 impl Table {
+    pub fn contains_character(&self, id: u32) -> bool {
+        [
+            &self.rare,
+            &self.super_rare,
+            &self.super_super_rare,
+            &self.ultra_rare,
+        ]
+        .iter()
+        .any(|entries| entries.contains(&id))
+    }
+
     pub fn validate(&self, characters: &BTreeSet<u32>) -> Result<BTreeSet<String>, String> {
         let mut seen = BTreeSet::new();
         let mut blockers = BTreeSet::new();

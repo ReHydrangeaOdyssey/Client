@@ -34,6 +34,39 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
         .unwrap();
     assert_eq!(catalog.gacha_ready("rare", 0)["ok"], false);
     assert_eq!(catalog.gacha_ready("rare", 1)["kind"], "not_in_scope");
+    assert!(catalog.gacha_draw_input("rare", 0, None).is_err());
+
+    let characters = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
+    let characters = (1..=4).fold(characters.to_owned(), |mut csv, id| {
+        use std::fmt::Write;
+        writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
+        csv
+    });
+    let rows = [
+        ("./assets/data/character/character_master.csv", "character_csv", characters),
+        ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,Description\n1,{},\n",
+            reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
+        ("./assets/data/skill/skill_master.csv", "skill_csv",
+         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
+        (path, "gacha_json", r#"{"R":[1],"SR":[2],"SSR":[3],"UR":[4]}"#.into()),
+    ];
+    let manifest_text = json!({"schema_version":1,"files": rows.iter().map(|(path,kind,text)| {
+        json!({"path":path,"kind":kind,"size_bytes":text.len(),"sha256":"a".repeat(64)})
+    }).collect::<Vec<_>>()});
+    let files: BTreeMap<_, _> = rows
+        .into_iter()
+        .map(|(path, _, text)| (path, text))
+        .collect();
+    catalog
+        .validate(
+            &manifest_text.to_string(),
+            &serde_json::to_string(&files).unwrap(),
+        )
+        .unwrap();
+    let input = catalog.gacha_draw_input("rare", 0, Some(&[2, 2])).unwrap();
+    assert_eq!(input["table_sha256"], "a".repeat(64));
+    assert_eq!(input["currency"], "HolyStone");
+    assert!(catalog.gacha_draw_input("rare", 0, Some(&[5])).is_err());
 }
 
 #[test]
