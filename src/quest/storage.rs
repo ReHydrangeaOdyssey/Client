@@ -31,7 +31,7 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
         "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
         "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
-        "next_gacha_operation_id":1,"last_gacha_time_us":0}),
+        "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
     )
 }
 fn integer(v: &Value) -> Option<u64> {
@@ -50,7 +50,7 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
         || integer(&state["inventory_revision"]).is_none()
         || count(&state["next_run_id"]).is_none()
         || count(&state["next_gacha_operation_id"]).is_none()
-        || integer(&state["last_gacha_time_us"]).is_none()
+        || super::gacha_storage::stored_time(&state["last_gacha_time_us"]).is_err()
         || !state["gacha_receipts"].is_object()
     {
         return Err(error);
@@ -250,6 +250,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, &'st
         "economyInventory" => economy_inventory(&state)?.clone(),
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
+        "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
         "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {

@@ -70,11 +70,11 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.failures.delete(copy);
     assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
-    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,lastTimeUs}) {
+    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,timeUs}) {
       assert.equal(id,1);
-      assert.equal(lastTimeUs,0);
+      assert.match(timeUs,/^[1-9][0-9]+$/);
       env.failures.add(copy);
-      return {time_us:1,seed:"42",table_sha256:"a".repeat(64),character_ids:[1001]};
+      return {seed:"42",table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
     assert.equal(draw.kind,"recovery_required");
     assert.equal(env.records.get("state").balances[1],0);

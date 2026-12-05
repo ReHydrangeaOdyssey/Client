@@ -34,6 +34,11 @@ async function synchronizeInventory(inventory, copy) {
   if (await saved.text() !== text) throw new Error("所持データの保存内容を確認できません。");
 }
 
+function observedTimeMilliseconds() {
+  return typeof globalThis.performance?.now === "function" && Number.isFinite(performance.timeOrigin)
+    ? performance.timeOrigin + performance.now() : Date.now();
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
     const copy = await inventoryCopy();
@@ -68,14 +73,17 @@ export async function saveOfflineDraw({currency, draws, prepareDraw, operationId
     }
 
     const admitted = await offlineTransaction(state => {
-      const lastTimeUs = economyOperation(state, "gachaPreflight", currency, draws).answer;
+      economyOperation(state, "gachaPreflight", currency, draws);
+      const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
       const issued = economyOperation(state, "allocateGacha");
-      return {state: issued.state, answer: {id: issued.answer, lastTimeUs}};
+      return {state: issued.state, answer: {id: issued.answer, timeUs}};
     }, true);
     const proposal = await prepareDraw(admitted);
     if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
     const committed = await offlineTransaction(state => {
-      const result = economyOperation(state, "commitGacha", {...proposal, currency, operation_id: admitted.id});
+      const result = economyOperation(state, "commitGacha", {
+        ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,
+      });
       return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
     }, true);
     const synced = await boundary(() => synchronizeInventory(committed.inventory, null));

@@ -1,3 +1,4 @@
+use super::data::U64Decimal;
 use crate::assets::gacha_source::Currency;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -9,7 +10,7 @@ const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 struct DrawCommit {
     operation_id: u64,
     currency: Currency,
-    time_us: u64,
+    time_us: U64Decimal,
     seed: String,
     table_sha256: String,
     character_ids: Vec<u32>,
@@ -57,7 +58,33 @@ pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static s
         .and_then(|draws| u32::try_from(draws).ok())
         .ok_or("Invalid Gacha draw count")?;
     capacity(state, currency, draws)?;
-    Ok(state["last_gacha_time_us"].clone())
+    Ok(Value::Null)
+}
+
+pub(super) fn stored_time(value: &Value) -> Result<u64, &'static str> {
+    if let Some(value) = value.as_u64().filter(|value| *value <= MAX_SAFE_INTEGER) {
+        return Ok(value);
+    }
+    serde_json::from_value::<U64Decimal>(value.clone())
+        .map(|value| value.0)
+        .map_err(|_| "Invalid saved Gacha time")
+}
+
+pub(super) fn next_time(state: &Value, milliseconds: &Value) -> Result<Value, &'static str> {
+    let milliseconds = milliseconds.as_f64().ok_or("Invalid Gacha clock")?;
+    // Observed epoch microseconds = floor(epoch milliseconds × 1,000).
+    let observed = (milliseconds * 1_000.0).floor();
+    const U64_UPPER_BOUND: f64 = 18_446_744_073_709_551_616.0;
+    if milliseconds < 0.0 || !(0.0..U64_UPPER_BOUND).contains(&observed) {
+        return Err("Invalid Gacha clock");
+    }
+    let previous = stored_time(&state["last_gacha_time_us"])?;
+    // The committed clock advances even when two observations are equal or the clock goes backward.
+    let next = previous
+        .checked_add(1)
+        .ok_or("Gacha clock exhausted")?
+        .max(observed as u64);
+    Ok(json!(U64Decimal(next)))
 }
 
 pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
@@ -102,8 +129,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         .parse::<u64>()
         .is_ok_and(|seed| seed.to_string() == draw.seed)
         || !crate::assets::browser_policy::hash(&data["table_sha256"])
-        || !(1..=MAX_SAFE_INTEGER).contains(&draw.time_us)
-        || draw.time_us <= state["last_gacha_time_us"].as_u64().unwrap_or(0)
+        || draw.time_us.0 <= stored_time(&state["last_gacha_time_us"])?
         || draw.character_ids.contains(&u32::MAX)
     {
         return Err("Invalid Gacha result identity");

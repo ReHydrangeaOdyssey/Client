@@ -39,10 +39,19 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     funded["balances"]["1"] = json!(50);
     let issued = apply(funded, "allocateGacha", &json!([])).unwrap();
     let draw = json!([{
-        "operation_id": issued["answer"], "currency":"HolyStone", "time_us":1234,
+        "operation_id": issued["answer"], "currency":"HolyStone", "time_us":"1234",
         "seed":"42", "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
     }]);
     assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
+    let mut future = initial.clone();
+    future["last_gacha_time_us"] = json!("9007199254740992");
+    assert_eq!(
+        apply(future.clone(), "gachaClock", &json!([1.5])).unwrap()["answer"],
+        "9007199254740993"
+    );
+    assert!(apply(future.clone(), "gachaClock", &json!([-0.1])).is_err());
+    future["last_gacha_time_us"] = json!(u64::MAX.to_string());
+    assert!(apply(future, "gachaClock", &json!([1.5])).is_err());
     let mut full = issued["state"].clone();
     for index in 0..991 {
         full["owned_characters"][index] = json!({"owned_instance_id":index + 1,"character_id":3});
