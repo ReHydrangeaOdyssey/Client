@@ -8,7 +8,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ability_source::AbilitySource, character_source, formation_source::Formation,
         game_assets::Sources,
     };
-    use reorsg_client::quest::checkpoint::validate_saved_party;
+    use reorsg_client::quest::checkpoint::{validate_saved_party, validate_saved_stats};
     let ability = |effect: &str| AbilitySource {
         effect: effect.into(),
         allowed_attributes: vec![0],
@@ -26,6 +26,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             name: String::new(), description: String::new(), positions: [(3, None)].into(),
         })].into(),
         abilities: [(12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE"))].into(),
+        quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
+            "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
+        })).unwrap())].into())].into(),
         ..Default::default()
     };
     let usage = |id| {
@@ -34,9 +37,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })
     };
     let snapshot = json!({
+        "quest_id":23,
         "party_revision":7,
         "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
-        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{"ability_usage":[usage(15),usage(12)]}}]
+        "ally_states":[{"character_id":9,"formation_slot_id":3,"state":{
+            "hp":"42c80000","skill_gauge":100,"ability_usage":[usage(15),usage(12)]
+        }}],
+        "enemy_states":[{"enemy_id":9,"state":{"hp":"3f000000","skill_gauge":0}}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
     for (path, invalid) in [
@@ -55,6 +62,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         let mut changed = snapshot.clone();
         *changed.pointer_mut(path).unwrap() = invalid;
         assert!(validate_saved_party(&changed, &sources).is_err(), "{path}");
+    }
+    assert!(validate_saved_stats(&snapshot, &sources).is_ok());
+    for (path, invalid) in [
+        ("/ally_states/0/state/skill_gauge", json!(101)),
+        ("/enemy_states/0/state/skill_gauge", json!(1)),
+        ("/enemy_states/0/state/hp", json!("3f000001")),
+        ("/enemy_states/0/enemy_id", json!(10)),
+    ] {
+        let mut changed = snapshot.clone();
+        *changed.pointer_mut(path).unwrap() = invalid;
+        assert!(validate_saved_stats(&changed, &sources).is_err(), "{path}");
     }
 }
 

@@ -34,6 +34,7 @@ impl Catalog {
             &candidate.quest_reward_paths,
         )?;
         crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)?;
+        crate::quest::checkpoint::validate_saved_stats(&snapshot, candidate)?;
         let wave_index = snapshot["resume_wave_index"]
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())

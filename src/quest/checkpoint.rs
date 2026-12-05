@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 
 mod placement;
 mod saved_party;
+mod saved_stats;
 pub use placement::validate_wave_plans;
 pub use saved_party::validate_saved_party;
+pub use saved_stats::validate_saved_stats;
 
 const SCHEMA_VERSION: u32 = 4;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
