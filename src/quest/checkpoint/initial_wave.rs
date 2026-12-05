@@ -60,20 +60,13 @@ pub fn prepare_initial_wave(
         .map_err(|error| error.to_string())?;
     let mut roster = RestoredRoster { allies, enemies };
     let mut random = initial.random;
+    apply_opening_buffs(&mut roster, sources)?;
     opening(&mut roster, &mut random)?;
-    let mut timing: Vec<_> = roster
-        .allies
-        .iter_mut()
-        .chain(&mut roster.enemies)
-        .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
-        .map(|placed| order::InitialActor {
-            timing: &mut placed.battle.timing,
-            attack: placed.battle.actor.attack,
-            defense: placed.battle.actor.defense,
-            base_attack: placed.battle.actor.attack,
-        })
-        .collect();
-    order::initialize(&mut timing, false, &mut random).map_err(|error| error.to_string())?;
+    initialize_order(
+        &mut roster,
+        &sources.formations[&input.party.formation_id],
+        &mut random,
+    )?;
     let mut drops = DropHistory {
         drop_slot_count: 0,
         drop_results: vec![],
@@ -132,6 +125,92 @@ pub fn prepare_initial_wave(
         active_skill: None,
         ending: Default::default(),
     })
+}
+
+fn apply_opening_buffs(roster: &mut RestoredRoster, sources: &Sources) -> Result<(), String> {
+    use crate::assets::ability_source::Magnitude;
+    for placed in roster.allies.iter_mut().chain(&mut roster.enemies) {
+        let actor = &mut placed.battle.actor;
+        if actor.hp.current_hp <= 0.0 {
+            continue;
+        }
+        for state in &mut actor.ability_states {
+            if state.ability_id == 0 {
+                continue;
+            }
+            let source = sources
+                .abilities
+                .get(&state.ability_id)
+                .ok_or("Missing Quest Ability")?;
+            if source.condition != "ALWAYS" {
+                continue;
+            }
+            let values = source.battle_values();
+            let magnitude = values.and_then(|value| value.magnitude);
+            let (attack, defense) = match (source.effect.as_str(), magnitude) {
+                ("SELF_BUFF_ATK", Some(Magnitude::StatCorrection(attack))) => (attack, 0.0),
+                ("SELF_BUFF_DEF", Some(Magnitude::StatCorrection(defense))) => (0.0, defense),
+                ("SELF_BUFF_ATK_DEF", Some(Magnitude::AttackAndDefense { attack, defense })) => {
+                    (attack, defense)
+                }
+                ("SELF_BUFF_ATK" | "SELF_BUFF_DEF" | "SELF_BUFF_ATK_DEF", _) => {
+                    return Err("Missing Quest opening Ability magnitude".into());
+                }
+                _ => continue,
+            };
+            // Opening corrections add the magnitude from each equipped Ability.
+            actor.buff_debuff_effect.attack_buff += attack;
+            actor.buff_debuff_effect.defense_buff += defense;
+            state.activation_count = state
+                .activation_count
+                .checked_add(1)
+                .ok_or("Quest Ability activation counter overflow")?;
+            state.activated_this_turn = true;
+        }
+        game_logic::status_abnormality::update_buff_state(actor);
+    }
+    Ok(())
+}
+
+fn initialize_order(
+    roster: &mut RestoredRoster,
+    formation: &crate::assets::formation_source::Formation,
+    random: &mut Random,
+) -> Result<(), String> {
+    use crate::assets::formation_source::corrected_speed;
+    let mut timing = Vec::new();
+    for (ally, placed) in roster
+        .allies
+        .iter_mut()
+        .map(|placed| (true, placed))
+        .chain(roster.enemies.iter_mut().map(|placed| (false, placed)))
+    {
+        let battle = &mut placed.battle;
+        let actor = &battle.actor;
+        let correction = if ally {
+            formation
+                .quest_correction(placed.formation_slot, actor.attribute as u8)?
+                .formation
+        } else {
+            Default::default()
+        };
+        battle.timing.speed_current = corrected_speed(battle.timing.speed_base, &correction)?;
+        if actor.hp.current_hp > 0.0 {
+            let buff = &actor.buff_debuff_effect;
+            // Effective stat = base × (1 + Formation) × (1 + clamp(buff − debuff, −1, 3)).
+            timing.push(order::InitialActor {
+                timing: &mut battle.timing,
+                attack: actor.attack
+                    * (1.0 + correction.attack)
+                    * (1.0 + (buff.attack_buff - buff.attack_debuff).clamp(-1.0, 3.0)),
+                defense: actor.defense
+                    * (1.0 + correction.defense)
+                    * (1.0 + (buff.defense_buff - buff.defense_debuff).clamp(-1.0, 3.0)),
+                base_attack: actor.attack,
+            });
+        }
+    }
+    order::initialize(&mut timing, false, random).map_err(|error| error.to_string())
 }
 
 fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombatant>, String> {

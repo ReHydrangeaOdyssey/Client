@@ -14,7 +14,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         allowed_attributes: vec![0],
         name: String::new(),
         description: String::new(),
-        condition: String::new(),
+        condition: if effect == "SELF_BUFF_ATK" {
+            "ALWAYS".into()
+        } else {
+            String::new()
+        },
         effect_level: 1,
     };
     let sources = Sources {
@@ -128,7 +132,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         },
         &sources,
         |roster, _| {
-            assert_eq!(roster.allies[0].battle.actor.hp.current_hp, 100.0);
+            let actor = &roster.allies[0].battle.actor;
+            assert_eq!(actor.hp.current_hp, 100.0);
+            assert_eq!(actor.buff_debuff_effect.attack_buff, 0.025);
+            assert_eq!(actor.ability_states[1].activation_count, 1);
             roster.enemies[0].battle.actor.hp.current_hp = 0.0;
             Ok(())
         },
