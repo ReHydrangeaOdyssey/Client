@@ -498,18 +498,29 @@ async function importRecoveryFiles(selectFiles) {
         continue;
       }
       const options = {sceneAssets: recoveryAssets, file, deletionGeneration: expected};
+      let selection = null;
       let result = await boundary(() => importSelectedAsset(options));
       if (result.ok && result.value.status === "selection_required") {
         const {generationId, hash, groups} = result.value;
         const group = await chooseImportGroup(file.name, groups);
-        if (group !== null)
-          result = await boundary(() => importSelectedAsset({...options, selection: {generationId, hash, group}}));
+        if (group !== null) {
+          selection = {generationId, hash, group};
+          result = await boundary(() => importSelectedAsset({...options, selection}));
+        }
       }
       if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
         const {generationId, hash} = result.value;
         const assignment = await choosePendingAssignment(file.name);
         result = assignment === null ? ok({status: "skipped"}) : await boundary(() =>
           importSelectedAsset({...options, pending: {...assignment, generationId, hash}}));
+      }
+      if (result.ok && result.value.status === "overwrite_confirmation_required") {
+        const {receipt} = result.value;
+        const replaced = receipt.previous.filter(([, hash]) => hash !== null && hash !== receipt.hash);
+        const approved = window.confirm(`${file.name} で次の素材を上書きしますか？\n${replaced.map(([path]) => path).join("\n")}`);
+        result = approved
+          ? await boundary(() => importSelectedAsset({...options, selection, confirmed: receipt}))
+          : ok({status: "skipped"});
       }
       const description = !result.ok ? result.error : {
         dictionary_matched: "保存済み（Runtime 未検証）",
@@ -581,7 +592,9 @@ async function resolveRecoveryPendingAsset(id, name) {
       importResult.textContent = `${name}: 現在の辞書では保存先を確定できません。`;
       return;
     }
-    const confirmation = `${name} を次の保存先へ追加しますか？\n${result.receipt.paths.join("\n")}`;
+    const destinations = result.receipt.previous.map(([path, hash]) =>
+      hash !== null && hash !== result.receipt.hash ? `${path}（上書き）` : path);
+    const confirmation = `${name} を次の保存先へ追加しますか？\n${destinations.join("\n")}`;
     if (!window.confirm(confirmation)) return;
     const saved = await resolvePendingAsset({...options, group, confirmed: result.receipt});
     if (saved.status !== "dictionary_matched") throw new Error("確認後に辞書の照合結果が変わりました。");

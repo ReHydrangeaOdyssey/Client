@@ -2,6 +2,7 @@ import core from "./wasm-core.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
+import {importSelectedAsset} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -52,6 +53,33 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("asset overwrite approval expires when a destination changes", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable: true, value: async () => ({close() {}})});
+  t.after(() => {
+    if (decoder) Object.defineProperty(globalThis, "createImageBitmap", decoder);
+    else delete globalThis.createImageBitmap;
+  });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const file = Object.assign(new Blob([png]), {name: "fixture.png"});
+  const sceneAssets = {importDictionary: async () => ({
+    generationId: 3,
+    text: JSON.stringify({"fixture.png": {path: "images/fixture.png", paths: {},
+      sha256: createHash("sha256").update(png).digest("hex")}}),
+  })};
+  const destination = "assets/images/fixture.png";
+  env.files.set(destination, "prior image");
+  const options = {sceneAssets, file, deletionGeneration: await generation()};
+  const proposed = await importSelectedAsset(options);
+  assert.equal(proposed.status, "overwrite_confirmation_required");
+  assert.equal(env.files.get(destination), "prior image");
+  env.files.set(destination, "changed by another operation");
+  await assert.rejects(importSelectedAsset({...options, confirmed: proposed.receipt}), /変更/);
+  assert.equal(env.files.get(destination), "changed by another operation");
+});
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();

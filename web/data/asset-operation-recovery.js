@@ -142,6 +142,18 @@ async function prepareEntries(paths, operationId, file, approvedHashes) {
   return {entries, previousFiles};
 }
 
+async function importReceipt(paths, generationId, hash, group) {
+  const previous = [];
+  for (const path of paths) previous.push([path, await contentHash(await readFile(path))]);
+  return {generationId, hash, paths, group, previous};
+}
+
+function confirmedImport(receipt, confirmed) {
+  if (JSON.stringify(receipt) !== JSON.stringify(confirmed))
+    throw new Error("確認後に辞書・取り込み元または保存先が変更されました。再度確認してください。");
+  return new Map(receipt.previous);
+}
+
 async function replaceImportedAsset(paths, file, approvedHashes) {
   const operationId = await allocateLocalId("operation_id");
   const {entries, previousFiles} = await prepareEntries(paths, operationId, file, approvedHashes);
@@ -249,16 +261,14 @@ export async function resolvePendingAsset({
 
     const destinations = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!destinations.ok) throw new Error(destinations.error);
-    const receipt = {generationId: dictionary.generationId, hash: record.content_sha256,
-      paths: destinations.value, group};
+    const receipt = await importReceipt(destinations.value, dictionary.generationId, record.content_sha256, group);
     if (!confirmed) return {status: "matched_pending_confirmation", receipt};
-    if (JSON.stringify(confirmed) !== JSON.stringify(receipt))
-      throw new Error("確認後に辞書または保存先が変更されました。再度確認してください。");
+    const approvedHashes = confirmedImport(receipt, confirmed);
 
     const updated = assetPolicy("removeAssetAssignment", text, id);
     if (!updated.ok) throw new Error(updated.error);
     await validateImportFormat(source, extension);
-    await replaceImportedAsset(receipt.paths, source, new Map());
+    await replaceImportedAsset(receipt.paths, source, approvedHashes);
     const directory = await opfsDirectory(["cache", "unknown_resource"]);
     const next = JSON.stringify(updated.value);
     await writeFile(directory, "assignments.json", next);
@@ -308,7 +318,7 @@ async function savePendingAsset(file, name, hash, pending) {
   return {status: "unmatched_saved", importId};
 }
 
-export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null, pending = null}) {
+export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null, pending = null, confirmed = null}) {
   if (!file.size) throw new Error("空の素材は保存できません。");
   const extension = file.name.split(".").at(-1);
   return withLocks(["reorsg-data-write"], async () => {
@@ -336,7 +346,11 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
     await validateImportFormat(snapshot, extension);
-    await replaceImportedAsset(paths.value, snapshot, new Map());
+    const receipt = await importReceipt(paths.value, generationId, hash, selection?.group ?? null);
+    if (!confirmed && receipt.previous.some(([, previous]) => previous !== null && previous !== hash))
+      return {status: "overwrite_confirmation_required", receipt};
+    const approvedHashes = confirmed ? confirmedImport(receipt, confirmed) : new Map();
+    await replaceImportedAsset(paths.value, snapshot, approvedHashes);
     return {status: "dictionary_matched"};
   });
 }
