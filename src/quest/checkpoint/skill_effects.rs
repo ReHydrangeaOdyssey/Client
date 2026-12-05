@@ -1,17 +1,65 @@
 use super::{RestoredWave, wave_actions::can_act};
-use crate::assets::{master_source::AdditionalEffect, skill_code::Stats};
+use crate::assets::{
+    master_source::{AdditionalEffect, QuestMainComponent},
+    skill_code::Stats,
+};
 use crate::quest::runtime::{healing, order, queue::Side};
 use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
 
 impl RestoredWave {
+    /// Evaluates primary candidates without consuming target-selection PRNG.
+    /// The caller supplies any action-specific board or revival restrictions.
+    pub fn has_primary_skill_target(
+        &self,
+        caster: u32,
+        side: Side,
+        main: &QuestMainComponent,
+        mut allowed: impl FnMut(u32) -> bool,
+    ) -> bool {
+        use game_logic::model::{SkillMasterDataEffectData as Data, SkillTargetSide};
+        let (friends, enemies) = match side {
+            Side::Ally => (&self.roster.allies, &self.roster.enemies),
+            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
+        };
+        let skill = &main.component.effect;
+        let targets = if skill.target_side == SkillTargetSide::Enemy {
+            enemies
+        } else {
+            friends
+        };
+        targets.iter().any(|target| {
+            let actor = &target.battle.actor;
+            if (skill.target_side == SkillTargetSide::SelfTarget && target.instance_id != caster)
+                || !main.matches_attribute(actor.attribute)
+                || !allowed(target.instance_id)
+            {
+                return false;
+            }
+            match &skill.effect_data {
+                Some(Data::Heal(data)) if data.can_heal_incapacitated => {
+                    data.heal_rate > 0.0 && actor.hp.current_hp == 0.0 && actor.hp.max_hp > 0.0
+                }
+                Some(Data::Heal(_)) => {
+                    actor.hp.current_hp > 0.0 && actor.hp.current_hp < actor.hp.max_hp
+                }
+                Some(Data::StatusAbnormality(data)) => {
+                    actor.hp.current_hp > 0.0
+                        && (data.status_abnormality_id == StatusAbnormalityID::Coma
+                            || !status_abnormality::contains(actor, data.status_abnormality_id))
+                }
+                _ => actor.hp.current_hp > 0.0,
+            }
+        })
+    }
+
     /// Checks a frozen Skill against the current roster without choosing targets or drawing RNG.
-    /// The caller resolves the primary effect's range and target conditions.
+    /// The caller supplies any action-specific restrictions on primary targets.
     pub fn can_activate_skill(
         &self,
         caster: u32,
         side: Side,
-        skill: &game_logic::model::SkillMasterData,
-        main_has_target: bool,
+        main: &QuestMainComponent,
+        allowed: impl FnMut(u32) -> bool,
         additional: &[AdditionalEffect],
     ) -> bool {
         use AdditionalEffect::*;
@@ -23,6 +71,7 @@ impl RestoredWave {
             return false;
         };
         let actor = &source.battle.actor;
+        let skill = &main.component.effect;
         if skill.id == 0
             || !can_act(actor)
             || status_abnormality::contains(actor, StatusAbnormalityID::Silence)
@@ -34,7 +83,7 @@ impl RestoredWave {
         {
             return false;
         }
-        main_has_target
+        self.has_primary_skill_target(caster, side, main, allowed)
             || additional.iter().any(|effect| match effect {
                 DoubleDamagePerHit { .. } => false,
                 SelfBuff { magnitude, .. } => *magnitude > 0.0,
