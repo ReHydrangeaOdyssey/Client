@@ -402,13 +402,15 @@ impl Catalog {
         self.status = result.clone();
         Ok(result)
     }
+    pub(crate) const PARTY_MASTERS_UNAVAILABLE: &str = "編成を検証するMasterが未取得です。";
+
     pub fn party(&self, text: &str) -> Result<Value, String> {
+        let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
         let candidate = self
             .candidate
             .as_ref()
             .filter(|_| self.party_ready)
-            .ok_or("編成を検証するMasterが未取得です。")?;
-        let party: crate::quest::party::QuestPartyData = crate::serialization::json::parse(text)?;
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
         party.validate(candidate)?;
         serde_json::to_value(party).map_err(|e| e.to_string())
     }

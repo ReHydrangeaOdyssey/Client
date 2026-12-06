@@ -351,8 +351,16 @@ async function start(networkOnly, allowSchemaOnly) {
       }
       if (activeRuntime !== runtime) return;
       runtime.questPartyState = await runtime.questParty.read();
-      if (!runtime.questPartyState.ok)
-        showError(runtime.questPartyState.error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
+      if (!runtime.questPartyState.ok) {
+        const {error, code} = runtime.questPartyState;
+        const messages = {
+          QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
+          QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
+          QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
+        };
+        if (Object.hasOwn(messages, code)) showError(error, messages[code], code);
+        else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
+      }
     } catch (error) {
       showDataStatus(fail(error?.message ?? error));
     }

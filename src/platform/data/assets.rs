@@ -322,7 +322,16 @@ impl GameAssetsCore {
     pub fn party(&self, text: &str) -> String {
         match self.0.party(text) {
             Ok(value) => serde_json::json!({"ok":true,"value":value}),
-            Err(error) => serde_json::json!({"ok":false,"error":error}),
+            Err(error) => {
+                let code = match error.as_str() {
+                    crate::quest::party::UNSUPPORTED_SCHEMA => "QUEST_PARTY_SCHEMA_UNSUPPORTED",
+                    crate::assets::catalog::Catalog::PARTY_MASTERS_UNAVAILABLE => {
+                        "QUEST_PARTY_MASTER_UNAVAILABLE"
+                    }
+                    _ => "QUEST_PARTY_INVALID",
+                };
+                serde_json::json!({"ok":false,"error":error,"code":code})
+            }
         }
         .to_string()
     }

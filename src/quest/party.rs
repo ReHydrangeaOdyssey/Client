@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 pub const SCHEMA_VERSION: u32 = 3;
 pub const MAX_REVISION: u64 = 9_007_199_254_740_991;
+pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
 const SLOT_COUNT: usize = 2;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -31,6 +32,17 @@ pub struct Member {
 }
 
 impl QuestPartyData {
+    pub(crate) fn parse_saved(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value = crate::serialization::json::parse(text)?;
+        if !value.is_object() {
+            return Err("invalid Quest party data".into());
+        }
+        if value["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
+            return Err(UNSUPPORTED_SCHEMA.into());
+        }
+        serde_json::from_value(value).map_err(|error| error.to_string())
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             formation_id: self.formation_id,
