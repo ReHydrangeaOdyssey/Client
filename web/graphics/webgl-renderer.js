@@ -11,7 +11,7 @@ export class WebGLRenderer {
   constructor(canvas, onError=()=>{}) {
     this.canvas=canvas; this.onError=onError; this.nodes=[]; this.textures=new Map();
     this.gl=canvas.getContext("webgl2",{alpha:false,premultipliedAlpha:false});
-    if(!this.gl) throw new Error("WebGL 2 is unavailable");
+    if(!this.gl) throw Object.assign(new Error("WebGL 2 is unavailable"), {supportCode:"GRAPHICS_UNSUPPORTED"});
     this.lost=false;
     this.onLost=e=>{e.preventDefault();this.lost=true;onError("WebGL context lost; input paused","GRAPHICS_INTERRUPTED");};
     this.onRestored=()=>{

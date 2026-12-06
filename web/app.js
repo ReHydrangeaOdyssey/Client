@@ -65,6 +65,7 @@ const sceneDataMessages = {
   SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
   SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
   SCENE_DATA_INVALID: "画面のデータを利用できません。ゲームデータを再ダウンロードしてください。",
+  SCENE_INDEX_INVALID: "画面の一覧を読み込めませんでした。ゲームデータを再ダウンロードしてください。",
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
 };
 
@@ -157,7 +158,9 @@ async function start(networkOnly, allowSchemaOnly) {
     ? "素材は配信PCのClient/assetsサブモジュールから読み込みます。不足する辞書・素材をその場所へ用意してタイトルを再試行してください。Sceneの変更は再ビルドが必要です。ブラウザーからの素材取込はこの構成では利用しません。"
     : "素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。";
   if (config.entry_scene !== "title")
-    return fail("起動設定が不正です。必須のassets/scene/title.jsonを含めて再ビルドしてください。再ビルド済みなら、別ポートで古いオフライン保存の影響を切り分けてください。");
+    return {...fail("The startup scene is not title"),
+      startupCode: "STARTUP_SCENE_INVALID",
+      startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
   activeRuntime?.server.destroy();
   activeRuntime?.disposeLocalControllers();
   activeRuntime = null;
@@ -180,7 +183,13 @@ async function start(networkOnly, allowSchemaOnly) {
     if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
     else showError(detail);
   };
-  const renderer = new WebGLRenderer(document.querySelector("#scene"), showSceneError);
+  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
+  if (!rendering.ok) return {...rendering,
+    startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
+    startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
+      ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
+      : "ゲーム画面の描画を開始できませんでした。"};
+  const renderer = rendering.value;
   const audio = new AudioSystem((detail, code) =>
     showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
@@ -439,7 +448,7 @@ async function start(networkOnly, allowSchemaOnly) {
   );
   if (!fallback.ok) return fallback;
   const indexed = await runtime.setIndex(sceneIndex);
-  if (!indexed.ok) return indexed;
+  if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
