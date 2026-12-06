@@ -14,7 +14,10 @@ export class LocalDeletionUI {
   async run(handler) {
     if(this.busy)return;this.busy=true;
     this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=true);
-    try{await handler();}catch(error){this.status.textContent=error.message;}
+    try{await handler();}catch(error){
+      console.error("Local data deletion operation failed",error);
+      this.status.textContent="データの削除操作を続けられませんでした。削除状況を確認してください。";
+    }
     finally{this.busy=false;this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=false);}
   }
   page(title) {
@@ -84,7 +87,12 @@ export class LocalDeletionUI {
   }
   result(result) {
     this.changed=true;this.page(result.complete?"選択したデータの削除が完了しました":"一部の削除が未完了です");
-    const list=element("ul");for(const item of result.results)list.append(element("li",`${item.category}: ${item.path} — ${item.ok?"完了":item.error}`));this.dialog.append(list);
+    const list=element("ul");
+    for(const item of result.results){
+      if(!item.ok)console.error("Local data deletion item failed",item.category,item.path,item.error);
+      list.append(element("li",`${item.category}: ${item.path} — ${item.ok?"完了":"削除できませんでした"}`));
+    }
+    this.dialog.append(list);
     if(!result.complete)this.action("未完了分を再試行",async()=>this.result(await this.service.resume()));
     this.action("閉じる",()=>this.dialog.close());
   }
