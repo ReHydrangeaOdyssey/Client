@@ -62,6 +62,7 @@ const sceneDataMessages = {
   ASSET_DICTIONARY_READ_FAILED: "画像や音声を読み込むための素材辞書を開けませんでした。",
   ASSET_DICTIONARY_INVALID: "画像や音声を読み込むための素材辞書に問題があります。",
   ASSET_DICTIONARY_UNAVAILABLE: "画面に必要な画像や音声の情報を読み込めませんでした。",
+  ASSET_DISTRIBUTION_UNCONFIGURED: "必要な素材の配信元が設定されていません。",
   SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
   SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
   SCENE_DATA_INVALID: "画面のデータを利用できません。ゲームデータを再ダウンロードしてください。",
@@ -460,7 +461,9 @@ async function start(networkOnly, allowSchemaOnly) {
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
     {redownload: networkOnly},
   );
-  if (!fallback.ok) return fallback;
+  if (!fallback.ok) return {...fallback,
+    startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
+    startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -829,7 +832,8 @@ async function prepareStartupDictionaries({
     }
     if (error.name !== "NotFoundError") throw error;
   }
-  if (source === null) return fail("辞書の取得に必要な GameAssets Release 情報がありません。");
+  if (source === null) return {...fail("The dictionary release source is not configured"),
+    code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
   dictionaryUnverified.hidden = false;
   message.textContent = "素材辞書を取得して検証しています…";
   let options = {validationLevel: "schema_only"};

@@ -275,7 +275,8 @@ export class GameAssets {
     return ok(model ? {...model, armatureName:armature_name} : null);
   }
   async prepareCharacterFallback(staticEntry, {redownload = false} = {}) {
-    if (!this.#source) return corruptData("game_assets", CHARACTER_FALLBACK, "missing_release_source");
+    if (!this.#source) return {...fail("The fallback image release source is not configured"),
+      code: "ASSET_DISTRIBUTION_UNCONFIGURED", path: CHARACTER_FALLBACK};
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
       const directory = await opfsDirectory(["assets", "fallback_assets"], true);
       const control = await opfsDirectory(["cache", "game_assets", String(this.#source.release_id)], true);
