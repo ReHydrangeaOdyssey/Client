@@ -5,15 +5,17 @@ import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
-import {boundary, fail, ok} from "./shared/io.js";
+import {assetPolicy, boundary, fail, ok} from "./shared/io.js";
 import {storageError, userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {expectedDictionaryDigests} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
-import {importSelectedAsset, listPendingAssets, recoverAssetOperations, resolvePendingAsset} from "./data/asset-operation-recovery.js";
-import {countImportDirectory} from "./data/asset-import-directory.js";
+import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
+  withAssetImportJob} from "./data/asset-operation-recovery.js";
+import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
+import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
@@ -30,15 +32,36 @@ const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
 const startupLoadingImage = document.querySelector("#startup-loading-image");
 const startupProgressCount = document.querySelector("#startup-progress-count");
+const startupProgressBytes = document.querySelector("#startup-progress-bytes");
+const startupErrorContext = document.querySelector("#startup-error-context");
+const startupDownloadCancel = document.querySelector("#startup-download-cancel");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const assetRecoveryHelp = document.querySelector("#asset-recovery-help");
 const assetRecoveryControls = document.querySelector("#asset-recovery-controls");
+const recoveryDescription = document.querySelector("#recovery-description");
+const recoveryRetryActions = document.querySelector("#recovery-retry-actions");
+const assetImportBack = document.querySelector("#asset-import-back");
+const assetAddTitle = document.querySelector("#asset-add-title");
+const assetSettings = document.querySelector("#asset-settings");
+const allowAssetOverwrite = document.querySelector("#allow-asset-overwrite");
+const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
 const recoveryFilePicker = document.querySelector("#recovery-asset-file-picker");
 const recoveryFolder = document.querySelector("#recovery-asset-folder");
+const recoveryFolderInput = document.querySelector("#recovery-asset-directory");
+const recoveryZip = document.querySelector("#recovery-asset-zip");
+const recoveryZipInput = document.querySelector("#recovery-asset-archive");
+const importProgress = document.querySelector("#recovery-import-progress");
+const importCancel = document.querySelector("#recovery-import-cancel");
+const importSource = document.querySelector("#recovery-import-source");
+const importStartActions = document.querySelector("#recovery-import-start-actions");
+const importMove = document.querySelector("#recovery-import-move");
+const importDetails = document.querySelector("#recovery-import-details");
+const overwritePolicy = document.querySelector("#recovery-import-overwrite-policy");
+const overwriteReset = document.querySelector("#recovery-import-overwrite-reset");
 const pendingList = document.querySelector("#recovery-pending-list");
 const importResult = document.querySelector("#recovery-import-result");
 let starting = false;
@@ -48,6 +71,12 @@ let activeRuntime = null;
 let pendingDispose = null;
 let recoveryAssets = null;
 let importing = false;
+let startupDownload = null;
+let startupPhase = "";
+let importChoice = null;
+let importJob = null;
+let importEntries = [];
+let importPage = 0;
 
 export function currentRuntime() { return activeRuntime; }
 
@@ -78,6 +107,12 @@ const importErrorMessages = {
   ASSET_IMPORT_FORMAT_UNSUPPORTED: "この種類のファイルは取り込めません。",
   ASSET_IMPORT_FORMAT_CHECK_FAILED: "ファイルの内容を確認できませんでした。素材ファイルを確認してください。",
   ASSET_IMPORT_SELECTION_CHANGED: "選んだ素材や保存先の情報が変更されました。ファイルを選び直してください。",
+  ASSET_IMPORT_ZIP_INVALID: "このZIPの内容を確認できませんでした。",
+  ASSET_IMPORT_DICTIONARY_CHANGED: "素材辞書が変更されたため、取り込みを停止しました。",
+  ASSET_IMPORT_MOVE_PERMISSION_REQUIRED: "元ファイルを削除する許可がありません。コピーを選んでください。",
+  ASSET_IMPORT_SOURCE_UNAVAILABLE: "取り込み元を読み込めなくなったため、取り込みを停止しました。",
+  ASSET_IMPORT_ZIP_ENTRY_INVALID: "ZIP 内のこのファイルを展開できませんでした。",
+  ASSET_IMPORT_WORKER_STOPPED: "素材を確認する処理が停止しました。取り込みをやり直してください。",
 };
 
 function importFailure(failure, fallbackCode, fallbackMessage) {
@@ -114,9 +149,16 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
 async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
+  const controller = new AbortController();
+  startupDownload = controller;
+  startupDownloadCancel.hidden = true;
+  startupDownloadCancel.disabled = false;
+  startupProgressBytes.hidden = startupErrorContext.hidden = true;
+  startupPhase = "端末準備";
   recoveryAssets = null;
   recoveryFiles.disabled = true;
   recoveryFilePicker.disabled = true;
+  recoveryZip.disabled = recoveryZipInput.disabled = recoveryFolderInput.disabled = true;
   recoveryFolder.disabled = true;
   pendingList.disabled = true;
   document.querySelector("#startup").hidden = false;
@@ -124,12 +166,16 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   recovery.hidden = true;
   assetRecoveryHelp.hidden = true;
   assetRecoveryControls.hidden = true;
+  stageAssetSelection(null);
   dictionaryUnverified.hidden = true;
   message.textContent = "起動用データを確認しています…";
-  const result = await boundary(() => start(networkOnly, allowSchemaOnly));
+  const result = await boundary(() => start(networkOnly, allowSchemaOnly, controller.signal));
+  startupDownload = null;
+  startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
   if (startupProgress) startupProgress.hidden = true;
   if (startupProgressCount) startupProgressCount.hidden = true;
+  startupProgressBytes.hidden = true;
   const outcome = result.ok ? result.value : result;
   if (!outcome.ok) {
     activeRuntime?.server?.destroy();
@@ -138,20 +184,57 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
-    message.textContent = gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
-      outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
+    message.textContent = controller.signal.aborted
+      ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
+      : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
+        outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
+    startupErrorContext.hidden = controller.signal.aborted || typeof outcome.path !== "string";
+    if (!startupErrorContext.hidden)
+      startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}`;
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
-    const canImport = recoveryAssets !== null;
-    assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;
-    recoveryFiles.disabled = recoveryFilePicker.disabled = pendingList.disabled = !canImport;
-    const canSelectFolder = canImport && typeof window.showDirectoryPicker === "function";
-    recoveryFolder.hidden = recoveryFolder.disabled = !canSelectFolder;
-    recovery.hidden = false;
+    showAssetImport(false);
   }
   starting = false;
 }
 
-async function start(networkOnly, allowSchemaOnly) {
+function showAssetImport(fromTitle) {
+  const canImport = recoveryAssets !== null;
+  assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;
+  recoveryFiles.disabled = recoveryFilePicker.disabled = pendingList.disabled = !canImport;
+  recoveryZip.disabled = recoveryZipInput.disabled = !canImport;
+  const canSelectFolder = typeof window.showDirectoryPicker === "function" || "webkitdirectory" in recoveryFolderInput;
+  recoveryFolder.hidden = !canImport;
+  recoveryFolder.disabled = recoveryFolderInput.disabled = !canImport || !canSelectFolder;
+  document.querySelector("#recovery-folder-unavailable").hidden = !canImport || canSelectFolder;
+  recoveryDescription.hidden = recoveryRetryActions.hidden = fromTitle;
+  assetImportBack.hidden = !fromTitle;
+  recovery.hidden = false;
+}
+
+function startupTask(signal, task, completed, total, bytes) {
+  if (signal.aborted) return;
+  const sameTask = startupPhase === task;
+  startupPhase = task;
+  message.textContent = task;
+  startupProgress.hidden = false;
+  startupProgressCount.hidden = total === null;
+  if (bytes) {
+    const format = new Intl.NumberFormat("ja-JP");
+    startupProgressBytes.hidden = false;
+    startupProgressBytes.textContent = `受信済み ${format.format(bytes.received)} バイト` +
+      (Number.isSafeInteger(bytes.total) ? ` ／ 対象 ${format.format(bytes.total)} バイト` : "");
+  } else if (!sameTask) {
+    startupProgressBytes.hidden = true;
+  }
+  if (total === null) startupProgress.removeAttribute("value");
+  else {
+    startupProgress.max = total;
+    startupProgress.value = completed;
+    startupProgressCount.textContent = `${completed} / ${total}`;
+  }
+}
+
+async function start(networkOnly, allowSchemaOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -172,24 +255,16 @@ async function start(networkOnly, allowSchemaOnly) {
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
   recoveryAssets = new SceneAssets();
   const distribution = await prepareDistribution({networkOnly,
+    signal,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: (files, unavailable, scenePaths) =>
       validateStaticSources(wasm, files, unavailable, scenePaths),
-    onProgress(task, completed, total) {
-      message.textContent = task;
-      startupProgress.hidden = false;
-      startupProgressCount.hidden = total === null;
-      if (total === null) {
-        startupProgress.removeAttribute("value");
-      } else {
-        startupProgress.max = total;
-        startupProgress.value = completed;
-        startupProgressCount.textContent = `${completed} / ${total}`;
-      }
-    },
+    onInitial() { startupDownloadCancel.hidden = false; },
+    onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  signal.throwIfAborted();
   if (config.entry_scene !== "title")
     return {...fail("The startup scene is not title"),
       startupCode: "STARTUP_SCENE_INVALID",
@@ -340,10 +415,10 @@ async function start(networkOnly, allowSchemaOnly) {
     status.hidden = result.ok;
     dataRetry.hidden = result.ok || source === null;
   };
-  const prepareGameData = async redownload => {
+  const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
     try {
-      showDataStatus(await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
+      showDataStatus(alreadyPrepared ?? await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
         if (activeRuntime !== runtime) return;
         dataTask.textContent = task;
         dataTask.hidden = dataProgress.hidden = false;
@@ -502,7 +577,7 @@ async function start(networkOnly, allowSchemaOnly) {
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
   const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
-    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
+    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
   }));
   const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
   if (!prepared.ok) return {...prepared,
@@ -512,11 +587,22 @@ async function start(networkOnly, allowSchemaOnly) {
       : "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
   const fallback = await runtime.gameAssets.prepareCharacterFallback(
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
-    {redownload: networkOnly},
+    {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
   );
   if (!fallback.ok) return {...fallback,
     startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
     startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
+  signal.throwIfAborted();
+  const firstGameData = source !== null &&
+    (!startupDownloadCancel.hidden || await runtime.gameAssets.needsInitialGameData());
+  if (firstGameData) startupDownloadCancel.hidden = false;
+  const initiallyPrepared = firstGameData
+    ? await runtime.gameAssets.prepare({signal, onProgress: (task, completed, total, bytes) =>
+      startupTask(signal, task, completed, total, bytes)})
+    : null;
+  signal.throwIfAborted();
+  startupDownloadCancel.hidden = true;
+  startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -535,7 +621,7 @@ async function start(networkOnly, allowSchemaOnly) {
     if (activeRuntime !== runtime) return;
     if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
     await restoreQuest();
-    if (activeRuntime === runtime) await prepareGameData(false);
+    if (activeRuntime === runtime) await prepareGameData(false, initiallyPrepared);
   })();
   return ok(runtime);
 
@@ -656,93 +742,286 @@ function showOfflineDraw(panel, economy) {
   if (recovered) panel.open = true;
 }
 
-async function importRecoveryFiles(selectFiles) {
-  if (!recoveryAssets || importing || starting) return;
+function stageAssetSelection(choice) {
+  importChoice = choice;
+  importSource.hidden = importStartActions.hidden = choice === null;
+  importSource.textContent = choice ? `選択：${choice.name}` : "";
+  importMove.hidden = !choice?.requestMove;
+}
+
+function renderImportPage() {
+  const pageSize = 25;
+  const start = importPage * pageSize;
+  const lines = importEntries.slice(start, start + pageSize);
+  document.querySelector("#recovery-import-detail-list").textContent = lines
+    .map(({path, description}) => `${path}：${description}`).join("\n");
+  document.querySelector("#recovery-import-prev").disabled = importPage === 0;
+  document.querySelector("#recovery-import-next").disabled = start + pageSize >= importEntries.length;
+}
+
+const importOutcomes = {
+  dictionary_matched: ["新規", "保存しました。表示や再生はまだ確認できていません。"],
+  replaced: ["上書き", "既存の素材を上書きしました。"],
+  unchanged: ["同一内容", "同じ内容がすでに保存されています。"],
+  unmatched_saved: ["保留", "保留に保存しました。"],
+  skipped: ["スキップ", "保存を見送りました。"],
+  override_disabled: ["スキップ", "素材の上書きが設定で許可されていません。"],
+};
+const excludedReasons = {
+  empty_file: "空のファイルです。",
+  unsupported_extension: "対象外の形式です。",
+  invalid_name: "ファイル名に使用できない文字が含まれています。",
+};
+
+function importSummary(results, total, stopped) {
+  const counts = new Map();
+  for (const result of results) counts.set(result.kind, (counts.get(result.kind) ?? 0) + 1);
+  const excluded = counts.get("除外") ?? 0;
+  const finished = results.length - excluded;
+  const parts = ["新規", "上書き", "同一内容", "保留", "スキップ", "失敗", "除外"]
+    .map(kind => `${kind} ${counts.get(kind) ?? 0}件`);
+  parts.push(total === null ? "未処理総数未確定" : `未処理 ${total - finished}件`);
+  return [stopped ?? (total === 0 ? "取り込み対象のファイルがありません。"
+    : ["保留", "スキップ", "失敗", "除外"].some(kind => counts.has(kind))
+      ? "確認が必要な項目があります" : "取り込み完了"), parts.join(" ／ ")].join("\n");
+}
+
+function updateOverwritePolicy(job) {
+  overwritePolicy.hidden = overwriteReset.hidden = job.overwrite === "ask";
+  overwritePolicy.textContent = job.overwrite === "overwrite"
+    ? "残りの対象は確認済みの条件で上書きします。" : "残りの上書き対象はスキップします。";
+}
+
+function cancelAssetImport() {
+  if (!importJob || importJob.controller.signal.aborted) return;
+  importJob.controller.abort();
+  importCancel.disabled = true;
+  importResult.textContent = "中止処理中…";
+}
+
+async function importCandidate(file, importFile, job, count, planned) {
+  const selection = planned.group ? {generationId: planned.generationId, hash: planned.hash, group: planned.group} : null;
+  const signal = job.controller.signal;
+  const attempt = options => boundary(() => importFile({file, plannedHash: planned.hash,
+    selection, onSaving: job.onSaving, ...options}));
+  let result = await attempt();
+  if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
+    const {generationId, hash} = result.value;
+    const assignment = await choosePendingAssignment(file.name, job);
+    signal.throwIfAborted();
+    result = assignment === null ? ok({status: "skipped"}) :
+      await attempt({pending: {...assignment, generationId, hash}});
+  }
+  if (result.ok && result.value.status === "overwrite_confirmation_required") {
+    const {receipt} = result.value;
+    const decision = job.overwrite === "ask" ? await chooseImportOverwrite(file.name, receipt, count, job) : job.overwrite;
+    signal.throwIfAborted();
+    result = decision === "overwrite" ? await attempt({confirmed: receipt}) : ok({status: "skipped"});
+  }
+  return result;
+}
+
+async function planImportCandidates(candidates, plan, job, progress) {
+  const signal = job.controller.signal;
+  const planned = [];
+  for (const source of candidates) {
+    signal.throwIfAborted();
+    progress(`取込計画の確認中…\n${source.path}`);
+    const attempt = await boundary(() => source.useFile(file => plan(file)));
+    signal.throwIfAborted();
+    if (!attempt.ok) {
+      if (stopImportAfter(attempt))
+        return {planned, failure: attempt};
+      importEntries.push({path: source.path, kind: "失敗",
+        description: importFailure(attempt, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")});
+      continue;
+    }
+    let result = attempt.value;
+    if (result.status === "selection_required") {
+      importResult.textContent = "候補選択待ち…";
+      const group = await chooseImportGroup(source.name, result.groups, job);
+      signal.throwIfAborted();
+      if (group !== null)
+        result = {...result, status: "matched", group, paths: result.groups[group]};
+    }
+    planned.push({source, result});
+  }
+  return {planned};
+}
+
+function stopImportAfter(failure) {
+  return failure.kind === "storage_full" ||
+    ["ASSET_IMPORT_DICTIONARY_CHANGED", "ASSET_IMPORT_SOURCE_UNAVAILABLE", "ASSET_IMPORT_WORKER_STOPPED"].includes(failure.code);
+}
+
+async function chooseConflictingSources(planned, job) {
+  const placements = new Map();
+  for (const item of planned) {
+    for (const path of item.result.paths ?? []) {
+      if (!placements.has(path)) placements.set(path, []);
+      placements.get(path).push(item);
+    }
+  }
+  const skipped = new Set();
+  for (const [path, items] of placements) {
+    job.controller.signal.throwIfAborted();
+    const conflicts = items.filter(item => !skipped.has(item));
+    if (new Set(conflicts.map(item => item.result.hash)).size < 2) continue;
+    const selected = await chooseInputConflict(path, conflicts.map(item => ({
+      path: `${item.source.path} → ${item.result.paths.join("、")}`,
+      item,
+    })), job);
+    job.controller.signal.throwIfAborted();
+    const approvedHash = selected?.item.result.hash;
+    for (const item of conflicts) if (item.result.hash !== approvedHash) skipped.add(item);
+  }
+  return skipped;
+}
+
+async function deleteMovedSources(completed, reader, signal) {
+  if (!completed.length || !window.confirm(`取り込みが完了した ${completed.length} 件の元ファイルを削除しますか？`))
+    return "";
+  let removed = 0;
+  let retained = 0;
+  for (const {source, receipt} of completed) {
+    if (signal.aborted) {
+      retained = completed.length - removed;
+      break;
+    }
+    try {
+      await source.removeFile(reader, receipt.hash, signal);
+      removed++;
+    } catch (error) {
+      retained++;
+      importEntries.find(item => item.source === source).description += " " +
+        userError("ASSET_IMPORT_SOURCE_DELETE_FAILED", "コピー済みです。元ファイルは削除できませんでした。", error);
+    }
+  }
+  return `元ファイルを削除 ${removed}件 ／ 元ファイルを保持 ${retained}件`;
+}
+
+async function importRecoveryFiles(move = false) {
+  if (!recoveryAssets || importing || starting || !importChoice) return;
+  const choice = importChoice;
+  stageAssetSelection(null);
   importing = true;
-  const buttons = [recoveryFiles, recoveryFilePicker, recoveryFolder, pendingList, retry, redownload, dictionaryUnverified];
+  const job = {controller: new AbortController(), overwrite: "ask", lastProgress: -Infinity};
+  importJob = job;
+  const signal = job.controller.signal;
+  const buttons = [recoveryFiles, recoveryFilePicker, recoveryFolder, recoveryFolderInput,
+    recoveryZip, recoveryZipInput, pendingList, retry, redownload, dictionaryUnverified, document.querySelector("#reload")];
   const previouslyDisabled = buttons.map(button => button.disabled);
   for (const button of buttons) button.disabled = true;
+  assetImportBack.disabled = true;
+  importDetails.hidden = true;
+  importEntries = [];
+  importProgress.removeAttribute("value");
+  importProgress.hidden = importCancel.hidden = false;
+  importCancel.disabled = false;
+  importResult.hidden = false;
+  let total = null;
+  let discovered = 0;
+  let processed = 0;
+  let stopped;
+  let reader;
+  let moveResult = "";
+  const completed = [];
+  const progress = (message, force = false) => {
+    if (signal.aborted) return;
+    const now = performance.now();
+    if (!force && now - job.lastProgress < 100) return;
+    job.lastProgress = now;
+    importResult.textContent = message;
+  };
   try {
-    const files = await selectFiles();
-    if (files === null) return;
-    importResult.hidden = false;
-    if (files.length === 0) {
-      importResult.textContent = "取り込み対象のファイルがありません。";
-      return;
-    }
+    if (move && (!choice.requestMove || await choice.requestMove() !== "granted"))
+      throw Object.assign(new Error("The user did not grant access to remove external files"),
+        {supportCode: "ASSET_IMPORT_MOVE_PERMISSION_REQUIRED"});
+    progress("件数集計中…", true);
     const expected = await deletionGeneration();
-    const counts = new Map();
-    for (const {name, size} of files) {
-      if (size > 0) counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    const results = [];
-    for (const file of files) {
-      importResult.textContent = `素材取り込み ${results.length} / ${files.length}`;
-      if (file.size > 0 && counts.get(file.name) > 1) {
-        results.push(`${file.name}：${userError("ASSET_IMPORT_DUPLICATE_NAME",
-          "同じ名前のファイルが複数あるため、取り込めませんでした。", file.name)}`);
-        continue;
+    reader = await createAssetReader(signal);
+    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan) => {
+      const found = await choice.scan(signal, count => {
+        discovered = count;
+        progress(`件数集計中… ${count}件`);
+      }, reader);
+      signal.throwIfAborted();
+      const candidates = [];
+      for (const source of found) {
+        const check = assetPolicy("assetImportCandidate", source.name, source.size);
+        if (!check.ok) throw new Error(check.error);
+        if (check.value === null) candidates.push(source);
+        else importEntries.push({path: source.path, kind: "除外", description: excludedReasons[check.value]});
       }
-      const options = {sceneAssets: recoveryAssets, file, deletionGeneration: expected};
-      let selection = null;
-      let result = await boundary(() => importSelectedAsset(options));
-      if (result.ok && result.value.status === "selection_required") {
-        const {generationId, hash, groups} = result.value;
-        const group = await chooseImportGroup(file.name, groups);
-        if (group !== null) {
-          selection = {generationId, hash, group};
-          result = await boundary(() => importSelectedAsset({...options, selection}));
+      total = candidates.length;
+      const totalBytes = candidates.reduce((sum, source) => sum + source.size, 0);
+      importProgress.hidden = total === 0;
+      if (total) {
+        importProgress.max = total;
+        importProgress.value = 0;
+      }
+      const size = Number.isSafeInteger(totalBytes)
+        ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
+      progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
+      const {planned, failure} = await planImportCandidates(candidates, plan, job, progress);
+      processed = importEntries.filter(item => item.kind !== "除外").length;
+      if (failure) {
+        stopped = importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。");
+        return;
+      }
+      const skipped = await chooseConflictingSources(planned, job);
+      for (const item of planned) {
+        const {source, result: plan} = item;
+        signal.throwIfAborted();
+        progress(`読み込み・検証中… ${processed} / ${total}（${Math.floor(processed * 100 / total)}%）\n${source.path}`);
+        job.onSaving = () => progress(`OPFSへ保存中… ${processed} / ${total}\n${source.path}`);
+        const attempt = skipped.has(item) ? ok(ok({status: "skipped"})) :
+          await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan)));
+        const result = attempt.ok ? attempt.value : attempt;
+        if (!result.ok && signal.aborted) signal.throwIfAborted();
+        if (!result.ok) {
+          const description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
+          importEntries.push({path: source.path, kind: "失敗", description});
+          if (stopImportAfter(result)) {
+            stopped = description;
+            break;
+          }
+        } else {
+          const [kind, description] = importOutcomes[result.value.status] ??
+            ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", result.value.status)];
+          importEntries.push({source, path: source.path, kind, description});
+          if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
         }
+        importProgress.value = ++processed;
       }
-      if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
-        const {generationId, hash} = result.value;
-        const assignment = await choosePendingAssignment(file.name);
-        result = assignment === null ? ok({status: "skipped"}) : await boundary(() =>
-          importSelectedAsset({...options, pending: {...assignment, generationId, hash}}));
-      }
-      if (result.ok && result.value.status === "overwrite_confirmation_required") {
-        const {receipt} = result.value;
-        const replaced = receipt.previous.filter(([, hash]) => hash !== null && hash !== receipt.hash);
-        const approved = window.confirm(`${file.name} で次の素材を上書きしますか？\n${replaced.map(([path]) => path).join("\n")}`);
-        result = approved
-          ? await boundary(() => importSelectedAsset({...options, selection, confirmed: receipt}))
-          : ok({status: "skipped"});
-      }
-      let description;
-      if (!result.ok) {
-        description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
-      } else if (result.value.status === "invalid") {
-        const code = {unsupported_extension: "ASSET_IMPORT_FORMAT_UNSUPPORTED",
-          empty_file: "ASSET_IMPORT_EMPTY_FILE"}[result.value.reason];
-        description = importFailure({code, error: result.value.reason},
-          "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
-      } else {
-        description = {
-        dictionary_matched: "保存しました。表示や再生はまだ確認できていません。",
-        unmatched: "このファイルに対応する保存先が見つかりませんでした。",
-        selection_required: "保存先を選んでください。",
-        unmatched_saved: "保留に保存しました（描画・再生には使用しません）。",
-        skipped: "保存を見送りました。",
-      }[result.value.status] ?? userError("ASSET_IMPORT_RESULT_UNKNOWN",
-        "素材の取り込み結果を確認できませんでした。", result.value.status);
-      }
-      results.push(`${file.name}: ${description}`);
-    }
-    importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
+      if (move && !stopped && !signal.aborted) moveResult = await deleteMovedSources(completed, reader, signal);
+      else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;
+    }, reader.hash);
   } catch (error) {
-    importResult.hidden = false;
-    if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
-      importResult.textContent = userError(error.supportCode,
-        "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
-    } else if (error?.name === "QuotaExceededError") {
-      importResult.textContent = gameDataError({kind: "storage_full", error},
-        "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
+    if (signal.aborted) {
+      stopped = total === null ? `取り込みを中止しました。発見済み ${discovered}件` : "取り込みを中止しました。";
+    } else if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
+      stopped = userError(error.supportCode, "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
     } else {
-      importResult.textContent = userError("ASSET_IMPORT_FAILED", "素材を取り込めませんでした。", error);
+      stopped = importFailure({code: error?.supportCode, error,
+        kind: error?.name === "QuotaExceededError" ? "storage_full" : undefined},
+      "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
     }
   } finally {
+    reader?.close();
+    if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
+    if (move && !moveResult) moveResult = `元ファイルを保持 ${completed.length}件`;
+    importResult.textContent = [importSummary(importEntries, total, stopped), moveResult].filter(Boolean).join("\n");
+    importPage = 0;
+    importDetails.hidden = importEntries.length === 0;
+    renderImportPage();
+    importCancel.hidden = true;
+    overwritePolicy.hidden = overwriteReset.hidden = true;
+    importProgress.hidden = true;
     buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
-    recoveryFiles.value = "";
+    assetImportBack.disabled = false;
+    recoveryFiles.value = recoveryZipInput.value = recoveryFolderInput.value = "";
+    importJob = null;
     importing = false;
   }
 }
@@ -817,7 +1096,16 @@ async function resolveRecoveryPendingAsset(id, name) {
   }
 }
 
-async function choosePendingAssignment(name) {
+async function importDialog(dialog, job) {
+  dialog.returnValue = "";
+  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+  dialog.showModal();
+  await closed;
+  if (dialog.returnValue === "cancel_job" && job) cancelAssetImport();
+  return dialog.returnValue;
+}
+
+async function choosePendingAssignment(name, job) {
   const dialog = document.querySelector("#recovery-import-pending");
   const category = document.querySelector("#recovery-pending-category");
   const target = document.querySelector("#recovery-pending-target");
@@ -832,16 +1120,13 @@ async function choosePendingAssignment(name) {
   };
   category.onchange = showTarget;
   showTarget();
-  dialog.returnValue = "";
-  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
-  dialog.showModal();
-  await closed;
-  return dialog.returnValue === "save"
+  const dialogResult = await importDialog(dialog, job);
+  return dialogResult === "save"
     ? {category: category.value, targetId: target.disabled ? null : target.valueAsNumber}
     : null;
 }
 
-async function chooseImportGroup(name, groups) {
+async function chooseImportGroup(name, groups, job) {
   const dialog = document.querySelector("#recovery-import-candidates");
   const select = document.querySelector("#recovery-candidate-group");
   const paths = document.querySelector("#recovery-candidate-paths");
@@ -854,33 +1139,74 @@ async function chooseImportGroup(name, groups) {
   };
   select.onchange = renderPaths;
   renderPaths();
-  dialog.returnValue = "";
-  const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
-  dialog.showModal();
-  await closed;
-  return dialog.returnValue === "apply" && Object.hasOwn(groups, select.value) ? select.value : null;
+  const result = await importDialog(dialog, job);
+  return result === "apply" && Object.hasOwn(groups, select.value) ? select.value : null;
+}
+
+async function chooseImportOverwrite(name, receipt, count, job) {
+  importResult.textContent = "上書き確認待ち…";
+  const dialog = document.querySelector("#recovery-import-overwrite");
+  document.querySelector("#recovery-overwrite-file").textContent = name;
+  document.querySelector("#recovery-overwrite-paths").textContent = receipt.paths.join("\n");
+  document.querySelector("#recovery-overwrite-fingerprints").textContent = [
+    `新しい素材：${receipt.size} バイト\nSHA-256：${receipt.hash}`,
+    ...receipt.previous.filter(([, hash]) => hash !== null).map(([path, hash, size]) =>
+      `${path}：${size} バイト\nSHA-256：${hash}`),
+  ].join("\n\n");
+  const repeatLabel = document.querySelector("#recovery-overwrite-repeat");
+  const repeat = repeatLabel.querySelector("input");
+  repeatLabel.hidden = count < 2;
+  repeat.checked = false;
+  const result = await importDialog(dialog, job);
+  const decision = result === "overwrite" ? "overwrite" : "skip";
+  if (count > 1 && repeat.checked && ["overwrite", "skip"].includes(result)) {
+    job.overwrite = decision;
+    updateOverwritePolicy(job);
+  }
+  return decision;
+}
+
+async function chooseInputConflict(name, group, job) {
+  importResult.textContent = "候補選択待ち…";
+  const dialog = document.querySelector("#recovery-import-conflict");
+  document.querySelector("#recovery-conflict-file").textContent = name;
+  const select = document.querySelector("#recovery-conflict-choice");
+  select.replaceChildren(new Option("取り込むファイルを選択", ""),
+    ...group.map((file, index) => new Option(file.path, String(index))));
+  const result = await importDialog(dialog, job);
+  return result === "apply" ? group[Number(select.value)] : null;
 }
 
 async function selectRecoveryFolder() {
-  let directory;
-  try {
-    directory = await window.showDirectoryPicker({mode: "read"});
-  } catch (error) {
-    if (error.name === "AbortError") return null;
-    throw error;
+  if (typeof window.showDirectoryPicker !== "function") {
+    recoveryFolderInput.click();
+    return;
   }
-  importResult.hidden = false;
-  importResult.textContent = "件数集計中…";
   try {
-    return await countImportDirectory(directory);
+    const directory = await window.showDirectoryPicker({mode: "read"});
+    const canMove = typeof directory.requestPermission === "function"
+      && typeof directory.queryPermission === "function" && typeof directory.removeEntry === "function";
+    stageAssetSelection({name: directory.name,
+      requestMove: canMove ? () => directory.requestPermission({mode: "readwrite"}) : null,
+      async scan(signal, onFound) {
+      try {
+        return await countImportDirectory(directory, signal, onFound);
+      } catch (error) {
+        signal.throwIfAborted();
+        throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
+          {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
+      }
+    }});
   } catch (error) {
-    throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
-      {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
+    if (error.name === "AbortError") return;
+    importResult.hidden = false;
+    importResult.textContent = userError("ASSET_IMPORT_FOLDER_OPEN_FAILED",
+      "フォルダーを開けませんでした。ファイルかZIPを追加することもできます。", error);
   }
 }
 
 async function prepareStartupDictionaries({
-  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
+  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
@@ -895,18 +1221,21 @@ async function prepareStartupDictionaries({
   }
   if (source === null) return {...fail("The dictionary release source is not configured"),
     code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
+  if (!networkOnly) startupDownloadCancel.hidden = false;
+  signal.throwIfAborted();
   dictionaryUnverified.hidden = false;
   message.textContent = "素材辞書を取得して検証しています…";
   let options = {validationLevel: "schema_only"};
-  if (!allowSchemaOnly) {
-    const expected = await expectedDictionaryDigests(source);
+  if (!allowSchemaOnly && (await assetPreferences()).verify_asset_dictionary_sha256 !== false) {
+    const expected = await expectedDictionaryDigests(source, signal);
     if (!expected.ok) return expected;
     options = {
       validationLevel: "digest_verified",
       digestListText: new TextDecoder("utf-8", {fatal:true}).decode(expected.value),
     };
   }
-  const generation = await prepareDictionaryGeneration(options);
+  const generation = await prepareDictionaryGeneration({...options, signal,
+    onProgress: (task, completed, total) => startupTask(signal, task, completed, total)});
   const activated = await activateDictionaryGeneration(generation, {
     releaseId: source.release_id,
     releaseTag: source.release_tag,
@@ -960,6 +1289,9 @@ function installLocalControllers(runtime,view,audio,showError) {
   view.onCommit = name => {
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     startSettings.setScene(name);
+    assetAddTitle.hidden = name !== "title";
+    assetSettings.hidden = name !== "title";
+    if (assetSettings.hidden) assetSettings.open = false;
   };
   let frame;
   const tick = now => {
@@ -975,6 +1307,8 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.disposeLocalControllers = () => {
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
     startSettings.setScene(null);
+    assetAddTitle.hidden = true;
+    assetSettings.hidden = true;
   };
   runtime.questPresentation.setForeground(!document.hidden);
   runtime.questVoice.setForeground(!document.hidden);
@@ -985,14 +1319,93 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
+startupDownloadCancel.addEventListener("click", () => {
+  if (!startupDownload || startupDownloadCancel.disabled) return;
+  startupDownloadCancel.disabled = true;
+  startupDownload.abort();
+  message.textContent = "中止処理中…";
+});
 recoveryFilePicker.addEventListener("click", () => recoveryFiles.click());
-recoveryFiles.addEventListener("change", () => void importRecoveryFiles(() => [...recoveryFiles.files]));
-recoveryFolder.addEventListener("click", () => void importRecoveryFiles(selectRecoveryFolder));
+recoveryFiles.addEventListener("change", () => {
+  const file = recoveryFiles.files[0];
+  if (file) stageAssetSelection({name: file.name, scan: () => selectedFiles([file])});
+  recoveryFiles.value = "";
+});
+recoveryFolder.addEventListener("click", () => void selectRecoveryFolder());
+recoveryFolderInput.addEventListener("change", () => {
+  const files = [...recoveryFolderInput.files];
+  if (files.length) stageAssetSelection({
+    name: files[0].webkitRelativePath.split("/")[0],
+    scan: () => selectedFiles(files),
+  });
+  recoveryFolderInput.value = "";
+});
+recoveryZip.addEventListener("click", () => recoveryZipInput.click());
+recoveryZipInput.addEventListener("change", () => {
+  const archive = recoveryZipInput.files[0];
+  if (archive) stageAssetSelection({name: archive.name, kind: "zip", async scan(signal, onFound, reader) {
+    const entries = await reader.zip(archive, signal, onFound);
+    return entries.map(location => ({name: location.entry.path.split("/").at(-1), size: location.entry.uncompressed,
+      path: location.entry.path, useFile: use => reader.withZipEntry(archive, location, signal, use)}));
+  }});
+  recoveryZipInput.value = "";
+});
+document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
+importMove.addEventListener("click", () => {
+  if (window.confirm("ゲーム内へファイルの移動はゲーム終了時に消える可能性がある。移動を開始しますか？"))
+    void importRecoveryFiles(true);
+});
+document.querySelector("#recovery-import-selection-cancel").addEventListener("click", () => stageAssetSelection(null));
+document.querySelector("#recovery-import-prev").addEventListener("click", () => { importPage--; renderImportPage(); });
+document.querySelector("#recovery-import-next").addEventListener("click", () => { importPage++; renderImportPage(); });
+importCancel.addEventListener("click", cancelAssetImport);
+assetAddTitle.addEventListener("click", () => {
+  if (starting || importing || !recoveryAssets || activeRuntime?.active?.scene !== "title") return;
+  message.textContent = "アセットの追加";
+  startupLoadingImage.hidden = true;
+  document.querySelector("#startup").hidden = false;
+  showAssetImport(true);
+});
+assetImportBack.addEventListener("click", () => {
+  if (importing) return;
+  stageAssetSelection(null);
+  document.querySelector("#startup").hidden = true;
+});
+assetSettings.addEventListener("toggle", async () => {
+  if (!assetSettings.open) return;
+  allowAssetOverwrite.disabled = true;
+  const result = await boundary(assetPreferences);
+  if (result.ok) allowAssetOverwrite.checked = result.value.allow_user_asset_override === true;
+  else assetSettingsStatus.textContent = storageError(result, "ASSET_SETTINGS_READ_FAILED", "素材の設定を読み込めませんでした。");
+  allowAssetOverwrite.disabled = !result.ok;
+});
+allowAssetOverwrite.addEventListener("change", async () => {
+  const allow = allowAssetOverwrite.checked;
+  if (allow && !window.confirm("上書きした素材は元に戻せません。既存の素材の上書きを許可しますか？")) {
+    allowAssetOverwrite.checked = false;
+    return;
+  }
+  allowAssetOverwrite.disabled = true;
+  const result = await boundary(() => saveAssetPreference("allow_user_asset_override", allow));
+  if (!result.ok) allowAssetOverwrite.checked = !allow;
+  assetSettingsStatus.textContent = result.ok ? "保存しました。" :
+    storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
+  allowAssetOverwrite.disabled = false;
+});
+overwriteReset.addEventListener("click", () => {
+  if (!importJob) return;
+  importJob.overwrite = "ask";
+  updateOverwritePolicy(importJob);
+});
 pendingList.addEventListener("click", () => void showPendingAssets());
 redownload.addEventListener("click", () => initialize(true));
-dictionaryUnverified.addEventListener("click", () => {
+dictionaryUnverified.addEventListener("click", async () => {
   if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {
-    void initialize(false, true);
+    dictionaryUnverified.disabled = true;
+    const result = await boundary(() => saveAssetPreference("verify_asset_dictionary_sha256", false));
+    dictionaryUnverified.disabled = false;
+    if (result.ok) void initialize(false, true);
+    else message.textContent = storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
   }
 });
 document.querySelector("#reload").addEventListener("click", () => location.reload());
