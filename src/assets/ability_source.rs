@@ -165,6 +165,15 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         if effect_level > max_level {
             return Err("invalid_ability: level out of range".into());
         }
+        if matches!(
+            effect.as_str(),
+            "SELF_EVADE" | "SELF_COUNTER" | "SELF_EVADE_COUNTER"
+        ) && (condition != "ON_ENEMY_ATTACK" || effect_level == 0)
+        {
+            return Err(
+                "invalid_ability: attacked reaction requires ON_ENEMY_ATTACK and level 1–5".into(),
+            );
+        }
         let allowed_attributes = match attribute.as_str() {
             "" => vec![0, 1, 2, 3],
             "0" => vec![0],

@@ -127,7 +127,14 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
         assert_eq!(records[&1].description, "Synthetic, description");
     }
     assert!(ability_source::parse(&csv("SELF_BUFF_ATK", 8)).is_err());
-    assert!(ability_source::parse(&csv("SELF_EVADE", 5)).is_ok());
+    for effect in ["SELF_EVADE", "SELF_COUNTER", "SELF_EVADE_COUNTER"] {
+        let attacked = |level| csv(effect, level).replace("ALWAYS", "ON_ENEMY_ATTACK");
+        assert!(ability_source::parse(&attacked(5)).is_ok());
+        assert!(ability_source::parse(&attacked(0)).is_err());
+        assert!(ability_source::parse(&attacked(6)).is_err());
+        let incoming_damage = csv(effect, 5).replace("ALWAYS", "ON_INCOMING_DAMAGE");
+        assert!(ability_source::parse(&incoming_damage).is_err());
+    }
     use ability_source::Magnitude;
     let records = ability_source::parse(&csv("SELF_BUFF_ATK_DEF", 7)).unwrap();
     let values = records[&1].battle_values().unwrap();
@@ -146,7 +153,6 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
     );
     let records = ability_source::parse(&csv("BUFF_QUEST_GOLD", 1)).unwrap();
     assert!(records[&1].battle_values().is_none());
-    assert!(ability_source::parse(&csv("SELF_EVADE", 6)).is_err());
 }
 #[test]
 fn published_skill_preserves_quoted_display_text() {
