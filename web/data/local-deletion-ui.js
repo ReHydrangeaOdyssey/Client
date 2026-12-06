@@ -1,3 +1,5 @@
+import {userError} from "../shared/user-error.js";
+
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 export class LocalDeletionUI {
   constructor(service,{onComplete=()=>{},onOpen=()=>{}}={}) {
@@ -15,8 +17,8 @@ export class LocalDeletionUI {
     if(this.busy)return;this.busy=true;
     this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=true);
     try{await handler();}catch(error){
-      console.error("Local data deletion operation failed",error);
-      this.status.textContent="データの削除操作を続けられませんでした。削除状況を確認してください。";
+      this.status.textContent=userError("LOCAL_DELETION_FAILED",
+        "データの削除操作を続けられませんでした。削除状況を確認してください。",error);
     }
     finally{this.busy=false;this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=false);}
   }
@@ -89,8 +91,9 @@ export class LocalDeletionUI {
     this.changed=true;this.page(result.complete?"選択したデータの削除が完了しました":"一部の削除が未完了です");
     const list=element("ul");
     for(const item of result.results){
-      if(!item.ok)console.error("Local data deletion item failed",item.category,item.path,item.error);
-      list.append(element("li",`${item.category}: ${item.path} — ${item.ok?"完了":"削除できませんでした"}`));
+      const status=item.ok?"完了":userError("LOCAL_DELETION_ITEM_FAILED",
+        "削除できませんでした。",{category:item.category,path:item.path,error:item.error});
+      list.append(element("li",`${item.category}: ${item.path} — ${status}`));
     }
     this.dialog.append(list);
     if(!result.complete)this.action("未完了分を再試行",async()=>this.result(await this.service.resume()));
