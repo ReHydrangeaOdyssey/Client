@@ -32,6 +32,7 @@ const startupLoadingImage = document.querySelector("#startup-loading-image");
 const startupProgressCount = document.querySelector("#startup-progress-count");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
+const assetRecoveryHelp = document.querySelector("#asset-recovery-help");
 const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
@@ -118,6 +119,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
+  assetRecoveryHelp.hidden = true;
   dictionaryUnverified.hidden = true;
   message.textContent = "起動用データを確認しています…";
   const result = await boundary(() => start(networkOnly, allowSchemaOnly));
@@ -181,9 +183,6 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
-  document.querySelector("#asset-recovery-help").textContent=config.local_asset_source===true
-    ? "素材は配信PCのClient/assetsサブモジュールから読み込みます。不足する辞書・素材をその場所へ用意してタイトルを再試行してください。Sceneの変更は再ビルドが必要です。ブラウザーからの素材取込はこの構成では利用しません。"
-    : "素材追加処理が初期化されていないため、この画面からのファイル・フォルダ取込は利用できません。";
   if (config.entry_scene !== "title")
     return {...fail("The startup scene is not title"),
       startupCode: "STARTUP_SCENE_INVALID",
@@ -497,8 +496,7 @@ async function start(networkOnly, allowSchemaOnly) {
   }
   if (!sceneAssets.localAssetSource) {
     recoveryAssets = sceneAssets;
-    document.querySelector("#asset-recovery-help").textContent =
-      "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
+    assetRecoveryHelp.hidden = false;
   }
   const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
