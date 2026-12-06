@@ -310,7 +310,7 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
   const sha256 = createHash("sha256").update(body).digest("hex");
   const keys = ["png","jpg","hca","usm","plist","exportjson"];
   const files = Object.fromEntries(keys.map(key=>[key,{sha256,sizeBytes:body.length}]));
-  const release = {releaseId:99,releaseTag:"test"};
+  const release = {commitSha:"a".repeat(40),releaseTag:"test"};
   const path = "assets/dict/active.json";
   const savedFetch = globalThis.fetch;
   const savedLocation = Object.getOwnPropertyDescriptor(globalThis,"location");
@@ -385,7 +385,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     path, kind, size_bytes:Buffer.byteLength(body),
     sha256:createHash("sha256").update(body).digest("hex"),
   }))});
-  const source = {schema_version:1, release_id:42, release_tag:"fixture"};
+  const source = {schema_version:2, commit_sha:"a".repeat(40), release_tag:"fixture"};
   const localOrigin = "https://client.invalid";
   let online = true;
   const available = new Set([...masterEntries.map(([path]) => path), paths[0]]);
@@ -394,12 +394,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(online, true, "saved candidates must not trigger network requests");
     const url = String(input);
     let response;
-    if (url.endsWith("/releases/42")) {
-      response = Response.json({id:42, tag_name:"fixture", assets:[{
-        name:"game_assets_manifest.json",
-        browser_download_url:"https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/fixture/game_assets_manifest.json",
-      }]});
-    } else if (url.endsWith("/fixture/game_assets_manifest.json")) {
+    if (url === localOrigin + "/game_assets_manifest.json") {
       response = new Response(manifest);
     } else {
       const path = "." + new URL(url).pathname;

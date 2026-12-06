@@ -378,7 +378,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   const files = Object.fromEntries(Object.entries(documents).map(([key,text])=>[key,{
     size_bytes:Buffer.byteLength(text),sha256:createHash("sha256").update(text).digest("hex"),
   }]));
-  const record = {generation_id:12, active_revision:3, release_id:9, release_tag:"test",
+  const record = {generation_id:12, active_revision:3, commit_sha:"a".repeat(40), release_tag:"test",
     validation_level:"schema_only", files};
   let activeText = JSON.stringify(record);
   assets.readFile=async parts=>{

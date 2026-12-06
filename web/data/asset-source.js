@@ -3,25 +3,17 @@ import {rustCore} from "../shared/rust-core.js";
 
 export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 
-const releasePath = "/ReHydrangeaOdyssey/GameAssets/releases/download/";
-const githubRelease = url => url.origin === "https://github.com" &&
-  url.pathname.startsWith(releasePath) && url.pathname.length > releasePath.length;
-
-export async function download(url,limit,{expectation=false,binary=false,signal,onBytes}={}) {
-  if(!expectation&&new URL(url,location.origin).origin!==location.origin)
-    return fail("Clientと異なるOriginのデータ取得を拒否しました。");
-  if (binary && expectation && !githubRelease(new URL(url)))
-    return fail("GameAssets Release の配布 URL が不正です。");
-  const response=await fetch(url,{credentials:"omit",redirect:binary?"follow":"error",cache:"no-store",
-    mode:expectation?"cors":"same-origin",signal,
-    headers:expectation?{Accept:binary?"application/octet-stream":"application/vnd.github+json"}:{"X-ReORSG-Redownload":"1"}});
-  if(!response.ok||!response.body)return {...fail("データを取得できません: "+url),kind:response.status===404?"missing":"network"};
-  const final=new URL(response.url);
-  const permitted = !expectation ? final.origin === location.origin :
-    binary ? githubRelease(final) ||
-      ["https://release-assets.githubusercontent.com", "https://objects.githubusercontent.com"].includes(final.origin) :
-      final.origin === "https://api.github.com";
-  if(!permitted){await response.body.cancel();return fail("配布元以外の応答を拒否しました。");}
+export async function download(url,limit,{signal,onBytes}={}) {
+  if (new URL(url,location.origin).origin !== location.origin)
+    return fail("Client????????????");
+  const response=await fetch(url,{credentials:"omit",redirect:"error",cache:"no-store",
+    mode:"same-origin",signal,headers:{"X-ReORSG-Redownload":"1"}});
+  if (!response.ok || !response.body)
+    return {...fail("?????????????????"),kind:response.status===404?"missing":"network"};
+  if (new URL(response.url).origin !== location.origin) {
+    await response.body.cancel();
+    return fail("Client????????????");
+  }
   const reader=response.body.getReader(),buffer=new (rustCore().ApiResponseBody)(limit);
   let received=0;
   try {
@@ -31,16 +23,12 @@ export async function download(url,limit,{expectation=false,binary=false,signal,
     return ok(buffer.take());
   } finally {reader.releaseLock();buffer.free();}
 }
-async function expectedReleaseAsset(source, policy, signal) {
-  const planned=assetPolicy("source",source);if(!planned.ok)return planned;
-  const limit=assetPolicy("jsonByteLimit");if(!limit.ok)return limit;
-  const metadata=await download(planned.value,limit.value,{expectation:true,signal});if(!metadata.ok)return metadata;
-  const text=new TextDecoder("utf-8",{fatal:true}).decode(metadata.value);
-  const asset=assetPolicy(policy,source,text);if(!asset.ok)return asset;
-  return download(asset.value,limit.value,{expectation:true,binary:true,signal});
+export function expectedManifest(source, signal) {
+  const valid = assetPolicy("source", source);
+  if (!valid.ok) return valid;
+  const limit = assetPolicy("jsonByteLimit");
+  return limit.ok ? download(new URL("/game_assets_manifest.json", location.origin), limit.value, {signal}) : limit;
 }
-export const expectedManifest = (source, signal) => expectedReleaseAsset(source, "releaseManifest", signal);
-export const expectedDictionaryDigests = (source, signal) => expectedReleaseAsset(source, "releaseDictionaryDigests", signal);
 export function clientDataUrl(path) {
   if(typeof path!=="string"||!path.startsWith("./assets/")||!rustCore().local_asset_path(path.slice(2)))
     throw new Error("Invalid Client data path");

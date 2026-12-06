@@ -5,7 +5,7 @@ import {ApiSession} from "../web/api/api-session.js";
 import {PublicApi, httpsOrigin} from "../web/api/public-api.js";
 import {ProtobufCodec} from "../web/api/protobuf-codec.js";
 import {AuthorizationFlow} from "../web/api/api-authorization.js";
-import {clientDataUrl,download,expectedDictionaryDigests,expectedManifest} from "../web/data/asset-source.js";
+import {clientDataUrl,download,expectedManifest} from "../web/data/asset-source.js";
 import {assetPolicy,readBoundedBody} from "../web/shared/io.js";
 
 test("static body buffering cancels a stream when it exceeds its manifest size", async () => {
@@ -27,46 +27,33 @@ test("WASM static manifest policy uses the original JSON text", () => {
   assert.equal(assetPolicy("manifest", valid.replace('"path":', '"path":"other.js","path":')).ok, false);
 });
 
-test("managed data stays on Client origin while only expectations use a pinned Release", async t => {
+test("GameAssets data and verification metadata stay on the Client origin", async t => {
   const oldFetch=globalThis.fetch,oldLocation=Object.getOwnPropertyDescriptor(globalThis,"location");
   t.after(()=>{globalThis.fetch=oldFetch;if(oldLocation)Object.defineProperty(globalThis,"location",oldLocation);else delete globalThis.location;});
-  Object.defineProperty(globalThis,"location",{configurable:true,value:{origin:"https://client.invalid"}});
+  const origin="https://client.invalid";
+  Object.defineProperty(globalThis,"location",{configurable:true,value:{origin}});
   const requests=[];
-  const base="https://github.com/ReHydrangeaOdyssey/GameAssets/releases/download/fixture/";
-  const manifest=base+"game_assets_manifest.json";
-  const dictionary=base+"asset_dictionary_sha256.json";
-  let downloadHost="https://objects.githubusercontent.com/fixture";
+  let finalOrigin=origin;
   globalThis.fetch=async (url,options)=>{
-    requests.push([String(url),options]);
-    const body=String(url).endsWith("/releases/42")
-      ? JSON.stringify({id:42,tag_name:"fixture",assets:[
-        {name:"game_assets_manifest.json",browser_download_url:manifest},
-        {name:"asset_dictionary_sha256.json",browser_download_url:dictionary}
-      ]}) : "{}";
-    const final=[manifest,dictionary].includes(String(url)) ? downloadHost : String(url);
-    const response=new Response(body);Object.defineProperty(response,"url",{value:final});return response;
+    requests.push(String(url));
+    assert.equal(options.redirect,"error");
+    assert.equal(options.mode,"same-origin");
+    const response=new Response("{}");
+    Object.defineProperty(response,"url",{value:finalOrigin + new URL(url).pathname});
+    return response;
   };
-  assert.equal(clientDataUrl("./assets/data/items.csv").href,"https://client.invalid/assets/data/items.csv");
+  const source={schema_version:2,commit_sha:"a".repeat(40),release_tag:null};
   assert.throws(()=>clientDataUrl("./assets/../secret"));
   assert.equal((await download("https://other.invalid/data",100)).ok,false);
   assert.equal(requests.length,0);
-  assert.equal((await expectedManifest({schema_version:1,release_id:42,release_tag:"fixture"})).ok,true);
-  assert.deepEqual(requests.map(r=>r[0]),[
-    "https://api.github.com/repos/ReHydrangeaOdyssey/GameAssets/releases/42",
-    manifest]);
-  assert.equal(requests[1][1].credentials,"omit");
-  assert.equal(requests[1][1].redirect,"follow");
-  await download(clientDataUrl("./assets/quest/1.json"),100);
-  assert.equal(requests[2][1].redirect,"error");
-  assert.equal(requests[2][1].mode,"same-origin");
-  assert.equal(requests[2][1].headers["X-ReORSG-Redownload"],"1");
-  const source={schema_version:1,release_id:42,release_tag:"fixture"};
-  assert.equal((await expectedDictionaryDigests(source)).ok,true);
-  assert.equal(requests.at(-1)[0],dictionary);
-  downloadHost="https://other.invalid/fixture";
-  assert.equal((await expectedDictionaryDigests(source)).ok,false);
-  globalThis.fetch=async()=>{const response=new Response("{}");Object.defineProperty(response,"url",{value:"https://other.invalid/data"});return response;};
-  assert.equal((await download(clientDataUrl("./assets/quest/1.json"),100)).ok,false);
+  assert.equal((await expectedManifest(source)).ok,true);
+  assert.equal((await download(origin+"/asset_dictionary_sha256.json",100)).ok,true);
+  assert.equal((await download(clientDataUrl("./assets/quest/1.json"),100)).ok,true);
+  assert.deepEqual(requests,[
+    origin+"/game_assets_manifest.json",origin+"/asset_dictionary_sha256.json",origin+"/assets/quest/1.json"
+  ]);
+  finalOrigin="https://other.invalid";
+  assert.equal((await expectedManifest(source)).ok,false);
 });
 
 function api(status, contentType, chunks, maxResponseBytes = 16) {

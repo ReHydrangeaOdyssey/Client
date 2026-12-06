@@ -7,7 +7,7 @@ const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     let record: Value = crate::serialization::json::parse(text)
         .map_err(|_| "Invalid dictionary generation JSON")?;
-    for key in ["generation_id", "active_revision", "release_id"] {
+    for key in ["generation_id", "active_revision"] {
         if !record[key]
             .as_u64()
             .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
@@ -15,7 +15,9 @@ fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
             return Err("Invalid dictionary generation identity");
         }
     }
-    if record["release_tag"].as_str().is_none_or(str::is_empty)
+    if super::release_source::source(&json!({
+        "schema_version": 2, "commit_sha": record["commit_sha"], "release_tag": record["release_tag"]
+    })).is_err()
         || !matches!(
             record["validation_level"].as_str(),
             Some("schema_only" | "digest_verified")
@@ -599,17 +601,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[1].as_str().ok_or("Invalid dependency base")?,
             a[2].as_array().ok_or("Invalid dependency paths")?,
         ),
-        "source" => super::release_source::metadata_url(&a[0]),
-        "releaseManifest" | "releaseDictionaryDigests" => {
-            let metadata =
-                crate::serialization::json::parse(a[1].as_str().ok_or("Invalid Release response")?)
-                    .map_err(|_| "Invalid Release response")?;
-            if method == "releaseManifest" {
-                super::release_source::manifest_asset(&a[0], &metadata)
-            } else {
-                super::release_source::dictionary_asset(&a[0], &metadata)
-            }
-        }
+        "source" => super::release_source::source(&a[0]),
         "revision" => {
             if hash(&a[0]) {
                 Ok(Value::Null)

@@ -10,7 +10,6 @@ import {storageError, userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
-import {expectedDictionaryDigests} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
 import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
@@ -26,7 +25,7 @@ import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion-ui.js";
-import {setRustCore} from "./shared/rust-core.js";
+import {rustCore, setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
@@ -318,7 +317,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {deletion,deletionUI,notifyDictionaryActivation}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version,
-    () => runtime.server?.session.state.player_id ?? null);
+    () => runtime.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const dataTask = document.querySelector("#game-data-task");
@@ -578,7 +577,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
   const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
-    sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
+    sceneAssets, source, metadata: distribution.value.gameAssetsMetadata,
+    allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
   }));
   const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
   if (!prepared.ok) return {...prepared,
@@ -1217,7 +1217,7 @@ async function selectRecoveryFolder() {
 }
 
 async function prepareStartupDictionaries({
-  sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
+  sceneAssets, source, metadata, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
@@ -1230,7 +1230,7 @@ async function prepareStartupDictionaries({
     }
     if (error.name !== "NotFoundError") throw error;
   }
-  if (source === null) return {...fail("The dictionary release source is not configured"),
+  if (source === null) return {...fail("素材辞書の配信元が設定されていません。"),
     code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
   if (!networkOnly) startupDownloadCancel.hidden = false;
   signal.throwIfAborted();
@@ -1238,17 +1238,24 @@ async function prepareStartupDictionaries({
   message.textContent = "素材辞書を取得して検証しています…";
   let options = {validationLevel: "schema_only"};
   if (!allowSchemaOnly && (await assetPreferences()).verify_asset_dictionary_sha256 !== false) {
-    const expected = await expectedDictionaryDigests(source, signal);
-    if (!expected.ok) return expected;
+    if (!metadata.dictionaryDigests)
+      return {...fail("素材辞書の検証情報が見つかりません。"), code:"ASSET_DICTIONARY_DIGESTS_MISSING"};
     options = {
       validationLevel: "digest_verified",
-      digestListText: new TextDecoder("utf-8", {fatal:true}).decode(expected.value),
+      digestListText: new TextDecoder("utf-8", {fatal:true}).decode(metadata.dictionaryDigests),
     };
+    const manifest = metadata.manifest && JSON.parse(rustCore().validate_game_assets_manifest(
+      new TextDecoder("utf-8", {fatal:true}).decode(metadata.manifest)));
+    const digests = assetPolicy("dictionaryDigests", options.digestListText);
+    const entries = manifest?.value?.files.filter(entry => entry.kind === "asset_dictionary") ?? [];
+    if (!manifest?.ok || !digests.ok || entries.length !== Object.keys(digests.value).length ||
+        entries.some(entry => digests.value[entry.path.split("/")[3]] !== entry.sha256))
+      return {...fail("素材辞書の検証情報が一致しません。"), code:"ASSET_DICTIONARY_DIGESTS_MISMATCH"};
   }
   const generation = await prepareDictionaryGeneration({...options, signal,
     onProgress: (task, completed, total) => startupTask(signal, task, completed, total)});
   const activated = await activateDictionaryGeneration(generation, {
-    releaseId: source.release_id,
+    commitSha: source.commit_sha,
     releaseTag: source.release_tag,
     baseActiveRevision: null,
   });

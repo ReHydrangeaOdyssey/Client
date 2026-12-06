@@ -187,7 +187,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return bytes;
       })();
       if (!acquired.ok) {
-        if (!scenePaths.has(entry.path)) return acquired;
+        if (!scenePaths.has(entry.path) && entry.required_for !== "optional") return acquired;
         unavailable.set(entry.path, acquired);
         continue;
       }
@@ -203,7 +203,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const sceneIndex = readJson("assets/scene/scene_index.json");
     const sourcePath = "game_assets_source.json";
     const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
-    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, readScene, repairScene};
+    const gameAssetsMetadata = {
+      manifest: staged.get("game_assets_manifest.json"),
+      dictionaryDigests: staged.get("asset_dictionary_sha256.json"),
+    };
+    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, gameAssetsMetadata, readScene, repairScene};
     if (reuseActive) {
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;

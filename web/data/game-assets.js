@@ -15,7 +15,7 @@ const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
 function stagePath(source, revision) {
-  return ["cache", "game_assets", String(source.release_id), revision];
+  return ["cache", "game_assets", String(source.commit_sha), revision];
 }
 
 async function readFile(directory, name) {
@@ -29,6 +29,7 @@ async function checkedBytes(entry, bytes) {
 }
 
 async function decodeFile(wasm,entry,bytes,files) {
+  if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return;
   if(entry.kind==="scene_json") {
     // Scene bytes also belong to the validated Client build; both expectations must agree.
     const parts=entry.path.slice(2).split("/");
@@ -58,15 +59,23 @@ export class GameAssets {
   #advancingQuestWaves = new WeakSet();
   #build;
   #playerId;
-  constructor(wasm, source, build, playerId = () => null) {
+  #metadata;
+  constructor(wasm, source, build, playerId = () => null, metadata = null) {
     this.#wasm = wasm;
     this.#source = source;
     this.#build = build;
     this.#playerId = playerId;
+    this.#metadata = metadata;
     this.#core = new wasm.GameAssetsCore();
     this.#displayModels = new wasm.DisplayModelRegistry();
   }
   get status() { return JSON.parse(this.#core.status()); }
+  #distributionManifest(signal) {
+    if (this.#metadata !== null) return this.#metadata.manifest
+      ? ok(this.#metadata.manifest)
+      : corruptData("game_assets", MANIFEST, "missing_file");
+    return expectedManifest(this.#source, signal);
+  }
   get hasPublishedCandidate() { return this.#published !== null; }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
@@ -279,7 +288,7 @@ export class GameAssets {
       code: "ASSET_DISTRIBUTION_UNCONFIGURED", path: CHARACTER_FALLBACK};
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
       const directory = await opfsDirectory(["assets", "fallback_assets"], true);
-      const control = await opfsDirectory(["cache", "game_assets", String(this.#source.release_id)], true);
+      const control = await opfsDirectory(["cache", "game_assets", String(this.#source.commit_sha)], true);
       const recordName = "character-fallback.json";
       let record;
       if (!redownload) {
@@ -292,14 +301,14 @@ export class GameAssets {
       const acquiredManifest = !record;
       if (acquiredManifest) {
         if (!redownload) onInitial();
-        const manifest = await expectedManifest(this.#source, signal);
+        const manifest = await this.#distributionManifest(signal);
         if (!manifest.ok) return {...manifest, path: CHARACTER_FALLBACK};
         record = {source: this.#source, manifest: new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(manifest.value), sha256: await digest(manifest.value)};
       }
       if (typeof record.manifest !== "string")
         return corruptData("game_assets", CHARACTER_FALLBACK, "invalid_saved_manifest");
       const bytes = new TextEncoder().encode(record.manifest);
-      if (record.source?.release_id !== this.#source.release_id ||
+      if (record.source?.commit_sha !== this.#source.commit_sha ||
           record.source?.release_tag !== this.#source.release_tag || await digest(bytes) !== record.sha256)
         return corruptData("game_assets", CHARACTER_FALLBACK, "invalid_saved_manifest");
       const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(bytes)));
@@ -382,7 +391,7 @@ export class GameAssets {
       if (saved.kind !== "missing") return saved;
     }
     onProgress("ゲームデータの目録を確認中", 0, null);
-    const received = await expectedManifest(this.#source, signal);
+    const received = await this.#distributionManifest(signal);
     if (!received.ok) return received;
     const text = DECODER.decode(received.value);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
@@ -435,7 +444,7 @@ export class GameAssets {
     const previous = this.#published;
     const unavailable = failures.map(failure => failure.path);
     const extendsPrevious = previous?.revision === revision && previous.build === this.#build
-      && previous.source.release_id === this.#source.release_id
+      && previous.source.commit_sha === this.#source.commit_sha
       && previous.source.release_tag === this.#source.release_tag
       && unavailable.length < previous.unavailable.length
       && unavailable.every(path => previous.unavailable.includes(path));

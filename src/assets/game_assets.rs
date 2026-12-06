@@ -56,7 +56,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         if reserved_kind.is_some_and(|kind| kind != entry.kind) {
             return Err("invalid_auxiliary_kind".into());
         }
-        if entry.size_bytes == 0
+        if (entry.size_bytes == 0 && entry.kind != "repository_data")
             || entry.size_bytes > MAX_SAFE_INTEGER
             || entry.sha256.len() != SHA256_HEX_LENGTH
             || !entry
@@ -151,10 +151,36 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
                     return Err("invalid_catalog_path".into());
                 }
             }
+            "asset_dictionary"
+                if [
+                    "dict/png/assets_dict.json",
+                    "dict/jpg/assets_dict.json",
+                    "dict/hca/assets_dict.json",
+                    "dict/usm/assets_dict.json",
+                    "dict/plist/assets_dict.json",
+                    "dict/exportjson/assets_dict.json",
+                ]
+                .contains(&path) => {}
+            "repository_data" if reserved_repository_path(path) => {}
             _ => return Err("unsupported_kind".into()),
         }
     }
     Ok(manifest)
+}
+
+fn reserved_repository_path(path: &str) -> bool {
+    !path.starts_with("dict/generations/")
+        && path != "dict/active.json"
+        && !path.starts_with("fallback_assets/")
+        && !path.starts_with("gacha/")
+        && !path.starts_with("quest/")
+        && (!path.starts_with("scene/") || path == "scene/scene_index.json")
+        && !path.starts_with("dict/png/")
+        && !path.starts_with("dict/jpg/")
+        && !path.starts_with("dict/hca/")
+        && !path.starts_with("dict/usm/")
+        && !path.starts_with("dict/plist/")
+        && !path.starts_with("dict/exportjson/")
 }
 
 pub fn quest_id(path: &str) -> Result<u32, String> {
@@ -208,7 +234,12 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
     let declared: BTreeSet<_> = manifest
         .files
         .iter()
-        .filter(|entry| entry.kind != "fallback_asset")
+        .filter(|entry| {
+            !matches!(
+                entry.kind.as_str(),
+                "fallback_asset" | "repository_data" | "asset_dictionary"
+            )
+        })
         .map(|entry| &entry.path)
         .collect();
     if files.keys().any(|path| !declared.contains(path)) {
@@ -218,7 +249,10 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
     let mut kinds = BTreeSet::new();
     for entry in &manifest.files {
         // Binary images are checked at the byte/decoder boundary, outside the text catalog.
-        if entry.kind == "fallback_asset" {
+        if matches!(
+            entry.kind.as_str(),
+            "fallback_asset" | "repository_data" | "asset_dictionary"
+        ) {
             continue;
         }
         let Some(text) = files.get(&entry.path) else {

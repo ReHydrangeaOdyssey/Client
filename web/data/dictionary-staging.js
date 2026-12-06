@@ -170,9 +170,9 @@ export async function repairActiveDictionaryGeneration() {
 }
 
 export async function activateDictionaryGeneration(generation, {
-  releaseId, releaseTag, baseActiveRevision, prepareActivation,
+  commitSha, releaseTag, baseActiveRevision, prepareActivation,
 }) {
-  if (!Number.isSafeInteger(releaseId) || releaseId < 1 || typeof releaseTag !== "string" || !releaseTag)
+  if (!assetPolicy("source", {schema_version: 2, commit_sha: commitSha, release_tag: releaseTag}).ok)
     throw new Error("Invalid dictionary release identity");
   if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
       || !["schema_only", "digest_verified"].includes(generation.validationLevel))
@@ -197,7 +197,7 @@ export async function activateDictionaryGeneration(generation, {
     }
     const record = {
       generation_id: generation.generationId, active_revision: revision,
-      release_id: releaseId, release_tag: releaseTag,
+      commit_sha: commitSha, release_tag: releaseTag,
       validation_level: generation.validationLevel, files,
     };
     const text = JSON.stringify(record);

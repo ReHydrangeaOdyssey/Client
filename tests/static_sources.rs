@@ -41,12 +41,12 @@ fn startup_requires_title_scene_and_fixed_entry() {
     assert_eq!(sources.finish()["ok"], true);
     sources.insert(
         "game_assets_source.json",
-        br#"{"schema_version":1,"release_id":0,"release_tag":"test"}"#,
+        br#"{"schema_version":2,"commit_sha":"bad","release_tag":"test"}"#,
     );
     assert_eq!(sources.finish()["error"], "invalid_release_source");
     sources.insert(
         "game_assets_source.json",
-        br#"{"schema_version":1,"release_id":1,"release_tag":"test"}"#,
+        br#"{"schema_version":2,"commit_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","release_tag":"test"}"#,
     );
     assert_eq!(sources.finish()["ok"], true);
     for config in [
