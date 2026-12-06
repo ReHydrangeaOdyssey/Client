@@ -248,8 +248,13 @@ async function start(networkOnly, allowSchemaOnly) {
     runtime, drawResult, refreshOfflineEconomy, () => activeRuntime === runtime,
   );
   inventoryRetry.onclick = async () => {
-    await refreshOfflineEconomy();
-    await drawControls.refresh();
+    const refreshed = await boundary(async () => {
+      await refreshOfflineEconomy();
+      await drawControls.refresh();
+    });
+    if (!refreshed.ok && activeRuntime === runtime) {
+      showError(refreshed.error, "所持データの確認を完了できませんでした。", "INVENTORY_REFRESH_FAILED");
+    }
   };
   let resumeCandidate = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
@@ -308,6 +313,8 @@ async function start(networkOnly, allowSchemaOnly) {
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok)
         showError(runtime.questPartyState.error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
+    } catch (error) {
+      showDataStatus(fail(error?.message ?? error));
     }
     finally {
       if (activeRuntime === runtime) {
@@ -332,7 +339,8 @@ async function start(networkOnly, allowSchemaOnly) {
   };
   pendingDispose = runtime.disposeLocalControllers;
   const restoreQuest = async () => {
-    const recovery = await readQuestRecovery();
+    const attempt = await boundary(readQuestRecovery);
+    const recovery = attempt.ok ? attempt.value : attempt;
     if (activeRuntime !== runtime) return false;
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
@@ -351,6 +359,9 @@ async function start(networkOnly, allowSchemaOnly) {
     questRecoveryRetry.disabled = questRecoveryDelete.disabled = true;
     try {
       await work();
+    } catch (error) {
+      if (activeRuntime === runtime) questRecoveryStatus.textContent = userError("QUEST_RECOVERY_FAILED",
+        "クエストの再開データを確認できませんでした。", error);
     } finally {
       questRecoveryBusy = false;
       if (activeRuntime === runtime) questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
@@ -413,6 +424,9 @@ async function start(networkOnly, allowSchemaOnly) {
             sceneRetry.hidden = true;
             document.querySelector("#error").hidden = true;
           }
+        } catch (error) {
+          if (activeRuntime === runtime && request === sceneRequest)
+            showError(error, "画面の再読み込みを完了できませんでした。", "SCENE_RETRY_FAILED");
         } finally {
           sceneRetry.disabled = false;
         }
@@ -460,9 +474,13 @@ async function start(networkOnly, allowSchemaOnly) {
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
-  void refreshOfflineEconomy().then(restoreQuest).then(() => {
-    if (activeRuntime === runtime) return prepareGameData(false);
-  });
+  void (async () => {
+    const economy = await boundary(refreshOfflineEconomy);
+    if (activeRuntime !== runtime) return;
+    if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
+    await restoreQuest();
+    if (activeRuntime === runtime) await prepareGameData(false);
+  })();
   return ok(runtime);
 
 }
