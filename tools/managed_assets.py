@@ -3,10 +3,123 @@ import hashlib
 import json
 import pathlib
 import re
+import subprocess
 
 MAX_SAFE = 9007199254740991
 DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
+
+
+def repository_kind(path, classifications):
+    for kind in ("character_csv", "skill_csv", "ability_csv", "tactics_csv", "formation_csv",
+                 "quest_metadata_json", "character_quest_display_json", "skill_quest_display_json",
+                 "scene_json", "fallback_asset", "quest_json", "gacha_json"):
+        if allowed_path(kind, path):
+            return kind
+    if path.startswith("dict/") and path[5:] in DICTIONARY_PATHS:
+        return "asset_dictionary"
+    return classifications.get("./assets/" + path, "repository_data")
+
+
+def prepare_repository(client_root, root, classification_path, tag, unique_object):
+    def git(directory, *args):
+        return subprocess.check_output(["git", "-C", str(directory), *args])
+
+    commit = git(client_root, "rev-parse", "HEAD:assets").decode("ascii").strip()
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("GameAssets の固定コミットを取得できません。")
+    git(root, "cat-file", "-e", commit + "^{commit}")
+    classifications = {}
+    if classification_path is not None:
+        records = json.loads(classification_path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        for entry in records["files"]:
+            path, kind = entry["path"], entry["kind"]
+            if path in classifications or not path.startswith("./assets/") or not (
+                    kind == "repository_data" or allowed_path(kind, path[9:])):
+                raise ValueError("Invalid GameAssets classification: " + path)
+            classifications[path] = kind
+    files, manifest, dictionaries = [], [], []
+    dictionary_destinations = set()
+    tree = git(root, "ls-tree", "-rz", commit)
+    paths = {}
+    for row in tree.split(b"\0"):
+        if not row:
+            continue
+        metadata, encoded = row.split(b"\t", 1)
+        mode, object_type, object_id = metadata.split(b" ")
+        path = encoded.decode("utf-8")
+        if object_type != b"blob" or mode not in (b"100644", b"100755"):
+            raise ValueError("GameAssets に通常ファイル以外の項目があります: " + path)
+        paths[path] = object_id.decode("ascii")
+    if not paths:
+        raise ValueError("GameAssets に配布ファイルがありません。")
+    for path, object_id in sorted(paths.items()):
+        parts = path.split("/")
+        if (any(part.lower() in ("", ".", "..", ".git", ".env") or part.lower().startswith(".env.") for part in parts)
+                or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
+                or path == "dict/active.json" or path.startswith("dict/generations/")):
+            raise ValueError("GameAssets に配布できないパスがあります: " + path)
+        kind = repository_kind(path, classifications)
+        if pathlib.PurePosixPath(path).suffix.lower() in {".hca", ".usm", ".plist", ".exportjson", ".pem", ".key"} or (
+                pathlib.PurePosixPath(path).suffix.lower() in {".png", ".jpg", ".jpeg"} and kind != "fallback_asset"):
+            raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
+        raw = git(root, "cat-file", "blob", object_id)
+        if kind == "repository_data" and path.startswith("data/") and path.endswith(".csv"):
+            if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
+                kind = "offline_item_csv"
+        if kind == "repository_data" and allowed_path("quest_rewards_json", path):
+            try:
+                document = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object)
+            except (UnicodeError, ValueError):
+                document = None
+            if isinstance(document, dict) and "quest_rewards" in document:
+                kind = "quest_rewards_json"
+        if not raw and kind != "repository_data":
+            raise ValueError("GameAssets の必須形式ファイルが空です: " + path)
+        sha256 = hashlib.sha256(raw).hexdigest()
+        if kind == "asset_dictionary":
+            entries = validate_dictionary_names(raw, path[5:], unique_object)
+            dictionary_destinations.update(dictionary_paths(entries))
+            dictionaries.append({"path": path[5:], "sha256": sha256})
+        files.append(("assets/" + path, raw))
+        manifest.append({"path": "./assets/" + path, "kind": kind, "size_bytes": len(raw), "sha256": sha256})
+    if {row["path"] for row in dictionaries} != DICTIONARY_PATHS:
+        raise ValueError("GameAssets に必須の素材辞書6種が揃っていません。")
+    collision = dictionary_destinations.intersection(map(path_key, paths))
+    if collision:
+        raise ValueError("辞書の保存先が GameAssets の配布パスと重複しています: " +
+                         "/".join(part for part in min(collision) if part))
+    source = {"schema_version": 2, "commit_sha": commit, "release_tag": tag}
+    return source, files, {"schema_version": 1, "files": manifest}, {"files": dictionaries}
+
+
+def path_key(path):
+    directory, _, filename = path.rpartition("/")
+    ascii_lower = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    return directory, filename.translate(ascii_lower)
+
+
+def dictionary_paths(entries):
+    destinations = set()
+    for name, entry in entries.items():
+        if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("paths"), dict):
+            raise ValueError("Invalid dictionary entry: " + name)
+        single = entry["path"]
+        groups = entry["paths"]
+        if bool(single) == bool(groups):
+            raise ValueError("Invalid dictionary destination: " + name)
+        if any(not re.fullmatch("[0-9a-f]{64}", key) or not isinstance(group, list) or not group
+               for key, group in groups.items()):
+            raise ValueError("Invalid dictionary group: " + name)
+        paths = [single] if single else [path for group in groups.values() for path in group]
+        for path in paths:
+            if (not isinstance(path, str) or not path.lower().endswith("." + name.rsplit(".", 1)[1].lower())
+                    or any(part in ("", ".", "..") for part in path.split("/"))
+                    or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
+                    or path_key(path) in destinations):
+                raise ValueError("Invalid or duplicate dictionary destination: " + name)
+            destinations.add(path_key(path))
+    return destinations
 
 
 def dictionary_digests(expected_path, unique_object):
@@ -38,20 +151,25 @@ def prepare_dictionaries(expected_path, root, unique_object):
         raw = source.read_bytes()
         if digests is not None and hashlib.sha256(raw).hexdigest() != digests[path]:
             raise ValueError("Dictionary SHA-256 mismatch: " + path)
-        entries = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
-        extension = path.split("/")[0]
-        names = set()
-        if not isinstance(entries, dict):
-            raise ValueError("Invalid dictionary object: " + path)
-        for name in entries:
-            if not re.fullmatch(r"[A-Za-z0-9_()\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
-                raise ValueError(f"Invalid dictionary asset name in {path}: {name}")
-            key = name.lower()
-            if key in names:
-                raise ValueError(f"Duplicate dictionary asset name in {path}: {name}")
-            names.add(key)
+        validate_dictionary_names(raw, path, unique_object)
         files.append(("assets/dict/" + path, raw))
     return files
+
+
+def validate_dictionary_names(raw, path, unique_object):
+    entries = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+    extension = path.split("/")[0]
+    names = set()
+    if not isinstance(entries, dict):
+        raise ValueError("Invalid dictionary object: " + path)
+    for name in entries:
+        if not re.fullmatch(r"[A-Za-z0-9_()\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
+            raise ValueError(f"Invalid dictionary asset name in {path}: {name}")
+        key = name.lower()
+        if key in names:
+            raise ValueError(f"Duplicate dictionary asset name in {path}: {name}")
+        names.add(key)
+    return entries
 
 
 def allowed_path(kind, path):
@@ -131,5 +249,15 @@ def write(files, destination):
         target = destination / pathlib.PurePosixPath(path)
         if not target.resolve().is_relative_to(destination.resolve()):
             raise ValueError("Managed data output escapes distribution root")
+        if target.is_file() and target.read_bytes() != raw:
+            raise ValueError("Conflicting Client and GameAssets file: " + path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(raw)
+
+
+def verify_publication(manifest, destination):
+    for entry in manifest["files"]:
+        target = destination / pathlib.PurePosixPath(entry["path"][2:])
+        if (target.stat().st_size != entry["size_bytes"]
+                or hashlib.sha256(target.read_bytes()).hexdigest() != entry["sha256"]):
+            raise ValueError("公開ファイルが GameAssets の原本と一致しません: " + entry["path"])

@@ -106,13 +106,13 @@ def runtime_configuration(path):
 
 def game_assets_configuration(path):
     settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    if not isinstance(settings, dict) or set(settings) != {"schema_version", "release_id", "release_tag"}:
-        raise ValueError("GameAssets source requires schema_version, release_id and release_tag")
-    if type(settings["schema_version"]) is not int or settings["schema_version"] != 1:
+    if not isinstance(settings, dict) or set(settings) != {"schema_version", "commit_sha", "release_tag"}:
+        raise ValueError("GameAssets source requires schema_version, commit_sha and release_tag")
+    if type(settings["schema_version"]) is not int or settings["schema_version"] != 2:
         raise ValueError("Unsupported GameAssets source schema")
-    if type(settings["release_id"]) is not int or not 0 < settings["release_id"] <= 9007199254740991:
-        raise ValueError("GameAssets release_id must be a positive JavaScript-safe integer")
-    if not isinstance(settings["release_tag"], str) or not settings["release_tag"]:
+    if not isinstance(settings["commit_sha"], str) or not re.fullmatch("[0-9a-f]{40}", settings["commit_sha"]):
+        raise ValueError("Invalid GameAssets commit_sha")
+    if settings["release_tag"] is not None and (not isinstance(settings["release_tag"], str) or not settings["release_tag"]):
         raise ValueError("GameAssets release_tag must not be empty")
     return settings
 
@@ -134,7 +134,8 @@ def static_manifest(identifier, files):
         scene = path.startswith("assets/scene/") and path not in {
             "assets/scene/title.json", "assets/scene/scene_index.json",
         }
-        entries.append({**entry, "path": "./" + path, "required_for": "scene" if scene else "client"})
+        required = "optional" if path == "asset_dictionary_sha256.json" else "scene" if scene else "client"
+        entries.append({**entry, "path": "./" + path, "required_for": required})
     return {"schema_version": 2, "client_build_id": identifier, "files": entries}
 
 
@@ -174,46 +175,61 @@ def replace_distribution(source, destination, history):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
-    parser.add_argument("--scenes", type=pathlib.Path, default=ROOT / "assets" / "scene",
-                        help="Scene source directory (default: Client/assets/scene)")
+    parser.add_argument("--scenes", type=pathlib.Path,
+                        help="Additional Scene source directory (default: pinned GameAssets scenes)")
     parser.add_argument("--api-config", type=pathlib.Path,
                         help="Deployment API origins and request/stream budgets (optional)")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
-                        help="Fixed Release expectation source JSON (schema_version, release_id, release_tag)")
+                        help="Optional Schema 2 metadata for the pinned GameAssets commit")
     parser.add_argument("--game-assets-manifest", type=pathlib.Path,
-                        help="Expected file list from the configured Release (required with --game-assets-config)")
+                        help="Explicit kind classifications for GameAssets files")
     parser.add_argument("--managed-assets-root", type=pathlib.Path, default=ROOT / "assets",
-                        help="Explicitly listed redistributable data inputs; unlisted files are never copied")
+                        help="Local GameAssets repository containing the pinned commit")
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
     parser.add_argument("--package-dictionaries", action="store_true",
-                        help="Package the six fixed dictionary files without a digest list")
+                        help="Compatibility flag: fixed dictionaries are always packaged")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
                         help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     args = parser.parse_args()
     scratch = ExitStack()
     try:
         identifier = None if args.client_version is None else client_build_id(args.client_version)
-        output = DIST if identifier is None else pathlib.Path(scratch.enter_context(
+        output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
         configuration["local_asset_source"] = args.asset_source == "submodule"
-        if (args.game_assets_config is None) != (args.game_assets_manifest is None):
-            raise ValueError("--game-assets-config and --game-assets-manifest must be supplied together")
-        managed = []
-        if args.game_assets_config is not None:
-            source = game_assets_configuration(args.game_assets_config)
-            configuration["game_assets"] = True
-            managed = managed_assets.prepare(args.game_assets_manifest, args.managed_assets_root,
-                                             args.scenes, unique_object)
-        if args.package_dictionaries or args.dictionary_digests is not None:
-            managed.extend(managed_assets.prepare_dictionaries(
-                args.dictionary_digests, args.managed_assets_root, unique_object))
-        scenes(args.scenes, write=False)
+        declared = game_assets_configuration(args.game_assets_config) if args.game_assets_config else None
+        source, managed, inventory, digests = managed_assets.prepare_repository(
+            ROOT, args.managed_assets_root, args.game_assets_manifest,
+            declared["release_tag"] if declared else None, unique_object)
+        if declared is not None and source != declared:
+            raise ValueError("GameAssets source does not match the Client gitlink")
+        if args.dictionary_digests is not None:
+            supplied = managed_assets.dictionary_digests(args.dictionary_digests, unique_object)
+            if supplied != {entry["path"]: entry["sha256"] for entry in digests["files"]}:
+                raise ValueError("GameAssets dictionary digest list does not match the fixed commit")
+        configuration["game_assets"] = True
+        if identifier is not None and not any(entry["path"] == "./assets/fallback_assets/character.png"
+                                               for entry in inventory["files"]):
+            raise ValueError("配布に必要なキャラクター代替画像がありません。")
+        scene_source = pathlib.Path(scratch.enter_context(
+            tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
+        for path, raw in managed:
+            if path.startswith("assets/scene/") and path.count("/") == 2 and path.endswith(".json") and path != "assets/scene/scene_index.json":
+                (scene_source / pathlib.PurePosixPath(path).name).write_bytes(raw)
+        if args.scenes is not None:
+            scenes(args.scenes, write=False)
+            for path in args.scenes.glob("*.json"):
+                target = scene_source / path.name
+                raw = path.read_bytes()
+                if target.exists() and target.read_bytes() != raw:
+                    raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
+                target.write_bytes(raw)
+        scenes(scene_source, write=False)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         output.mkdir(exist_ok=True)
-        # Old output is not implicitly removed; only current build files enter the manifest.
         web_root = ROOT / "web"
         web_files = sorted(path for path in web_root.rglob("*") if path.is_file())
         for path in web_files:
@@ -233,17 +249,20 @@ def main():
                         "--out-dir", str(output / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
-        entries = scenes(args.scenes, destination=output)
+        entries = scenes(scene_source, destination=output)
+        index_path = "assets/scene/scene_index.json"
+        write_json(index_path, {"scenes": entries}, output)
         managed_assets.write(managed, output)
-        write_json("assets/scene/scene_index.json", {"scenes": entries}, output)
+        managed_assets.verify_publication(inventory, output)
         write_json("runtime_config.json", configuration, output)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   "assets/scene/scene_index.json", "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
-        if args.game_assets_config is not None:
-            write_json("game_assets_source.json", source, output)
-            paths.append("game_assets_source.json")
+        for name, document in (("game_assets_source.json", source), ("game_assets_manifest.json", inventory),
+                               ("asset_dictionary_sha256.json", digests)):
+            write_json(name, document, output)
+            paths.append(name)
         manifest = [{"path": path, "size_bytes": (output / path).stat().st_size, "sha256": hashlib.sha256((output / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
         if identifier is not None:
@@ -257,6 +276,9 @@ def main():
         else:
             version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
             write_json("distribution.json", {"version": version, "files": manifest})
+            history = ROOT / ".build-history"
+            history.mkdir(exist_ok=True)
+            replace_distribution(output, DIST, history)
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
         if error.__cause__ is not None:

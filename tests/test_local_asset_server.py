@@ -6,6 +6,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "serve_https", pathlib.Path(__file__).resolve().parents[1] / "tools" / "serve_https.py")
@@ -20,6 +21,33 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_repository_packaging_keeps_unrecognized_committed_files(self):
+        commit = "a" * 40
+        paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]
+        objects = {f"{index:040x}": path for index, path in enumerate(paths, 1)}
+        tree = b"".join(f"100644 blob {oid}\t{path}\0".encode() for oid, path in objects.items())
+
+        def git(command):
+            operation, *args = command[3:]
+            if operation == "rev-parse":
+                self.assertEqual(args, ["HEAD:assets"])
+                return commit.encode()
+            if operation == "ls-tree":
+                self.assertEqual(args[-1], commit)
+                return tree
+            if args[0] == "-e":
+                return b""
+            return b"\x00\xff" if objects[args[-1]] == "extra/raw" else b"{}"
+
+        with patch.object(managed.subprocess, "check_output", side_effect=git):
+            source, files, manifest, digests = managed.prepare_repository(
+                pathlib.Path("client"), pathlib.Path("assets"), None, None, build.unique_object)
+        self.assertEqual(source, {"schema_version": 2, "commit_sha": commit, "release_tag": None})
+        self.assertEqual(dict(files)["assets/extra/raw"], b"\x00\xff")
+        self.assertIn({"path": "./assets/extra/raw", "kind": "repository_data", "size_bytes": 2,
+                       "sha256": hashlib.sha256(b"\x00\xff").hexdigest()}, manifest["files"])
+        self.assertEqual(len(digests["files"]), 6)
+
     def test_dictionary_packaging_verifies_the_raw_six_file_set(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

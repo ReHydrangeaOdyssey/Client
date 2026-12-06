@@ -133,7 +133,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
                          "style-src 'self'; img-src 'self' blob:; "
-                         "connect-src 'self' https://api.github.com https://release-assets.githubusercontent.com; "
+                         "connect-src 'self'; "
                          "worker-src 'self'; object-src 'none'; "
                          "base-uri 'none'; frame-ancestors 'none'")
         super().end_headers()
@@ -177,11 +177,11 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")
     parser.add_argument("--package-dictionaries", action="store_true",
-                        help="Package the six fixed dictionary files without a digest list when building")
+                        help="Compatibility flag: fixed dictionaries are always packaged")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets distribution configuration passed to --build")
     parser.add_argument("--game-assets-manifest", type=pathlib.Path,
-                        help="Release expectation manifest passed to --build")
+                        help="GameAssets kind classification manifest passed to --build")
     parser.add_argument("--managed-assets-root", type=pathlib.Path,
                         help="Redistributable data input root passed to --build")
     parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist",
