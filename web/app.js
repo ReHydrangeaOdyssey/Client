@@ -6,6 +6,7 @@ import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
+import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
@@ -71,10 +72,14 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
-    console.error("Client startup failed", outcome.error, outcome.path, outcome.diagnostic);
-    message.textContent = outcome.kind === "corrupt"
-      ? outcome.error
-      : outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。";
+    const corrupt = outcome.kind === "corrupt";
+    message.textContent = userError(
+      corrupt ? (outcome.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT")
+        : outcome.startupCode ?? "STARTUP_FAILED",
+      corrupt ? outcome.error
+        : outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。",
+      {error: outcome.error, path: outcome.path, diagnostic: outcome.diagnostic},
+    );
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     recoveryFiles.disabled = recoveryAssets === null;
     recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
@@ -87,6 +92,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
 async function start(networkOnly, allowSchemaOnly) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
+      startupCode: "BROWSER_UNSUPPORTED",
       startupMessage: "オフライン保存に対応したブラウザーで、HTTPSのアドレスを開いてください。"};
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
@@ -121,13 +127,12 @@ async function start(networkOnly, allowSchemaOnly) {
   activeRuntime = null;
   activeView?.destroy();
   activeAudio?.destroy();
-  const showError = (detail, text = "画面を表示できませんでした。") => {
-    console.error("Client operation failed", detail);
+  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
     const error = document.querySelector("#error");
-    error.textContent = text; error.hidden = false;
+    error.textContent = userError(code, text, detail); error.hidden = false;
   };
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
-  const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。"));
+  const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
   const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
     audioDecoder:(data,assets)=>audio.prepare(data,assets)});
@@ -372,6 +377,7 @@ async function start(networkOnly, allowSchemaOnly) {
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
   });
   if (!prepared.ok) return {...prepared,
+    startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
     startupMessage: "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
   const fallback = await runtime.gameAssets.prepareCharacterFallback(
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
@@ -382,6 +388,7 @@ async function start(networkOnly, allowSchemaOnly) {
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
   if (!entered.ok) return {...entered,
+    startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
@@ -407,7 +414,8 @@ async function showOfflineItemBalances(runtime) {
   })));
   if (activeRuntime !== runtime) return;
   const result = read.ok ? read.value : read;
-  status.textContent = result.ok ? "" : result.error;
+  status.textContent = result.ok ? "" :
+    userError("ITEM_BALANCE_READ_FAILED", "アイテムの所持数を読み込めませんでした。", result.error);
   if (!result.ok) return;
   list.replaceChildren(...result.value.map(({name, amount}) => {
     const item = document.createElement("li");
@@ -541,19 +549,22 @@ async function importRecoveryFiles(selectFiles) {
           ? await boundary(() => importSelectedAsset({...options, selection, confirmed: receipt}))
           : ok({status: "skipped"});
       }
-      const description = !result.ok ? result.error : {
-        dictionary_matched: "保存済み（Runtime 未検証）",
+      const description = !result.ok
+        ? userError("ASSET_IMPORT_FAILED", "素材を保存できませんでした。", result.error)
+        : {
+        dictionary_matched: "保存しました。表示や再生はまだ確認できていません。",
         unmatched: "辞書に元ファイル名が見つかりません。",
         selection_required: "保存先候補の選択が必要です。",
         unmatched_saved: "保留に保存しました（描画・再生には使用しません）。",
         skipped: "保存を見送りました。",
-      }[result.value.status] ?? result.value.status;
+      }[result.value.status] ?? userError("ASSET_IMPORT_RESULT_UNKNOWN",
+        "素材の取り込み結果を確認できませんでした。", result.value.status);
       results.push(`${file.name}: ${description}`);
     }
     importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
   } catch (error) {
     importResult.hidden = false;
-    importResult.textContent = error.message;
+    importResult.textContent = userError("ASSET_IMPORT_FAILED", "素材を取り込めませんでした。", error);
   } finally {
     buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
     recoveryFiles.value = "";
@@ -572,13 +583,15 @@ async function showPendingAssets() {
   if (recoveryAssets !== source) return;
   pendingList.disabled = false;
   if (!result.ok) {
-    output.textContent = result.error;
+    output.textContent = userError("PENDING_ASSETS_READ_FAILED", "保留中の素材を読み込めませんでした。", result.error);
     return;
   }
   const rows = result.value.map(({id, name, category, targetId, status, issue}) => {
     const row = document.createElement("p");
     const target = targetId === null ? "" : ` / ${targetId}`;
-    const state = issue ?? (status === "invalid" ? "要修復" : "保留中");
+    const state = issue || status === "invalid"
+      ? userError("PENDING_ASSET_INVALID", "この素材を読み込めませんでした。", issue)
+      : "保留中";
     row.textContent = `${name} — ${category}${target} — ${state}`;
     if (status !== "invalid") {
       const resolve = document.createElement("button");
@@ -621,7 +634,7 @@ async function resolveRecoveryPendingAsset(id, name) {
     refresh = true;
   } catch (error) {
     importResult.hidden = false;
-    importResult.textContent = error.message ?? String(error);
+    importResult.textContent = userError("PENDING_ASSET_RESOLVE_FAILED", "保留中の素材を追加できませんでした。", error);
   } finally {
     importing = false;
     if (refresh) await showPendingAssets();
