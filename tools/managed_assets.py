@@ -116,6 +116,10 @@ def dictionary_paths(entries):
             if (not isinstance(path, str) or not path.lower().endswith("." + name.rsplit(".", 1)[1].lower())
                     or any(part in ("", ".", "..") for part in path.split("/"))
                     or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
+                    or path_key(path.split("/", 1)[0])[1] in {
+                        "assets", "scene", "dict", "asset_dictionary", "data", "formation",
+                        "gacha", "quest", "master_data", "fallback_assets", ".scene_generated",
+                    }
                     or path_key(path) in destinations):
                 raise ValueError("Invalid or duplicate dictionary destination: " + name)
             destinations.add(path_key(path))
@@ -163,11 +167,11 @@ def validate_dictionary_names(raw, path, unique_object):
     if not isinstance(entries, dict):
         raise ValueError("Invalid dictionary object: " + path)
     for name in entries:
-        if not re.fullmatch(r"[A-Za-z0-9_()\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
+        if not re.fullmatch(r"[A-Za-z0-9_()\x20\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
             raise ValueError(
                 f"[ASSET_DICTIONARY_FILENAME_INVALID] 素材辞書に、現在の仕様で使えないファイル名があります。\n"
                 f"辞書: {path}\nファイル名: {name}\n"
-                "拡張子の前に使える文字は、半角英数字と _ - ( ) です。"
+                "拡張子の前に使える文字は、半角英数字・半角スペース・ _ - ( ) です。"
             )
         key = name.lower()
         if key in names:

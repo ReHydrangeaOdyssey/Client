@@ -26,6 +26,7 @@ class AssetRouting(unittest.TestCase):
         paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]
         objects = {f"{index:040x}": path for index, path in enumerate(paths, 1)}
         tree = b"".join(f"100644 blob {oid}\t{path}\0".encode() for oid, path in objects.items())
+        plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{"path":"effects/tc_ef_pvp_base_low_enemy_parts00 2.plist","paths":{}}}'
 
         def git(command):
             operation, *args = command[3:]
@@ -37,13 +38,14 @@ class AssetRouting(unittest.TestCase):
                 return tree
             if args[0] == "-e":
                 return b""
-            return b"\x00\xff" if objects[args[-1]] == "extra/raw" else b"{}"
+            return {"extra/raw": b"\x00\xff", "dict/plist/assets_dict.json": plist}.get(objects[args[-1]], b"{}")
 
         with patch.object(managed.subprocess, "check_output", side_effect=git):
             source, files, manifest, digests = managed.prepare_repository(
                 pathlib.Path("client"), pathlib.Path("assets"), None, None, build.unique_object)
         self.assertEqual(source, {"schema_version": 2, "commit_sha": commit, "release_tag": None})
         self.assertEqual(dict(files)["assets/extra/raw"], b"\x00\xff")
+        self.assertEqual(dict(files)["assets/dict/plist/assets_dict.json"], plist)
         self.assertIn({"path": "./assets/extra/raw", "kind": "repository_data", "size_bytes": 2,
                        "sha256": hashlib.sha256(b"\x00\xff").hexdigest()}, manifest["files"])
         self.assertEqual(len(digests["files"]), 6)
@@ -73,6 +75,15 @@ class AssetRouting(unittest.TestCase):
             dictionary.write_text('{"Sample.PNG":{},"sample.png":{}}', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
                 managed.prepare_dictionaries(None, root, build.unique_object)
+            plist_path = root / "dict" / "plist" / "assets_dict.json"
+            raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
+            plist_path.write_bytes(raw_plist)
+            self.assertEqual(managed.validate_dictionary_names(raw_plist, "plist/assets_dict.json",
+                                                               build.unique_object)[" A  B .PLIST"], {})
+            for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
+                with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
+                    managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
+                                                      "plist/assets_dict.json", build.unique_object)
 
     def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
         with tempfile.TemporaryDirectory() as temporary:
