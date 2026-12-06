@@ -63,10 +63,13 @@ export class SceneAssets {
     catch(error){
       if(error.name==="NotFoundError"){
         if(optional)return null;
-        if(this.localAssetSource)throw new Error("素材辞書が見つかりません: Client/"+path.join('/')+"。assetsサブモジュールとテストサーバーの起動設定を確認してください。");
-        throw new Error("素材辞書がブラウザー内の保存領域（OPFS）にありません: "+path.join('/')+"。PC上のClient/assetsに置くだけではブラウザーへ取り込まれません。辞書・素材の読込み経路を設定する必要があります。");
+        const message = this.localAssetSource
+          ? "素材辞書が見つかりません: Client/" + path.join("/")
+          : "素材辞書がブラウザー内の保存領域（OPFS）にありません: " + path.join("/");
+        throw Object.assign(new Error(message, {cause: error}), {supportCode: "ASSET_DICTIONARY_MISSING"});
       }
-      throw new Error("素材辞書を読み込めません: "+path.join('/')+"（"+error.name+": "+error.message+"）");
+      throw Object.assign(new Error("素材辞書を読み込めません: " + path.join("/"), {cause: error}),
+        {supportCode: "ASSET_DICTIONARY_READ_FAILED"});
     }
     try {
       const text = await dictionaryText(dictionary, active?.files[key]);
@@ -74,7 +77,10 @@ export class SceneAssets {
       if (!result.ok) throw new Error(result.error);
       return {paths: new Set(result.value), voiceText: extension === "hca" ? text : null};
     }
-    catch(error){throw new Error("素材辞書の内容が不正です: "+path.join('/')+"（"+error.message+"）");}
+    catch(error){
+      throw Object.assign(new Error("素材辞書の内容が不正です: " + path.join("/") + "（" + error.message + "）",
+        {cause: error}), {supportCode: "ASSET_DICTIONARY_INVALID"});
+    }
   }
   async paths(extension, optional = false) {
     if (!this.localAssetSource) {
@@ -106,13 +112,20 @@ export class SceneAssets {
     return preparation;
   }
   async #readActiveDictionary() {
+    let file;
     try {
-      const file = await this.readFile(ACTIVE_DICTIONARY);
-      return dictionaryMetadata(await dictionaryText(file));
+      file = await this.readFile(ACTIVE_DICTIONARY);
     } catch (error) {
       const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + ACTIVE_DICTIONARY.join("/") + "（" + error.message + "）", {cause: error});
       failure.name = error.name;
+      failure.supportCode = error.name === "NotFoundError" ? "ASSET_DICTIONARY_MISSING" : "ASSET_DICTIONARY_READ_FAILED";
       throw failure;
+    }
+    try {
+      return dictionaryMetadata(await dictionaryText(file));
+    } catch (error) {
+      throw Object.assign(new Error("素材辞書の保存情報が不正です: " + error.message, {cause: error}),
+        {supportCode: "ASSET_DICTIONARY_INVALID"});
     }
   }
   async forDictionaryGeneration(record) {

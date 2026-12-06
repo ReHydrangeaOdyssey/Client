@@ -49,6 +49,10 @@ let importing = false;
 export function currentRuntime() { return activeRuntime; }
 
 const sceneDataMessages = {
+  ASSET_DICTIONARY_MISSING: "画像や音声を読み込むための素材辞書がありません。",
+  ASSET_DICTIONARY_READ_FAILED: "画像や音声を読み込むための素材辞書を開けませんでした。",
+  ASSET_DICTIONARY_INVALID: "画像や音声を読み込むための素材辞書に問題があります。",
+  ASSET_DICTIONARY_UNAVAILABLE: "画面に必要な画像や音声の情報を読み込めませんでした。",
   SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
   SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
   SCENE_DATA_INVALID: "画面のデータを利用できません。ゲームデータを再ダウンロードしてください。",
@@ -381,7 +385,7 @@ async function start(networkOnly, allowSchemaOnly) {
           const available = await prepareSceneDictionaries();
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!available.ok) {
-            showError(available.error, "画面に必要な画像や音声の情報を読み込めませんでした。", "ASSET_DICTIONARY_UNAVAILABLE");
+            showSceneError(available.error, available.code ?? "ASSET_DICTIONARY_UNAVAILABLE");
             return;
           }
           const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
