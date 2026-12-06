@@ -13,9 +13,17 @@ async function read(blob, offset, size, signal) {
   const end = offset + size;
   if (!Number.isSafeInteger(end) || offset < 0 || size < 0 || end > blob.size)
     throw Object.assign(new Error("ZIP slice exceeds the archive"), {supportCode: "ASSET_IMPORT_ZIP_INVALID"});
-  const data = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+  let data;
+  try {
+    data = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw Object.assign(new Error("ZIP source cannot be read", {cause: error}),
+      {supportCode: "ASSET_IMPORT_SOURCE_UNAVAILABLE"});
+  }
   signal?.throwIfAborted();
-  if (data.length !== size) throw new Error("ZIP source changed while reading");
+  if (data.length !== size) throw Object.assign(new Error("ZIP source changed while reading"),
+    {supportCode: "ASSET_IMPORT_SOURCE_UNAVAILABLE"});
   return data;
 }
 
@@ -60,16 +68,23 @@ export async function readZipEntries(archive, signal, onFound = () => {}) {
   return order.map(index => entries[index]).filter(({entry}) => !entry.directory);
 }
 
-export async function withZipEntry(archive, {entry, dataOffset}, signal, useFile) {
+export async function discardZipEntry(name) {
+  if (!/^zip-[1-9][0-9]*$/.test(name)) throw new Error("Invalid ZIP staging file name");
+  const root = await opfsDirectory(["cache", "temp", "user_import"]);
+  try { await root.removeEntry(name); }
+  catch (error) { if (error.name !== "NotFoundError") throw error; }
+}
+
+export async function stageZipEntry(archive, {entry, dataOffset}, signal) {
   const root = await opfsDirectory(["cache", "temp", "user_import"], true);
   const id = await allocateLocalId("operation_id");
   const name = `zip-${id}`;
-  const folder = await root.getDirectoryHandle(name, {create: true});
   let decoder;
   let writer;
+  let staged = false;
   try {
     decoder = new (rustCore().ZipImportDecoder)(entry.method, entry.compressed, entry.uncompressed, entry.crc);
-    const temp = await folder.getFileHandle("entry", {create: true});
+    const temp = await root.getFileHandle(name, {create: true});
     writer = await temp.createWritable();
     const {chunkSize} = metadata("layout");
     while (!decoder.ended()) {
@@ -80,7 +95,13 @@ export async function withZipEntry(archive, {entry, dataOffset}, signal, useFile
       do {
         signal?.throwIfAborted();
         consumed = decoder.consumed() - offset;
-        const output = decoder.push(input.subarray(consumed));
+        let output;
+        try {
+          output = decoder.push(input.subarray(consumed));
+        } catch (error) {
+          throw Object.assign(new Error(String(error), {cause: error}),
+            {supportCode: "ASSET_IMPORT_ZIP_ENTRY_INVALID"});
+        }
         if (output.length) await writer.write(output);
       } while (!decoder.ended() && decoder.consumed() - offset < input.length);
     }
@@ -90,13 +111,25 @@ export async function withZipEntry(archive, {entry, dataOffset}, signal, useFile
     const saved = await temp.getFile();
     if (saved.size !== entry.uncompressed) throw new Error("ZIP staged entry size changed");
     const sourceName = entry.path.split("/").at(-1);
-    return await useFile(new File([saved], sourceName));
+    const file = new File([saved], sourceName);
+    staged = true;
+    return {name, file};
   } finally {
     decoder?.free();
     try {
       if (writer) await writer.abort();
     } finally {
-      await root.removeEntry(name, {recursive: true});
+      if (!staged) await discardZipEntry(name);
     }
+  }
+}
+
+export async function withZipEntry(archive, location, signal, useFile) {
+  const staged = await stageZipEntry(archive, location, signal);
+  try {
+    signal?.throwIfAborted();
+    return await useFile(staged.file);
+  } finally {
+    await discardZipEntry(staged.name);
   }
 }

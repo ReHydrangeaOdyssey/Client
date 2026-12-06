@@ -157,6 +157,14 @@ export class SceneAssets {
     ]);
     return {generationId: active.generation_id, text: await dictionaryText(file, active.files[key])};
   }
+  async assetImportDictionaryGeneration() {
+    try {
+      return (await this.#readActiveDictionary()).generation_id;
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+  }
   async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
     const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());

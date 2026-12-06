@@ -1,28 +1,60 @@
 import {assetPolicy} from "../shared/io.js";
 
-async function children(directory) {
+async function children(directory, signal) {
   const handles = [];
-  for await (const handle of directory.values()) handles.push(handle);
-  const order = assetPolicy("assetImportDirectoryEntries", handles.map(({name, kind}) => [name, kind]));
+  for await (const handle of directory.values()) {
+    signal?.throwIfAborted();
+    handles.push(handle);
+  }
+  const order = assetPolicy("assetImportWalkEntries", handles.map(({name, kind}) => [name, kind]));
   if (!order.ok) throw new Error(order.error);
   return order.value.map(index => handles[index]).values();
 }
 
-export async function countImportDirectory(directory) {
-  const stack = [{directory, entries: await children(directory)}];
+export async function countImportDirectory(directory, signal, onFound = () => {}) {
+  const stack = [{directory, path: directory.name, entries: await children(directory, signal)}];
   const files = [];
   while (stack.length) {
-    const {value: handle, done} = stack.at(-1).entries.next();
+    signal?.throwIfAborted();
+    const parent = stack.at(-1);
+    const {value: handle, done} = parent.entries.next();
     if (done) {
       stack.pop();
     } else if (handle.kind === "directory") {
       for (const ancestor of stack) {
         if (await handle.isSameEntry(ancestor.directory)) throw new Error("フォルダの循環を検出しました。");
       }
-      stack.push({directory: handle, entries: await children(handle)});
+      stack.push({directory: handle, path: parent.path + "/" + handle.name, entries: await children(handle, signal)});
     } else {
-      files.push(await handle.getFile());
+      const {name, size, lastModified} = await handle.getFile();
+      const path = parent.path + "/" + handle.name;
+      files.push({name, size, path, async useFile(use) {
+        const current = await handle.getFile();
+        if (current.size !== size || current.lastModified !== lastModified)
+          throw Object.assign(new Error("The folder entry changed after scanning"), {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
+        return use(current);
+      }, async removeFile(reader, hash, signal) {
+        const current = await parent.directory.getFileHandle(handle.name);
+        if (!await current.isSameEntry(handle) || await reader.hash(await current.getFile(), signal) !== hash)
+          throw new Error("The external source changed after import");
+        const allowed = await parent.directory.queryPermission({mode: "readwrite"});
+        if (allowed !== "granted") throw new Error("External source deletion permission is unavailable");
+        signal?.throwIfAborted();
+        await parent.directory.removeEntry(handle.name);
+      }});
+      onFound(files.length);
     }
   }
   return files;
+}
+
+export function selectedFiles(files) {
+  const list = [...files];
+  const paths = list.map(file => file.webkitRelativePath || file.name);
+  const order = assetPolicy("assetImportRelativeOrder", paths);
+  if (!order.ok) throw new Error(order.error);
+  return order.value.map(index => {
+    const file = list[index];
+    return {name: file.name, size: file.size, path: paths[index], useFile: use => use(file)};
+  });
 }

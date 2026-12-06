@@ -1,0 +1,45 @@
+import {rustCore} from "../shared/rust-core.js";
+
+const CHUNK_BYTES = 1 << 20;
+
+async function readChunks(file, signal, use) {
+  for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
+    signal?.throwIfAborted();
+    const end = Math.min(file.size, offset + CHUNK_BYTES);
+    const bytes = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+    if (bytes.length !== end - offset) throw new Error("Asset source changed while reading");
+    signal?.throwIfAborted();
+    await use(bytes);
+  }
+}
+
+export async function assetHash(file, signal) {
+  if (!file) return null;
+  const hash = new (rustCore().AssetSha256)();
+  try {
+    await readChunks(file, signal, bytes => hash.push(bytes));
+    return hash.hex();
+  } finally {
+    hash.free();
+  }
+}
+
+export async function writeAssetBlob(directory, name, file, signal) {
+  const handle = await directory.getFileHandle(name, {create: true});
+  const writer = await handle.createWritable();
+  const hash = new (rustCore().AssetSha256)();
+  try {
+    await readChunks(file, signal, async bytes => {
+      hash.push(bytes);
+      await writer.write(bytes);
+    });
+    signal?.throwIfAborted();
+    await writer.close();
+    return {handle, hash: hash.hex()};
+  } catch (error) {
+    try { await writer.abort(); } catch { /* The browser may already have closed the writer. */ }
+    throw error;
+  } finally {
+    hash.free();
+  }
+}

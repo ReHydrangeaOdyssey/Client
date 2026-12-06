@@ -215,7 +215,7 @@ fn import_extension(name: &str) -> Option<&str> {
     .then_some(extension)
 }
 
-fn import_directory_entries(entries: &Value) -> Result<Value, &'static str> {
+fn import_directory_entries(entries: &Value, eligible_only: bool) -> Result<Value, &'static str> {
     let entries = entries
         .as_array()
         .ok_or("Invalid import directory entries")?;
@@ -226,7 +226,7 @@ fn import_directory_entries(entries: &Value) -> Result<Value, &'static str> {
             .filter(|name| !name.is_empty() && !matches!(*name, "." | "..") && !name.contains('/'))
             .ok_or("Invalid import directory entry name")?;
         match entry[1].as_str() {
-            Some("file") if import_extension(name).is_none() => continue,
+            Some("file") if eligible_only && import_extension(name).is_none() => continue,
             Some("directory" | "file") => {}
             _ => return Err("Invalid import directory entry kind"),
         }
@@ -235,6 +235,77 @@ fn import_directory_entries(entries: &Value) -> Result<Value, &'static str> {
         }
     }
     Ok(json!(ordered.into_values().collect::<Vec<_>>()))
+}
+
+fn import_candidate(name: &Value, size: &Value) -> Result<Value, &'static str> {
+    let name = name.as_str().ok_or("Invalid import filename")?;
+    let size = size
+        .as_u64()
+        .filter(|size| *size <= MAX_SAFE_INTEGER)
+        .ok_or("Invalid import file size")?;
+    let reason = if size == 0 {
+        Some("empty_file")
+    } else if import_extension(name).is_none() {
+        Some("unsupported_extension")
+    } else if !name.rsplit_once('.').is_some_and(|(stem, _)| {
+        !stem.is_empty()
+            && stem.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'(' | b')')
+            })
+    }) {
+        Some("invalid_name")
+    } else {
+        None
+    };
+    Ok(json!(reason))
+}
+
+fn import_relative_order(paths: &Value) -> Result<Value, &'static str> {
+    let paths = paths.as_array().ok_or("Invalid folder selection")?;
+    let paths = paths
+        .iter()
+        .map(|value| {
+            let path = value.as_str().ok_or("Invalid folder path")?;
+            if path.split('/').any(|part| matches!(part, "" | "." | ".."))
+                || path.chars().any(|c| c.is_control() || c == '\\')
+            {
+                return Err("Invalid folder path");
+            }
+            Ok(path)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut order: Vec<_> = (0..paths.len()).collect();
+    order.sort_unstable_by(|&a, &b| paths[a].split('/').cmp(paths[b].split('/')));
+    Ok(json!(order))
+}
+
+fn local_asset_preferences(text: &Value) -> Result<Value, &'static str> {
+    let text = text.as_str().ok_or("Invalid local asset configuration")?;
+    let mut preferences = serde_json::Map::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim_end();
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some((name, value)) = line.split_once(':') else {
+            return Err("Invalid local asset configuration");
+        };
+        if !matches!(
+            name,
+            "verify_asset_dictionary_sha256" | "allow_user_asset_override"
+        ) {
+            return Err("Invalid local asset configuration");
+        }
+        let value = match value.trim() {
+            "true" => true,
+            "false" => false,
+            _ => return Err("Invalid local asset configuration"),
+        };
+        if preferences.insert(name.to_owned(), json!(value)).is_some() {
+            return Err("Duplicate local asset configuration key");
+        }
+    }
+    Ok(Value::Object(preferences))
 }
 
 fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
@@ -458,7 +529,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
-        "assetImportDirectoryEntries" => import_directory_entries(&a[0]),
+        "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),
+        "assetImportWalkEntries" => import_directory_entries(&a[0], false),
+        "assetImportCandidate" => import_candidate(&a[0], &a[1]),
+        "assetImportRelativeOrder" => import_relative_order(&a[0]),
+        "localAssetPreferences" => local_asset_preferences(&a[0]),
         "addAssetAssignment" => super::import_assignments::add(
             a[0].as_str().ok_or("Invalid asset assignments JSON")?,
             a[1].as_u64().ok_or("Invalid asset import ID")?,

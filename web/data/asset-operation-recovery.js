@@ -1,6 +1,7 @@
 import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
 import {allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
 import {validateImportFormat} from "./asset-import-format.js";
+import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -16,8 +17,26 @@ async function readFile(path) {
   }
 }
 
-async function contentHash(file) {
-  return file ? digest(await file.arrayBuffer()) : null;
+export async function assetPreferences() {
+  const file = await readFile("./config.cnf");
+  const result = assetPolicy("localAssetPreferences", file ? await file.text() : "");
+  return result.ok ? result.value : {};
+}
+
+export function saveAssetPreference(name, value) {
+  return withLocks(["reorsg-data-write"], async () => {
+    await requireSettledAssetOperations();
+    const previous = await readFile("./config.cnf");
+    const parsed = assetPolicy("localAssetPreferences", previous ? await previous.text() : "");
+    if (!parsed.ok) throw new Error(parsed.error);
+    const updated = {...parsed.value, [name]: value};
+    const text = Object.entries(updated).map(([key, enabled]) => `${key}: ${enabled}\n`).join("");
+    const checked = assetPolicy("localAssetPreferences", text);
+    if (!checked.ok || checked.value[name] !== value) throw new Error("Invalid asset setting");
+    await writeFile(await opfsDirectory([]), "config.cnf", text);
+    const saved = await readFile("./config.cnf");
+    if (!saved || await saved.text() !== text) throw new Error("Asset settings readback failed");
+  });
 }
 
 async function verifyDestinations(journal, committed) {
@@ -49,7 +68,7 @@ async function rollback(journal, directory) {
   for (const {path, backup} of restorations) {
     const parts = path.slice(2).split("/");
     const parent = await opfsDirectory(parts.slice(0, -1), backup !== null);
-    if (backup) await writeFile(parent, parts.at(-1), backup);
+    if (backup) await writeAssetBlob(parent, parts.at(-1), backup);
     else await parent.removeEntry(parts.at(-1));
   }
   await verifyDestinations(journal, false);
@@ -119,16 +138,29 @@ export async function requireSettledAssetOperations(path = null) {
 }
 
 export function recoverAssetOperations() {
-  return withLocks(["reorsg-data-write"], recoverUnderWriterLock);
+  return withLocks(["reorsg-data-write"], async () => {
+    await recoverUnderWriterLock();
+    let staging;
+    try {
+      staging = await opfsDirectory(["cache", "temp", "user_import"]);
+    } catch (error) {
+      if (error.name === "NotFoundError") return;
+      throw error;
+    }
+    for await (const [name, entry] of staging.entries()) {
+      if (entry.kind === "file" && /^(?:source|zip)-[1-9][0-9]*$/.test(name))
+        await staging.removeEntry(name);
+    }
+  });
 }
 
-async function prepareEntries(paths, operationId, file, approvedHashes) {
-  const sha256 = await contentHash(file);
+async function prepareEntries(paths, operationId, file, approvedHashes, signal) {
+  const sha256 = await contentHash(file, signal);
   const entries = [];
   const previousFiles = [];
   for (const path of paths) {
     const previous = await readFile(path);
-    const previousHash = await contentHash(previous);
+    const previousHash = await contentHash(previous, signal);
     if (previous && previousHash !== sha256 && approvedHashes.get(path) !== previousHash)
       throw new Error(`既存素材の上書き確認が必要です: ${path}`);
     entries.push({
@@ -144,7 +176,10 @@ async function prepareEntries(paths, operationId, file, approvedHashes) {
 
 async function importReceipt(paths, generationId, hash, group) {
   const previous = [];
-  for (const path of paths) previous.push([path, await contentHash(await readFile(path))]);
+  for (const path of paths) {
+    const file = await readFile(path);
+    previous.push([path, await contentHash(file), file?.size ?? null]);
+  }
   return {generationId, hash, paths, group, previous};
 }
 
@@ -154,9 +189,10 @@ function confirmedImport(receipt, confirmed) {
   return new Map(receipt.previous);
 }
 
-async function replaceImportedAsset(paths, file, approvedHashes) {
+async function replaceImportedAsset(paths, file, approvedHashes, signal) {
   const operationId = await allocateLocalId("operation_id");
-  const {entries, previousFiles} = await prepareEntries(paths, operationId, file, approvedHashes);
+  const {entries, previousFiles} = await prepareEntries(paths, operationId, file, approvedHashes, signal);
+  signal?.throwIfAborted();
   const journal = {schema_version: 2, operation_id: operationId, kind: "multi_path_import", phase: "prepared", entries};
   const root = await opfsDirectory(OPERATION_ROOT, true);
   const name = String(operationId);
@@ -166,6 +202,8 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
     const checked = assetPolicy("assetOperationJournal", text, operationId);
     if (!checked.ok) throw new Error(checked.error);
     await writeFile(directory, JOURNAL, text);
+    const saved = await (await directory.getFileHandle(JOURNAL)).getFile();
+    if (await saved.text() !== text) throw new Error("Asset journal readback failed");
   };
   let prepared = false;
   try {
@@ -174,18 +212,20 @@ async function replaceImportedAsset(paths, file, approvedHashes) {
     const backup = await directory.getDirectoryHandle("backup", {create: true});
     for (const [index, previous] of previousFiles.entries()) {
       if (!previous) continue;
-      await writeFile(backup, String(index), previous);
-      if (await contentHash(await readFile(entries[index].backup_path)) !== entries[index].previous_sha256)
+      await writeAssetBlob(backup, String(index), previous, signal);
+      if (await contentHash(await readFile(entries[index].backup_path), signal) !== entries[index].previous_sha256)
         throw new Error(`旧素材の退避検証に失敗しました: ${entries[index].destination_path}`);
     }
-    await writeFile(directory, "staged", file);
+    await writeAssetBlob(directory, "staged", file, signal);
     const staged = await (await directory.getFileHandle("staged")).getFile();
-    if (staged.size !== file.size || await contentHash(staged) !== entries[0].new_sha256)
+    if (staged.size !== file.size || await contentHash(staged, signal) !== entries[0].new_sha256)
       throw new Error("新素材の一時保存を検証できませんでした。");
     await persist("staged");
+    signal?.throwIfAborted();
+    // After the first destination write, complete installation or rollback as a unit.
     for (const path of paths) {
       const parts = path.slice(2).split("/");
-      await writeFile(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), staged);
+      await writeAssetBlob(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), staged);
     }
     await persist("installed");
     await verifyDestinations(journal, true);
@@ -261,9 +301,12 @@ export async function resolvePendingAsset({
 
     const destinations = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!destinations.ok) throw new Error(destinations.error);
-    const receipt = await importReceipt(destinations.value, dictionary.generationId, record.content_sha256, group);
+    const receipt = {...await importReceipt(destinations.value, dictionary.generationId, record.content_sha256, group), size: source.size};
     if (!confirmed) return {status: "matched_pending_confirmation", receipt};
     const approvedHashes = confirmedImport(receipt, confirmed);
+    if (receipt.previous.some(([, hash]) => hash !== null && hash !== receipt.hash)
+        && !(await assetPreferences()).allow_user_asset_override)
+      return {status: "override_disabled"};
 
     const updated = assetPolicy("removeAssetAssignment", text, id);
     if (!updated.ok) throw new Error(updated.error);
@@ -280,7 +323,7 @@ export async function resolvePendingAsset({
   });
 }
 
-async function savePendingAsset(file, name, hash, pending) {
+async function savePendingAsset(file, name, hash, pending, signal) {
   const importId = await allocateLocalId("import_id");
   const directory = await opfsDirectory(["cache", "unknown_resource"], true);
   const text = await readAssignmentText();
@@ -297,15 +340,16 @@ async function savePendingAsset(file, name, hash, pending) {
   const id = String(importId);
   const target = await directory.getDirectoryHandle(id, {create: true});
   try {
-    await writeFile(target, "source", file);
+    await writeAssetBlob(target, "source", file, signal);
     const saved = await (await target.getFileHandle("source")).getFile();
-    if (saved.size !== file.size || await contentHash(saved) !== hash)
+    if (saved.size !== file.size || await contentHash(saved, signal) !== hash)
       throw new Error("保留素材の読戻し検証に失敗しました。");
     await writeFile(target, "assignments-next.json", next);
     const record = await (await target.getFileHandle("assignments-next.json")).getFile();
     if (record.size !== next.byteLength || await contentHash(record) !== await digest(next))
       throw new Error("素材の保留記録の読戻し検証に失敗しました。");
     await target.removeEntry("assignments-next.json");
+    signal?.throwIfAborted();
     await writeFile(directory, "assignments.json", next);
   } catch (error) {
     try {
@@ -325,35 +369,88 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
   return withLocks(["reorsg-data-write"], async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
-    const dictionary = await sceneAssets.importDictionary(extension);
-    const bytes = await file.arrayBuffer();
-    if (bytes.byteLength !== file.size)
+    return importUnderWriterLock({sceneAssets, file, extension, selection, pending, confirmed});
+  });
+}
+
+export async function withAssetImportJob(sceneAssets, deletionGeneration, signal, run, hashAsset = contentHash) {
+  return withLocks(["reorsg-data-write"], async () => {
+    signal.throwIfAborted();
+    await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
+    await recoverUnderWriterLock();
+    const generation = await sceneAssets.assetImportDictionaryGeneration();
+    const allowOverwrite = (await assetPreferences()).allow_user_asset_override === true;
+    const importFile = options => {
+      signal.throwIfAborted();
+      const extension = options.file.name.split(".").at(-1);
+      return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite});
+    };
+    const plan = async (file, group = null) => {
+      signal.throwIfAborted();
+      const dictionary = await sceneAssets.importDictionary(file.name.split(".").at(-1));
+      if ((dictionary?.generationId ?? null) !== generation)
+        throw Object.assign(new Error("Asset dictionary generation changed"),
+          {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+      const hash = await hashAsset(file, signal);
+      const result = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
+      if (!result.ok) throw new Error(result.error);
+      return {...result.value, generationId: generation, hash};
+    };
+    return run(importFile, plan);
+  });
+}
+
+async function importUnderWriterLock({sceneAssets, file, extension, selection = null, pending = null,
+  confirmed = null, generation, signal, allowOverwrite, plannedHash, onSaving = () => {}}) {
+  const root = await opfsDirectory(["cache", "temp", "user_import"], true);
+  const name = `source-${await allocateLocalId("operation_id")}`;
+  try {
+    const {handle, hash} = await writeAssetBlob(root, name, file, signal);
+    if (plannedHash !== undefined && plannedHash !== hash)
+      throw Object.assign(new Error("The source contents changed after planning"),
+        {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
+    const snapshot = await handle.getFile();
+    if (snapshot.size !== file.size || await contentHash(snapshot, signal) !== hash)
       throw Object.assign(new Error("取り込み元のファイルが変更されました。"), {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
-    const hash = await digest(bytes);
+    const dictionary = await sceneAssets.importDictionary(extension);
     const generationId = dictionary?.generationId ?? null;
+    if (generation !== undefined && generation !== generationId)
+      throw Object.assign(new Error("Asset dictionary generation changed"), {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+    signal?.throwIfAborted();
     if (selection && (selection.generationId !== generationId || selection.hash !== hash))
       throw Object.assign(new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。"),
         {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
     const match = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
-    const snapshot = new Blob([bytes]);
     if (pending) {
       if (pending.generationId !== generationId || pending.hash !== hash
           || !["unmatched", "selection_required"].includes(match.value.status))
         throw new Error("保留の確認後に辞書または素材が変更されました。");
       await validateImportFormat(snapshot, extension);
-      return savePendingAsset(snapshot, file.name, hash, pending);
+      signal?.throwIfAborted();
+      onSaving();
+      return savePendingAsset(snapshot, file.name, hash, pending, signal);
     }
     if (match.value.status !== "matched")
       return {...match.value, generationId, hash};
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
     await validateImportFormat(snapshot, extension);
-    const receipt = await importReceipt(paths.value, generationId, hash, selection?.group ?? null);
-    if (!confirmed && receipt.previous.some(([, previous]) => previous !== null && previous !== hash))
+    const receipt = {...await importReceipt(paths.value, generationId, hash, selection?.group ?? null), size: snapshot.size};
+    const replaces = receipt.previous.some(([, previous]) => previous !== null && previous !== hash);
+    if (!confirmed && replaces && allowOverwrite === false) return {status: "override_disabled"};
+    if (!confirmed && replaces)
       return {status: "overwrite_confirmation_required", receipt};
+    if (receipt.previous.every(([, previous]) => previous === hash)) return {status: "unchanged"};
     const approvedHashes = confirmed ? confirmedImport(receipt, confirmed) : new Map();
-    await replaceImportedAsset(paths.value, snapshot, approvedHashes);
-    return {status: "dictionary_matched"};
-  });
+    if (replaces && !(allowOverwrite ?? (await assetPreferences()).allow_user_asset_override))
+      return {status: "override_disabled"};
+    signal?.throwIfAborted();
+    onSaving();
+    await replaceImportedAsset(paths.value, snapshot, approvedHashes, signal);
+    return {status: replaces ? "replaced" : "dictionary_matched", receipt};
+  } finally {
+    try { await root.removeEntry(name); }
+    catch (error) { if (error.name !== "NotFoundError") throw error; }
+  }
 }
