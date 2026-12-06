@@ -109,7 +109,7 @@ export class GameAssets {
   }
   async verifyQuestCheckpoint(checkpoint, {restore = false} = {}) {
     const marker = this.#published;
-    if (!marker) return fail("再開に必要な検証済みゲームデータがありません。");
+    if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
     const verified = await boundary(async () => {
       const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
       const manifest = await readFile(stage, MANIFEST);
@@ -120,7 +120,7 @@ export class GameAssets {
       let quest, metadata;
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
-          return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
+          return {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path};
         const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
         if (!checked.ok) return checked;
         if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);

@@ -289,10 +289,23 @@ async function start(networkOnly, allowSchemaOnly) {
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
-    questRecoveryPanel.hidden = !["corrupt", "unsupported"].includes(result?.kind);
-    questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.kind === "unsupported"
-      ? userError("QUEST_RESUME_UNSUPPORTED", "この形式のクエスト再開データには対応していません。", result.error)
-      : userError("QUEST_RESUME_UNAVAILABLE", "再開データを利用できません。", result.error);
+    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing"].includes(result?.kind);
+    questRecoveryStatus.textContent = "";
+    if (!questRecoveryPanel.hidden) {
+      if (result.kind === "missing") {
+        questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
+          "クエストの再開に必要なゲームデータがそろっていません。", result);
+      } else if (result.diagnostic === "battle_runtime_restore_unavailable") {
+        questRecoveryStatus.textContent = userError("QUEST_RESUME_RUNTIME_UNAVAILABLE",
+          "このバージョンでは戦闘の続きから再開できません。", result.error);
+      } else if (result.kind === "unsupported") {
+        questRecoveryStatus.textContent = userError("QUEST_RESUME_UNSUPPORTED",
+          "この形式のクエスト再開データには対応していません。", result.error);
+      } else {
+        questRecoveryStatus.textContent = userError("QUEST_RESUME_UNAVAILABLE",
+          "再開データを利用できません。", result.error);
+      }
+    }
     questRecoveryDelete.hidden = result?.kind !== "corrupt" || typeof result.checkpointDigest !== "string";
   };
   const verifyQuestResume = async () => {
@@ -301,7 +314,8 @@ async function start(networkOnly, allowSchemaOnly) {
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
     showQuestRecovery(verified.ok ? candidate : {
-      ...verified, kind: verified.kind === "unsupported" ? "unsupported" : "corrupt", checkpointDigest: candidate.checkpointDigest,
+      ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
+      checkpointDigest: candidate.checkpointDigest,
     });
   };
   const showDataStatus = result => {
