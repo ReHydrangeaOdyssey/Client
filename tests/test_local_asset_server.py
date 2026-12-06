@@ -26,14 +26,16 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(temporary)
             index = root / "index.html"
             index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, r"distribution\.json"):
+            with self.assertRaisesRegex(ValueError, "Client Build ID"):
                 server.required_distribution_manifest(root)
-            (root / "distribution.json").write_text("{}", encoding="utf-8")
-            self.assertEqual(server.required_distribution_manifest(root), "distribution.json")
-            index.write_text('<meta name="client-build-id" content="42">', encoding="utf-8")
+            raw = index.read_bytes()
+            version, manifest = build.finalize_static_manifest(
+                None, [{"path":"index.html", "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}], root)
+            self.assertEqual(manifest["client_build_id"], build.client_build_id(version))
+            self.assertEqual(manifest["files"][0]["sha256"], hashlib.sha256(index.read_bytes()).hexdigest())
             with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
                 server.required_distribution_manifest(root)
-            (root / "static_manifest.json").write_text("{}", encoding="utf-8")
+            build.write_json("static_manifest.json", manifest, root)
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
 
     def test_repository_packaging_keeps_unrecognized_committed_files(self):

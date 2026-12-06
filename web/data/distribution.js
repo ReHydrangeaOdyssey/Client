@@ -45,7 +45,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const baseUrl = location.href;
-  const manifestPath = clientBuildId === null ? "distribution.json" : "static_manifest.json";
+  const manifestPath = "static_manifest.json";
+  if (clientBuildId === null)
+    return {...corruptData("manifest", "index.html", "missing_client_build_id"),
+      code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
+      startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
   const control = await caches.open("reorsg-active");
   const activeUrl = new URL("./active", baseUrl);
@@ -78,26 +82,17 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return corruptData("manifest", manifestPath, "raw_manifest_hash_mismatch");
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return corruptData("manifest", manifestPath, "invalid_json");
-  let manifest;
-  let plannerInput = parsed.value;
-  if (clientBuildId !== null) {
-    const identity = assetPolicy("staticManifestV2", parsed.value);
-    if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
-    if (String(identity.value.client_build_id) !== clientBuildId)
-      return corruptData("manifest", manifestPath, "client_build_id_mismatch");
-    const {files} = JSON.parse(parsed.value);
-    manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
-    if (manifest.files.some(entry => ["static_manifest.json", "distribution.json"].includes(entry.path)))
-      return corruptData("manifest", manifestPath, "invalid_manifest_entry");
-    plannerInput = JSON.stringify(manifest);
-  }
-  const planned = assetPolicy("manifest", plannerInput);
+  const identity = assetPolicy("staticManifestV2", parsed.value);
+  if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
+  if (String(identity.value.client_build_id) !== clientBuildId)
+    return corruptData("manifest", manifestPath, "client_build_id_mismatch");
+  const {files} = JSON.parse(parsed.value);
+  const manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
+  if (manifest.files.some(entry => ["static_manifest.json", "distribution.json"].includes(entry.path)))
+    return corruptData("manifest", manifestPath, "invalid_manifest_entry");
+  const planned = assetPolicy("manifest", JSON.stringify(manifest));
   if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
-  manifest ??= JSON.parse(parsed.value);
   if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
-  if (clientBuildId === null &&
-      await digest(new TextEncoder().encode(JSON.stringify(manifest.files))) !== manifest.version)
-    return corruptData("manifest", manifestPath, "hash_mismatch");
   const result = await boundary(async () => {
     if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
@@ -266,8 +261,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     await cache.put(manifestUrl, new Response(downloaded.value, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
-    if (clientBuildId !== null)
-      await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
+    await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
     await recordStage("verified");
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
     await waitForWorker(signal);

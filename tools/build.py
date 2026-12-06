@@ -139,6 +139,23 @@ def static_manifest(identifier, files):
     return {"schema_version": 2, "client_build_id": identifier, "files": entries}
 
 
+def finalize_static_manifest(version, files, output):
+    if version is None:
+        # Derive the local test version from the output before inserting its own ID.
+        version = "local-" + hashlib.sha256(json.dumps(files, separators=(",", ":")).encode()).hexdigest()
+    identifier = client_build_id(version)
+    index = output / "index.html"
+    html = index.read_text(encoding="utf-8")
+    placeholder = '<meta name="client-build-id" content="">'
+    if html.count(placeholder) != 1:
+        raise ValueError("Missing unique Client Build ID marker")
+    page = html.replace(placeholder, f'<meta name="client-build-id" content="{identifier}">').encode("utf-8")
+    index.write_bytes(page)
+    next(entry for entry in files if entry["path"] == "index.html").update(
+        size_bytes=len(page), sha256=hashlib.sha256(page).hexdigest())
+    return version, static_manifest(identifier, files)
+
+
 def verify_existing_build(existing, candidate):
     if existing is None:
         return
@@ -194,7 +211,6 @@ def main():
     args = parser.parse_args()
     scratch = ExitStack()
     try:
-        identifier = None if args.client_version is None else client_build_id(args.client_version)
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
@@ -210,7 +226,7 @@ def main():
             if supplied != {entry["path"]: entry["sha256"] for entry in digests["files"]}:
                 raise ValueError("GameAssets dictionary digest list does not match the fixed commit")
         configuration["game_assets"] = True
-        if identifier is not None and not any(entry["path"] == "./assets/fallback_assets/character.png"
+        if args.client_version is not None and not any(entry["path"] == "./assets/fallback_assets/character.png"
                                                for entry in inventory["files"]):
             raise ValueError("配布に必要なキャラクター代替画像がありません。")
         scene_source = pathlib.Path(scratch.enter_context(
@@ -236,14 +252,6 @@ def main():
             target = output / path.relative_to(web_root)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
-        if identifier is not None:
-            index = output / "index.html"
-            html = index.read_text(encoding="utf-8")
-            marker = '<meta name="client-build-id" content="">'
-            if html.count(marker) != 1:
-                raise ValueError("Missing unique Client Build ID marker")
-            index.write_text(html.replace(marker, marker.replace('content=""', f'content="{identifier}"')),
-                             encoding="utf-8")
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(output / "pkg"),
@@ -265,20 +273,13 @@ def main():
             paths.append(name)
         manifest = [{"path": path, "size_bytes": (output / path).stat().st_size, "sha256": hashlib.sha256((output / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
-        if identifier is not None:
-            candidate = static_manifest(identifier, manifest)
-            marker = DIST / "static_manifest.json"
-            existing = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_object) if marker.is_file() else None
-            verify_existing_build(existing, candidate)
-            reserve_build_identity(ROOT / ".build-history", args.client_version, candidate)
-            write_json("static_manifest.json", candidate, output)
-            replace_distribution(output, DIST, ROOT / ".build-history")
-        else:
-            version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
-            write_json("distribution.json", {"version": version, "files": manifest})
-            history = ROOT / ".build-history"
-            history.mkdir(exist_ok=True)
-            replace_distribution(output, DIST, history)
+        version, candidate = finalize_static_manifest(args.client_version, manifest, output)
+        marker = DIST / "static_manifest.json"
+        existing = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_object) if marker.is_file() else None
+        verify_existing_build(existing, candidate)
+        reserve_build_identity(ROOT / ".build-history", version, candidate)
+        write_json("static_manifest.json", candidate, output)
+        replace_distribution(output, DIST, ROOT / ".build-history")
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
         if error.__cause__ is not None:

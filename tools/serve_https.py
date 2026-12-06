@@ -24,8 +24,10 @@ def required_distribution_manifest(root):
     index = root / "index.html"
     if not index.is_file():
         raise ValueError("index.html が見つかりません。")
-    marker = re.search(r'<meta name="client-build-id" content="([0-9]*)">', index.read_text(encoding="utf-8"))
-    manifest = "static_manifest.json" if marker and marker[1] else "distribution.json"
+    marker = re.search(r'<meta name="client-build-id" content="([1-9][0-9]*)">', index.read_text(encoding="utf-8"))
+    if not marker:
+        raise ValueError("index.html に Client Build ID がありません。")
+    manifest = "static_manifest.json"
     if not (root / manifest).is_file():
         raise ValueError(f"{manifest} が見つかりません。")
     return manifest
@@ -238,6 +240,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     except (OSError, ValueError) as error:
         report_startup_error("HTTPS_DISTRIBUTION_INCOMPLETE",
                              "配信に必要なファイルが不足しています。--build を指定して起動し直してください。", error)
+        if isinstance(error, ValueError):
+            print(str(error), file=sys.stderr)
         return 1
     for secret in (args.cert.resolve(), args.key.resolve()):
         if secret == root or root in secret.parents:

@@ -126,7 +126,8 @@ test("initial distribution resumes only digest-matching staged files", async t =
   const files = ["a.js", "b.js"].map(path => ({
     path, size_bytes:path.length, sha256:hash(path),
   }));
-  const manifest = JSON.stringify({version:hash(JSON.stringify(files)), files});
+  const manifest = JSON.stringify({schema_version:2, client_build_id:7,
+    files:files.map(entry => ({...entry, path:"./" + entry.path, required_for:"client"}))});
   const stores = new Map();
   const requests = [];
   let lastId;
@@ -164,7 +165,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
     fetch:async path => {
       requests.push(path);
       if (path === "./b.js") throw new Error("interrupted fixture");
-      return new Response(path === "./distribution.json" ? manifest : path.slice(2));
+      return new Response(path === "./static_manifest.json" ? manifest : path.slice(2));
     },
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -175,14 +176,14 @@ test("initial distribution resumes only digest-matching staged files", async t =
       else delete globalThis[name];
     });
   }
-  const start = () => prepareDistribution({validateCandidate: () => assert.fail("incomplete input")});
+  const start = () => prepareDistribution({clientBuildId:"7", validateCandidate: () => assert.fail("incomplete input")});
   assert.equal((await start()).path, "b.js");
-  assert.deepEqual(requests.splice(0), ["./distribution.json", "./a.js", "./b.js"]);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./a.js", "./b.js"]);
   assert.equal((await start()).path, "b.js");
-  assert.deepEqual(requests.splice(0), ["./distribution.json", "./b.js"]);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./b.js"]);
   stores.get("reorsg-staging-" + hash(manifest)).set("https://client.invalid/a.js", new Response("x.js"));
   assert.equal((await start()).path, "b.js");
-  assert.deepEqual(requests, ["./distribution.json", "./a.js", "./b.js"]);
+  assert.deepEqual(requests, ["./static_manifest.json", "./a.js", "./b.js"]);
   assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
   assert.equal(lastId, 3);
 });
