@@ -32,6 +32,12 @@ pub fn quest_storage(state: &str, operation: &str, args: &str) -> String {
         .and_then(|state| serde_json::from_str(args).map(|args| (state, args)))
         .map_err(|_| "不正なQuest保存データです".to_owned())
         .and_then(|(state, args)| crate::quest::storage::apply(state, operation, &args));
+    if matches!(operation, "gachaPreflight" | "commitGacha")
+        && let Err(error) = &result
+        && let Some(code) = crate::quest::gacha_error_code(error)
+    {
+        return serde_json::json!({"ok": false, "error": error, "code": code}).to_string();
+    }
     crate::platform::response(result)
 }
 

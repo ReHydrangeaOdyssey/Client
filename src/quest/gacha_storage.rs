@@ -4,6 +4,19 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+const CURRENCY_SHORTAGE: &str = "Insufficient Gacha currency";
+const INVENTORY_SHORTAGE: &str = "Insufficient Gacha inventory slots";
+const PENDING_REWARD: &str = "先にQuestの報酬を確認してください";
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn error_code(error: &str) -> Option<&'static str> {
+    match error {
+        CURRENCY_SHORTAGE => Some("GACHA_CURRENCY_INSUFFICIENT"),
+        INVENTORY_SHORTAGE => Some("GACHA_INVENTORY_FULL"),
+        PENDING_REWARD => Some("GACHA_QUEST_REWARD_PENDING"),
+        _ => None,
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +48,7 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
     let balance = state["balances"][&item]
         .as_u64()
         .and_then(|value| value.checked_sub(u64::from(cost)))
-        .ok_or("Insufficient Gacha currency")?;
+        .ok_or(CURRENCY_SHORTAGE)?;
     let free: Vec<_> = inventory
         .as_array()
         .ok_or("Invalid Gacha inventory")?
@@ -45,7 +58,7 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
         .take(draws as usize)
         .collect();
     if free.len() != draws as usize {
-        return Err("Insufficient Gacha inventory slots");
+        return Err(INVENTORY_SHORTAGE);
     }
     Ok(DrawCapacity {
         item,
@@ -56,7 +69,7 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
 
 pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static str> {
     if super::storage::pending(state)? {
-        return Err("先にQuestの報酬を確認してください");
+        return Err(PENDING_REWARD);
     }
     let currency = serde_json::from_value(args[0].clone()).map_err(|_| "Invalid Gacha currency")?;
     let draws = args[1]

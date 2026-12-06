@@ -74,7 +74,7 @@ export async function generation() {
   return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}));
 }
 export async function withLocks(names,work) {
-  if(!navigator.locks)throw new Error("排他保存に対応したブラウザーが必要です。");
+  if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
   const next=index=>index===names.length?work():navigator.locks.request(names[index],{mode:"exclusive",ifAvailable:true},lock=>{
     if(!lock)throw new Error("他の操作が実行中です。完了後に再試行してください。");
     return next(index+1);

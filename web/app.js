@@ -50,6 +50,8 @@ export function currentRuntime() { return activeRuntime; }
 
 function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
+  if (failure.code === "STORAGE_LOCK_UNAVAILABLE")
+    return userError(failure.code, "このブラウザーではゲームデータを安全に保存できません。", detail);
   switch (failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
@@ -492,9 +494,16 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
       busy = false;
       await refresh();
       if (current() && result && !result.ok) {
-        status.textContent = result.kind === "recovery_required"
-          ? userError("GACHA_RECOVERY_REQUIRED", "ガチャの保存状況を確認する必要があります。", result.error)
-          : userError("GACHA_DRAW_FAILED", "ガチャを実行できませんでした。", result.error);
+        const messages = {
+          GACHA_CURRENCY_INSUFFICIENT: "ガチャに必要なアイテムが足りません。",
+          GACHA_INVENTORY_FULL: "キャラクターの所持枠に空きが足りません。",
+          GACHA_QUEST_REWARD_PENDING: "先にクエストの報酬を確認してください。",
+        };
+        status.textContent = messages[result.code]
+          ? userError(result.code, messages[result.code], result.error)
+          : result.kind === "recovery_required"
+            ? userError("GACHA_RECOVERY_REQUIRED", "ガチャの保存状況を確認する必要があります。", result.error)
+            : gameDataError(result, "GACHA_DRAW_FAILED", "ガチャを実行できませんでした。");
       }
     }
   };

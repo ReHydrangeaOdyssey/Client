@@ -7,7 +7,8 @@ export async function boundary(work) {
     return ok(await work());
   } catch (error) {
     const failure = fail(error?.message ?? error);
-    return error?.name === "QuotaExceededError" ? {...failure, kind: "storage_full"} : failure;
+    if (error?.name === "QuotaExceededError") return {...failure, kind: "storage_full"};
+    return typeof error?.supportCode === "string" ? {...failure, code: error.supportCode} : failure;
   }
 }
 export async function digest(bytes) {

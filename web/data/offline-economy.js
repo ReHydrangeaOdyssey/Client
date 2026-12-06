@@ -17,7 +17,7 @@ async function inventoryCopy() {
 
 function economyOperation(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state ?? null), operation, JSON.stringify(args)));
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) throw Object.assign(new Error(result.error), {supportCode: result.code});
   return result.value;
 }
 
