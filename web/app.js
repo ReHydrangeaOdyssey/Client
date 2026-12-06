@@ -808,7 +808,7 @@ async function importCandidate(file, importFile, job, count, planned) {
   let result = await attempt();
   if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
     const {generationId, hash} = result.value;
-    const assignment = await choosePendingAssignment(file.name, job);
+    const assignment = await choosePendingAssignment(file.name, result.value, job);
     signal.throwIfAborted();
     result = assignment === null ? ok({status: "skipped"}) :
       await attempt({pending: {...assignment, generationId, hash}});
@@ -1116,12 +1116,26 @@ async function importDialog(dialog, job) {
   return dialog.returnValue;
 }
 
-async function choosePendingAssignment(name, job) {
+async function choosePendingAssignment(name, match, job) {
   const dialog = document.querySelector("#recovery-import-pending");
   const category = document.querySelector("#recovery-pending-category");
   const target = document.querySelector("#recovery-pending-target");
   const label = document.querySelector("#recovery-pending-target-label");
   document.querySelector("#recovery-pending-file").textContent = name;
+  const title = document.querySelector("#recovery-pending-title");
+  const reason = document.querySelector("#recovery-pending-reason");
+  if (match.generationId === null) {
+    title.textContent = "素材辞書の準備が必要です";
+    reason.textContent = userError("ASSET_IMPORT_DICTIONARY_NOT_READY",
+      "端末に有効な素材辞書がありません。素材は保留に保存でき、配布データを再ダウンロードした後に照合できます。");
+  } else if (match.status === "selection_required") {
+    title.textContent = "保存先を選ばなかった素材を保留";
+    reason.textContent = "保存先を決めるまで、この素材はゲームで使われません。";
+  } else {
+    title.textContent = "辞書にない素材を保留";
+    reason.textContent = userError("ASSET_IMPORT_NAME_UNLISTED",
+      "端末の素材辞書（世代 " + match.generationId + "）に、このファイル名がありません。");
+  }
   category.value = "";
   target.value = "";
   const showTarget = () => {
