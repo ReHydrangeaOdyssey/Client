@@ -264,7 +264,7 @@ async function start(networkOnly, allowSchemaOnly) {
       if (activeRuntime !== runtime) return;
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok)
-        showError(runtime.questPartyState.error, "保存したクエストの編成を読み込めませんでした。");
+        showError(runtime.questPartyState.error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
     }
     finally {
       if (activeRuntime === runtime) {
@@ -295,7 +295,7 @@ async function start(networkOnly, allowSchemaOnly) {
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
       if (!["corrupt", "unsupported"].includes(recovery.kind))
-        showError(recovery.error, "クエストの続きから再開できませんでした。");
+        showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;
     }
     rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
@@ -355,13 +355,13 @@ async function start(networkOnly, allowSchemaOnly) {
             JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!repaired.ok) {
-            showError(repaired.error, "画面のデータを再取得できませんでした。");
+            showError(repaired.error, "画面のデータを再取得できませんでした。", "SCENE_DOWNLOAD_FAILED");
             return;
           }
           const available = await prepareSceneDictionaries();
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!available.ok) {
-            showError(available.error, "画面に必要な画像や音声の情報を読み込めませんでした。");
+            showError(available.error, "画面に必要な画像や音声の情報を読み込めませんでした。", "ASSET_DICTIONARY_UNAVAILABLE");
             return;
           }
           const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -378,7 +378,7 @@ async function start(networkOnly, allowSchemaOnly) {
     return result;
   };
   const savedDeletion = await boundary(()=>deletion.status());
-  if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。");
+  if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。", "LOCAL_DELETION_STATUS_FAILED");
   if(savedDeletion.ok&&savedDeletion.value.control.pending){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
     runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
@@ -779,14 +779,14 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
-    detail=>showError(detail,"クエストの音声を再生できませんでした。"));
+    detail=>showError(detail,"クエストの音声を再生できませんでした。","QUEST_VOICE_FAILED"));
   const lifecycle = new AbortController();
   let foregroundSerial=0;
   const foreground = async value => {
     const serial=++foregroundSerial;
     runtime.questPresentation.setForeground(value);
     if(!value)runtime.questVoice.setForeground(false);
-    try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。");}
+    try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。","AUDIO_PLAYBACK_FAILED");}
     if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
   };
   document.addEventListener("visibilitychange", () => foreground(!document.hidden),{signal:lifecycle.signal});
