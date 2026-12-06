@@ -133,7 +133,7 @@ export class SceneView {
     }
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
     this.renderer.setNodes(nodes);
-    if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message);}});
+    if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if(this.pointer&&!nodes.some(n=>n.ref===this.pointer.ref&&n.interactive))this.cancelPointer();
   }
   applyScroll(state,model,node) {

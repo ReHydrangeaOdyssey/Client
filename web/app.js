@@ -205,6 +205,8 @@ async function start(networkOnly, allowSchemaOnly) {
     VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
     GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
     GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
+    GRAPHICS_DRAW_FAILED: "ゲーム画面を描画できませんでした。",
+    SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
   };
   const showSceneError = (detail, code) => {
     if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
@@ -959,7 +961,15 @@ function installLocalControllers(runtime,view,audio,showError) {
     startSettings.setScene(name);
   };
   let frame;
-  const tick = now => {runtime.questVoice.tick(now);frame=requestAnimationFrame(tick);};
+  const tick = now => {
+    try {
+      runtime.questVoice.tick(now);
+    } catch (error) {
+      showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
+      return;
+    }
+    frame=requestAnimationFrame(tick);
+  };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();

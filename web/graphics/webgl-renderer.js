@@ -76,7 +76,7 @@ export class WebGLRenderer {
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.activeTexture(gl.TEXTURE0);
       for(const node of this.nodes)if(node.visible!==false)this.drawNode(node);
       if(gl.getError()!==gl.NO_ERROR)throw new Error("WebGL draw failed");
-    } catch(error){if(propagate)throw error;this.onError(error.message);}
+    } catch(error){if(propagate)throw error;this.onError(error.message,"GRAPHICS_DRAW_FAILED");}
   }
   drawNode(node) {
     const gl=this.gl;
