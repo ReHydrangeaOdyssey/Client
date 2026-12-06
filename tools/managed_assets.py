@@ -38,6 +38,18 @@ def prepare_dictionaries(expected_path, root, unique_object):
         raw = source.read_bytes()
         if digests is not None and hashlib.sha256(raw).hexdigest() != digests[path]:
             raise ValueError("Dictionary SHA-256 mismatch: " + path)
+        entries = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
+        extension = path.split("/")[0]
+        names = set()
+        if not isinstance(entries, dict):
+            raise ValueError("Invalid dictionary object: " + path)
+        for name in entries:
+            if not re.fullmatch(r"[A-Za-z0-9_()\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
+                raise ValueError(f"Invalid dictionary asset name in {path}: {name}")
+            key = name.lower()
+            if key in names:
+                raise ValueError(f"Duplicate dictionary asset name in {path}: {name}")
+            names.add(key)
         files.append(("assets/dict/" + path, raw))
     return files
 

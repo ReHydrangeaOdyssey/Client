@@ -15,7 +15,7 @@ LOOPBACK_HOST = "127.0.0.1"
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 ASSET_PREFIX = "/__local_assets/"
-ASSET_EXTENSIONS = {".png", ".jpg", ".hca", ".usm", ".plist", ".ExportJson"}
+ASSET_EXTENSIONS = {".png", ".jpg", ".hca", ".usm", ".plist", ".exportjson"}
 DICTIONARY_EXTENSIONS = {"png", "jpg", "hca", "usm", "plist", "exportjson"}
 
 
@@ -29,7 +29,8 @@ def local_asset_path(request_path, root):
         raise ValueError("Invalid local asset path")
     dictionary = (len(parts) == 3 and parts[0] == "dict"
                   and parts[1] in DICTIONARY_EXTENSIONS and parts[2] == "assets_dict.json")
-    if not dictionary and (pathlib.PurePosixPath(relative).suffix not in ASSET_EXTENSIONS
+    suffix = pathlib.PurePosixPath(relative).suffix
+    if not dictionary and (not suffix.isascii() or suffix.lower() not in ASSET_EXTENSIONS
                            or parts[0] in {"dict", "scene", "data", "master_data"}):
         raise ValueError("Unsupported local asset path")
     target = (root / relative).resolve()

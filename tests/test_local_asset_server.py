@@ -38,6 +38,13 @@ class AssetRouting(unittest.TestCase):
             (root / "dict" / paths[0]).write_bytes(b"{ }")
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                 managed.prepare_dictionaries(listing, root, build.unique_object)
+            dictionary = root / "dict" / "png" / "assets_dict.json"
+            dictionary.write_text('{"Sample.PNG":{}}', encoding="utf-8")
+            self.assertIn(("assets/dict/png/assets_dict.json", b'{"Sample.PNG":{}}'),
+                          managed.prepare_dictionaries(None, root, build.unique_object))
+            dictionary.write_text('{"Sample.PNG":{},"sample.png":{}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
+                managed.prepare_dictionaries(None, root, build.unique_object)
 
     def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
         with tempfile.TemporaryDirectory() as temporary:
