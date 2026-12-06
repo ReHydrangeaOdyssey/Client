@@ -68,14 +68,15 @@ export class SceneView {
       for(const kind of ["bgm","se"])for(const [name,data] of Object.entries(scene.assets[kind])) {
         const ref=kind+"."+name;
         if(critical&&!critical.has(ref))continue;
-        state.audio.set(ref,assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error.message);}));
+        state.audio.set(ref,assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error);}));
       }
       for (const ref of scene.critical) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         if (!state.ready.has(ref)) {
-          const detail = state.models.get(ref)?.error ?? state.audioErrors?.get(ref) ?? "resource unavailable";
+          const audioError = state.audioErrors?.get(ref);
+          const detail = state.models.get(ref)?.error ?? audioError?.message ?? "resource unavailable";
           await this.dispose(state);
-          return {...fail(ref + ": " + detail), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+          return {...fail(ref + ": " + detail), code: audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
       }
       return ok(state);
@@ -194,7 +195,7 @@ export class SceneView {
   playAudio(state, reference, kind) {
     state.audio.get(reference)?.then(resource => {
       if (resource && this.current === state && !state.disposed) {
-        this.audio?.play(resource, kind).catch(error => this.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
+        this.audio?.play(resource, kind).catch(error => this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
       }
     });
   }

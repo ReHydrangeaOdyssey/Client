@@ -48,7 +48,16 @@ let importing = false;
 
 export function currentRuntime() { return activeRuntime; }
 
+const audioErrorMessages = {
+  header_invalid: "音声ファイルの形式を確認できませんでした。",
+  key_not_found: "この音声ファイルを再生するための復号鍵が見つかりませんでした。",
+  decrypt_failed: "音声ファイルを復号できませんでした。",
+  pcm_decode_failed: "音声ファイルを再生できる形式に変換できませんでした。",
+  audio_output_failed: "音声を出力できませんでした。",
+};
+
 const sceneDataMessages = {
+  ...audioErrorMessages,
   ASSET_DICTIONARY_MISSING: "画像や音声を読み込むための素材辞書がありません。",
   ASSET_DICTIONARY_READ_FAILED: "画像や音声を読み込むための素材辞書を開けませんでした。",
   ASSET_DICTIONARY_INVALID: "画像や音声を読み込むための素材辞書に問題があります。",
@@ -173,7 +182,7 @@ async function start(networkOnly, allowSchemaOnly) {
   };
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showSceneError);
   const audio = new AudioSystem((detail, code) =>
-    showError(detail, "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
+    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
   const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
     audioDecoder:(data,assets)=>audio.prepare(data,assets)});
@@ -824,7 +833,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
-    (detail,code)=>showError(detail,"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
+    (detail,code)=>showError(detail,audioErrorMessages[code]??"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
   const lifecycle = new AbortController();
   let foregroundSerial=0;
   const foreground = async value => {

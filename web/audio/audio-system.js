@@ -6,7 +6,7 @@ const WORKER_TIMEOUT=120000;
 export class HcaWorker {
   constructor() {
     this.worker=new Worker(new URL("./hca-worker.js",import.meta.url),{type:"module"});this.pending=new Map();this.serial=0;
-    this.worker.onmessage=event=>{const {id,ok,value,error}=event.data,request=this.pending.get(id);if(!request)return;clearTimeout(request.timer);this.pending.delete(id);ok?request.resolve(value):request.reject(new Error(error));};
+    this.worker.onmessage=event=>{const {id,ok,value,error,code}=event.data,request=this.pending.get(id);if(!request)return;clearTimeout(request.timer);this.pending.delete(id);ok?request.resolve(value):request.reject(Object.assign(new Error(error),{supportCode:code}));};
     this.worker.onerror=()=>this.close(new Error("HCA worker failed"));this.worker.onmessageerror=()=>this.close(new Error("Invalid HCA worker message"));
   }
   request(type,fields={},transfer=[]) {
@@ -114,7 +114,7 @@ export class AudioSystem {
               const start=playback.clock.schedule(context.currentTime,length,resource.sampleRate);playback.startedAt=playback.clock.started();node.start(start);}
             if(part.eof){if(kind==="bgm")await playback.worker.request("reset");else eof=true;}}
           playback.timer=setTimeout(pump,25);
-        }catch(error){if(!playback.stopped)this.onError(error.message,"audio_output_failed");playback.stop();}
+        }catch(error){if(!playback.stopped)this.onError(error.message,error.supportCode??"audio_output_failed");playback.stop();}
       };
       await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
     }catch(error){playback.stop();throw error;}

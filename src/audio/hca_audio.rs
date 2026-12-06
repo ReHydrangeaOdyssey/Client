@@ -10,6 +10,10 @@ const MAX_FRAME_SCORE: i32 = 600;
 const SCORE_SCALE: i32 = 10;
 const MAX_TOTAL_SCORE: i32 = MAX_PROBE_FRAMES as i32 * 50 * SCORE_SCALE;
 
+fn playback_error(code: &str, detail: &str) -> JsValue {
+    JsValue::from_str(&format!("{code}: {detail}"))
+}
+
 fn checked_info(bytes: &[u8]) -> Result<HcaInfo, &'static str> {
     let probe = HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|_| "Invalid HCA header")?;
     let info = probe.info();
@@ -114,11 +118,11 @@ fn validate_decode(bytes: &[u8], key: u64, subkey: u16) -> Result<(), String> {
     }
     Ok(())
 }
-fn find_key(bytes: &[u8], info: &HcaInfo, cached: &str, subkey: u16) -> Result<u64, String> {
+fn find_key(bytes: &[u8], info: &HcaInfo, cached: &str, subkey: u16) -> Result<u64, JsValue> {
     let mut handle = Box::new(ClHca::new());
     handle
         .decode_header(&bytes[..info.header_size as usize])
-        .map_err(|_| "Invalid HCA header")?;
+        .map_err(|_| playback_error("header_invalid", "Invalid HCA header"))?;
     if let Ok(key) = cached.parse::<u64>()
         && key.to_string() == cached
         && score(&mut handle, bytes, info, key, subkey, &mut 0) > 0
@@ -138,9 +142,12 @@ fn find_key(bytes: &[u8], info: &HcaInfo, cached: &str, subkey: u16) -> Result<u
         }
     }
     if best_score <= 0 {
-        return Err("HCA key verification failed".into());
+        return Err(playback_error(
+            "key_not_found",
+            "HCA key verification failed",
+        ));
     }
-    validate_decode(bytes, best_key, subkey)?;
+    validate_decode(bytes, best_key, subkey).map_err(|error| JsValue::from_str(&error))?;
     Ok(best_key)
 }
 
@@ -163,14 +170,14 @@ impl HcaStream {
     }
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: Vec<u8>, cached_key: &str, subkey: u16) -> Result<HcaStream, JsValue> {
-        let info = checked_info(&bytes).map_err(JsValue::from_str)?;
+        let info = checked_info(&bytes).map_err(|error| playback_error("header_invalid", error))?;
         let key = if info.encryption_enabled {
-            Some(find_key(&bytes, &info, cached_key, subkey).map_err(|e| JsValue::from_str(&e))?)
+            Some(find_key(&bytes, &info, cached_key, subkey)?)
         } else {
             None
         };
         let mut decoder = HcaDecoder::from_reader(Cursor::new(bytes))
-            .map_err(|_| JsValue::from_str("HCA initialization failed"))?;
+            .map_err(|_| playback_error("header_invalid", "HCA initialization failed"))?;
         if let Some(key) = key {
             decoder.set_encryption_key(key, subkey as u64);
         }
@@ -204,12 +211,12 @@ impl HcaStream {
         let (samples, count) = self
             .decoder
             .decode_frame()
-            .map_err(|_| JsValue::from_str("HCA frame decode failed"))?;
+            .map_err(|_| playback_error("pcm_decode_failed", "HCA frame decode failed"))?;
         self.blocks_left -= 1;
         let mut stereo = Vec::with_capacity(count * 2);
         for sample in samples[..count * channels].chunks_exact(channels) {
             if sample.iter().any(|value| !value.is_finite()) {
-                return Err(JsValue::from_str("Invalid HCA PCM"));
+                return Err(playback_error("pcm_decode_failed", "Invalid HCA PCM"));
             }
             stereo.extend_from_slice(&[sample[0], sample[channels - 1]]);
         }

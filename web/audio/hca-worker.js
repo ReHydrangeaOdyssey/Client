@@ -14,5 +14,9 @@ self.onmessage=async event=>{
       self.postMessage({id,ok:true,value:{pcm,eof:stream.finished()}},[pcm.buffer]);
     } else if(type==="reset") {stream.reset();self.postMessage({id,ok:true,value:null});}
     else throw new Error("Unknown audio worker request");
-  }catch{self.postMessage({id,ok:false,error:"HCA decoding or key verification failed"});}
+  }catch(error){
+    const detail=String(error?.message??error);
+    const code=/^(header_invalid|key_not_found|decrypt_failed|pcm_decode_failed):/.exec(detail)?.[1];
+    self.postMessage({id,ok:false,error:detail,code});
+  }
 };
