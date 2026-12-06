@@ -40,16 +40,19 @@ def local_asset_path(request_path, root):
 def resolve_binding(mode, host=None, lan_network=None):
     if mode == "local":
         if host not in (None, LOOPBACK_HOST) or lan_network is not None:
-            raise ValueError("Local mode only accepts 127.0.0.1 and no LAN network.")
+            raise ValueError("このPCだけでテストする場合は、--host と --lan-network を省略してください。")
         return LOOPBACK_HOST, ipaddress.IPv4Network("127.0.0.1/32")
     if mode != "lan" or host is None or lan_network is None:
-        raise ValueError("LAN mode requires --host and --lan-network.")
-    address = ipaddress.IPv4Address(host)
-    network = ipaddress.IPv4Network(lan_network, strict=True)
+        raise ValueError("同じネットワークの端末でテストするには、--host と --lan-network が必要です。")
+    try:
+        address = ipaddress.IPv4Address(host)
+        network = ipaddress.IPv4Network(lan_network, strict=True)
+    except ValueError as error:
+        raise ValueError("PCのIPv4アドレスと接続を許可する範囲を確認してください。入力例は 192.168.0.7 と 192.168.0.0/24 です。") from error
     if not any(network.subnet_of(private) for private in PRIVATE_NETWORKS):
-        raise ValueError("LAN network must be inside an RFC1918 private IPv4 range.")
+        raise ValueError("接続を許可する範囲には、家庭内などで使うプライベートIPv4アドレスの範囲を指定してください。")
     if address not in network or address in (network.network_address, network.broadcast_address):
-        raise ValueError("--host must be a usable address in --lan-network.")
+        raise ValueError("接続を許可する範囲に含まれる、このPCのIPv4アドレスを --host に指定してください。")
     return str(address), network
 
 
@@ -125,20 +128,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def report_startup_error(stage, error, host, port):
+def report_startup_error(code, message, error):
     details = [type(error).__name__]
     for field in ("winerror", "errno", "reason"):
         value = getattr(error, field, None)
         if value is not None:
             details.append(f"{field}={value}")
-    print(f"HTTPS startup failed during {stage}: " + ", ".join(details),
-          file=sys.stderr)
-    if stage == "socket bind":
-        print(f"Cannot listen on {host}:{port}. Check existing listeners and "
-              "Windows portproxy/reserved-port settings.", file=sys.stderr)
-    else:
-        print("Verify the server certificate/key files and their format/matching pair.",
-              file=sys.stderr)
+    print(message, file=sys.stderr)
+    print(f"エラーコード：{code}", file=sys.stderr)
+    print("詳細：" + ", ".join(details), file=sys.stderr)
 
 def main():
     parser = argparse.ArgumentParser(
@@ -190,11 +188,11 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     try:
         host, allowed_network = resolve_binding(args.mode, args.host, args.lan_network)
     except ValueError as error:
-        parser.error(str(error))
+        parser.error(f"[HTTPS_BINDING_INVALID] {error}")
     root = args.directory.resolve()
     if args.build:
         if root != (CLIENT_ROOT / "dist").resolve():
-            parser.error("--build writes Client/dist; do not combine it with another --directory.")
+            parser.error("[HTTPS_BUILD_DIRECTORY_CONFLICT] --build を使う場合は、--directory を省略してください。")
         command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
         if args.package_dictionaries:
             command.append("--package-dictionaries")
@@ -207,33 +205,36 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         try:
             subprocess.run(command, check=True)
         except (OSError, subprocess.CalledProcessError):
-            print("Build failed; HTTPS server was not started. Existing output was not served.", file=sys.stderr)
+            print("テスト用ファイルを作成できなかったため、配信を開始できませんでした。\n"
+                  "エラーコード：HTTPS_BUILD_FAILED", file=sys.stderr)
             return 1
     if not root.is_dir() or root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
-        parser.error("Select a built static directory, not the repository or its ancestors.")
+        parser.error("[HTTPS_DIRECTORY_INVALID] 指定したフォルダーは配信できません。ビルド済みの出力フォルダーを指定してください。")
     for secret in (args.cert.resolve(), args.key.resolve()):
         if secret == root or root in secret.parents:
-            parser.error("Certificates and keys must be outside the served directory.")
+            parser.error("[HTTPS_CERTIFICATE_LOCATION_INVALID] 証明書と秘密鍵は配信フォルダーの外に置いてください。")
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     try:
         # The TLS library reads the server pair; the local CA private key is never needed.
         context.load_cert_chain(str(args.cert), str(args.key))
     except OSError as error:
-        report_startup_error("certificate/key loading", error, host, args.port)
+        report_startup_error("HTTPS_CERTIFICATE_LOAD_FAILED",
+                             "証明書と秘密鍵を読み込めませんでした。ファイルの場所と組み合わせを確認してください。", error)
         return 1
     handler = functools.partial(Handler, directory=str(root),
                                 asset_root=CLIENT_ROOT / "assets" if args.asset_source == "submodule" else None)
     try:
         server = LocalNetworkServer((host, args.port), handler, allowed_network)
     except OSError as error:
-        report_startup_error("socket bind", error, host, args.port)
+        report_startup_error("HTTPS_LISTEN_FAILED",
+                             f"{host}:{args.port} で配信を開始できませんでした。PCのIPアドレスと、ポートが使用中でないかを確認してください。", error)
         return 1
     try:
         server.socket = context.wrap_socket(server.socket, server_side=True)
     except OSError as error:
         server.server_close()
-        report_startup_error("TLS socket setup", error, host, args.port)
+        report_startup_error("HTTPS_TLS_SETUP_FAILED", "HTTPSで接続を受け付ける準備ができませんでした。", error)
         return 1
     print(f"HTTPS ({args.mode}): https://{host}:{args.port}/", file=sys.stderr)
     print(f"Allowed client subnet: {allowed_network}", file=sys.stderr)
