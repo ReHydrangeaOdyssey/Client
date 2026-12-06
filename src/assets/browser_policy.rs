@@ -142,9 +142,10 @@ pub fn hash(value: &Value) -> bool {
     })
 }
 pub fn safe_asset(path: &str) -> bool {
+    let root = path.split('/').next().unwrap_or_default();
     local_path(path)
-        && !path.starts_with("assets/")
         && ![
+            "assets",
             "scene",
             "dict",
             "asset_dictionary",
@@ -156,7 +157,17 @@ pub fn safe_asset(path: &str) -> bool {
             "fallback_assets",
             ".scene_generated",
         ]
-        .contains(&path.split('/').next().unwrap_or_default())
+        .iter()
+        .any(|reserved| root.eq_ignore_ascii_case(reserved))
+}
+
+fn valid_asset_basename(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, _)| {
+        !stem.is_empty()
+            && stem.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'(' | b')' | b' ')
+            })
+    })
 }
 fn asset_path_key(path: &str) -> String {
     match path.rsplit_once('/') {
@@ -172,11 +183,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     let mut paths = BTreeMap::new();
     for (name, entry) in data {
         if import_extension(name) != Some(extension.as_str())
-            || !name.rsplit_once('.').is_some_and(|(n, _)| {
-                !n.is_empty()
-                    && n.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_()-".contains(&b))
-            })
+            || !valid_asset_basename(name)
             || !names.insert(name.to_ascii_lowercase())
         {
             return Err("Invalid AssetDictionary entry");
@@ -270,12 +277,7 @@ fn import_candidate(name: &Value, size: &Value) -> Result<Value, &'static str> {
         Some("empty_file")
     } else if import_extension(name).is_none() {
         Some("unsupported_extension")
-    } else if !name.rsplit_once('.').is_some_and(|(stem, _)| {
-        !stem.is_empty()
-            && stem.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'(' | b')')
-            })
-    }) {
+    } else if !valid_asset_basename(name) {
         Some("invalid_name")
     } else {
         None

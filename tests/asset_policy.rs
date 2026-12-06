@@ -215,6 +215,7 @@ fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
     let text = json!({
         "sample.png": {"path":"","paths":{(source_hash.clone()):paths}},
         "single.png": {"path":"single.png","paths":{},"sha256":source_hash},
+        " Hero  Image .PNG": {"path":"Art/Hero  Image .PNG","paths":{}},
     })
     .to_string();
     let plan = |name: &str, size, hash: &str, selection: Option<&str>| {
@@ -248,4 +249,24 @@ fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
         plan("single.png", 1, &custom_hash, None).unwrap()["paths"],
         json!(["single.png"])
     );
+    assert_eq!(
+        plan(" hero  image .png", 1, &custom_hash, None).unwrap()["paths"],
+        json!(["Art/Hero  Image .PNG"])
+    );
+    for name in ["hero  image .png", " hero image .png"] {
+        assert_eq!(
+            plan(name, 1, &custom_hash, None).unwrap()["status"],
+            "unmatched"
+        );
+    }
+    for name in [
+        "hero\timage.png",
+        "hero\nimage.png",
+        "hero\u{3000}image.png",
+    ] {
+        assert_eq!(
+            plan(name, 1, &custom_hash, None).unwrap()["reason"],
+            "invalid_name"
+        );
+    }
 }
