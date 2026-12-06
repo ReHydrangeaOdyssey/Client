@@ -139,8 +139,11 @@ export class SceneAssets {
     return candidate;
   }
   async importDictionary(extension) {
-    if (this.localAssetSource || !EXTENSIONS.includes(extension))
+    if (this.localAssetSource)
       throw new Error("素材取り込みに使用できない拡張子です: " + extension);
+    if (!EXTENSIONS.includes(extension))
+      throw Object.assign(new Error("素材取り込みに使用できない拡張子です: " + extension),
+        {supportCode: "ASSET_IMPORT_FORMAT_UNSUPPORTED"});
     let active;
     try {
       active = await this.#readActiveDictionary();

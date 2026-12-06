@@ -70,6 +70,19 @@ const sceneDataMessages = {
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
 };
 
+const importErrorMessages = {
+  ASSET_IMPORT_EMPTY_FILE: "空のファイルは取り込めません。",
+  ASSET_IMPORT_FORMAT_UNSUPPORTED: "この種類のファイルは取り込めません。",
+  ASSET_IMPORT_FORMAT_CHECK_FAILED: "ファイルの内容を確認できませんでした。素材ファイルを確認してください。",
+  ASSET_IMPORT_SELECTION_CHANGED: "選んだ素材や保存先の情報が変更されました。ファイルを選び直してください。",
+};
+
+function importFailure(failure, fallbackCode, fallbackMessage) {
+  if (Object.hasOwn(importErrorMessages, failure.code))
+    return userError(failure.code, importErrorMessages[failure.code], failure.error);
+  return gameDataError(failure, fallbackCode, fallbackMessage);
+}
+
 function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
   if (Object.hasOwn(sceneDataMessages, failure.code))
@@ -665,9 +678,16 @@ async function importRecoveryFiles(selectFiles) {
           ? await boundary(() => importSelectedAsset({...options, selection, confirmed: receipt}))
           : ok({status: "skipped"});
       }
-      const description = !result.ok
-        ? gameDataError(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")
-        : {
+      let description;
+      if (!result.ok) {
+        description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
+      } else if (result.value.status === "invalid") {
+        const code = {unsupported_extension: "ASSET_IMPORT_FORMAT_UNSUPPORTED",
+          empty_file: "ASSET_IMPORT_EMPTY_FILE"}[result.value.reason];
+        description = importFailure({code, error: result.value.reason},
+          "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
+      } else {
+        description = {
         dictionary_matched: "保存しました。表示や再生はまだ確認できていません。",
         unmatched: "このファイルに対応する保存先が見つかりませんでした。",
         selection_required: "保存先を選んでください。",
@@ -675,6 +695,7 @@ async function importRecoveryFiles(selectFiles) {
         skipped: "保存を見送りました。",
       }[result.value.status] ?? userError("ASSET_IMPORT_RESULT_UNKNOWN",
         "素材の取り込み結果を確認できませんでした。", result.value.status);
+      }
       results.push(`${file.name}: ${description}`);
     }
     importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");

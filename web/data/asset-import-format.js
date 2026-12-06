@@ -3,7 +3,17 @@ import {rustCore} from "../shared/rust-core.js";
 import {demuxUsm} from "../video/usm-demux.js";
 
 export async function validateImportFormat(file, extension) {
-  if (!file.size) throw new Error("空の素材は保存できません。");
+  if (!file.size)
+    throw Object.assign(new Error("空の素材は保存できません。"), {supportCode: "ASSET_IMPORT_EMPTY_FILE"});
+  try {
+    await checkFormat(file, extension);
+  } catch (error) {
+    throw Object.assign(new Error(String(error?.message ?? error), {cause: error}),
+      {supportCode: error?.supportCode ?? "ASSET_IMPORT_FORMAT_CHECK_FAILED"});
+  }
+}
+
+async function checkFormat(file, extension) {
   if (extension === "usm") {
     await demuxUsm(file);
     return;
@@ -30,6 +40,7 @@ export async function validateImportFormat(file, extension) {
       return;
     }
     default:
-      throw new Error("未対応の素材形式です: " + extension);
+      throw Object.assign(new Error("未対応の素材形式です: " + extension),
+        {supportCode: "ASSET_IMPORT_FORMAT_UNSUPPORTED"});
   }
 }

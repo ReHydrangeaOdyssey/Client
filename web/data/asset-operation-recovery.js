@@ -319,18 +319,21 @@ async function savePendingAsset(file, name, hash, pending) {
 }
 
 export async function importSelectedAsset({sceneAssets, file, deletionGeneration, selection = null, pending = null, confirmed = null}) {
-  if (!file.size) throw new Error("空の素材は保存できません。");
+  if (!file.size)
+    throw Object.assign(new Error("空の素材は保存できません。"), {supportCode: "ASSET_IMPORT_EMPTY_FILE"});
   const extension = file.name.split(".").at(-1);
   return withLocks(["reorsg-data-write"], async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
     const dictionary = await sceneAssets.importDictionary(extension);
     const bytes = await file.arrayBuffer();
-    if (bytes.byteLength !== file.size) throw new Error("取り込み元のファイルが変更されました。");
+    if (bytes.byteLength !== file.size)
+      throw Object.assign(new Error("取り込み元のファイルが変更されました。"), {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
     const hash = await digest(bytes);
     const generationId = dictionary?.generationId ?? null;
     if (selection && (selection.generationId !== generationId || selection.hash !== hash))
-      throw new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。");
+      throw Object.assign(new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。"),
+        {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
     const match = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
     const snapshot = new Blob([bytes]);
