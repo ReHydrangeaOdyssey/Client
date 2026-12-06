@@ -1,4 +1,4 @@
-use super::{AutoMode, RestoredWave};
+use super::{AutoMode, PendingTurnReaction, RestoredWave};
 use crate::quest::runtime::{
     Panel,
     queue::{Candidate, Side},
@@ -14,6 +14,8 @@ pub struct NormalAction {
     pub instance_id: u32,
     pub side: Side,
     pub panel: Panel,
+    pub(super) next_attack_multiplier: f32,
+    next_attack_sources: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +217,16 @@ impl RestoredWave {
                 self.controls.panels = *self.queues.panels();
                 continue;
             }
+            let mut effects: Vec<_> = actor.battle.next_normal_attack.iter().collect();
+            effects.sort_by_key(|effect| effect.source_skill_id);
+            // M_next = 1 + sum(m_i - 1), accumulating in ascending SkillID order.
+            let bonus = effects.iter().fold(0.0, |sum, effect| {
+                sum + (effect.damage_multiplier.value() - 1.0)
+            });
+            let next_attack_sources = effects
+                .iter()
+                .map(|effect| effect.source_skill_id)
+                .collect();
             let action =
                 self.queues
                     .pop_normal(&mut self.controls.random)?
@@ -222,6 +234,8 @@ impl RestoredWave {
                         instance_id,
                         side,
                         panel,
+                        next_attack_multiplier: 1.0 + bonus,
+                        next_attack_sources,
                     });
             self.controls.panels = *self.queues.panels();
             if action
@@ -233,5 +247,26 @@ impl RestoredWave {
             return Ok(action);
         }
         Ok(None)
+    }
+
+    /// Closes the attack and starts the regular turn update.
+    pub fn complete_normal_action(
+        &mut self,
+        action: NormalAction,
+    ) -> Result<Vec<PendingTurnReaction>, Error> {
+        let reactions = self.begin_turn_update(Some(action.instance_id))?;
+        let roster = match action.side {
+            Side::Ally => &mut self.roster.allies,
+            Side::Enemy => &mut self.roster.enemies,
+        };
+        let actor = roster
+            .iter_mut()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        actor
+            .battle
+            .next_normal_attack
+            .retain(|effect| !action.next_attack_sources.contains(&effect.source_skill_id));
+        Ok(reactions)
     }
 }

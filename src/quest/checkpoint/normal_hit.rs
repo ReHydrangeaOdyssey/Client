@@ -90,19 +90,25 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("Quest normal hit actor or target"));
         }
-        if !source.battle.next_normal_attack.is_empty() {
-            return Err(Error::InvalidValue(
-                "Unresolved next-normal-attack multiplier order",
-            ));
-        }
         let mut random = self.controls.random.clone();
         let mut combo = self.combo;
         let before_combo = combo.value();
-        input.multipliers[0] = if action.side == Side::Ally {
+        let combo_multiplier = if action.side == Side::Ally {
             combo.normal_ally_hit()
         } else {
             1.0
         };
+        let [_, attach, attack, critical, type_up, type_down] = input.multipliers;
+        if [attach, attack]
+            .into_iter()
+            .any(|value| !value.is_finite() || value < 0.0)
+        {
+            return Err(Error::InvalidValue("damage input"));
+        }
+        // Fold C × attach × attack × M_next in f32 before the shared damage
+        // calculation continues with critical × type_up × type_down.
+        let prefix = ((combo_multiplier * attach) * attack) * action.next_attack_multiplier;
+        input.multipliers = [prefix, critical, type_up, type_down, 1.0, 1.0];
         input.tray = match action.panel {
             Panel::DamageOneAndHalf => 1.5,
             Panel::DamageDouble => 2.0,

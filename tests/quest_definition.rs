@@ -710,7 +710,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(transition.controls.random.state(), chosen.state());
     assert_eq!(transition.register_normal_action(Some(1)).unwrap(), Some(1));
+    transition.roster.allies[0].battle.next_normal_attack =
+        vec![reorsg_client::quest::checkpoint::SavedNextAttack {
+            source_skill_id: 7,
+            damage_multiplier: reorsg_client::quest::data::F32Bits::new(2.0).unwrap(),
+        }];
     let action = transition.take_normal_action().unwrap().unwrap();
+    let mut expected_random = transition.controls.random.clone();
+    let tray = match action.panel {
+        reorsg_client::quest::runtime::Panel::DamageOneAndHalf => 1.5,
+        reorsg_client::quest::runtime::Panel::DamageDouble => 2.0,
+        _ => 1.0,
+    };
+    let expected =
+        (1000.0 * game_logic::damage::multiplier(&mut expected_random).unwrap() * 2.0 * tray)
+            .trunc();
     let hit = transition
         .apply_normal_hit(
             &action,
@@ -727,8 +741,20 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         )
         .unwrap();
     assert!(hit.knocked_out);
+    assert_eq!(hit.damage, expected);
     assert_eq!(hit.hp_loss, 0.5);
     assert_eq!(transition.drops.drop_results.len(), 2);
+    assert_eq!(
+        transition.roster.allies[0].battle.next_normal_attack.len(),
+        1
+    );
+    transition.complete_normal_action(action).unwrap();
+    assert!(
+        transition.roster.allies[0]
+            .battle
+            .next_normal_attack
+            .is_empty()
+    );
     for (path, invalid) in [
         ("/ally_states/0/state/speed_base", json!(2)),
         (
