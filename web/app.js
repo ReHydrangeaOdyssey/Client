@@ -48,10 +48,19 @@ let importing = false;
 
 export function currentRuntime() { return activeRuntime; }
 
+const sceneDataMessages = {
+  SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
+  SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
+  SCENE_DATA_INVALID: "画面のデータを利用できません。ゲームデータを再ダウンロードしてください。",
+  SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
+};
+
 function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
   if (failure.code === "STORAGE_LOCK_UNAVAILABLE")
     return userError(failure.code, "このブラウザーではゲームデータを安全に保存できません。", detail);
+  if (Object.hasOwn(sceneDataMessages, failure.code))
+    return userError(failure.code, sceneDataMessages[failure.code], detail);
   switch (failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
@@ -150,6 +159,7 @@ async function start(networkOnly, allowSchemaOnly) {
     error.textContent = userError(code, text, detail); error.hidden = false;
   };
   const sceneErrors = {
+    ...sceneDataMessages,
     SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
     SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
     AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
@@ -157,7 +167,10 @@ async function start(networkOnly, allowSchemaOnly) {
     GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
     GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
   };
-  const showSceneError = (detail, code) => showError(detail, sceneErrors[code], code);
+  const showSceneError = (detail, code) => {
+    if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
+    else showError(detail);
+  };
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showSceneError);
   const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
@@ -376,7 +389,7 @@ async function start(networkOnly, allowSchemaOnly) {
             return;
           }
           const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-          if (!entered.ok) showError(entered.error);
+          if (!entered.ok) showSceneError(entered.error, entered.code);
           else {
             sceneRetry.hidden = true;
             document.querySelector("#error").hidden = true;

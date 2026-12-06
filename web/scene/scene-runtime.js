@@ -81,9 +81,10 @@ export class SceneRuntime {
     const ready = await this.#adapters.checkEntry(ticket.name);
     if (!ready.ok) return ready;
     const bytes = await this.#readScene(ticket.name);
-    if (!bytes.ok) return {...bytes, retryScene: ticket.name};
+    if (!bytes.ok) return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
+      retryScene: ticket.name};
     const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
-    if (!result.ok) return result;
+    if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
     const scene = result.value;
     const prepared = await this.#adapters.prepare(scene, ticket);
     if (!prepared.ok) return prepared;
@@ -93,7 +94,7 @@ export class SceneRuntime {
     }
     if (!scene.critical.every(reference => prepared.value.ready.has(reference))) {
       await this.#adapters.dispose(prepared.value);
-      return fail("Sceneの必須素材が準備できていません");
+      return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
     }
     // commit is a synchronous display/audio swap; all I/O belongs to prepare.
     const committed = this.#adapters.commit(prepared.value, this.#active);

@@ -70,7 +70,14 @@ export class SceneView {
         if(critical&&!critical.has(ref))continue;
         state.audio.set(ref,assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error.message);}));
       }
-      for(const ref of scene.critical){await(state.models.get(ref)?.pending??state.audio.get(ref));if(!state.ready.has(ref))throw new Error(ref+": "+(state.models.get(ref)?.error??state.audioErrors?.get(ref)??"resource unavailable"));}
+      for (const ref of scene.critical) {
+        await (state.models.get(ref)?.pending ?? state.audio.get(ref));
+        if (!state.ready.has(ref)) {
+          const detail = state.models.get(ref)?.error ?? state.audioErrors?.get(ref) ?? "resource unavailable";
+          await this.dispose(state);
+          return {...fail(ref + ": " + detail), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        }
+      }
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
