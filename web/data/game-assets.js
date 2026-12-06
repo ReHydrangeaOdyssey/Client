@@ -274,7 +274,7 @@ export class GameAssets {
     const model = this.#modelFiles.get(structure_ref);
     return ok(model ? {...model, armatureName:armature_name} : null);
   }
-  async prepareCharacterFallback(staticEntry, {redownload = false} = {}) {
+  async prepareCharacterFallback(staticEntry, {redownload = false, signal, onInitial = () => {}} = {}) {
     if (!this.#source) return {...fail("The fallback image release source is not configured"),
       code: "ASSET_DISTRIBUTION_UNCONFIGURED", path: CHARACTER_FALLBACK};
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
@@ -291,7 +291,8 @@ export class GameAssets {
       }
       const acquiredManifest = !record;
       if (acquiredManifest) {
-        const manifest = await expectedManifest(this.#source);
+        if (!redownload) onInitial();
+        const manifest = await expectedManifest(this.#source, signal);
         if (!manifest.ok) return {...manifest, path: CHARACTER_FALLBACK};
         record = {source: this.#source, manifest: new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(manifest.value), sha256: await digest(manifest.value)};
       }
@@ -315,12 +316,13 @@ export class GameAssets {
           if (error?.name !== "NotFoundError") throw error;
         }
       }
-      const received = image ? ok(image) : await download(clientDataUrl(CHARACTER_FALLBACK), entry.size_bytes);
+      const received = image ? ok(image) : await download(clientDataUrl(CHARACTER_FALLBACK), entry.size_bytes, {signal});
       if (!received.ok) return {...received, path: CHARACTER_FALLBACK};
       const checked = await checkedBytes(entry, received.value);
       if (!checked.ok) return checked;
       const decoded = await boundary(() => decodeFile(this.#wasm, entry, checked.value, {}));
       if (!decoded.ok) return corruptData("game_assets", CHARACTER_FALLBACK, decoded.error);
+      signal?.throwIfAborted();
       if (!image) {
         await writeFile(directory, "character.png", checked.value);
         const saved = await checkedBytes(entry, await readFile(directory, "character.png"));
@@ -331,6 +333,18 @@ export class GameAssets {
       return ok(null);
     }));
     return result.ok ? result.value : {...result, path: CHARACTER_FALLBACK};
+  }
+
+  async needsInitialGameData() {
+    if (!this.#source) return false;
+    try {
+      const control = await opfsDirectory(["cache", "game_assets"]);
+      await control.getFileHandle("candidate.json");
+      return false;
+    } catch (error) {
+      if (error.name === "NotFoundError") return true;
+      throw error;
+    }
   }
 
   async readCharacterFallbackImage() {
@@ -349,25 +363,26 @@ export class GameAssets {
     return result.ok ? result.value : corruptData("game_assets", CHARACTER_FALLBACK, result.error);
   }
 
-  async prepare({redownload = false, onProgress = () => {}} = {}) {
+  async prepare({redownload = false, onProgress = () => {}, signal} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await boundary(async () => guardedWrite(await generation(),
       () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
-        const prepared = await boundary(() => this.#prepare(redownload, onProgress));
+        const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
         const status = prepared.ok ? prepared.value : prepared;
         if (!this.#published) this.#core.set_status(JSON.stringify(status));
         return status;
       })));
     return result.ok ? result.value : result;
   }
-  async #prepare(redownload, onProgress) {
+  async #prepare(redownload, onProgress, signal) {
+    signal?.throwIfAborted();
     if (!redownload) {
       const saved = await this.#local(onProgress);
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.kind !== "missing") return saved;
     }
     onProgress("ゲームデータの目録を確認中", 0, null);
-    const received = await expectedManifest(this.#source);
+    const received = await expectedManifest(this.#source, signal);
     if (!received.ok) return received;
     const text = DECODER.decode(received.value);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
@@ -387,9 +402,12 @@ export class GameAssets {
     const failures = [];
     let sharedFailure = false;
     const total = parsed.value.files.length;
+    const bytesTotal = parsed.value.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+    let receivedBytes = 0;
     let completed = 0;
     onProgress("ゲームデータを取得・検証中", completed, total);
     for (const entry of parsed.value.files) {
+      signal?.throwIfAborted();
       if (!redownload) {
         const saved = await this.#readEntry(stage, entry, files);
         if (saved.ok) {
@@ -397,7 +415,14 @@ export class GameAssets {
           continue;
         }
       }
-      const prepared = await boundary(() => this.#stageFile(entry, stage, files));
+      let currentBytes = 0;
+      const prepared = await boundary(() => this.#stageFile(entry, stage, files, signal, count => {
+        currentBytes = count;
+        onProgress("ゲームデータを取得・検証中", completed, total,
+          {received: receivedBytes + currentBytes, total: bytesTotal});
+      }));
+      receivedBytes += currentBytes;
+      signal?.throwIfAborted();
       const outcome = prepared.ok ? prepared.value : prepared;
       if (!outcome.ok) {
         failures.push({...outcome, path: entry.path});
@@ -424,6 +449,7 @@ export class GameAssets {
       await writeFile(stage, MANIFEST, received.value);
       if (!failures.length) await recordStage("verified");
       return await withLocks(["reorsg-quest-run"], async () => {
+        signal?.throwIfAborted();
         if (await questBlocksDataSwitch())
           return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
             kind: "deferred"};
@@ -440,8 +466,8 @@ export class GameAssets {
       if (this.#core !== candidate) candidate.free();
     }
   }
-  async #stageFile(entry, stage, files) {
-    const received = await download(clientDataUrl(entry.path), entry.size_bytes);
+  async #stageFile(entry, stage, files, signal, onBytes) {
+    const received = await download(clientDataUrl(entry.path), entry.size_bytes, {signal, onBytes});
     if (!received.ok) return received;
     const checked = await checkedBytes(entry, received.value);
     if (!checked.ok) return checked;

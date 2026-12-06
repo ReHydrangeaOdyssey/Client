@@ -17,10 +17,11 @@ export async function digest(bytes) {
 }
 export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
 export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }
-export async function readBoundedBody(response, limit) {
+export async function readBoundedBody(response, limit, onBytes = () => {}) {
   if (!response.body) return ok(new Uint8Array());
   const buffer = new (rustCore().ApiResponseBody)(Math.max(1, limit));
   const reader = response.body.getReader();
+  let received = 0;
   try {
     while (true) {
       const {done, value} = await reader.read();
@@ -29,22 +30,27 @@ export async function readBoundedBody(response, limit) {
         await reader.cancel();
         return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch"};
       }
+      received += value.length;
+      onBytes(received);
     }
   } finally {
     reader.releaseLock();
     buffer.free();
   }
 }
-export async function fetchBytes(path, {networkOnly = false, limit = null} = {}) {
+export async function fetchBytes(path, {networkOnly = false, limit = null, signal, onBytes} = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",
-    mode: "same-origin",
+    mode: "same-origin", signal,
     headers: networkOnly ? {"X-ReORSG-Redownload": "1"} : {}}));
   if (!response.ok) return {...response, kind: "network", path};
   if (!response.value.ok) return {...fail("配布データを取得できません: " + path), kind: response.value.status === 404 ? "missing" : "network", path};
   const bytes = await boundary(() => limit === null
-    ? response.value.arrayBuffer().then(ok)
-    : readBoundedBody(response.value, limit));
+    ? response.value.arrayBuffer().then(bytes => {
+      onBytes?.(bytes.byteLength);
+      return ok(bytes);
+    })
+    : readBoundedBody(response.value, limit, onBytes));
   return bytes.ok ? {...bytes.value, path} : {...bytes, kind: "network", path};
 }
 export async function opfsDirectory(parts, create = false) {

@@ -12,18 +12,20 @@ function policy(method, ...args) {
   return result.value;
 }
 
-async function downloadDictionary(path, limit) {
+async function downloadDictionary(path, limit, signal) {
   if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
-  const options = {networkOnly: true, limit};
+  const options = {networkOnly: true, limit, signal};
   let response = await fetchBytes(path, options);
+  signal?.throwIfAborted();
   if (!response.ok && !response.diagnostic && ["network", "missing"].includes(response.kind)) {
     response = await fetchBytes(path, options);
+    signal?.throwIfAborted();
   }
   if (!response.ok) throw new Error(`素材辞書を取得できません: ${path}（${response.error}）`);
   return response.value;
 }
 
-export async function stageDictionaryGeneration({validationLevel, digestListText}) {
+export async function stageDictionaryGeneration({validationLevel, digestListText, signal, onProgress = () => {}}) {
   if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
 
   let expected;
@@ -47,7 +49,8 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
     for (const extension of EXTENSIONS) {
       const key = extension.toLowerCase();
       const path = `assets/dict/${key}/${FILENAME}`;
-      const bytes = await downloadDictionary(path, limit);
+      signal?.throwIfAborted();
+      const bytes = await downloadDictionary(path, limit, signal);
       const sha256 = await digest(bytes);
       if (expected && sha256 !== expected[key]) throw new Error(`Dictionary SHA-256 mismatch: ${path}`);
       policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
@@ -58,6 +61,8 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
       if (saved.size !== bytes.byteLength || await digest(await saved.arrayBuffer()) !== sha256)
         throw new Error(`Dictionary staging readback failed: ${path}`);
       files[key] = {sha256, sizeBytes: saved.size};
+      onProgress("素材辞書を取得・検証中", Object.keys(files).length, EXTENSIONS.length);
+      signal?.throwIfAborted();
     }
   } catch (error) {
     try {

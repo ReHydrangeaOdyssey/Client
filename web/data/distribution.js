@@ -5,6 +5,20 @@ import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, read
 
 const releaseVerifiedPath = CHARACTER_FALLBACK.slice(2);
 
+async function waitForWorker(signal) {
+  if (!signal) return navigator.serviceWorker.ready;
+  signal.throwIfAborted();
+  let abort;
+  try {
+    await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, {once: true});
+    })]);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
 async function verifiedBytes(body, entry, kind) {
   if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
   const bytes = await body.arrayBuffer();
@@ -21,11 +35,12 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
   return verifiedBytes(await response.blob(), entry, "scene");
 }
 
-export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate, onProgress = () => {}} = {}) {
-  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress})));
+export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
+  onProgress = () => {}, onInitial = () => {}, signal} = {}) {
+  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress}) {
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal}) {
   onProgress("配布目録を確認中", 0, null);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -36,6 +51,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
   const activeUrl = new URL("./active", baseUrl);
   const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;
+  if (activeName === null) onInitial();
   if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
     return corruptData("manifest", manifestPath, "invalid_active_reference");
   const reuseActive = activeName !== null && !networkOnly;
@@ -48,7 +64,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
     downloaded = await readBoundedBody(saved, limit.value);
   } else {
-    downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value});
+    downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value, signal});
+    signal?.throwIfAborted();
   }
   if (downloaded.diagnostic === "size_mismatch")
     return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
@@ -136,8 +153,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
     const staged = new Map();
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
+    const bytesTotal = manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+    let receivedBytes = 0;
     onProgress(task, 0, manifest.files.length);
     for (const entry of manifest.files) {
+      signal?.throwIfAborted();
       const acquired = await (async () => {
       const url = new URL("./" + entry.path, baseUrl);
       let bytes;
@@ -149,7 +169,14 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
         const cached = networkOnly ? null : await stagingCache.match(url);
         if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
         if (!bytes?.ok) {
-          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes});
+          let currentBytes = 0;
+          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes: count => {
+            currentBytes = count;
+            onProgress(task, staged.size, manifest.files.length,
+              {received: receivedBytes + currentBytes, total: bytesTotal});
+          }});
+          receivedBytes += currentBytes;
+          signal?.throwIfAborted();
           if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
           if (!bytes.ok) return bytes;
           if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
@@ -169,6 +196,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
     }
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged, unavailable, scenePaths);
+    signal?.throwIfAborted();
     if (!validated.ok) return validated;
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");
@@ -200,6 +228,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       return ok(distribution);
     }
     // No existing file is touched until every candidate byte sequence has been verified.
+    // Once publication starts, finish its existing readback and activation boundary.
     const directory = await opfsDirectory([], true);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
     for (const [index, entry] of manifest.files.entries()) {
@@ -234,7 +263,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
     await recordStage("verified");
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
-    await navigator.serviceWorker.ready;
+    await waitForWorker(signal);
     const worker = registration.active;
     if (!worker) return fail("オフライン起動を有効にできませんでした");
     const current = await control.match(activeUrl);
