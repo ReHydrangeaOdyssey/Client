@@ -190,7 +190,6 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
-  if (config.local_asset_source === true) recoveryAssets = null;
   if (config.entry_scene !== "title")
     return {...fail("The startup scene is not title"),
       startupCode: "STARTUP_SCENE_INVALID",
