@@ -1,4 +1,5 @@
 import {boundary} from "../shared/io.js";
+import {userError} from "../shared/user-error.js";
 import {updateQuestReward} from "./quest-storage.js";
 
 export class QuestRewardView {
@@ -37,8 +38,12 @@ export class QuestRewardView {
         const saved = await boundary(() => this.apply(result.quest_run_id, received));
         if (this.destroyed) return;
         const outcome = saved.ok ? saved.value : saved;
-        if (!outcome.ok) this.status.textContent = outcome.error;
-        else {
+        if (!outcome.ok && outcome.kind !== "capacity") {
+          this.status.textContent = received
+            ? userError("QUEST_REWARD_ACKNOWLEDGE_FAILED", "報酬の確認を保存できませんでした。", outcome.error)
+            : userError("QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。", outcome.error);
+        }
+        if (outcome.ok) {
           this.show(outcome.value);
           if (received) this.onAcknowledged();
         }
@@ -57,7 +62,8 @@ export class QuestRewardView {
       ...plan.episode.map(({character_id, before, reduction}) =>
         `Character ID ${character_id} の Episode Pt（累計 ${before}）: ${reduction} 減少`),
     ];
-    this.status.textContent = result.error;
+    this.status.textContent = userError("QUEST_REWARD_CAPACITY",
+      "報酬を受け取るには、所持数の上限を超える分の調整が必要です。", result.error);
     const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。",
       ...changes].join("\n");
     if (!window.confirm(confirmation)) return result;
