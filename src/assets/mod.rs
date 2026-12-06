@@ -15,3 +15,4 @@ pub mod release_source;
 pub mod skill_code;
 pub mod static_sources;
 pub mod tactics_source;
+pub mod zip_import;
