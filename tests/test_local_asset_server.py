@@ -67,40 +67,28 @@ class AssetRouting(unittest.TestCase):
                        "sha256": hashlib.sha256(b"\x00\xff").hexdigest()}, manifest["files"])
         self.assertEqual(len(digests["files"]), 6)
 
-    def test_dictionary_packaging_verifies_the_raw_six_file_set(self):
+    def test_dictionary_metadata_and_names_match_the_six_distributed_formats(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
+            listing = pathlib.Path(temporary) / "digests.json"
             paths = sorted(managed.DICTIONARY_PATHS)
-            raw = b"{}"
-            for path in paths:
-                source = root / "dict" / path
-                source.parent.mkdir(parents=True)
-                source.write_bytes(raw)
-            listing = root / "expected.json"
-            listing.write_text(json.dumps({"files": [
-                {"path": path, "sha256": hashlib.sha256(raw).hexdigest()} for path in paths
-            ]}), encoding="utf-8")
-            files = managed.prepare_dictionaries(listing, root, build.unique_object)
-            self.assertEqual(files, [("assets/dict/" + path, raw) for path in paths])
-            (root / "dict" / paths[0]).write_bytes(b"{ }")
-            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
-                managed.prepare_dictionaries(listing, root, build.unique_object)
-            dictionary = root / "dict" / "png" / "assets_dict.json"
-            dictionary.write_text('{"Sample.PNG":{}}', encoding="utf-8")
-            self.assertIn(("assets/dict/png/assets_dict.json", b'{"Sample.PNG":{}}'),
-                          managed.prepare_dictionaries(None, root, build.unique_object))
-            dictionary.write_text('{"Sample.PNG":{},"sample.png":{}}', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
-                managed.prepare_dictionaries(None, root, build.unique_object)
-            plist_path = root / "dict" / "plist" / "assets_dict.json"
-            raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
-            plist_path.write_bytes(raw_plist)
-            self.assertEqual(managed.validate_dictionary_names(raw_plist, "plist/assets_dict.json",
-                                                               build.unique_object)[" A  B .PLIST"], {})
-            for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
-                with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
-                    managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
-                                                      "plist/assets_dict.json", build.unique_object)
+            digest = hashlib.sha256(b"{}").hexdigest()
+            records = [{"path": path, "sha256": digest} for path in paths]
+            listing.write_text(json.dumps({"files": records}), encoding="utf-8")
+            self.assertEqual(managed.dictionary_digests(listing, build.unique_object),
+                             dict.fromkeys(paths, digest))
+            listing.write_text(json.dumps({"files": records[:-1]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "all six"):
+                managed.dictionary_digests(listing, build.unique_object)
+        with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
+            managed.validate_dictionary_names(b'{"Sample.PNG":{},"sample.png":{}}',
+                                              "png/assets_dict.json", build.unique_object)
+        raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
+        self.assertIn(" A  B .PLIST", managed.validate_dictionary_names(
+            raw_plist, "plist/assets_dict.json", build.unique_object))
+        for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
+            with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
+                managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
+                                                  "plist/assets_dict.json", build.unique_object)
 
     def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -142,34 +130,21 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "another version or content"):
                 build.reserve_build_identity(history, "version-a", build.static_manifest(7, files))
 
-    def test_managed_packaging_checks_all_bytes_before_writing(self):
+    def test_publication_rejects_byte_changes_and_output_collisions(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
-            inputs, scenes, output = root / "input", root / "scenes", root / "dist"
-            (inputs / "data").mkdir(parents=True)
-            scenes.mkdir()
-            (inputs / "data/items.csv").write_bytes(b"synthetic")
-            (inputs / "unlisted.png").write_bytes(b"not public")
-            (scenes / "title.json").write_bytes(b'{"synthetic":true}')
-            entries = [{"path": "./assets/" + path, "kind": kind, "size_bytes": len(raw),
-                        "sha256": hashlib.sha256(raw).hexdigest()}
-                       for path, kind, raw in [("data/items.csv", "offline_item_csv", b"synthetic"),
-                                               ("scene/title.json", "scene_json", b'{"synthetic":true}')]]
-            manifest = root / "expectations.json"
-            def prepare():
-                manifest.write_text(json.dumps({"schema_version": 1, "files": entries}), encoding="utf-8")
-                return managed.prepare(manifest, inputs, scenes, dict)
-            prepared = prepare()
-            managed.write(prepared, output)
-            self.assertEqual((output / "assets/data/items.csv").read_bytes(), b"synthetic")
-            self.assertEqual((output / "assets/scene/title.json").read_bytes(), b'{"synthetic":true}')
-            self.assertFalse((output / "assets/unlisted.png").exists())
-            entries[1]["sha256"] = "0" * 64
-            with self.assertRaisesRegex(ValueError, "mismatch"):
-                prepare()
-            entries[0]["path"] = "./assets/data/../../outside.csv"
-            with self.assertRaisesRegex(ValueError, "path/kind/order"):
-                prepare()
+            output = pathlib.Path(temporary)
+            title = "assets/scene/title.json"
+            raw = b'{"synthetic":true}'
+            manifest = {"files": [{"path": "./" + title, "size_bytes": len(raw),
+                                   "sha256": hashlib.sha256(raw).hexdigest()}]}
+            managed.write([(title, raw)], output)
+            managed.verify_publication(manifest, output)
+            with self.assertRaisesRegex(ValueError, "Conflicting Client and GameAssets"):
+                managed.write([(title, raw + b" ")], output)
+            self.assertEqual((output / title).read_bytes(), raw)
+            (output / title).write_bytes(raw.replace(b"true", b"null"))
+            with self.assertRaises(ValueError):
+                managed.verify_publication(manifest, output)
 
     def test_only_materials_and_six_dictionaries_are_exposed(self):
         with tempfile.TemporaryDirectory() as temporary:

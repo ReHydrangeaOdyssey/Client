@@ -149,22 +149,6 @@ def dictionary_digests(expected_path, unique_object):
     return digests
 
 
-def prepare_dictionaries(expected_path, root, unique_object):
-    digests = dictionary_digests(expected_path, unique_object) if expected_path is not None else None
-    source_root = (root / "dict").resolve()
-    files = []
-    for path in sorted(DICTIONARY_PATHS):
-        source = (source_root / path).resolve()
-        if not source.is_relative_to(source_root):
-            raise ValueError("Dictionary source escapes dictionary root")
-        raw = source.read_bytes()
-        if digests is not None and hashlib.sha256(raw).hexdigest() != digests[path]:
-            raise ValueError("Dictionary SHA-256 mismatch: " + path)
-        validate_dictionary_names(raw, path, unique_object)
-        files.append(("assets/dict/" + path, raw))
-    return files
-
-
 def validate_dictionary_names(raw, path, unique_object):
     entries = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object)
     extension = path.split("/")[0]
@@ -219,42 +203,6 @@ def allowed_path(kind, path):
     if kind == "display_dictionary":
         return path.endswith(".json") and not path.startswith(("scene/", "data/", "quest/", "gacha/", "fallback_assets/", "dict/"))
     return False
-
-
-def prepare(manifest_path, root, scenes, unique_object):
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    if (not isinstance(manifest, dict) or set(manifest) != {"schema_version", "files"}
-            or type(manifest["schema_version"]) is not int or manifest["schema_version"] != 1
-            or not isinstance(manifest["files"], list) or not manifest["files"]):
-        raise ValueError("Invalid managed data manifest")
-    result, previous, masters = [], "", set()
-    for entry in manifest["files"]:
-        if not isinstance(entry, dict) or set(entry) != {"path", "kind", "size_bytes", "sha256"}:
-            raise ValueError("Invalid managed data entry")
-        path, kind = entry["path"], entry["kind"]
-        if (not isinstance(path, str) or not path.startswith("./assets/") or path <= previous
-                or any(ord(c) < 32 or ord(c) == 127 or c in "\\:%?#" for c in path)
-                or any(p in ("", ".", "..") for p in path[2:].split("/"))
-                or not isinstance(kind, str) or not allowed_path(kind, path[9:])):
-            raise ValueError("Invalid managed data path/kind/order")
-        previous = path
-        if kind.endswith("_csv"):
-            if kind in masters:
-                raise ValueError("Duplicate managed CSV kind")
-            masters.add(kind)
-        if (type(entry["size_bytes"]) is not int or not 0 < entry["size_bytes"] <= MAX_SAFE
-                or not isinstance(entry["sha256"], str) or not re.fullmatch("[0-9a-f]{64}", entry["sha256"])):
-            raise ValueError("Invalid managed data size/hash")
-        source_root = scenes.resolve() if kind == "scene_json" else root.resolve()
-        relative = path.removeprefix("./assets/scene/") if kind == "scene_json" else path[9:]
-        source = (source_root / relative).resolve()
-        if not source.is_relative_to(source_root):
-            raise ValueError("Managed data source escapes input root")
-        raw = source.read_bytes()
-        if len(raw) != entry["size_bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
-            raise ValueError("Managed data size/hash mismatch: " + path)
-        result.append((path[2:], raw))
-    return result
 
 
 def write(files, destination):

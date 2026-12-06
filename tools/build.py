@@ -204,8 +204,6 @@ def main():
                         help="Local GameAssets repository containing the pinned commit")
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
-    parser.add_argument("--package-dictionaries", action="store_true",
-                        help="Compatibility flag: fixed dictionaries are always packaged")
     parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
                         help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     args = parser.parse_args()
