@@ -68,6 +68,16 @@ class LocalNetworkServer(http.server.ThreadingHTTPServer):
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       ".wasm": "application/wasm", ".js": "text/javascript"}
+    error_message_format = """<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>テスト配信のエラー</title></head>
+<body>
+<h1>テスト配信のエラー</h1>
+<p>ページやファイルを取得できませんでした。アドレスと配信内容を確認してください。</p>
+<p>エラーコード：HTTPS_HTTP_%(code)d</p>
+</body>
+</html>
+"""
 
     def __init__(self, *args, asset_root=None, **kwargs):
         self.asset_root = asset_root
