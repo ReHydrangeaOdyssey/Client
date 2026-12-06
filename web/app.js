@@ -287,6 +287,8 @@ async function start(networkOnly, allowSchemaOnly) {
   const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
   questRecoveryPanel.hidden = true;
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+  const canDiscardQuestData = result =>
+    ["corrupt", "unsupported"].includes(result?.kind) && typeof result.checkpointDigest === "string";
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
     questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing"].includes(result?.kind);
@@ -306,7 +308,7 @@ async function start(networkOnly, allowSchemaOnly) {
           "再開データを利用できません。", result.error);
       }
     }
-    questRecoveryDelete.hidden = result?.kind !== "corrupt" || typeof result.checkpointDigest !== "string";
+    questRecoveryDelete.hidden = !canDiscardQuestData(result);
   };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
@@ -315,7 +317,7 @@ async function start(networkOnly, allowSchemaOnly) {
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
     showQuestRecovery(verified.ok ? candidate : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
-      checkpointDigest: candidate.checkpointDigest,
+      checkpointDigest: verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
     });
   };
   const showDataStatus = result => {
@@ -410,7 +412,7 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
     const failed = runtime.questRecovery;
-    if (failed?.kind !== "corrupt" || !window.confirm("Quest の再開データを削除しますか？")) return;
+    if (!canDiscardQuestData(failed) || !window.confirm("クエストの再開データを削除しますか？")) return;
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
     if (activeRuntime !== runtime) return;
     if (!removed.ok) {

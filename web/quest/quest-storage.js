@@ -178,7 +178,7 @@ class QuestStorage {
       if (!recovered.ok || recovered.value.kind === "resume_confirmation") {
         const checkpointDigest = await digest(await file.arrayBuffer());
         return recovered.ok ? {...recovered, checkpointDigest} :
-          {...recovered, kind:"corrupt", checkpointDigest};
+          {...recovered, kind:recovered.kind??"corrupt", checkpointDigest};
       }
       if (recovered.value.kind !== "completed") return recovered;
       const result = recovered.value.result;

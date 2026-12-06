@@ -389,6 +389,9 @@ fn pending_reward(state: &Value) -> Result<Value, &'static str> {
         .map(|r| json!({"kind":"reward","result":r}))
         .unwrap_or(Value::Null))
 }
+pub(crate) const UNSUPPORTED_CHECKPOINT_SCHEMA: &str =
+    "Unsupported checkpoint schema; saved data was preserved";
+
 fn checkpoint(text: &Value) -> Result<Value, &'static str> {
     crate::serialization::json::parse(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
@@ -505,8 +508,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             if result["result_finalized"] == true {
                 json!({"kind":"completed","result":result})
             } else {
-                if snapshot["schema_version"].as_u64() != Some(4) {
-                    return Err("Unsupported checkpoint schema; saved data was preserved".into());
+                let version = snapshot["schema_version"]
+                    .as_u64()
+                    .ok_or("再開データが破損しています。保存データを保持しました。")?;
+                if version != u64::from(super::checkpoint::SCHEMA_VERSION) {
+                    return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
                 }
                 super::checkpoint::validate_scheduling(&snapshot)?;
                 json!({"kind":"resume_confirmation","checkpoint":a[0]})
@@ -514,8 +520,10 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         }
         "canSave" => {
             let snapshot = checkpoint(&a[0])?;
-            if snapshot["schema_version"].as_u64() != Some(4) {
-                return Err("Unsupported checkpoint schema; saved data was preserved".into());
+            if snapshot["schema_version"].as_u64()
+                != Some(u64::from(super::checkpoint::SCHEMA_VERSION))
+            {
+                return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
             }
             super::checkpoint::validate_scheduling(&snapshot)?;
             let run = count(&snapshot["quest_run_id"])

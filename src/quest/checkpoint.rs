@@ -147,7 +147,7 @@ pub fn restore_wave(
     })
 }
 
-const SCHEMA_VERSION: u32 = 4;
+pub(super) const SCHEMA_VERSION: u32 = 4;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_DROP_SLOTS: usize = 4;
 
