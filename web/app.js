@@ -176,7 +176,7 @@ async function start(networkOnly, allowSchemaOnly) {
       if (economy.ok && economy.value === null) return;
       if (activeRuntime !== runtime) return;
       runtime.offlineEconomy = economy;
-      if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。");
+      if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
       showOfflineDraw(drawResult, economy);
       if (itemBalances.open) void showOfflineItemBalances(runtime);
     })().finally(() => {
@@ -442,8 +442,17 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
       ? await boundary(checkOfflineDrawStorage)
       : fail("検証済みの抽選データがありません。");
     if (!current() || revision !== request) return;
-    status.textContent = storage.ok ? [...new Set([...tables.values()]
-      .filter(table => !table.ok).map(table => table.path).filter(Boolean))].join(" / ") : storage.error;
+    const unavailable = [...tables].filter(([, table]) => !table.ok);
+    if (unavailable.length === tables.size) {
+      status.textContent = userError("GACHA_DATA_UNAVAILABLE", "ガチャに必要なデータを読み込めませんでした。", unavailable);
+    } else if (!storage.ok) {
+      status.textContent = userError("GACHA_STORAGE_UNAVAILABLE",
+        "ガチャの結果を保存できる状態か確認できませんでした。", storage.error);
+    } else {
+      status.textContent = unavailable.length
+        ? userError("GACHA_DATA_UNAVAILABLE", "一部のガチャに必要なデータを読み込めませんでした。", unavailable)
+        : "";
+    }
     for (const button of buttons) button.disabled = !storage.ok || !tables.get(button.dataset.kind).ok;
   }
 
@@ -465,7 +474,11 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
     } finally {
       busy = false;
       await refresh();
-      if (current() && result && !result.ok) status.textContent = result.error;
+      if (current() && result && !result.ok) {
+        status.textContent = result.kind === "recovery_required"
+          ? userError("GACHA_RECOVERY_REQUIRED", "ガチャの保存状況を確認する必要があります。", result.error)
+          : userError("GACHA_DRAW_FAILED", "ガチャを実行できませんでした。", result.error);
+      }
     }
   };
   return {panel, refresh};
@@ -479,7 +492,8 @@ function showOfflineDraw(panel, economy) {
   panel.querySelector("#offline-inventory-retry").hidden = !syncFailure;
   panel.hidden = !receipt && !syncFailure;
   if (syncFailure) {
-    status.textContent = syncFailure.error;
+    status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
+      "ガチャの結果を所持データに反映できませんでした。", syncFailure.error);
     awardsList.replaceChildren();
     panel.open = true;
     return;
