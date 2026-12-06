@@ -6,7 +6,7 @@ import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
-import {userError} from "./shared/user-error.js";
+import {storageError, userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
@@ -57,8 +57,6 @@ const sceneDataMessages = {
 
 function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
-  if (failure.code === "STORAGE_LOCK_UNAVAILABLE")
-    return userError(failure.code, "このブラウザーではゲームデータを安全に保存できません。", detail);
   if (Object.hasOwn(sceneDataMessages, failure.code))
     return userError(failure.code, sceneDataMessages[failure.code], detail);
   switch (failure.kind) {
@@ -69,15 +67,13 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
       return userError("GAME_DATA_MISSING", "必要なゲームデータがありません。再ダウンロードしてください。", detail);
     case "network":
       return userError("GAME_DATA_DOWNLOAD_FAILED", "ゲームデータをダウンロードできませんでした。通信環境を確認してください。", detail);
-    case "storage_full":
-      return userError("STORAGE_FULL", "保存領域に空きがありません。空き容量を確保してからお試しください。", detail);
     case "unsupported":
       return userError("GAME_DATA_UNSUPPORTED", "このゲームデータの形式には対応していません。", detail);
     case "deferred":
       return userError("GAME_DATA_UPDATE_DEFERRED",
         "進行中のクエストか未確認の報酬があるため、ゲームデータの切り替えを保留しています。", detail);
     default:
-      return userError(fallbackCode, fallbackMessage, detail);
+      return storageError(failure, fallbackCode, fallbackMessage, detail);
   }
 }
 

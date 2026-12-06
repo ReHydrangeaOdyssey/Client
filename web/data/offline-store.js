@@ -1,5 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
-import {boundary,fail} from "../shared/io.js";
+import {boundary} from "../shared/io.js";
 
 export function deletionPolicy(method,...args) {
   const result=JSON.parse(rustCore().local_deletion(method,JSON.stringify(args)));
@@ -76,7 +76,7 @@ export async function generation() {
 export async function withLocks(names,work) {
   if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
   const next=index=>index===names.length?work():navigator.locks.request(names[index],{mode:"exclusive",ifAvailable:true},lock=>{
-    if(!lock)throw new Error("他の操作が実行中です。完了後に再試行してください。");
+    if(!lock)throw Object.assign(new Error("他の操作が実行中です。完了後に再試行してください。"), {supportCode:"STORAGE_BUSY"});
     return next(index+1);
   });
   return next(0);
@@ -86,5 +86,5 @@ export async function guardedWrite(expected,work,names=["reorsg-data-write"]) {
     await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
     return work();
   }));
-  return result.ok?result.value:fail(result.error);
+  return result.ok?result.value:result;
 }

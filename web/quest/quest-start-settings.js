@@ -1,5 +1,5 @@
 import {boundary} from "../shared/io.js";
-import {userError} from "../shared/user-error.js";
+import {storageError} from "../shared/user-error.js";
 import {rustCore} from "../shared/rust-core.js";
 import {generation, guardedWrite} from "../data/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../data/settings-file.js";
@@ -39,8 +39,8 @@ export class QuestStartSettings {
       return {epoch, loaded};
     });
     if (!result.ok) {
-      this.status.textContent = userError("QUEST_SETTINGS_READ_FAILED",
-        "クエストの設定を読み込めませんでした。", result.error);
+      this.status.textContent = storageError(result, "QUEST_SETTINGS_READ_FAILED",
+        "クエストの設定を読み込めませんでした。");
       return;
     }
     this.epoch = result.value.epoch;
@@ -59,7 +59,7 @@ export class QuestStartSettings {
       await writeValidatedSetting(FILE, TEMPORARY, text, saved => settings(saved, true));
     });
     this.status.textContent = result?.ok === false
-      ? userError("QUEST_SETTINGS_SAVE_FAILED", "クエストの設定を保存できませんでした。", result.error)
+      ? storageError(result, "QUEST_SETTINGS_SAVE_FAILED", "クエストの設定を保存できませんでした。")
       : "保存しました。";
     this.submit.disabled = false;
   }

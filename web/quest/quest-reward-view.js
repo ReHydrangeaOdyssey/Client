@@ -1,5 +1,5 @@
 import {boundary} from "../shared/io.js";
-import {userError} from "../shared/user-error.js";
+import {storageError, userError} from "../shared/user-error.js";
 import {updateQuestReward} from "./quest-storage.js";
 
 export class QuestRewardView {
@@ -40,8 +40,8 @@ export class QuestRewardView {
         const outcome = saved.ok ? saved.value : saved;
         if (!outcome.ok && outcome.kind !== "capacity") {
           this.status.textContent = received
-            ? userError("QUEST_REWARD_ACKNOWLEDGE_FAILED", "報酬の確認を保存できませんでした。", outcome.error)
-            : userError("QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。", outcome.error);
+            ? storageError(outcome, "QUEST_REWARD_ACKNOWLEDGE_FAILED", "報酬の確認を保存できませんでした。")
+            : storageError(outcome, "QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。");
         }
         if (outcome.ok) {
           this.show(outcome.value);
