@@ -392,12 +392,15 @@ async function start(networkOnly, allowSchemaOnly) {
     document.querySelector("#asset-recovery-help").textContent =
       "辞書に一致する素材を追加できます。辞書が未取得の場合や一致しない素材は保留に保存できます。";
   }
-  const prepared = await prepareStartupDictionaries({
+  const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
-  });
+  }));
+  const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
   if (!prepared.ok) return {...prepared,
     startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-    startupMessage: "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
+    startupMessage: sceneAssets.localAssetSource
+      ? "画像や音声の情報を読み込めませんでした。配信元に必要な素材がそろっているか確認してください。"
+      : "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
   const fallback = await runtime.gameAssets.prepareCharacterFallback(
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
     {redownload: networkOnly},
@@ -605,7 +608,15 @@ async function importRecoveryFiles(selectFiles) {
     importResult.textContent = [`素材取り込み ${files.length} / ${files.length}`, ...results].join("\n");
   } catch (error) {
     importResult.hidden = false;
-    importResult.textContent = userError("ASSET_IMPORT_FAILED", "素材を取り込めませんでした。", error);
+    if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
+      importResult.textContent = userError(error.supportCode,
+        "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
+    } else if (error?.name === "QuotaExceededError") {
+      importResult.textContent = gameDataError({kind: "storage_full", error},
+        "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
+    } else {
+      importResult.textContent = userError("ASSET_IMPORT_FAILED", "素材を取り込めませんでした。", error);
+    }
   } finally {
     buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
     recoveryFiles.value = "";
@@ -662,7 +673,8 @@ async function resolveRecoveryPendingAsset(id, name) {
     }
     importResult.hidden = false;
     if (result.status !== "matched_pending_confirmation") {
-      importResult.textContent = `${name}: 現在の辞書では保存先を確定できません。`;
+      importResult.textContent = `${name}：${userError("PENDING_ASSET_NO_DESTINATION",
+        "この素材に対応する保存先が見つかりませんでした。", result.status)}`;
       return;
     }
     const destinations = result.receipt.previous.map(([path, hash]) =>
@@ -739,7 +751,8 @@ async function selectRecoveryFolder() {
   try {
     return await countImportDirectory(directory);
   } catch (error) {
-    throw new Error(`件数を集計できませんでした（count_failed）。フォルダを再選択してください。 ${error.message}`, {cause: error});
+    throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
+      {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
   }
 }
 
