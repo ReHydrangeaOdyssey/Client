@@ -4,6 +4,10 @@ import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party","reorsg-data-write"];
 const INVENTORY="settings/gacha/owned_characters.json";
+function deletionFailure(category,path,error) {
+  return {category,path,ok:false,error:error.message,code:error.supportCode,
+    kind:error.name==="QuotaExceededError"?"storage_full":undefined};
+}
 async function file(path) {
   const parts=path.split('/');
   try{return await(await(await opfsDirectory(parts.slice(0,-1))).getFileHandle(parts.at(-1))).getFile();}
@@ -84,7 +88,7 @@ export class LocalDeletion {
         await writeFile(await opfsDirectory(["settings","gacha"],true),"owned_characters.json",expected);
         if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
         await this.#mark(INVENTORY);results.push({category:"ownership",path:INVENTORY,ok:true});
-      }catch(error){results.push({category:"ownership",path:INVENTORY,ok:false,error:error.message});}
+      }catch(error){results.push(deletionFailure("ownership",INVENTORY,error));}
     }
     for(const item of journal.files){
       if(journal.completed.includes(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
@@ -92,12 +96,13 @@ export class LocalDeletion {
         const current=await file(item.path);
         if(current){
           const checked=await fingerprint(item.path,current);
-          if(checked.sha256!==item.sha256||checked.size!==item.size)throw new Error("確認後にファイルが変更されました。削除を停止しました。");
+          if(checked.sha256!==item.sha256||checked.size!==item.size)
+            throw Object.assign(new Error("The confirmed file fingerprint changed"),{supportCode:"LOCAL_DELETION_FILE_CHANGED"});
           const parts=item.path.split('/');await(await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
         }
         if(await file(item.path))throw new Error("削除後もファイルが存在します。");
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
-      }catch(error){results.push({category:item.category,path:item.path,ok:false,error:error.message});}
+      }catch(error){results.push(deletionFailure(item.category,item.path,error));}
     }
     if(results.some(r=>!r.ok))return {complete:false,results,categories:journal.categories};
     await offlineTransaction((_state,current)=>({control:deletionPolicy("finish",current),answer:null}),true);
