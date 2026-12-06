@@ -17,6 +17,11 @@ DIST = ROOT / "dist"
 SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 ENTRY_SCENE = "title"
 
+class SceneInputError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -27,7 +32,8 @@ def unique_object(pairs):
 
 def scenes(source, *, write=True, destination=DIST):
     if not source.is_dir():
-        raise ValueError("Scene source directory does not exist: " + str(source))
+        raise SceneInputError("BUILD_SCENE_DIRECTORY_MISSING",
+                              f"画面データのフォルダーが見つかりません。指定先を確認してください。\n対象：{source}")
     entries = []
     ids = set()
     target = destination / "assets" / "scene"
@@ -36,25 +42,30 @@ def scenes(source, *, write=True, destination=DIST):
     for path in sorted(source.glob("*.json")):
         name = path.stem
         if name == "scene_index" or not SCENE_NAME.fullmatch(name):
-            raise ValueError("invalid scene filename")
+            raise SceneInputError("BUILD_SCENE_FILENAME_INVALID", f"画面データのファイル名を確認してください。\n対象：{path.name}")
         raw = path.read_bytes()
         if len(raw) > 8_000_000:
-            raise ValueError("scene exceeds byte limit")
-        data = json.loads(raw, object_pairs_hook=unique_object)
-        if type(data.get("version")) is not int or data["version"] != 2 or data.get("scene") != name:
+            raise SceneInputError("BUILD_SCENE_TOO_LARGE", f"画面データのサイズが上限を超えています。\n対象：{path.name}")
+        try:
+            data = json.loads(raw, object_pairs_hook=unique_object)
+        except ValueError as error:
+            raise SceneInputError("BUILD_SCENE_JSON_INVALID", f"画面データを読み込めませんでした。JSONの内容を確認してください。\n対象：{path.name}") from error
+        if (not isinstance(data, dict) or type(data.get("version")) is not int
+                or data["version"] != 2 or data.get("scene") != name):
             mismatches.append(f"{path.name} (expected version=2, scene={name})")
             continue
         # SceneID = big-endian integer of SHA-256(UTF-8(name))[0:6].
         scene_id = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:6], "big")
         if scene_id == 0 or scene_id in ids:
-            raise ValueError("zero or colliding SceneID")
+            raise SceneInputError("BUILD_SCENE_ID_INVALID", f"画面データの識別子を確定できませんでした。\n対象：{path.name}")
         ids.add(scene_id)
         entries.append({"scene_id": scene_id, "scene_name": name})
         pending.append((path.name, raw))
     if mismatches:
-        raise ValueError("scene name/version mismatch: " + "; ".join(mismatches))
+        raise SceneInputError("BUILD_SCENE_METADATA_INVALID",
+                              "画面データの名前またはバージョンが一致しません。\n対象：" + "、".join(mismatches))
     if ENTRY_SCENE not in {item["scene_name"] for item in entries}:
-        raise ValueError("Required startup Scene title.json is missing")
+        raise SceneInputError("BUILD_TITLE_MISSING", "タイトル画面のデータがありません。画面データのフォルダーに title.json を用意してください。")
     if write:
         target.mkdir(parents=True, exist_ok=True)
         for name, raw in pending:
@@ -246,8 +257,13 @@ def main():
         else:
             version = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
             write_json("distribution.json", {"version": version, "files": manifest})
+    except SceneInputError as error:
+        print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
+        if error.__cause__ is not None:
+            print(f"詳細：{error.__cause__}", file=sys.stderr)
+        return 1
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        print(f"Build failed: {error}", file=sys.stderr)
+        print(f"テスト用ファイルを作成できませんでした。\nエラーコード：CLIENT_BUILD_FAILED\n詳細：{error}", file=sys.stderr)
         return 1
     finally:
         scratch.close()
