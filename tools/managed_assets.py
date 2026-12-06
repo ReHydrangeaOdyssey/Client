@@ -164,7 +164,11 @@ def validate_dictionary_names(raw, path, unique_object):
         raise ValueError("Invalid dictionary object: " + path)
     for name in entries:
         if not re.fullmatch(r"[A-Za-z0-9_()\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
-            raise ValueError(f"Invalid dictionary asset name in {path}: {name}")
+            raise ValueError(
+                f"[ASSET_DICTIONARY_FILENAME_INVALID] 素材辞書に、現在の仕様で使えないファイル名があります。\n"
+                f"辞書: {path}\nファイル名: {name}\n"
+                "拡張子の前に使える文字は、半角英数字と _ - ( ) です。"
+            )
         key = name.lower()
         if key in names:
             raise ValueError(f"Duplicate dictionary asset name in {path}: {name}")
