@@ -264,6 +264,20 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer: {control}})));
+  if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
+    const sceneAssets = config.local_asset_source === true
+      ? new SceneAssets({localAssetSource: true})
+      : recoveryAssets;
+    const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
+      sceneAssets, source, metadata: distribution.value.gameAssetsMetadata,
+      allowSchemaOnly, networkOnly, signal,
+    }));
+    const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
+    if (!prepared.ok) return {...prepared,
+      startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
+      startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
+  }
   signal.throwIfAborted();
   if (config.entry_scene !== "title")
     return {...fail("The startup scene is not title"),
@@ -314,7 +328,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
-  const {deletion,deletionUI,notifyDictionaryActivation}=installLocalControllers(runtime,view,audio,showError);
+  const {deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => runtime.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata);
@@ -568,7 +582,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     return result;
   };
-  const savedDeletion = await boundary(()=>deletion.status());
   if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。", "LOCAL_DELETION_STATUS_FAILED");
   if(savedDeletion.ok&&savedDeletion.value.control.pending){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
@@ -576,16 +589,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
-    sceneAssets, source, metadata: distribution.value.gameAssetsMetadata,
-    allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
-  }));
-  const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
-  if (!prepared.ok) return {...prepared,
-    startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-    startupMessage: sceneAssets.localAssetSource
-      ? "画像や音声の情報を読み込めませんでした。配信元に必要な素材がそろっているか確認してください。"
-      : "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
   const fallback = await runtime.gameAssets.prepareCharacterFallback(
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
     {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
@@ -1231,7 +1234,7 @@ async function selectRecoveryFolder() {
 }
 
 async function prepareStartupDictionaries({
-  sceneAssets, source, metadata, allowSchemaOnly, notifyDictionaryActivation, networkOnly, signal,
+  sceneAssets, source, metadata, allowSchemaOnly, networkOnly, signal,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
@@ -1273,7 +1276,11 @@ async function prepareStartupDictionaries({
     releaseTag: source.release_tag,
     baseActiveRevision: null,
   });
-  notifyDictionaryActivation(activated.generation_id);
+  if (typeof BroadcastChannel === "function") {
+    const channel = new BroadcastChannel("reorsg-dictionary");
+    channel.postMessage({generation_id: activated.generation_id});
+    channel.close();
+  }
   await sceneAssets.prepareDictionaries();
   dictionaryUnverified.hidden = true;
   return ok(null);
@@ -1345,8 +1352,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.questPresentation.setForeground(!document.hidden);
   runtime.questVoice.setForeground(!document.hidden);
   return {
-    deletion, deletionUI,
-    notifyDictionaryActivation: generationId => dictionaryChannel.postMessage({generation_id: generationId}),
+    deletionUI,
   };
 }
 
