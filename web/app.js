@@ -132,10 +132,20 @@ async function start(networkOnly, allowSchemaOnly) {
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
       startupMessage: "オフライン保存に対応したブラウザーで、HTTPSのアドレスを開いてください。"};
-  const wasm = await import("./pkg/reorsg_client.js");
-  await wasm.default();
+  const wasmAttempt = await boundary(async () => {
+    const module = await import("./pkg/reorsg_client.js");
+    await module.default();
+    return module;
+  });
+  if (!wasmAttempt.ok) return {...wasmAttempt,
+    startupCode: "WASM_INITIALIZE_FAILED",
+    startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
+  const wasm = wasmAttempt.value;
   setRustCore(wasm);
-  await recoverAssetOperations();
+  const localRecovery = await boundary(recoverAssetOperations);
+  if (!localRecovery.ok) return {...localRecovery,
+    startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
+    startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
   const distribution = await prepareDistribution({networkOnly,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: (files, unavailable, scenePaths) =>
