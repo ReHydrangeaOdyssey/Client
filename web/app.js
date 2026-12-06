@@ -33,9 +33,11 @@ const startupProgressCount = document.querySelector("#startup-progress-count");
 const retry = document.querySelector("#retry");
 const recovery = document.querySelector("#recovery");
 const assetRecoveryHelp = document.querySelector("#asset-recovery-help");
+const assetRecoveryControls = document.querySelector("#asset-recovery-controls");
 const redownload = document.querySelector("#redownload");
 const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
+const recoveryFilePicker = document.querySelector("#recovery-asset-file-picker");
 const recoveryFolder = document.querySelector("#recovery-asset-folder");
 const pendingList = document.querySelector("#recovery-pending-list");
 const importResult = document.querySelector("#recovery-import-result");
@@ -114,12 +116,14 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   starting = true;
   recoveryAssets = null;
   recoveryFiles.disabled = true;
+  recoveryFilePicker.disabled = true;
   recoveryFolder.disabled = true;
   pendingList.disabled = true;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
   assetRecoveryHelp.hidden = true;
+  assetRecoveryControls.hidden = true;
   dictionaryUnverified.hidden = true;
   message.textContent = "起動用データを確認しています…";
   const result = await boundary(() => start(networkOnly, allowSchemaOnly));
@@ -137,9 +141,11 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     message.textContent = gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
-    recoveryFiles.disabled = recoveryAssets === null;
-    recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
-    pendingList.disabled = recoveryAssets === null;
+    const canImport = recoveryAssets !== null;
+    assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;
+    recoveryFiles.disabled = recoveryFilePicker.disabled = pendingList.disabled = !canImport;
+    const canSelectFolder = canImport && typeof window.showDirectoryPicker === "function";
+    recoveryFolder.hidden = recoveryFolder.disabled = !canSelectFolder;
     recovery.hidden = false;
   }
   starting = false;
@@ -164,6 +170,7 @@ async function start(networkOnly, allowSchemaOnly) {
   if (!localRecovery.ok) return {...localRecovery,
     startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
+  recoveryAssets = new SceneAssets();
   const distribution = await prepareDistribution({networkOnly,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: (files, unavailable, scenePaths) =>
@@ -183,6 +190,7 @@ async function start(networkOnly, allowSchemaOnly) {
   });
   if (!distribution.ok) return distribution;
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  if (config.local_asset_source === true) recoveryAssets = null;
   if (config.entry_scene !== "title")
     return {...fail("The startup scene is not title"),
       startupCode: "STARTUP_SCENE_INVALID",
@@ -494,10 +502,6 @@ async function start(networkOnly, allowSchemaOnly) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  if (!sceneAssets.localAssetSource) {
-    recoveryAssets = sceneAssets;
-    assetRecoveryHelp.hidden = false;
-  }
   const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
   }));
@@ -656,7 +660,7 @@ function showOfflineDraw(panel, economy) {
 async function importRecoveryFiles(selectFiles) {
   if (!recoveryAssets || importing || starting) return;
   importing = true;
-  const buttons = [recoveryFiles, recoveryFolder, pendingList, retry, redownload, dictionaryUnverified];
+  const buttons = [recoveryFiles, recoveryFilePicker, recoveryFolder, pendingList, retry, redownload, dictionaryUnverified];
   const previouslyDisabled = buttons.map(button => button.disabled);
   for (const button of buttons) button.disabled = true;
   try {
@@ -982,6 +986,7 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
+recoveryFilePicker.addEventListener("click", () => recoveryFiles.click());
 recoveryFiles.addEventListener("change", () => void importRecoveryFiles(() => [...recoveryFiles.files]));
 recoveryFolder.addEventListener("click", () => void importRecoveryFiles(selectRecoveryFolder));
 pendingList.addEventListener("click", () => void showPendingAssets());

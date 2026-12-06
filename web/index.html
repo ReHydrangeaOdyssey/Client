@@ -13,6 +13,7 @@
 <main>
 <canvas id="scene" aria-label="ゲーム画面"></canvas>
 <section id="startup" role="status">
+<div id="startup-content">
 <h1>ReORSG</h1>
 <img id="startup-loading-image" src="./loading.svg" alt="">
 <p id="message">起動しています…</p>
@@ -21,15 +22,21 @@
 <div id="recovery" hidden>
 <p>タイトルを準備できませんでした。保存済みデータは削除していません。</p>
 <p id="asset-recovery-help" hidden>画像や音声を追加できます。ゲーム内で使えるか確認できない素材は保留に保存します。</p>
-<label>ファイルを追加 <input id="recovery-asset-files" type="file" multiple disabled></label>
-<button id="recovery-asset-folder" type="button" disabled>フォルダを追加</button>
-<pre id="recovery-import-result" aria-live="polite" hidden></pre>
+<div id="asset-recovery-controls" class="recovery-actions" hidden>
+<input id="recovery-asset-files" type="file" multiple hidden disabled>
+<button id="recovery-asset-file-picker" type="button" disabled>ファイルを追加</button>
+<button id="recovery-asset-folder" type="button" hidden disabled>フォルダーを追加</button>
 <button id="recovery-pending-list" type="button" disabled>保留素材を確認</button>
+</div>
+<pre id="recovery-import-result" aria-live="polite" hidden></pre>
 <div id="recovery-pending-list-result" aria-live="polite" hidden></div>
+<div class="recovery-actions">
 <button id="retry">タイトルを再試行</button>
 <button id="redownload">配布データを再ダウンロード</button>
 <button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>
 <button id="reload">ページを再読込</button>
+</div>
+</div>
 </div>
 </section>
 <dialog id="recovery-import-candidates" aria-labelledby="recovery-candidate-title">
