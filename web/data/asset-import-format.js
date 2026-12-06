@@ -6,7 +6,7 @@ export async function validateImportFormat(file, extension) {
   if (!file.size)
     throw Object.assign(new Error("空の素材は保存できません。"), {supportCode: "ASSET_IMPORT_EMPTY_FILE"});
   try {
-    await checkFormat(file, extension);
+    await checkFormat(file, extension.toLowerCase());
   } catch (error) {
     throw Object.assign(new Error(String(error?.message ?? error), {cause: error}),
       {supportCode: error?.supportCode ?? "ASSET_IMPORT_FORMAT_CHECK_FAILED"});
@@ -34,7 +34,7 @@ async function checkFormat(file, extension) {
     case "plist":
       parsePlist(bytes);
       return;
-    case "ExportJson": {
+    case "exportjson": {
       const result = JSON.parse(rustCore().parse_export_json(bytes));
       if (!result.ok) throw new Error(result.error);
       return;

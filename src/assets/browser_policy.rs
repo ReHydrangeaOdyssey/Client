@@ -93,19 +93,27 @@ pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static 
 fn audio_reference(reference: &str, data: &Value, voice: bool) -> Result<Value, &'static str> {
     let paths = dictionary(data, "hca")?;
     let mut candidates = BTreeSet::new();
-    if !voice
-        && let Some(path) = reference.strip_prefix("./assets/")
-        && paths
+    if !voice && let Some(path) = reference.strip_prefix("./assets/") {
+        let key = asset_path_key(path);
+        if let Some(canonical) = paths
             .as_array()
-            .is_some_and(|paths| paths.iter().any(|value| value == path))
-    {
-        candidates.insert(path.to_owned());
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find(|candidate| asset_path_key(candidate) == key)
+        {
+            candidates.insert(canonical.to_owned());
+        }
     }
     for (name, entry) in data.as_object().ok_or("Invalid audio dictionary")? {
-        let logical = name.strip_suffix("_hca.hca").unwrap_or(name);
-        let matched_name = reference == name
-            || reference == logical
-            || (voice && reference == format!("voice/{name}"));
+        let key = name.to_ascii_lowercase();
+        let logical = key.strip_suffix("_hca.hca").unwrap_or(&key);
+        let matched_name = reference.eq_ignore_ascii_case(name)
+            || reference.eq_ignore_ascii_case(logical)
+            || (voice
+                && reference
+                    .strip_prefix("voice/")
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&key)));
         if !matched_name {
             continue;
         }
@@ -148,16 +156,27 @@ pub fn safe_asset(path: &str) -> bool {
         ]
         .contains(&path.split('/').next().unwrap_or_default())
 }
+fn asset_path_key(path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((directory, filename)) => format!("{directory}/{}", filename.to_ascii_lowercase()),
+        None => path.to_ascii_lowercase(),
+    }
+}
+
 pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
     let data = data.as_object().ok_or("Invalid AssetDictionary")?;
-    let mut paths = BTreeSet::new();
-    let suffix = format!(".{extension}");
+    let extension = extension.to_ascii_lowercase();
+    let mut names = BTreeSet::new();
+    let mut paths = BTreeMap::new();
     for (name, entry) in data {
-        if !name.strip_suffix(&suffix).is_some_and(|n| {
-            !n.is_empty()
-                && n.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_()-".contains(&b))
-        }) {
+        if import_extension(name) != Some(extension.as_str())
+            || !name.rsplit_once('.').is_some_and(|(n, _)| {
+                !n.is_empty()
+                    && n.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_()-".contains(&b))
+            })
+            || !names.insert(name.to_ascii_lowercase())
+        {
             return Err("Invalid AssetDictionary entry");
         }
         let path = entry["path"]
@@ -198,21 +217,23 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
             allowed
         };
         for path in allowed {
-            if !safe_asset(path) || !path.ends_with(&suffix) || !paths.insert(path.to_owned()) {
+            if !safe_asset(path)
+                || import_extension(path) != Some(extension.as_str())
+                || paths.insert(asset_path_key(path), path).is_some()
+            {
                 return Err("Invalid or duplicate AssetDictionary path");
             }
         }
     }
+    let paths: BTreeSet<_> = paths.into_values().collect();
     Ok(json!(paths))
 }
 
-fn import_extension(name: &str) -> Option<&str> {
+fn import_extension(name: &str) -> Option<&'static str> {
     let (_, extension) = name.rsplit_once('.')?;
-    matches!(
-        extension,
-        "png" | "jpg" | "hca" | "usm" | "plist" | "ExportJson"
-    )
-    .then_some(extension)
+    ["png", "jpg", "hca", "usm", "plist", "exportjson"]
+        .into_iter()
+        .find(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
 fn import_directory_entries(entries: &Value, eligible_only: bool) -> Result<Value, &'static str> {
@@ -309,17 +330,12 @@ fn local_asset_preferences(text: &Value) -> Result<Value, &'static str> {
 }
 
 fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
-    let size = arguments[2]
-        .as_u64()
-        .filter(|size| *size <= MAX_SAFE_INTEGER)
-        .ok_or("Invalid asset import size")?;
-    if size == 0 {
-        return Ok(json!({"status": "invalid", "reason": "empty_file"}));
+    let reason = import_candidate(&arguments[1], &arguments[2])?;
+    if !reason.is_null() {
+        return Ok(json!({"status": "invalid", "reason": reason}));
     }
     let name = arguments[1].as_str().ok_or("Invalid asset import name")?;
-    let Some(extension) = import_extension(name) else {
-        return Ok(json!({"status": "invalid", "reason": "unsupported_extension"}));
-    };
+    let extension = import_extension(name).ok_or("Invalid asset extension")?;
     let content_hash = arguments[3]
         .as_str()
         .filter(|_| hash(&arguments[3]))
@@ -330,7 +346,11 @@ fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
     let data: Value =
         crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
     dictionary(&data, extension)?;
-    let Some(entry) = data.get(name) else {
+    let Some((_, entry)) = data.as_object().and_then(|entries| {
+        entries
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+    }) else {
         return Ok(json!({"status": "unmatched"}));
     };
     if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
@@ -448,6 +468,12 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
         .iter()
         .map(|p| p.as_str().ok_or("Invalid dependency path"))
         .collect::<Result<_, _>>()?;
+    let mut canonical = BTreeMap::new();
+    for path in &paths {
+        if canonical.insert(asset_path_key(path), *path).is_some() {
+            return Err("Ambiguous animation dependency");
+        }
+    }
     let directory = &base[..base.rfind('/').map_or(0, |i| i + 1)];
     let mut folders = BTreeSet::from([directory.to_owned()]);
     let children = |root: &str, folders: &mut BTreeSet<String>| {
@@ -491,10 +517,13 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
         reference.as_str(),
         reference.rsplit('/').next().unwrap_or_default(),
     ] {
-        let matches: Vec<String> = folders
+        let matches: Vec<&str> = folders
             .iter()
-            .map(|f| format!("{f}{part}"))
-            .filter(|p| paths.contains(p.as_str()))
+            .filter_map(|folder| {
+                canonical
+                    .get(&asset_path_key(&format!("{folder}{part}")))
+                    .copied()
+            })
             .collect();
         if matches.len() > 1 {
             return Err("Ambiguous animation dependency");
@@ -509,6 +538,13 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "assetPathKey" => {
+            let path = a[0]
+                .as_str()
+                .filter(|path| safe_asset(path))
+                .ok_or("Invalid asset path")?;
+            Ok(json!(asset_path_key(path)))
+        }
         "dictionaryText" | "voiceReferenceText" | "effectReferenceText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)

@@ -16,8 +16,12 @@ async function atlasImage(plist,source,assets) {
   const candidates=[];
   for(const name of selected.names){
     const {file,extension}=plan("external",source.plist,name);
-    if(assets.paths&&!(await assets.paths(extension,true)).has(file.slice(9)))continue;
-    candidates.push(file);
+    if (assets.canonicalAssetPath) {
+      const path = await assets.canonicalAssetPath(file.slice(9), extension, true);
+      if (path) candidates.push("./assets/" + path);
+    } else if (!assets.paths || (await assets.paths(extension, true)).has(file.slice(9))) {
+      candidates.push(file);
+    }
   }
   return assets.image({file:plan("select_external",candidates)});
 }

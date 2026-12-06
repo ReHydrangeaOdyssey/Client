@@ -225,6 +225,20 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
     let duplicate = r#"{"sample.png":{"path":"one.png","path":"two.png","paths":{}}}"#;
     assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
     assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
+    let colliding_names = json!({
+        "Sample.PNG": {"path":"one.png","paths":{}},
+        "sample.png": {"path":"two.png","paths":{}},
+    });
+    assert!(dispatch("dictionary", &json!([colliding_names, "png"])).is_err());
+    let colliding_paths = json!({
+        "one.png": {"path":"Art/WORK.PNG","paths":{}},
+        "two.png": {"path":"Art/work.png","paths":{}},
+    });
+    assert!(dispatch("dictionary", &json!([colliding_paths, "png"])).is_err());
+    assert_eq!(
+        dispatch("assetPathKey", &json!(["Art/WORK.PNG"])).unwrap(),
+        "Art/work.png"
+    );
 }
 
 #[test]
@@ -249,8 +263,8 @@ fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
         "empty_file"
     );
     assert_eq!(
-        plan("SAMPLE.png", 1, &custom_hash, None).unwrap()["status"],
-        "unmatched"
+        plan("SAMPLE.PNG", 1, &custom_hash, None).unwrap()["status"],
+        "selection_required"
     );
     assert_eq!(
         plan("sample.png", 1, &custom_hash, None).unwrap()["status"],

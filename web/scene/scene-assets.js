@@ -4,8 +4,15 @@ import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/asset-operation-recovery.js";
 
 import {rustCore} from "../shared/rust-core.js";
-const EXTENSIONS=["png","jpg","hca","usm","plist","ExportJson"];
+const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
+function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
 const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
+const canonicalPathIndexes = new WeakMap();
+function pathKey(path) {
+  const result = assetPolicy("assetPathKey", path);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
 async function dictionaryText(file, expected) {
   const limit = assetPolicy("jsonByteLimit");
@@ -83,6 +90,7 @@ export class SceneAssets {
     }
   }
   async paths(extension, optional = false) {
+    extension = extension.toLowerCase();
     if (!this.localAssetSource) {
       try {
         if (!this.dictionaries.has(extension)) await this.prepareDictionaries();
@@ -139,6 +147,7 @@ export class SceneAssets {
     return candidate;
   }
   async importDictionary(extension) {
+    extension = extension.toLowerCase();
     if (this.localAssetSource)
       throw new Error("素材取り込みに使用できない拡張子です: " + extension);
     if (!EXTENSIONS.includes(extension))
@@ -190,11 +199,23 @@ export class SceneAssets {
   }
   async #readSceneAsset(file) {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
-    const path=file.slice(9), extension=path.split('.').at(-1);
+    const requested=file.slice(9), extension=extensionOf(requested);
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
-    const paths = await this.paths(extension);
-    if(!paths.has(path))throw new Error("Asset path is not allowed by dictionary: "+file);
-    if (!this.localAssetSource) await requireSettledAssetOperations(file);
+    const path = await this.canonicalAssetPath(requested, extension);
+    if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
+    if (!this.localAssetSource) await requireSettledAssetOperations("./assets/" + path);
+    return this.#readPhysicalAsset(file, path);
+  }
+  async canonicalAssetPath(requested, extension, optional = false) {
+    const paths = await this.paths(extension, optional);
+    let index = canonicalPathIndexes.get(paths);
+    if (!index) {
+      index = new Map([...paths].map(path => [pathKey(path), path]));
+      canonicalPathIndexes.set(paths, index);
+    }
+    return index.get(pathKey(requested));
+  }
+  async #readPhysicalAsset(file, path) {
     let blob;
     try{blob=await this.readFile(["assets",...path.split('/')]);}
     catch(error){
@@ -207,7 +228,7 @@ export class SceneAssets {
   }
   async bytes(file) {
     const blob=await this.file(file),bytes=await blob.arrayBuffer();
-    return {bytes,hash:await digest(bytes),extension:file.split('.').at(-1)};
+    return {bytes,hash:await digest(bytes),extension:extensionOf(file)};
   }
   async image(data) {
     if(data.source) {
