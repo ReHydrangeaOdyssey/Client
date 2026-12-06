@@ -67,6 +67,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value, signal});
     signal?.throwIfAborted();
   }
+  if (!reuseActive && downloaded.kind === "missing")
+    return {...downloaded, code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
+      startupMessage: "起動に必要な配布目録がサーバーにありません。テスト配信をビルドし直し、最初のページから開いてください。"};
   if (downloaded.diagnostic === "size_mismatch")
     return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;

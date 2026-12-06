@@ -4,6 +4,7 @@ import functools
 import http.server
 import ipaddress
 import pathlib
+import re
 import ssl
 import subprocess
 import sys
@@ -17,6 +18,17 @@ PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
 ASSET_PREFIX = "/__local_assets/"
 ASSET_EXTENSIONS = {".png", ".jpg", ".hca", ".usm", ".plist", ".exportjson"}
 DICTIONARY_EXTENSIONS = {"png", "jpg", "hca", "usm", "plist", "exportjson"}
+
+
+def required_distribution_manifest(root):
+    index = root / "index.html"
+    if not index.is_file():
+        raise ValueError("index.html が見つかりません。")
+    marker = re.search(r'<meta name="client-build-id" content="([0-9]*)">', index.read_text(encoding="utf-8"))
+    manifest = "static_manifest.json" if marker and marker[1] else "distribution.json"
+    if not (root / manifest).is_file():
+        raise ValueError(f"{manifest} が見つかりません。")
+    return manifest
 
 
 def local_asset_path(request_path, root):
@@ -221,6 +233,12 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
             return 1
     if not root.is_dir() or root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
         parser.error("[HTTPS_DIRECTORY_INVALID] 指定したフォルダーは配信できません。ビルド済みの出力フォルダーを指定してください。")
+    try:
+        manifest = required_distribution_manifest(root)
+    except (OSError, ValueError) as error:
+        report_startup_error("HTTPS_DISTRIBUTION_INCOMPLETE",
+                             "配信に必要なファイルが不足しています。--build を指定して起動し直してください。", error)
+        return 1
     for secret in (args.cert.resolve(), args.key.resolve()):
         if secret == root or root in secret.parents:
             parser.error("[HTTPS_CERTIFICATE_LOCATION_INVALID] 証明書と秘密鍵は配信フォルダーの外に置いてください。")
@@ -250,6 +268,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     print(f"HTTPS ({args.mode}): https://{host}:{args.port}/", file=sys.stderr)
     print(f"Allowed client subnet: {allowed_network}", file=sys.stderr)
     print(f"Serving built files from: {root}", file=sys.stderr)
+    print(f"Distribution manifest: {manifest}", file=sys.stderr)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

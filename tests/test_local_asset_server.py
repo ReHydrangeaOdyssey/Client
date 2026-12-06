@@ -21,6 +21,21 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_server_requires_the_manifest_selected_by_the_served_index(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            index = root / "index.html"
+            index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"distribution\.json"):
+                server.required_distribution_manifest(root)
+            (root / "distribution.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(server.required_distribution_manifest(root), "distribution.json")
+            index.write_text('<meta name="client-build-id" content="42">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
+                server.required_distribution_manifest(root)
+            (root / "static_manifest.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40
         paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]

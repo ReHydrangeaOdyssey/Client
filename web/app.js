@@ -128,6 +128,8 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code, sceneDataMessages[failure.code], detail);
   if (failure.code === "QUEST_RUNTIME_UNAVAILABLE")
     return userError(failure.code, "このバージョンではクエストの戦闘を開始できません。", detail);
+  if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
+    return userError(failure.code, failure.startupMessage, detail);
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
