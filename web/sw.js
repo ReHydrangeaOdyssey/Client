@@ -1,21 +1,16 @@
 const PREFIX = "reorsg-static-";
 const VERSION = /^[a-f0-9]{64}$/;
+const MANIFEST = "static_manifest.json";
 async function cachedManifest(cache, name) {
   if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return null;
-  const marker = await cache.match(new URL("./distribution.json", self.location).href);
+  const marker = await cache.match(new URL("./" + MANIFEST, self.location).href);
   if (!marker) return null;
-  const manifest = await marker.json().catch(() => null);
-  return manifest?.version === name.slice(PREFIX.length) && Array.isArray(manifest.files)
-    ? manifest : null;
-}
-async function matchesJournalManifest(cache, record) {
-  if (!["distribution.json", "static_manifest.json"].includes(record.manifest_path) ||
-      !/^[a-f0-9]{64}$/.test(record.manifest_sha256)) return false;
-  const response = await cache.match(new URL("./" + record.manifest_path, self.location));
-  if (!response) return false;
-  const bytes = await response.arrayBuffer();
+  const bytes = await marker.clone().arrayBuffer();
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") === record.manifest_sha256;
+  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  if (hash !== name.slice(PREFIX.length)) return null;
+  const manifest = await marker.json().catch(() => null);
+  return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
 }
 async function activeCache() {
   const control = await caches.open("reorsg-active");
@@ -39,7 +34,8 @@ self.addEventListener("message", event => {
     if (!Number.isSafeInteger(operationId) || operationId < 1 || record?.operation_id !== operationId ||
         record.stage !== "verified" || record.target_identity?.unit !== "client" ||
         record.target_identity.version !== version || record.base_active_revision !== current ||
-        !await cachedManifest(cache, name) || !await matchesJournalManifest(cache, record)) {
+        record.manifest_path !== MANIFEST || record.manifest_sha256 !== version ||
+        !await cachedManifest(cache, name)) {
       event.ports[0]?.postMessage({ok: false});
       return;
     }
@@ -57,7 +53,7 @@ self.addEventListener("fetch", event => {
       const cache = await caches.open(name);
       const url = new URL(event.request.url);
       if (url.pathname.endsWith("/")) url.pathname += "index.html";
-      const manifestUrl = new URL("./distribution.json", self.location);
+      const manifestUrl = new URL("./" + MANIFEST, self.location);
       const manifest = await cachedManifest(cache, name);
       // Boot cached recovery code even if its manifest needs to be downloaded again.
       if (!manifest && url.pathname === manifestUrl.pathname) return Response.error();
@@ -65,7 +61,7 @@ self.addEventListener("fetch", event => {
       if (saved) return saved;
       if (!manifest) return Response.error();
       const managed = manifest.files.some(entry => {
-        const expected = new URL("./" + entry.path, manifestUrl);
+        const expected = new URL(entry.path, manifestUrl);
         return expected.origin === url.origin && expected.pathname === url.pathname;
       });
       // An absent Active file must not come from a newer deployment.

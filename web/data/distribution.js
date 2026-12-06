@@ -3,7 +3,7 @@ import {corruptData, missingData} from "./data-validation.js";
 import {allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
-const releaseVerifiedPath = CHARACTER_FALLBACK.slice(2);
+const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 
 async function waitForWorker(signal) {
   if (!signal) return navigator.serviceWorker.ready;
@@ -88,7 +88,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return corruptData("manifest", manifestPath, "client_build_id_mismatch");
   const {files} = JSON.parse(parsed.value);
   const manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
-  if (manifest.files.some(entry => ["static_manifest.json", "distribution.json"].includes(entry.path)))
+  if (manifest.files.some(entry => entry.path === manifestPath))
     return corruptData("manifest", manifestPath, "invalid_manifest_entry");
   const planned = assetPolicy("manifest", JSON.stringify(manifest));
   if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
@@ -215,7 +215,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
           pending.target_identity.version === manifest.version &&
           pending.manifest_sha256 === manifestHash) {
         for (const [index, entry] of manifest.files.entries()) {
-          if (unavailable.has(entry.path) || entry.path === releaseVerifiedPath) continue;
+          if (unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath) continue;
           const parts = planned.value.files[index].parts;
           const readback = await boundary(async () => {
             const parent = await opfsDirectory(parts.slice(0, -1));
@@ -236,8 +236,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     for (const [index, entry] of manifest.files.entries()) {
       if (unavailable.has(entry.path)) continue;
       let bytes = staged.get(entry.path);
-      // Only the Release verifier may write the shared image to its final OPFS path.
-      if (entry.path !== releaseVerifiedPath) {
+      // The GameAssets loader validates the shared fallback before writing it to OPFS.
+      if (entry.path !== separatelyVerifiedFallbackPath) {
         const parts = planned.value.files[index].parts;
         let parent = directory;
         for (const part of parts.slice(0, -1))
@@ -261,7 +261,6 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     await cache.put(manifestUrl, new Response(downloaded.value, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
-    await cache.put(new URL("./distribution.json", baseUrl), Response.json(manifest));
     await recordStage("verified");
     const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
     await waitForWorker(signal);

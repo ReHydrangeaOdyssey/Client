@@ -192,17 +192,18 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const location = new URL("https://client.invalid/sw.js");
   const handlers = new Map();
-  const activeName = "reorsg-static-" + "a".repeat(64);
+  const rawManifest = JSON.stringify({schema_version:2, client_build_id:7, files:[{path:"./pkg/game.wasm"}]});
+  const digest = createHash("sha256").update(rawManifest).digest("hex");
+  const activeName = "reorsg-static-" + digest;
   let activePointer = activeName;
-  let markerVersion = "a".repeat(64);
+  let cachedManifest = rawManifest;
   const journal = {
     stage: "verified", operation_id: 2,
-    target_identity: {unit: "client", version: markerVersion},
+    target_identity: {unit: "client", version: digest},
     base_active_revision: null,
-    manifest_path: "distribution.json",
+    manifest_path: "static_manifest.json",
+    manifest_sha256: digest,
   };
-  const workerManifest = () => JSON.stringify({version: markerVersion, files: [{path: "pkg/game.wasm"}]});
-  journal.manifest_sha256 = createHash("sha256").update(workerManifest()).digest("hex");
   const network = [];
   runInNewContext(worker, {
     self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
@@ -214,8 +215,8 @@ test("Service Worker refuses a missing Active file without disabling explicit re
           return new Response(activePointer);
         if (name === "reorsg-active" && path.endsWith("/static-update-journal"))
           return Response.json(journal);
-        if (name === activeName && path.endsWith("/distribution.json"))
-          return new Response(workerManifest());
+        if (name === activeName && path.endsWith("/static_manifest.json"))
+          return new Response(cachedManifest);
         if (name === activeName && url.endsWith("/index.html"))
           return new Response("<main>Recovery fixture</main>");
       },
@@ -243,20 +244,20 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const recovery = await request("/pkg/game.wasm", {headers: {"X-ReORSG-Redownload": "1"}});
   assert.equal(await recovery.text(), "network");
   assert.equal(network.length, 2);
-  markerVersion = "b".repeat(64);
+  cachedManifest = rawManifest + " ";
   assert.equal(await (await request("/")).text(), "<main>Recovery fixture</main>");
-  assert.equal((await request("/distribution.json")).type, "error");
+  assert.equal((await request("/static_manifest.json")).type, "error");
   assert.equal((await request("/pkg/game.wasm")).type, "error");
   assert.equal(network.length, 2);
   activePointer = null;
   assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
   assert.equal(network.length, 3);
-  markerVersion = journal.target_identity.version;
+  cachedManifest = rawManifest;
   const activate = async operationId => {
     let reply;
     let pending;
     handlers.get("message")({
-      data: {type: "activate", version: markerVersion, operationId},
+      data: {type: "activate", version: digest, operationId},
       ports: [{postMessage: result => { reply = result.ok; }}],
       waitUntil: task => { pending = task; },
     });
@@ -269,7 +270,6 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
   journal.base_active_revision = null;
-  const digest = journal.manifest_sha256;
   journal.manifest_sha256 = "0".repeat(64);
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
