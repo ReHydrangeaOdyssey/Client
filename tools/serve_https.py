@@ -170,8 +170,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="Serve existing dist without rebuilding (overrides launcher default)")
     parser.set_defaults(build=False)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
-    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
-                        help="Temporary local test source: assets submodule (default), or browser OPFS")
+    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
+                        help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")

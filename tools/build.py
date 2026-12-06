@@ -188,8 +188,8 @@ def main():
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
     parser.add_argument("--package-dictionaries", action="store_true",
                         help="Package the six fixed dictionary files without a digest list")
-    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="submodule",
-                        help="Read test materials through serve_https.py from assets (default), or OPFS")
+    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
+                        help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     args = parser.parse_args()
     scratch = ExitStack()
     try:
