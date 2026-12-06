@@ -115,14 +115,19 @@ def dictionary_paths(entries):
         for path in paths:
             if (not isinstance(path, str) or not path.lower().endswith("." + name.rsplit(".", 1)[1].lower())
                     or any(part in ("", ".", "..") for part in path.split("/"))
-                    or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
-                    or path_key(path.split("/", 1)[0])[1] in {
-                        "assets", "scene", "dict", "asset_dictionary", "data", "formation",
-                        "gacha", "quest", "master_data", "fallback_assets", ".scene_generated",
-                    }
-                    or path_key(path) in destinations):
-                raise ValueError("Invalid or duplicate dictionary destination: " + name)
-            destinations.add(path_key(path))
+                    or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)):
+                raise ValueError(f"[ASSET_DICTIONARY_PATH_INVALID] 素材辞書の保存先が不正です。\n"
+                                 f"ファイル名: {name}\n保存先: {path!r}")
+            root = path_key(path.split("/", 1)[0])[1]
+            if root in {"assets", "scene", "dict", "asset_dictionary", "data", "formation",
+                        "gacha", "quest", "master_data", "fallback_assets", ".scene_generated"}:
+                raise ValueError(f"[ASSET_DICTIONARY_PATH_RESERVED] 素材辞書の保存先が予約領域にあります。\n"
+                                 f"ファイル名: {name}\n保存先: {path}")
+            key = path_key(path)
+            if key in destinations:
+                raise ValueError(f"[ASSET_DICTIONARY_PATH_DUPLICATE] 複数の割り当てが同じ保存先を指しています。\n"
+                                 f"ファイル名: {name}\n保存先: {path}")
+            destinations.add(key)
     return destinations
 
 
