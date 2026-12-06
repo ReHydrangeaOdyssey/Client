@@ -113,6 +113,7 @@ const importErrorMessages = {
   ASSET_IMPORT_SOURCE_UNAVAILABLE: "取り込み元を読み込めなくなったため、取り込みを停止しました。",
   ASSET_IMPORT_ZIP_ENTRY_INVALID: "ZIP 内のこのファイルを展開できませんでした。",
   ASSET_IMPORT_WORKER_STOPPED: "素材を確認する処理が停止しました。取り込みをやり直してください。",
+  ASSET_IMPORT_RECOVERY_REQUIRED: "復旧が必要です。ページを再読み込みして素材の状態を確認してください。",
 };
 
 function importFailure(failure, fallbackCode, fallbackMessage) {
@@ -828,14 +829,15 @@ async function planImportCandidates(candidates, plan, job, progress) {
     signal.throwIfAborted();
     progress(`取込計画の確認中…\n${source.path}`);
     const attempt = await boundary(() => source.useFile(file => plan(file)));
-    signal.throwIfAborted();
     if (!attempt.ok) {
-      if (stopImportAfter(attempt))
-        return {planned, failure: attempt};
+      if (attempt.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
       importEntries.push({path: source.path, kind: "失敗",
         description: importFailure(attempt, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")});
+      if (stopImportAfter(attempt))
+        return {planned, failure: attempt};
       continue;
     }
+    signal.throwIfAborted();
     let result = attempt.value;
     if (result.status === "selection_required") {
       importResult.textContent = "候補選択待ち…";
@@ -851,7 +853,8 @@ async function planImportCandidates(candidates, plan, job, progress) {
 
 function stopImportAfter(failure) {
   return failure.kind === "storage_full" ||
-    ["ASSET_IMPORT_DICTIONARY_CHANGED", "ASSET_IMPORT_SOURCE_UNAVAILABLE", "ASSET_IMPORT_WORKER_STOPPED"].includes(failure.code);
+    ["ASSET_IMPORT_DICTIONARY_CHANGED", "ASSET_IMPORT_SOURCE_UNAVAILABLE", "ASSET_IMPORT_WORKER_STOPPED",
+      "ASSET_IMPORT_RECOVERY_REQUIRED"].includes(failure.code);
 }
 
 async function chooseConflictingSources(planned, job) {
@@ -923,6 +926,7 @@ async function importRecoveryFiles(move = false) {
   let discovered = 0;
   let processed = 0;
   let stopped;
+  let blockedRecovery = false;
   let reader;
   let moveResult = "";
   const completed = [];
@@ -966,6 +970,7 @@ async function importRecoveryFiles(move = false) {
       const {planned, failure} = await planImportCandidates(candidates, plan, job, progress);
       processed = importEntries.filter(item => item.kind !== "除外").length;
       if (failure) {
+        blockedRecovery = failure.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
         stopped = importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。");
         return;
       }
@@ -978,11 +983,12 @@ async function importRecoveryFiles(move = false) {
         const attempt = skipped.has(item) ? ok(ok({status: "skipped"})) :
           await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan)));
         const result = attempt.ok ? attempt.value : attempt;
-        if (!result.ok && signal.aborted) signal.throwIfAborted();
+        if (!result.ok && signal.aborted && result.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
         if (!result.ok) {
           const description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
           importEntries.push({path: source.path, kind: "失敗", description});
           if (stopImportAfter(result)) {
+            blockedRecovery = result.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
             stopped = description;
             break;
           }
@@ -998,7 +1004,8 @@ async function importRecoveryFiles(move = false) {
       else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;
     }, reader.hash);
   } catch (error) {
-    if (signal.aborted) {
+    blockedRecovery = error?.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED";
+    if (signal.aborted && error?.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
       stopped = total === null ? `取り込みを中止しました。発見済み ${discovered}件` : "取り込みを中止しました。";
     } else if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
       stopped = userError(error.supportCode, "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
@@ -1019,7 +1026,11 @@ async function importRecoveryFiles(move = false) {
     overwritePolicy.hidden = overwriteReset.hidden = true;
     importProgress.hidden = true;
     buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
-    assetImportBack.disabled = false;
+    if (blockedRecovery) {
+      assetRecoveryControls.hidden = true;
+      recoveryRetryActions.hidden = false;
+    }
+    assetImportBack.disabled = blockedRecovery;
     recoveryFiles.value = recoveryZipInput.value = recoveryFolderInput.value = "";
     importJob = null;
     importing = false;

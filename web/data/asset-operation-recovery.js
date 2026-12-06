@@ -6,6 +6,10 @@ import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
 
+function recoveryRequired(error) {
+  return Object.assign(error, {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED"});
+}
+
 async function readFile(path) {
   const parts = path.slice(2).split("/");
   try {
@@ -114,7 +118,7 @@ async function recoverUnderWriterLock() {
     try {
       await recoverOperation(root, name, directory);
     } catch (error) {
-      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
+      throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
     }
   }
 }
@@ -128,11 +132,11 @@ export async function requireSettledAssetOperations(path = null) {
     try {
       journal = await readOperationJournal(name, directory);
     } catch (error) {
-      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error});
+      throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
     }
     if (path === null || journal.entries.some(entry => entry.destination_path === path)) {
       const detail = path === null ? "" : `: ${path}`;
-      throw new Error(`素材操作 ${name} の復元が必要です（recovery_required）${detail}`);
+      throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）${detail}`));
     }
   }
 }
@@ -235,7 +239,8 @@ async function replaceImportedAsset(paths, file, approvedHashes, signal) {
       if (prepared) await recoverOperation(root, name, directory);
       else await root.removeEntry(name, {recursive: true});
     } catch (recoveryError) {
-      throw new AggregateError([error, recoveryError], `素材操作 ${name} の復元が必要です（recovery_required）: ${recoveryError.message}`);
+      throw recoveryRequired(new AggregateError([error, recoveryError],
+        `素材操作 ${name} の復元が必要です（recovery_required）: ${recoveryError.message}`));
     }
     throw error;
   }
@@ -355,7 +360,7 @@ async function savePendingAsset(file, name, hash, pending, signal) {
     try {
       await directory.removeEntry(id, {recursive: true});
     } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], error.message);
+      throw recoveryRequired(new AggregateError([error, cleanupError], error.message));
     }
     throw error;
   }
