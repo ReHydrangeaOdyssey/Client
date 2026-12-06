@@ -48,6 +48,28 @@ let importing = false;
 
 export function currentRuntime() { return activeRuntime; }
 
+function gameDataError(failure, fallbackCode, fallbackMessage) {
+  const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
+  switch (failure.kind) {
+    case "corrupt":
+      return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
+        failure.error, detail);
+    case "missing":
+      return userError("GAME_DATA_MISSING", "必要なゲームデータがありません。再ダウンロードしてください。", detail);
+    case "network":
+      return userError("GAME_DATA_DOWNLOAD_FAILED", "ゲームデータをダウンロードできませんでした。通信環境を確認してください。", detail);
+    case "storage_full":
+      return userError("STORAGE_FULL", "保存領域に空きがありません。空き容量を確保してからお試しください。", detail);
+    case "unsupported":
+      return userError("GAME_DATA_UNSUPPORTED", "このゲームデータの形式には対応していません。", detail);
+    case "deferred":
+      return userError("GAME_DATA_UPDATE_DEFERRED",
+        "進行中のクエストか未確認の報酬があるため、ゲームデータの切り替えを保留しています。", detail);
+    default:
+      return userError(fallbackCode, fallbackMessage, detail);
+  }
+}
+
 async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
@@ -72,14 +94,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
-    const corrupt = outcome.kind === "corrupt";
-    message.textContent = userError(
-      corrupt ? (outcome.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT")
-        : outcome.startupCode ?? "STARTUP_FAILED",
-      corrupt ? outcome.error
-        : outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。",
-      {error: outcome.error, path: outcome.path, diagnostic: outcome.diagnostic},
-    );
+    message.textContent = gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
+      outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     recoveryFiles.disabled = recoveryAssets === null;
     recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
@@ -202,7 +218,9 @@ async function start(networkOnly, allowSchemaOnly) {
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
     questRecoveryPanel.hidden = !["corrupt", "unsupported"].includes(result?.kind);
-    questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.error;
+    questRecoveryStatus.textContent = questRecoveryPanel.hidden ? "" : result.kind === "unsupported"
+      ? userError("QUEST_RESUME_UNSUPPORTED", "この形式のクエスト再開データには対応していません。", result.error)
+      : userError("QUEST_RESUME_UNAVAILABLE", "再開データを利用できません。", result.error);
     questRecoveryDelete.hidden = result?.kind !== "corrupt" || typeof result.checkpointDigest !== "string";
   };
   const verifyQuestResume = async () => {
@@ -218,9 +236,8 @@ async function start(networkOnly, allowSchemaOnly) {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
     const failures = result.failures ?? [result];
-    status.textContent = result.ok ? "" : failures
-      .map(({error, path, diagnostic}) => [error, path, diagnostic].filter(Boolean).join(" "))
-      .join("\n");
+    status.textContent = result.ok ? "" : [...new Set(failures.map(failure =>
+      gameDataError(failure, "GAME_DATA_LOAD_FAILED", "ゲームデータを読み込めませんでした。")))].join("\n");
     status.hidden = result.ok;
     dataRetry.hidden = result.ok || source === null;
   };
@@ -305,8 +322,8 @@ async function start(networkOnly, allowSchemaOnly) {
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
     if (activeRuntime !== runtime) return;
     if (!removed.ok) {
-      console.error("Quest checkpoint removal failed", removed.error);
-      questRecoveryStatus.textContent = "クエストの保存データを削除できませんでした。";
+      questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",
+        "クエストの保存データを削除できませんでした。", removed.error);
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);
@@ -535,7 +552,8 @@ async function importRecoveryFiles(selectFiles) {
     for (const file of files) {
       importResult.textContent = `素材取り込み ${results.length} / ${files.length}`;
       if (file.size > 0 && counts.get(file.name) > 1) {
-        results.push(`${file.name}: 同じ元ファイル名が複数あります。`);
+        results.push(`${file.name}：${userError("ASSET_IMPORT_DUPLICATE_NAME",
+          "同じ名前のファイルが複数あるため、取り込めませんでした。", file.name)}`);
         continue;
       }
       const options = {sceneAssets: recoveryAssets, file, deletionGeneration: expected};
@@ -564,11 +582,11 @@ async function importRecoveryFiles(selectFiles) {
           : ok({status: "skipped"});
       }
       const description = !result.ok
-        ? userError("ASSET_IMPORT_FAILED", "素材を保存できませんでした。", result.error)
+        ? gameDataError(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")
         : {
         dictionary_matched: "保存しました。表示や再生はまだ確認できていません。",
-        unmatched: "辞書に元ファイル名が見つかりません。",
-        selection_required: "保存先候補の選択が必要です。",
+        unmatched: "このファイルに対応する保存先が見つかりませんでした。",
+        selection_required: "保存先を選んでください。",
         unmatched_saved: "保留に保存しました（描画・再生には使用しません）。",
         skipped: "保存を見送りました。",
       }[result.value.status] ?? userError("ASSET_IMPORT_RESULT_UNKNOWN",
@@ -644,7 +662,7 @@ async function resolveRecoveryPendingAsset(id, name) {
     if (!window.confirm(confirmation)) return;
     const saved = await resolvePendingAsset({...options, group, confirmed: result.receipt});
     if (saved.status !== "dictionary_matched") throw new Error("確認後に辞書の照合結果が変わりました。");
-    importResult.textContent = `${name}: 保存済み（Runtime 未検証）`;
+    importResult.textContent = `${name}：保存しました。表示や再生はまだ確認できていません。`;
     refresh = true;
   } catch (error) {
     importResult.hidden = false;

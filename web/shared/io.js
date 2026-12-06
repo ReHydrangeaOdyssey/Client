@@ -3,7 +3,12 @@ import {rustCore} from "./rust-core.js";
 export const ok = value => ({ok: true, value});
 export const fail = error => ({ok: false, error: String(error)});
 export async function boundary(work) {
-  try { return ok(await work()); } catch (error) { return fail(error?.message ?? error); }
+  try {
+    return ok(await work());
+  } catch (error) {
+    const failure = fail(error?.message ?? error);
+    return error?.name === "QuotaExceededError" ? {...failure, kind: "storage_full"} : failure;
+  }
 }
 export async function digest(bytes) {
   const result = await crypto.subtle.digest("SHA-256", bytes);
