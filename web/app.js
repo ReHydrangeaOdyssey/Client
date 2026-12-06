@@ -71,7 +71,10 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
-    message.textContent = [outcome.error,outcome.path,outcome.diagnostic].filter(Boolean).join("\n");
+    console.error("Client startup failed", outcome.error, outcome.path, outcome.diagnostic);
+    message.textContent = outcome.kind === "corrupt"
+      ? outcome.error
+      : outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。";
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     recoveryFiles.disabled = recoveryAssets === null;
     recoveryFolder.disabled = recoveryAssets === null || typeof window.showDirectoryPicker !== "function";
@@ -83,7 +86,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
 
 async function start(networkOnly, allowSchemaOnly) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
-    return fail("HTTPSとオフライン保存に対応したブラウザーで開いてください。");
+    return {...fail("Missing secure context, local file storage or Service Worker support"),
+      startupMessage: "オフライン保存に対応したブラウザーで、HTTPSのアドレスを開いてください。"};
   const wasm = await import("./pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
@@ -117,12 +121,13 @@ async function start(networkOnly, allowSchemaOnly) {
   activeRuntime = null;
   activeView?.destroy();
   activeAudio?.destroy();
-  const showError = text => {
+  const showError = (detail, text = "画面を表示できませんでした。") => {
+    console.error("Client operation failed", detail);
     const error = document.querySelector("#error");
     error.textContent = text; error.hidden = false;
   };
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
-  const audio = new AudioSystem(showError);
+  const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。"));
   activeAudio = audio;
   const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
     audioDecoder:(data,assets)=>audio.prepare(data,assets)});
@@ -166,7 +171,7 @@ async function start(networkOnly, allowSchemaOnly) {
       if (economy.ok && economy.value === null) return;
       if (activeRuntime !== runtime) return;
       runtime.offlineEconomy = economy;
-      if (!economy.ok) showError(economy.error);
+      if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。");
       showOfflineDraw(drawResult, economy);
       if (itemBalances.open) void showOfflineItemBalances(runtime);
     })().finally(() => {
@@ -236,7 +241,8 @@ async function start(networkOnly, allowSchemaOnly) {
       }
       if (activeRuntime !== runtime) return;
       runtime.questPartyState = await runtime.questParty.read();
-      if (!runtime.questPartyState.ok) showError(runtime.questPartyState.error);
+      if (!runtime.questPartyState.ok)
+        showError(runtime.questPartyState.error, "保存したクエストの編成を読み込めませんでした。");
     }
     finally {
       if (activeRuntime === runtime) {
@@ -266,7 +272,8 @@ async function start(networkOnly, allowSchemaOnly) {
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
-      if (recovery.kind !== "corrupt") showError(recovery.error);
+      if (!["corrupt", "unsupported"].includes(recovery.kind))
+        showError(recovery.error, "クエストの続きから再開できませんでした。");
       return false;
     }
     rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
@@ -292,7 +299,11 @@ async function start(networkOnly, allowSchemaOnly) {
     if (failed?.kind !== "corrupt" || !window.confirm("Quest の再開データを削除しますか？")) return;
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
     if (activeRuntime !== runtime) return;
-    if (!removed.ok) { questRecoveryStatus.textContent = removed.error; return; }
+    if (!removed.ok) {
+      console.error("Quest checkpoint removal failed", removed.error);
+      questRecoveryStatus.textContent = "クエストの保存データを削除できませんでした。";
+      return;
+    }
     if (await restoreQuest()) await prepareGameData(false);
   });
   const sceneRetry = document.querySelector("#scene-retry");
@@ -321,10 +332,16 @@ async function start(networkOnly, allowSchemaOnly) {
           const repaired = await distribution.value.repairScene(name, (bytes, scene) =>
             JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
           if (activeRuntime !== runtime || request !== sceneRequest) return;
-          if (!repaired.ok) { showError(repaired.error); return; }
+          if (!repaired.ok) {
+            showError(repaired.error, "画面のデータを再取得できませんでした。");
+            return;
+          }
           const available = await prepareSceneDictionaries();
           if (activeRuntime !== runtime || request !== sceneRequest) return;
-          if (!available.ok) { showError(available.error); return; }
+          if (!available.ok) {
+            showError(available.error, "画面に必要な画像や音声の情報を読み込めませんでした。");
+            return;
+          }
           const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
           if (!entered.ok) showError(entered.error);
           else {
@@ -339,7 +356,7 @@ async function start(networkOnly, allowSchemaOnly) {
     return result;
   };
   const savedDeletion = await boundary(()=>deletion.status());
-  if(!savedDeletion.ok)showError(savedDeletion.error);
+  if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。");
   if(savedDeletion.ok&&savedDeletion.value.control.pending){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
     runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
@@ -354,7 +371,8 @@ async function start(networkOnly, allowSchemaOnly) {
   const prepared = await prepareStartupDictionaries({
     sceneAssets, source, allowSchemaOnly, notifyDictionaryActivation, networkOnly,
   });
-  if (!prepared.ok) return prepared;
+  if (!prepared.ok) return {...prepared,
+    startupMessage: "画像や音声の情報を読み込めませんでした。ゲームデータを再ダウンロードしてください。"};
   const fallback = await runtime.gameAssets.prepareCharacterFallback(
     distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
     {redownload: networkOnly},
@@ -363,7 +381,8 @@ async function start(networkOnly, allowSchemaOnly) {
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return indexed;
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
-  if (!entered.ok) return entered;
+  if (!entered.ok) return {...entered,
+    startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   itemBalances.hidden = false;
@@ -714,14 +733,15 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.questPresentation = new QuestPresentation();
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
-    event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),showError);
+    event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
+    detail=>showError(detail,"クエストの音声を再生できませんでした。"));
   const lifecycle = new AbortController();
   let foregroundSerial=0;
   const foreground = async value => {
     const serial=++foregroundSerial;
     runtime.questPresentation.setForeground(value);
     if(!value)runtime.questVoice.setForeground(false);
-    try{await audio.setForeground(value);}catch(error){showError(error.message);}
+    try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。");}
     if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
   };
   document.addEventListener("visibilitychange", () => foreground(!document.hidden),{signal:lifecycle.signal});
