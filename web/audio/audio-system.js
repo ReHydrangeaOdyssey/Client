@@ -114,7 +114,7 @@ export class AudioSystem {
               const start=playback.clock.schedule(context.currentTime,length,resource.sampleRate);playback.startedAt=playback.clock.started();node.start(start);}
             if(part.eof){if(kind==="bgm")await playback.worker.request("reset");else eof=true;}}
           playback.timer=setTimeout(pump,25);
-        }catch(error){if(!playback.stopped)this.onError(error.message);playback.stop();}
+        }catch(error){if(!playback.stopped)this.onError(error.message,"audio_output_failed");playback.stop();}
       };
       await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
     }catch(error){playback.stop();throw error;}

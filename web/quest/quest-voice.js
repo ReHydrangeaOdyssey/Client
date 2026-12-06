@@ -46,7 +46,8 @@ export class QuestVoiceController {
       if(!resource||this.closed||!this.foreground||epoch!==this.epoch)return;
       const result=await this.audio.play(resource,"se");
       if(this.closed||!this.foreground||epoch!==this.epoch)result.playback?.stop();
-      else if(!result.ok)this.onError(result.error);
+      else if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
+        this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);
     } catch(error) {
       if(!this.closed&&epoch===this.epoch)this.onError(error.message);
     }
@@ -63,7 +64,8 @@ export class QuestVoiceController {
       const result=await this.audio.play(resource,"voice");
       if(this.closed||epoch!==this.epoch||serial!==this.serial){result.playback?.stop();return;}
       this.voice=result.playback??null;
-      if(!result.ok)this.onError(result.error);
+      if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
+        this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);
     }).catch(error=>{if(!this.closed&&epoch===this.epoch&&serial===this.serial)this.onError(error.message);})
       .finally(()=>{if(this.pending===serial)this.pending=0;});
   }

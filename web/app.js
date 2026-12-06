@@ -172,7 +172,8 @@ async function start(networkOnly, allowSchemaOnly) {
     else showError(detail);
   };
   const renderer = new WebGLRenderer(document.querySelector("#scene"), showSceneError);
-  const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED"));
+  const audio = new AudioSystem((detail, code) =>
+    showError(detail, "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
   const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
     audioDecoder:(data,assets)=>audio.prepare(data,assets)});
@@ -823,7 +824,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
-    detail=>showError(detail,"クエストの音声を再生できませんでした。","QUEST_VOICE_FAILED"));
+    (detail,code)=>showError(detail,"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
   const lifecycle = new AbortController();
   let foregroundSerial=0;
   const foreground = async value => {
