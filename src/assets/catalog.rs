@@ -397,7 +397,23 @@ impl Catalog {
         self.party_ready = ["character_csv", "ability_csv", "formation_csv"]
             .iter()
             .all(|kind| manifest.files.iter().any(|e| e.kind == *kind));
-        let result = json!({"ok":false,"error":"このゲームデータはまだ実行できません。対応するデータ形式と戦闘処理の準備が必要です。","kind":"unsupported","blockers":sources.blockers,"gacha_blockers":sources.gacha_blockers});
+        let code = if sources
+            .blockers
+            .iter()
+            .any(|reason| reason.starts_with("missing_"))
+        {
+            "GAME_DATA_MISSING"
+        } else {
+            "QUEST_RUNTIME_UNAVAILABLE"
+        };
+        let result = json!({
+            "ok": false,
+            "error": "このゲームデータはまだ実行できません。",
+            "kind": "unsupported",
+            "code": code,
+            "blockers": sources.blockers,
+            "gacha_blockers": sources.gacha_blockers,
+        });
         self.candidate = Some(sources);
         self.status = result.clone();
         Ok(result)

@@ -84,10 +84,13 @@ function importFailure(failure, fallbackCode, fallbackMessage) {
 }
 
 function gameDataError(failure, fallbackCode, fallbackMessage) {
-  const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic};
+  const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic,
+    blockers: failure.blockers};
   if (Object.hasOwn(sceneDataMessages, failure.code))
     return userError(failure.code, sceneDataMessages[failure.code], detail);
-  switch (failure.kind) {
+  if (failure.code === "QUEST_RUNTIME_UNAVAILABLE")
+    return userError(failure.code, "このバージョンではクエストの戦闘を開始できません。", detail);
+  switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
         failure.error, detail);
