@@ -95,7 +95,7 @@ export class SceneView {
         this.renderer.prepareImages([image]);model.states.set(key,{image,geometry});
       }
       state.ready.add(model.ref);
-    }catch(error){model.error=error.message;if(this.current===state)this.onError(model.ref+": "+model.error);}
+    }catch(error){model.error=error.message;if(this.current===state)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");}
     if(this.current===state&&!state.disposed)this.refresh();
   }
   presentation(state) {
@@ -141,7 +141,7 @@ export class SceneView {
     if(old)this.dispose(old);
     const bgms=Object.keys(state.scene.assets.bgm);
     if(bgms.length===1)this.playAudio(state,"bgm."+bgms[0],"bgm");
-    for(const model of state.models.values())if(model.error)this.onError(model.ref+": "+model.error);
+    for(const model of state.models.values())if(model.error)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");
     return ok(null);
   }
   async dispose(state) {
@@ -187,7 +187,7 @@ export class SceneView {
   playAudio(state, reference, kind) {
     state.audio.get(reference)?.then(resource => {
       if (resource && this.current === state && !state.disposed) {
-        this.audio?.play(resource, kind).catch(error => this.onError(error.message));
+        this.audio?.play(resource, kind).catch(error => this.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
       }
     });
   }
@@ -195,7 +195,7 @@ export class SceneView {
     if(!this.current||!this.audio||!Number.isInteger(layer)||layer<0)throw new Error("Video placement is required");
     const state=this.current,matrix=transform(placement),ref="video."+(++this.sequence);
     let surface=null;
-    const player=new UsmPlayer(this.audio,{onError:this.onError,onStatus:options.onStatus,
+    const player=new UsmPlayer(this.audio,{onError:detail=>this.onError(detail,"VIDEO_PLAYBACK_FAILED"),onStatus:options.onStatus,
       onFrame:frame=>{
         if(this.current!==state||state.disposed)return;
         if(!surface||surface.width!==frame.displayWidth||surface.height!==frame.displayHeight){if(surface)this.renderer.release(surface);surface=new OffscreenCanvas(frame.displayWidth,frame.displayHeight);}

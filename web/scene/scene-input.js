@@ -34,7 +34,7 @@ export class SceneInput {
   press(event) {
     const view = this.view;
     if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
-    view.audio?.unlock().catch(error => view.onError(error.message));
+    view.audio?.unlock().catch(error => view.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
     const hits = view.renderer.nodes.filter(node =>
       node.interactive && view.renderer.hit(node, event.clientX, event.clientY));
     if (!this.policy("press",event.pointerId,hits.map(node=>node.ref))) return;
@@ -67,8 +67,9 @@ export class SceneInput {
     if (model.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
     const action = view.activate?.(pointer.ref, activationId);
     Promise.resolve(action)
-      .then(result => { if (result && !result.ok) view.onError(result.error); })
-      .catch(error => view.onError(error.message));
+      .then(result => {
+        if (result && !result.ok) view.onError(result.error, "SCENE_ACTION_FAILED");
+      }, error => view.onError(error.message, "SCENE_ACTION_FAILED"));
   }
 
   wheel(event) {

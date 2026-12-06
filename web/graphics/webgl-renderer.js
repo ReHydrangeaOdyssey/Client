@@ -13,8 +13,13 @@ export class WebGLRenderer {
     this.gl=canvas.getContext("webgl2",{alpha:false,premultipliedAlpha:false});
     if(!this.gl) throw new Error("WebGL 2 is unavailable");
     this.lost=false;
-    this.onLost=e=>{e.preventDefault();this.lost=true;onError("WebGL context lost; input paused");};
-    this.onRestored=()=>{this.lost=false;this.textures.clear();this.initialize();this.draw();};
+    this.onLost=e=>{e.preventDefault();this.lost=true;onError("WebGL context lost; input paused","GRAPHICS_INTERRUPTED");};
+    this.onRestored=()=>{
+      this.lost=false;
+      this.textures.clear();
+      try{this.initialize();this.draw();}
+      catch(error){this.lost=true;onError(error,"GRAPHICS_RESTORE_FAILED");}
+    };
     canvas.addEventListener("webglcontextlost",this.onLost);
     canvas.addEventListener("webglcontextrestored",this.onRestored);
     this.initialize(); this.observer=new ResizeObserver(()=>this.draw());this.observer.observe(canvas);

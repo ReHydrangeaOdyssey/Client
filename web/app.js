@@ -149,7 +149,16 @@ async function start(networkOnly, allowSchemaOnly) {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail); error.hidden = false;
   };
-  const renderer = new WebGLRenderer(document.querySelector("#scene"), showError);
+  const sceneErrors = {
+    SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
+    SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
+    AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
+    VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
+    GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
+    GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
+  };
+  const showSceneError = (detail, code) => showError(detail, sceneErrors[code], code);
+  const renderer = new WebGLRenderer(document.querySelector("#scene"), showSceneError);
   const audio = new AudioSystem(detail => showError(detail, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
   const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
@@ -157,7 +166,7 @@ async function start(networkOnly, allowSchemaOnly) {
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
-    onError: showError,
+    onError: showSceneError,
     isCurrent: ticket => ticket.version === distribution.value.version
       && ticket.generation === sceneAssets.dictionaryGenerationId,
   });
