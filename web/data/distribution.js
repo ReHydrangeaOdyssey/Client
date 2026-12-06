@@ -1,5 +1,5 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
-import {corruptData} from "./data-validation.js";
+import {corruptData, missingData} from "./data-validation.js";
 import {allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
@@ -17,7 +17,7 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
   const entry = files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
   const response = await cache.match(new URL("./" + path, baseUrl));
-  if (!response) return corruptData("scene", path, "missing_file");
+  if (!response) return missingData("scene", path, "missing_file");
   return verifiedBytes(await response.blob(), entry, "scene");
 }
 
@@ -44,7 +44,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
   if (reuseActive) {
     const activeCache = await caches.open(activeName);
     const saved = await activeCache.match(manifestUrl);
-    if (!saved) return corruptData("manifest", manifestPath, "missing_cached_file");
+    if (!saved) return missingData("manifest", manifestPath, "missing_cached_file");
     savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
     downloaded = await readBoundedBody(saved, limit.value);
   } else {
@@ -143,7 +143,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       let bytes;
       if (reuseActive) {
         const cached = await cache.match(url);
-        if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+        if (!cached) return missingData("static", entry.path, "missing_cached_file");
         bytes = await verifiedBytes(await cached.blob(), entry, "static");
       } else {
         const cached = networkOnly ? null : await stagingCache.match(url);
@@ -221,7 +221,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress})
       const type = planned.value.files[index].content_type;
       await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
       const cached = await cache.match(url);
-      if (!cached) return corruptData("static", entry.path, "missing_cached_file");
+      if (!cached) return missingData("static", entry.path, "missing_cached_file");
       const verified = await verifiedBytes(await cached.blob(), entry, "static");
       if (!verified.ok) return verified;
       onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
