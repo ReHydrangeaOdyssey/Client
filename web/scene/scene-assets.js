@@ -207,7 +207,8 @@ export class SceneAssets {
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     const path = await this.canonicalAssetPath(requested, extension);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
-    if (!this.localAssetSource) await requireSettledAssetOperations("./assets/" + path);
+    if (!this.localAssetSource && !this.#activationCandidate)
+      await requireSettledAssetOperations("./assets/" + path);
     const blob = await this.#readPhysicalAsset(file, path);
     const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob);
     return {blob, hash};

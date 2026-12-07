@@ -167,7 +167,8 @@ async function requireSettledDictionaryReplacement(path) {
     if (!response) return;
     const journal = await response.json();
     if (journal.stage === "committed" || !journal.dictionary) return;
-    if (path === null || (journal.dictionary.obsolete ?? []).some(entry => entry.path === path))
+    if (path === null || (journal.dictionary.obsolete ?? []).some(entry =>
+      entry.path === path || entry.relocation?.target === path))
       throw new Error("素材辞書の切り替えを復元する必要があります。");
   } catch (error) {
     throw recoveryRequired(error);

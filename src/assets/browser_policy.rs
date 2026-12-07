@@ -390,7 +390,10 @@ fn dictionary_relocation_evidence(a: &Value) -> Result<Value, &'static str> {
         return Ok(Value::Null);
     }
     let plan = dictionary_import_plan(&json!([a[1], name, a[4], a[5], null]))?;
-    Ok(json!({"original_filename":name,"sha256":a[5],"size_bytes":a[4],"plan":plan}))
+    let single_path = group.is_null() && plan["group"].is_null() && plan["status"] == "matched";
+    Ok(
+        json!({"original_filename":name,"sha256":a[5],"size_bytes":a[4],"plan":plan,"single_path":single_path}),
+    )
 }
 
 fn import_directory_entries(entries: &Value, eligible_only: bool) -> Result<Value, &'static str> {

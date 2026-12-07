@@ -221,7 +221,8 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     const sourceBytes = await cacheFile(staging, files.get("game_assets_source.json"), baseUrl);
     const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
     if (!source.ok) return invalidPublishedData("game_assets", "game_assets_source.json", source.error);
-    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files);
+    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files,
+      candidate.confirmRelocation);
     if (replacement?.confirmation) {
       const {path, original_name_key, candidates, evidence} = replacement.confirmation;
       return {...fail("保存済み素材の保存先が変わります。変更先を確認するまで修正版の適用を保留します。"),
@@ -234,8 +235,10 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     if (replacement) {
       const scene = await readVerifiedScene(staging, [...files.values()], baseUrl, "title");
       if (!scene.ok) return scene;
+      if (replacement.obsolete.some(entry => entry.relocation))
+        return ok({replacement, relocatedTitle:scene.value});
       const validated = await candidate.validateTitle(scene.value, replacement.next);
-      return validated.ok ? ok(replacement) : validated;
+      return validated.ok ? ok({replacement}) : validated;
     }
   }
   return {...fail("修正版の素材辞書で保存済み素材の確認が必要です。"),
@@ -276,12 +279,13 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const journalUrl = new URL("./static-update-journal", baseUrl);
   const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
     manifest_path:"static_manifest.json", manifest_sha256:version, replacement,
-    ...(dictionary.value && {dictionary:dictionary.value})};
+    ...(dictionary.value && {dictionary:dictionary.value.replacement})};
   const entries = [...replacement.created, ...replacement.replaced].map(path => next.files.get(path));
   const destinations = entries.map(entry => "./" + entry.parts.join("/"));
   if (journal.dictionary)
     destinations.push(ACTIVE_DICTIONARY_PATH, ...await dictionaryObsoletePaths(journal.dictionary, operationId, true));
   await control.put(journalUrl, Response.json({...journal, stage:"staging"}));
+  let invalidTitle;
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
       for (const entry of entries) {
@@ -290,6 +294,13 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
       }
       if (journal.dictionary) {
         await applyDictionaryObsoleteFiles(journal.dictionary, operationId, "archive");
+        if (dictionary.value.relocatedTitle) {
+          const validated = await dictionaryCandidate.validateTitle(dictionary.value.relocatedTitle, journal.dictionary.next);
+          if (!validated.ok) {
+            invalidTitle = validated;
+            throw new Error(validated.error);
+          }
+        }
         await switchStaticDictionary(journal.dictionary, true);
       }
     });
@@ -301,6 +312,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     if (!activated) throw new Error("オフライン起動の更新を確定できませんでした。");
   } catch (error) {
     await recoverStaticRevision(control, baseUrl);
+    if (invalidTitle) return invalidTitle;
     throw error;
   }
   await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
