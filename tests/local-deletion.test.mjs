@@ -17,7 +17,8 @@ import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
-import {activateDictionaryGeneration, activeDictionaryMatchesManifest, prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
+import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
+  prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
@@ -1208,8 +1209,10 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
       key === "png" ? newPngDictionary : body);
     await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files:replacementFiles},
       {...release,baseActiveRevision:1,prepareActivation:async (_record,transitions) => {
-        assert.deepEqual(transitions.png,{retained:[],recheck:[],removed:[],added:["portrait/new.png"]});
-        assert.deepEqual(transitions.hca,{retained:[],recheck:[],removed:[],added:[]});
+        assert.deepEqual(transitions.png,{retained:[],recheck:[],removed:[],added:["portrait/new.png"],
+          relocated:{},relocation_destinations:{}});
+        assert.deepEqual(transitions.hca,{retained:[],recheck:[],removed:[],added:[],
+          relocated:{},relocation_destinations:{}});
         throw new Error("candidate Scene refused");
       }}), /candidate Scene refused/);
     assert.deepEqual(JSON.parse(env.files.get(path)),first);
@@ -1244,6 +1247,21 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     assert.equal(await repairActiveDictionaryGeneration(),true);
     assert.equal(new TextDecoder().decode(env.files.get(png)),body);
     assert.deepEqual(JSON.parse(env.files.get(path)),first);
+    const active = await activateDictionaryGeneration(prepared, {
+      commitSha:source.commit_sha, releaseTag:source.release_tag, baseActiveRevision:1, prepareActivation:async () => {},
+    });
+    const moved = '{"NEW.PNG":{"path":"new/portrait.png","paths":{}}}';
+    const movedPng = {sizeBytes:Buffer.byteLength(moved), sha256:createHash("sha256").update(moved).digest("hex")};
+    for (const key of keys) env.files.set(`assets/dict/generations/4/${key}/assets_dict.json`, key === "png" ? moved : body);
+    env.files.set("assets/portrait/new.png","saved user asset");
+    const moveEntries = JSON.parse(candidate).files.map(entry => entry.path.endsWith("/png/assets_dict.json")
+      ? {...entry, sha256:movedPng.sha256, size_bytes:movedPng.sizeBytes} : entry);
+    const move = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => planStaticDictionaryReplacement(
+      {...prepared, generationId:4, files:{...prepared.files,png:movedPng}}, source, moveEntries));
+    assert.deepEqual(move.confirmation, {path:"./assets/portrait/new.png", original_name_key:"new.png",
+      candidates:["./assets/new/portrait.png"]});
+    assert.equal(env.files.get("assets/portrait/new.png"),"saved user asset");
+    assert.deepEqual(JSON.parse(env.files.get(path)),active);
   } finally {
     globalThis.fetch = savedFetch;
     if (savedLocation) Object.defineProperty(globalThis,"location",savedLocation);

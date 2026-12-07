@@ -305,21 +305,41 @@ fn dictionary_transition(
     let mut groups = BTreeMap::new();
     let previous = dictionary_destinations(previous, &mut groups);
     let next = dictionary_destinations(next, &mut groups);
+    let mut destinations_by_name = BTreeMap::<&str, Vec<&str>>::new();
+    for (&path, destination) in &next {
+        destinations_by_name
+            .entry(&destination.name)
+            .or_default()
+            .push(path);
+    }
     let mut retained = Vec::new();
     let mut recheck = Vec::new();
     let mut removed = Vec::new();
+    let mut relocated = BTreeMap::new();
+    let mut relocation_destinations = BTreeMap::new();
     for (path, old) in &previous {
         match next.get(path) {
             Some(new) if old.name == new.name && old.group == new.group => retained.push(path),
             Some(_) => recheck.push(path),
-            None => removed.push(path),
+            None => {
+                removed.push(path);
+                if let Some(destinations) = destinations_by_name.get(old.name.as_str()) {
+                    relocated.insert(path, &old.name);
+                    relocation_destinations
+                        .entry(&old.name)
+                        .or_insert(destinations);
+                }
+            }
         }
     }
     let added: Vec<_> = next
         .keys()
         .filter(|path| !previous.contains_key(*path))
         .collect();
-    Ok(json!({"retained":retained,"recheck":recheck,"removed":removed,"added":added}))
+    Ok(json!({
+        "retained":retained,"recheck":recheck,"removed":removed,"added":added,
+        "relocated":relocated,"relocation_destinations":relocation_destinations
+    }))
 }
 
 pub(super) fn import_extension(name: &str) -> Option<&'static str> {

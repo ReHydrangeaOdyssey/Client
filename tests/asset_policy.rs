@@ -319,7 +319,9 @@ fn dictionary_transition_preserves_names_and_group_topology_across_hash_changes(
             &json!([previous.to_string(), next.to_string(), "png"])
         )
         .unwrap(),
-        json!({"retained":["shared.png"],"recheck":["first.png"],"removed":["obsolete.png","second.png"],"added":["new.png","third.png"]})
+        json!({"retained":["shared.png"],"recheck":["first.png"],"removed":["obsolete.png","second.png"],
+            "added":["new.png","third.png"],"relocated":{"second.png":"group.png"},
+            "relocation_destinations":{"group.png":["first.png","third.png"]}})
     );
 }
 

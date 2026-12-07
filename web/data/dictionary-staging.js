@@ -209,16 +209,21 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
   const obsolete = [];
   const managed = await managedAssetPathKeys();
   const incoming = new Set(entries.map(entry => assetPolicy("assetPathKey", entry.path.slice("./assets/".length)).value));
-  for (const {recheck, removed, added} of Object.values(transitions)) {
-    for (const path of [...recheck, ...added])
-      if (await dictionaryAssetFile("./assets/" + path)) return null;
+  for (const {recheck, removed, added, relocated, relocation_destinations} of Object.values(transitions)) {
     for (const path of removed) {
       const destination = "./assets/" + path;
       const file = await dictionaryAssetFile(destination);
       if (!file) continue;
+      if (Object.hasOwn(relocated, path)) {
+        const original_name_key = relocated[path];
+        return {confirmation: {path:destination, original_name_key,
+          candidates:relocation_destinations[original_name_key].map(candidate => "./assets/" + candidate)}};
+      }
       if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
       obsolete.push({path:destination, size_bytes:file.size, sha256:await assetHash(file)});
     }
+    for (const path of [...recheck, ...added])
+      if (await dictionaryAssetFile("./assets/" + path)) return null;
   }
   return {previous, next, obsolete};
 }
@@ -251,7 +256,7 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
     generationId:next.generation_id, validationLevel:next.validation_level, files,
   }, {commitSha:next.commit_sha, releaseTag:next.release_tag}, previous);
   const removed = new Set(Object.values(checked.transitions).flatMap(transition =>
-    transition.removed.map(path => "./assets/" + path)));
+    transition.removed.filter(path => !Object.hasOwn(transition.relocated, path)).map(path => "./assets/" + path)));
   const paths = policy("assetOperationDestinations", obsolete.map(entry => entry.path));
   const managed = await managedAssetPathKeys();
   if (paths.length !== obsolete.length || obsolete.some(entry => !removed.has(entry.path) ||

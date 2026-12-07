@@ -157,6 +157,14 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
   if (failure.code === "ASSET_DICTIONARY_REVISION_MISMATCH")
     return userError(failure.code, "修正版には異なる素材辞書が含まれています。現在の配布データを保持しました。", detail);
+  if (failure.code === "ASSET_DICTIONARY_RELOCATION_REQUIRED") {
+    const candidates = failure.diagnostic.candidate_paths;
+    const visibleCandidates = candidates.slice(0, 5);
+    if (candidates.length > visibleCandidates.length)
+      visibleCandidates.push(`ほか ${candidates.length - visibleCandidates.length} 件`);
+    return userError(failure.code,
+      [failure.error, `現在の保存先 ${failure.path}`, "新しい辞書の候補", ...visibleCandidates].join("\n"), detail);
+  }
   if (failure.kind === "invalid_published_data")
     return userError(failure.code, failure.error, detail);
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {

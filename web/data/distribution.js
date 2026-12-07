@@ -222,6 +222,12 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
     if (!source.ok) return invalidPublishedData("game_assets", "game_assets_source.json", source.error);
     const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files);
+    if (replacement?.confirmation) {
+      const {path, original_name_key, candidates} = replacement.confirmation;
+      return {...fail("保存済み素材の保存先が変わります。変更先を確認するまで修正版の適用を保留します。"),
+        kind:"deferred", code:"ASSET_DICTIONARY_RELOCATION_REQUIRED", path,
+        diagnostic:{dictionary_name:original_name_key, candidate_paths:candidates}};
+    }
     if (replacement) {
       const scene = await readVerifiedScene(staging, [...files.values()], baseUrl, "title");
       if (!scene.ok) return scene;
