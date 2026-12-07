@@ -18,7 +18,7 @@ pub(super) type HealingAbilities = BTreeMap<u32, Heal>;
 #[derive(serde::Serialize)]
 pub(super) struct HealEvent {
     source_instance_id: u32,
-    target_instance_id: u32,
+    pub(super) target_instance_id: u32,
     ability_id: u32,
     hp_gain: f32,
     hp: f32,

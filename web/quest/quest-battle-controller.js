@@ -141,17 +141,23 @@ export class QuestBattleController {
     const step = value(this.#assets.beginQuestStep(this.#wave));
     if (!step) return null;
     if (step.kind === "normal") await this.#normal(step);
-    else if (step.kind === "ally_skill") await this.#display.skill(step.skill);
+    else if (step.kind === "ally_skill") {
+      await this.#display.skill(step.skill);
+      this.signal.throwIfAborted();
+      if (this.#results?.heal) await this.#presentHeals(this.#wave.take_action_heal_display());
+    }
     else if (step.kind === "forced_turn") await this.#reactions(step.reactions);
     else throw new Error("Questの行動種別が不正です。");
-    if ((step.kind === "normal" || step.kind === "forced_turn") && this.#results?.heal) {
-      this.signal.throwIfAborted();
-      for (const heal of JSON.parse(this.#wave.take_turn_heals())) {
-        this.signal.throwIfAborted();
-        value(await this.#results.heal(heal));
-      }
-    }
+    if ((step.kind === "normal" || step.kind === "forced_turn") && this.#results?.heal)
+      await this.#presentHeals(this.#wave.take_turn_heals());
     return step.kind;
+  }
+
+  async #presentHeals(records) {
+    for (const heal of JSON.parse(records)) {
+      this.signal.throwIfAborted();
+      value(await this.#results.heal(heal));
+    }
   }
 
   async #normal(step) {
@@ -176,6 +182,8 @@ export class QuestBattleController {
     const {reactions, cover_knockout} = value(JSON.parse(this.#wave.complete_normal_action()));
     if (cover_knockout !== null && this.#results?.coverKnockout)
       value(await this.#results.coverKnockout(cover_knockout));
+    this.signal.throwIfAborted();
+    if (this.#results?.heal) await this.#presentHeals(this.#wave.take_action_heal_display());
     await this.#reactions(reactions);
   }
 

@@ -13,6 +13,31 @@ impl RestoredWave {
     }
 
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn take_action_heal_display(&mut self) -> Value {
+        let mut recipients = std::collections::BTreeSet::new();
+        let mut display = Vec::new();
+        for heal in std::mem::take(&mut self.action_heals) {
+            let id = heal.target_instance_id;
+            if !recipients.insert(id) {
+                continue;
+            }
+            // Later HITs in the same action may already have changed the recipient's HP.
+            if let Some(actor) = self
+                .roster
+                .allies
+                .iter()
+                .chain(&self.roster.enemies)
+                .find(|actor| actor.instance_id == id)
+                .filter(|actor| actor.battle.actor.hp.current_hp > 0.0)
+            {
+                display
+                    .push(json!({"target_instance_id":id,"hp":actor.battle.actor.hp.current_hp}));
+            }
+        }
+        json!(display)
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn presentation_roster(&self) -> Value {
         let wave = self
             .plans

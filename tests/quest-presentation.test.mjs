@@ -21,6 +21,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   const wave = {
     evaluate_wave_end: () => JSON.stringify(success(decisions.shift())),
     take_turn_heals: () => JSON.stringify([{target_instance_id:2,hp:8}]),
+    take_action_heal_display: () => JSON.stringify([{target_instance_id:2,hp:7}]),
     complete_normal_action: () => {
       calls.push("complete");
       return JSON.stringify(success({reactions:[],cover_knockout:2}));
@@ -74,7 +75,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).value,"next_wave");
-  assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 8","begin_preparation","boxes 8",
+  assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 7","heal 2 to 8","begin_preparation","boxes 8",
     "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
 });
 
