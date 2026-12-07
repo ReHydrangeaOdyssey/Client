@@ -63,6 +63,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("FOLLOW_UP_ATTACK") }),
             (30, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:5,
                 ..ability("SELF_EVADE_COUNTER") }),
+            (31, AbilitySource { condition:"ON_ATTACK".into(), effect_level:5,
+                ..ability("ENEMY_INFLICT_POISON") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -472,6 +474,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .actor
         .status_abnormalities
         .retain(|entry| entry.status_id != blind);
+    restored.roster.allies[0].battle.actor.ability_states.push(
+        game_logic::model::AbilityBattleState {
+            ability_id: 31,
+            ..Default::default()
+        },
+    );
+    restored.controls.random = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| seed.clone().probability(0.625))
+        .unwrap();
     let first = restored
         .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
@@ -480,6 +492,26 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!((first.hp_loss, second.hp_loss), (0.0, 0.0));
     assert_eq!((first.options, second.options), (32 | 64 | 8, 32 | 8));
+    assert_eq!(
+        first.status_applied,
+        Some(game_logic::model::StatusAbnormalityID::Poison as u32)
+    );
+    assert_eq!(second.status_applied, None);
+    assert_eq!(
+        restored.roster.allies[0]
+            .battle
+            .actor
+            .ability_states
+            .pop()
+            .unwrap()
+            .activation_count,
+        1
+    );
+    restored.roster.enemies[0]
+        .battle
+        .actor
+        .status_abnormalities
+        .retain(|state| state.status_id != game_logic::model::StatusAbnormalityID::Poison);
     let original_hp = restored.roster.allies[0].battle.actor.hp.clone();
     restored.roster.allies[0].battle.actor.hp = game_logic::model::HitPoints {
         max_hp: 1000.0,

@@ -20,6 +20,7 @@ mod normal_hit;
 mod normal_modifiers;
 mod normal_priority;
 mod normal_pursuit;
+mod normal_status;
 mod periodic_heal;
 mod placement;
 mod revival;

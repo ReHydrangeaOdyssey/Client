@@ -25,6 +25,7 @@ pub struct NormalHitResult {
     pub options: u32,
     pub missed: bool,
     pub evaded: bool,
+    pub status_applied: Option<u32>,
     pub counter: Option<super::NormalCounterResult>,
     pub pursuit: Option<super::SecondaryHitResult>,
 }
@@ -181,6 +182,7 @@ impl RestoredWave {
             return Err(Error::InvalidValue("Quest normal hit is out of order"));
         }
         let shake_pending = active.shake_pending;
+        let check_status = !active.status_checked.contains(&original_target_instance);
         let continue_after_counter = active.counter_knocked_out_attacker;
         let action_modifiers = active.modifiers;
         let cover = match active.cover {
@@ -272,6 +274,7 @@ impl RestoredWave {
                 options,
                 missed: true,
                 evaded: true,
+                status_applied: None,
                 counter,
                 pursuit: None,
             });
@@ -294,6 +297,7 @@ impl RestoredWave {
                 options: 0,
                 missed: true,
                 evaded: false,
+                status_applied: None,
                 counter,
                 pursuit: None,
             });
@@ -320,6 +324,7 @@ impl RestoredWave {
                     options,
                     missed: true,
                     evaded: true,
+                    status_applied: None,
                     counter: Some(counter),
                     pursuit: None,
                 });
@@ -336,21 +341,18 @@ impl RestoredWave {
             Panel::DamageDouble => 2.0,
             _ => 1.0,
         };
-        let damage = damage::normal(
-            Normal {
-                attack: effective_attack,
-                defense: if ignores_defense || action_modifiers.ignores_defense {
-                    0.0
-                } else {
-                    effective_defense
-                },
-                hp_bonus,
-                multipliers: [prefix, critical, type_up, type_down, 1.0, 1.0],
-                tray,
-                reduction,
+        let input = Normal {
+            attack: effective_attack,
+            defense: if ignores_defense || action_modifiers.ignores_defense {
+                0.0
+            } else {
+                effective_defense
             },
-            &mut random,
-        )?;
+            hp_bonus,
+            multipliers: [prefix, critical, type_up, type_down, 1.0, 1.0],
+            tray,
+            reduction,
+        };
         let (attackers, defenders) = match action.side {
             Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
             Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
@@ -364,6 +366,18 @@ impl RestoredWave {
             .find(|placed| placed.instance_id == target_instance)
             .ok_or(Error::InvalidFormation)?;
         let mut defender = target.battle.actor.clone();
+        let status = if check_status && (before_hp > 0.0 || cover.is_some()) {
+            super::normal_status::evaluate(
+                &source.battle.actor,
+                &mut defender,
+                cover.is_some(),
+                sources,
+                &mut random,
+            )
+        } else {
+            super::normal_status::Outcome::default()
+        };
+        let damage = damage::normal(input, &mut random)?;
         let survived = before_hp > 0.0
             && damage >= before_hp
             && resolves_lethal_survival(&mut defender, sources, &mut random)?;
@@ -387,7 +401,9 @@ impl RestoredWave {
                 &mut random,
             )?;
         }
-        if immediate_knockout {
+        if immediate_knockout
+            || (next_hp > 0.0 && status.applied == Some(StatusAbnormalityID::Coma))
+        {
             self.queues
                 .remove_incapacitated(target_instance, &mut random)?;
             self.reserved_skills.remove(&target_instance);
@@ -400,6 +416,7 @@ impl RestoredWave {
             gauge_limit(&source.battle.actor),
         );
         super::normal_evasion::mark(&mut source.battle.actor, evasion.attacker_slot);
+        super::normal_evasion::mark(&mut source.battle.actor, status.source_slot);
         target.battle.skill_gauge = gauge::add(
             target.battle.skill_gauge,
             gauge::damage_received(target_side, GAUGE_ON_DAMAGE, damage),
@@ -415,6 +432,7 @@ impl RestoredWave {
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
             active.next_target += 1;
+            active.status_checked.insert(original_target_instance);
             active.shake_pending = false;
             active.cover_knocked_out |= knocked_out && cover.is_some();
             options |= active.reactions.record(target_instance);
@@ -452,6 +470,7 @@ impl RestoredWave {
             options,
             missed: false,
             evaded: false,
+            status_applied: status.applied.map(|status| status as u32),
             counter,
             pursuit,
         })

@@ -33,6 +33,7 @@ pub(super) struct ActiveNormal {
         std::collections::BTreeSet<(u32, super::normal_counter::CounterKind)>,
     pub(super) pursuit_checked: std::collections::BTreeSet<u32>,
     pub(super) pursuit_succeeded: std::collections::BTreeSet<u32>,
+    pub(super) status_checked: std::collections::BTreeSet<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,6 +275,7 @@ impl RestoredWave {
                 counter_checked: Default::default(),
                 pursuit_checked: Default::default(),
                 pursuit_succeeded: Default::default(),
+                status_checked: Default::default(),
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();
