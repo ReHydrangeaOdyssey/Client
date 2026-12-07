@@ -324,6 +324,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!(replacement.reservation, choice);
     assert_eq!(replacement.hits.len(), 3);
+    let confirmed_hits = serde_json::to_value(&replacement.hits).unwrap();
+    assert_eq!(confirmed_hits[0]["timing"]["timingGate"], 1);
+    assert_eq!(confirmed_hits[0]["timing"]["sideFlag"], true);
+    assert_eq!(confirmed_hits[2]["timing"]["recordIndex"], 2);
     assert!(replacement.hits[0].knocked_out);
     assert!(
         replacement.hits[1..]

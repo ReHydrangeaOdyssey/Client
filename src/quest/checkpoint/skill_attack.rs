@@ -7,7 +7,12 @@ use crate::{
     },
     quest::runtime::queue::Side,
 };
-use game_logic::{Error, damage, model::CharacterAttribute, pseudorandom::Random};
+use game_logic::{
+    Error, damage,
+    formation::Position,
+    model::{CharacterAttribute, SkillTargetRange},
+    pseudorandom::Random,
+};
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct AttackSkillHit {
@@ -17,6 +22,52 @@ pub struct AttackSkillHit {
     pub hp_loss: f32,
     pub knocked_out: bool,
     pub options: u32,
+    pub timing: SkillHitTiming,
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillHitTiming {
+    timing_gate: u8,
+    range: &'static str,
+    gx: u8,
+    gy: u8,
+    representative_gx: u8,
+    representative_gy: u8,
+    side_flag: bool,
+    record_index: usize,
+    hit_group_index: Option<u32>,
+    repeat_count: Option<u32>,
+}
+
+impl SkillHitTiming {
+    fn new(
+        hit: Position,
+        representative: Position,
+        side: Side,
+        range: SkillTargetRange,
+        index: usize,
+    ) -> Self {
+        let random = range == SkillTargetRange::Random;
+        Self {
+            timing_gate: u8::from(random),
+            range: match range {
+                SkillTargetRange::HorizontalRow => "horizontal_row",
+                SkillTargetRange::VerticalColumn => "vertical_column",
+                SkillTargetRange::CrossShape => "cross_shape",
+                SkillTargetRange::XShape => "x_shape",
+                _ => "other",
+            },
+            gx: hit.column(),
+            gy: hit.row(),
+            representative_gx: representative.column(),
+            representative_gy: representative.row(),
+            side_flag: side == Side::Ally,
+            record_index: index,
+            hit_group_index: (!random).then_some(0),
+            repeat_count: (!random).then_some(1),
+        }
+    }
 }
 
 struct AttackDamage {
@@ -154,16 +205,20 @@ impl RestoredWave {
                 Side::Ally => &self.roster.allies,
                 Side::Enemy => &self.roster.enemies,
             };
-            let weapon = defenders
+            let defender = defenders
                 .iter()
                 .find(|placed| placed.instance_id == target.instance_id)
-                .ok_or(Error::InvalidFormation)?
-                .battle
-                .actor
-                .attribute;
+                .ok_or(Error::InvalidFormation)?;
+            let timing = SkillHitTiming::new(
+                target.position,
+                Position::new(defender.formation_slot)?,
+                target_side,
+                component.effect.target_range,
+                hits.len(),
+            );
             let amount = plan.amount(
                 (attack, defense),
-                weapon,
+                defender.battle.actor.attribute,
                 hits.len(),
                 &mut self.controls.random,
             )?;
@@ -171,7 +226,7 @@ impl RestoredWave {
                 target,
                 target_side,
                 amount,
-                component.random_hit_range.is_some(),
+                timing,
                 sources,
             )?);
         }
@@ -190,7 +245,7 @@ impl RestoredWave {
         cell: SkillTargetCell,
         side: Side,
         amount: f32,
-        random_attack: bool,
+        timing: SkillHitTiming,
         sources: &Sources,
     ) -> Result<AttackSkillHit, Error> {
         let defenders = match side {
@@ -250,11 +305,12 @@ impl RestoredWave {
             },
             hp_loss,
             knocked_out,
-            options: if random_attack {
-                0
-            } else {
+            options: if timing.timing_gate == 0 {
                 crate::quest::hit_options::BYPASS_DAMAGE_LOCK
+            } else {
+                0
             },
+            timing,
         })
     }
 }
