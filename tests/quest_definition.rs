@@ -244,6 +244,44 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             settled["rewards"]["episode_pt_by_character_id"],
             json!({"9":100})
         );
+        use reorsg_client::quest::storage::apply;
+        let rewards = &settled["rewards"];
+        let state = json!({"initialized":true,"next_run_id":2,"applied_runs":[],"results":{},
+            "offline_balance_revision":0,"episode_pt_by_character_id":{},
+            "balances":{"1":0,"2":0,"3":0,"4":0}});
+        let finalized = apply(
+            state,
+            "finalize",
+            &json!([
+                settled["quest_run_id"],
+                settled["quest_id"],
+                rewards["fixed_rewards"],
+                rewards["drops"],
+                rewards["episode_pt_by_character_id"],
+                rewards["gold_reward"]
+            ]),
+        )
+        .unwrap();
+        assert_eq!(finalized["answer"]["reward_applied"], false);
+        assert_eq!(finalized["state"]["balances"]["2"], 0);
+        let received = apply(finalized["state"].clone(), "receive", &json!([1])).unwrap();
+        assert_eq!(
+            received["state"]["balances"],
+            json!({"1":0,"2":10,"3":2,"4":0,"10":4294967296u64})
+        );
+        assert_eq!(
+            received["state"]["episode_pt_by_character_id"],
+            json!({"9":100})
+        );
+        assert_eq!(
+            apply(received["state"].clone(), "receive", &json!([1])).unwrap(),
+            received
+        );
+        let acknowledged = apply(received["state"].clone(), "acknowledge", &json!([1])).unwrap();
+        assert_eq!(
+            acknowledged["state"]["results"]["1"]["reward_receipt_acknowledged"],
+            true
+        );
     }
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
