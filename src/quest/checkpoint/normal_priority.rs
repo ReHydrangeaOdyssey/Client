@@ -3,6 +3,70 @@ use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
 use game_logic::{Error, formation::Position, pseudorandom::shuffle};
 
 impl RestoredWave {
+    pub(super) fn normal_taunt_origin(
+        &mut self,
+        action: &NormalAction,
+        sources: &Sources,
+    ) -> Result<Option<Position>, Error> {
+        let (attackers, defenders) = match action.side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
+        };
+        let attacker = &mut attackers
+            .iter_mut()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?
+            .battle
+            .actor;
+        let ignore = super::normal_evasion::roll(
+            attacker,
+            "IGNORE_ENEMY_TAUNT",
+            "ON_ATTACK",
+            sources,
+            &mut self.controls.random,
+        );
+        if ignore.is_some() {
+            super::normal_evasion::mark(attacker, ignore);
+            return Ok(None);
+        }
+        let mut candidates = Vec::new();
+        for (index, holder) in defenders.iter().enumerate() {
+            if holder.battle.actor.hp.current_hp <= 0.0 {
+                continue;
+            }
+            if let Some(slot) = holder.battle.actor.ability_states.iter().position(|state| {
+                state.activation_count < u32::MAX
+                    && sources
+                        .abilities
+                        .get(&state.ability_id)
+                        .is_some_and(|source| {
+                            source.effect == "SELF_TAKE_ALL_DAMAGE"
+                                && source.condition == "ON_ENEMY_ATTACK"
+                        })
+            }) {
+                candidates.push((Position::new(holder.formation_slot)?, index, slot));
+            }
+        }
+        candidates.sort_unstable_by_key(|candidate| candidate.0);
+        shuffle(&mut candidates, &mut self.controls.random);
+        let Some(&(position, index, slot)) = candidates.first() else {
+            return Ok(None);
+        };
+        let holder = &mut defenders[index].battle.actor;
+        let activated = super::normal_evasion::roll(
+            holder,
+            "SELF_TAKE_ALL_DAMAGE",
+            "ON_ENEMY_ATTACK",
+            sources,
+            &mut self.controls.random,
+        );
+        if activated == Some(slot) {
+            super::normal_evasion::mark(holder, activated);
+            return Ok(Some(position));
+        }
+        Ok(None)
+    }
+
     pub(super) fn normal_priority_origin(
         &mut self,
         action: &NormalAction,

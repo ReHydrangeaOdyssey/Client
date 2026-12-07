@@ -39,7 +39,10 @@ impl RestoredWave {
         }
         let origin = match origin {
             Some(origin) => Some(origin),
-            None => self.normal_priority_origin(action, sources)?,
+            None => match self.normal_taunt_origin(action, sources)? {
+                Some(origin) => Some(origin),
+                None => self.normal_priority_origin(action, sources)?,
+            },
         };
         let cells = self.normal_target_cells(action, origin)?;
         let cover_instance_id = self.resolve_normal_cover(action, &cells, sources)?;

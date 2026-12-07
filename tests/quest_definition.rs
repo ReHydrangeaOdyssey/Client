@@ -49,6 +49,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_BUFF_NORMAL_ATTACK_DAMAGE") }),
             (23, AbilitySource { condition:"ON_ATTACK".into(), effect_level:8,
                 ..ability("PRIORITIZE_PINCH_ENEMY") }),
+            (24, AbilitySource { condition:"ON_ATTACK".into(), effect_level:8,
+                ..ability("IGNORE_ENEMY_TAUNT") }),
+            (25, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:8,
+                ..ability("SELF_TAKE_ALL_DAMAGE") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -1006,7 +1010,12 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     cover_wave.roster.allies[0].occupied_slots = vec![2, 3];
     cover_wave.roster.allies[0].battle.actor.defense = 300.0;
-    cover_wave.roster.enemies[0].battle.actor.ability_states = [23, 21, 22]
+    cover_wave.roster.allies[1].battle.actor.ability_states[1] =
+        game_logic::model::AbilityBattleState {
+            ability_id: 25,
+            ..Default::default()
+        };
+    cover_wave.roster.enemies[0].battle.actor.ability_states = [24, 23, 21, 22]
         .into_iter()
         .map(|ability_id| game_logic::model::AbilityBattleState {
             ability_id,
@@ -1014,6 +1023,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         })
         .collect();
     let mut expected_modifiers = cover_wave.controls.random.clone();
+    assert!(expected_modifiers.probability(1.0));
     assert!(expected_modifiers.probability(1.0));
     assert!(expected_modifiers.probability(1.0));
     assert!(expected_modifiers.probability(1.0));

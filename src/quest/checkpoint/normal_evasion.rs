@@ -7,7 +7,7 @@ pub(super) struct Evasion {
     pub(super) attacker_slot: Option<usize>,
 }
 
-fn roll(
+pub(super) fn roll(
     actor: &CharacterBattle,
     effect: &str,
     condition: &str,
