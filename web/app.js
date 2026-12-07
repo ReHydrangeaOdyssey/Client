@@ -29,7 +29,7 @@ import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
-import {presentNormalMotion} from "./quest/quest-normal-motion.js";
+import {presentNormalAction, presentNormalMotion} from "./quest/quest-normal-motion.js";
 import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -1788,6 +1788,12 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.presentQuestNormalMotion = (actor, options, callbacks) => {
     if (!questField || !runtime.questBattle) return Promise.resolve(fail("Questの描画先が見つかりません。"));
     return presentNormalMotion(runtime.questPresentation, questField, actor, options, {
+      ...callbacks, nextFrame:nextQuestFrame, signal:runtime.questBattle.signal,
+    });
+  };
+  runtime.presentQuestNormalAction = (actor, plan, applyHit, options, callbacks) => {
+    if (!questField || !runtime.questBattle) return Promise.resolve(fail("Questの描画先が見つかりません。"));
+    return presentNormalAction(runtime.questPresentation, questField, actor, plan, applyHit, options, {
       ...callbacks, nextFrame:nextQuestFrame, signal:runtime.questBattle.signal,
     });
   };
