@@ -1392,6 +1392,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual(env.files.get(markerPath),activeMarker);
     const revision = createHash("sha256").update(newerManifest).digest("hex");
     assert.equal(JSON.parse(env.files.get(`cache/game_assets/${newerSource.commit_sha}/${revision}/update-journal.json`)).stage,"verified");
+    const questDestination = questPath.slice(2);
+    env.files.set(questDestination,"unowned local file");
+    const blockedRevision = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(newerManifest)});
+    assert.equal(blockedRevision.code,"MANAGED_ASSET_DESTINATION_CONFLICT");
+    assert.equal(blockedRevision.path,questPath);
+    assert.equal(env.files.get(questDestination),"unowned local file");
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
+    env.files.delete(questDestination);
     available.delete(paths[1]);
     available.delete(paths[2]);
     online = false;

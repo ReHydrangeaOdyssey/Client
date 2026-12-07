@@ -1,6 +1,6 @@
 import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
-import {managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
+import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 
 async function destinationFile(path) {
   const parts = path.slice(2).split("/");
@@ -40,6 +40,32 @@ async function stagedFile(stage, sha256) {
   }
 }
 
+function staticOwned(entry) {
+  return ["scene_json", "fallback_asset"].includes(entry.kind) || entry.path === "./assets/scene/scene_index.json";
+}
+
+export async function inspectManagedRevision(control, entries) {
+  const active = await managedAssetMarker(control, "candidate.json");
+  const inventory = active ? await managedAssetInventory(active) : null;
+  const unavailable = new Set(active?.unavailable);
+  const owned = new Map(active?.materialized === true ? inventory.entries
+    .filter(entry => !unavailable.has(entry.path)).map(entry => [entry.path, entry]) : []);
+  for (const entry of entries) {
+    const current = await destinationFile(entry.path);
+    if (!current) continue;
+    const previous = owned.get(entry.path);
+    if (!previous) {
+      if (staticOwned(entry) && await matches(entry, current)) continue;
+      return collision(entry.path);
+    }
+    if (!await matches(previous, current)) return collision(entry.path);
+    if (previous.sha256 === entry.sha256 && previous.size_bytes === entry.size_bytes) continue;
+    if (!await matches(previous, await stagedFile(inventory.directory, previous.sha256)))
+      return {...stageMismatch(entry.path), code:"MANAGED_ASSET_ROLLBACK_SOURCE_INVALID"};
+  }
+  return ok(null);
+}
+
 export async function publishVerifiedAssets(control, stage, marker, entries) {
   const active = await managedAssetMarker(control, "candidate.json");
   const pending = await managedAssetMarker(control, MATERIALIZING);
@@ -63,10 +89,8 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
       previouslyAbsent.add(entry.path);
       continue;
     }
-    const staticOwned = ["scene_json", "fallback_asset"].includes(entry.kind)
-      || entry.path === "./assets/scene/scene_index.json";
     const activeOwned = active?.materialized === true && !previouslyUnavailable.has(entry.path);
-    if (!activeOwned && !staticOwned && !previouslyAbsent.has(entry.path)) return collision(entry.path);
+    if (!activeOwned && !staticOwned(entry) && !previouslyAbsent.has(entry.path)) return collision(entry.path);
     if (!await matches(entry, current)) {
       if (!activeOwned) return collision(entry.path);
       write.push(entry);

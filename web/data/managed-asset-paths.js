@@ -19,6 +19,18 @@ export async function managedAssetMarker(directory, name) {
 
 export const MATERIALIZING = "materializing.json";
 
+export async function managedAssetInventory(marker) {
+  if (!assetPolicy("source", marker.source).ok || !assetPolicy("revision", marker.revision).ok)
+    throw new Error("Invalid GameAssets reference");
+  const directory = await opfsDirectory(["cache", "game_assets", marker.source.commit_sha, marker.revision]);
+  const manifest = await read(directory, "game_assets_manifest.json");
+  if (await digest(manifest) !== marker.revision) throw new Error("GameAssets manifest hash mismatch");
+  const text = new TextDecoder("utf-8", {fatal:true}).decode(manifest);
+  const parsed = JSON.parse(rustCore().validate_game_assets_manifest(text));
+  if (!parsed.ok) throw new Error(parsed.error);
+  return {directory, entries:parsed.value.files};
+}
+
 function pathKey(path) {
   const result = assetPolicy("assetPathKey", path.slice("./assets/".length));
   return result.ok ? result.value : null;
@@ -34,19 +46,12 @@ export async function managedAssetPathKeys() {
     throw error;
   }
   try {
-    const decoder = new TextDecoder("utf-8", {fatal: true});
     const keys = new Set();
     for (const name of ["candidate.json", MATERIALIZING]) {
       const marker = await managedAssetMarker(control, name);
       if (!marker) continue;
-      if (!assetPolicy("source", marker.source).ok || !assetPolicy("revision", marker.revision).ok)
-        throw new Error("Invalid GameAssets reference");
-      const directory = await opfsDirectory(["cache", "game_assets", marker.source.commit_sha, marker.revision]);
-      const manifest = await read(directory, "game_assets_manifest.json");
-      if (await digest(manifest) !== marker.revision) throw new Error("GameAssets manifest hash mismatch");
-      const parsed = JSON.parse(rustCore().validate_game_assets_manifest(decoder.decode(manifest)));
-      if (!parsed.ok) throw new Error(parsed.error);
-      for (const entry of parsed.value.files) {
+      const inventory = await managedAssetInventory(marker);
+      for (const entry of inventory.entries) {
         const key = pathKey(entry.path);
         if (key !== null) keys.add(key);
       }

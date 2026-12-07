@@ -6,7 +6,7 @@ import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
-import {publishVerifiedAssets} from "./managed-asset-publication.js";
+import {inspectManagedRevision, publishVerifiedAssets} from "./managed-asset-publication.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -750,6 +750,9 @@ export class GameAssets {
         if (!result.ok) return result;
         const ready = JSON.parse(candidate.revision_quest_status());
         if (!ready.ok) return ready;
+        const control = await opfsDirectory(["cache", "game_assets"], true);
+        const inspected = await inspectManagedRevision(control, parsed.value.files);
+        if (!inspected.ok) return inspected;
       }
       await writeFile(stage, MANIFEST, manifest);
       if (!failures.length) await recordStage("verified");
