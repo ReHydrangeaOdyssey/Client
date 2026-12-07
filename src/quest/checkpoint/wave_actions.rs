@@ -45,6 +45,20 @@ pub struct SkillReservation {
     pub uf: bool,
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ManualAction {
+    Normal { instance_id: u32 },
+    Skill { instance_id: u32 },
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum RegisteredAction {
+    Normal(u32),
+    Skill(SkillReservation),
+}
+
 pub(super) fn can_act(actor: &CharacterBattle) -> bool {
     actor.hp.current_hp > 0.0
         && !actor
@@ -88,6 +102,29 @@ pub(super) fn select_castable_skill(
 }
 
 impl RestoredWave {
+    pub fn select_action(
+        &mut self,
+        manual: Option<ManualAction>,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<Option<RegisteredAction>, Error> {
+        if !self.controls.play_time_enabled || !self.accepts_action_registration() {
+            return Ok(None);
+        }
+        let normal = match manual {
+            Some(ManualAction::Skill { instance_id }) => {
+                if let Some(reservation) = self.reserve_castable_ally_skill(instance_id, sources)? {
+                    return Ok(Some(RegisteredAction::Skill(reservation)));
+                }
+                None
+            }
+            Some(ManualAction::Normal { instance_id }) => Some(instance_id),
+            None => None,
+        };
+        Ok(self
+            .register_normal_action(normal)?
+            .map(RegisteredAction::Normal))
+    }
+
     pub fn reserve_ally_skill(
         &mut self,
         instance_id: u32,

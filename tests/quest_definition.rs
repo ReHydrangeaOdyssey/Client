@@ -266,6 +266,24 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let action = gauge_wave.take_normal_action().unwrap().unwrap();
     assert_eq!(action.panel, game_logic::quest::Panel::SkillGaugeUp);
     assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
+    use reorsg_client::quest::checkpoint::{ManualAction, RegisteredAction};
+    gauge_wave.roster.allies[0]
+        .battle
+        .actor
+        .skill_state
+        .skill_id = 6;
+    gauge_wave.advance_wait(10.0).unwrap();
+    let before_selection = gauge_wave.controls.random.state();
+    assert!(matches!(
+        gauge_wave.select_action(Some(ManualAction::Skill { instance_id: 1 }), &sources).unwrap(),
+        Some(RegisteredAction::Skill(skill)) if skill.skill_id == 6
+    ));
+    assert_eq!(gauge_wave.controls.random.state(), before_selection);
+    assert!(gauge_wave.queues.normal().is_empty());
+    assert_eq!(
+        gauge_wave.select_action(None, &sources).unwrap(),
+        Some(RegisteredAction::Normal(2))
+    );
     let mut enemy_wave = reorsg_client::quest::checkpoint::restore_wave(
         &gauge_snapshot,
         definition,
