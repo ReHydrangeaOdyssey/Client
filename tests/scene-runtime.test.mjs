@@ -6,11 +6,25 @@ import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
-import {SceneView} from "../web/scene/scene-view.js";
+import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
+
+test("title preflight checks only critical source files without a renderer", async () => {
+  const scene = {
+    assets: {bgm:{theme:{file:"./assets/music/title.hca"}}, se:{extra:{file:"./assets/music/extra.hca"}},
+      background:{},animation:{},ui:{image:{},button:{},"toggle button":{},window:{}}},
+    asset_order:[], critical:["bgm.theme"], prefetch:["se.extra"],
+  };
+  const requests = [];
+  const assets = {file: async path => { requests.push(path); throw new Error("missing test asset"); }};
+  const result = await confirmCriticalSceneFiles(scene, assets);
+  assert.equal(result.path, "./assets/music/title.hca");
+  assert.equal(result.code, "SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.deepEqual(requests, ["./assets/music/title.hca"]);
+});
 
 test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
   const sha256 = value => createHash("sha256").update(value).digest("hex");

@@ -5,6 +5,57 @@ import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {transform, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 
+function imageStates(model) {
+  if (model.kind === "button") return ["idle", "on push"];
+  if (model.kind === "toggle button") return ["off", "on"];
+  return ["normal"];
+}
+
+function imageSource(model, state) {
+  const source = state === "normal" ? model.data : model.data.state?.[state];
+  if (!source || (state !== "normal" && !source.source && !source.uv))
+    throw new Error("Missing image state: " + state);
+  return source;
+}
+
+export async function confirmCriticalSceneFiles(scene, assets) {
+  const core = new (rustCore().SceneViewCore)();
+  let snapshot;
+  try {
+    snapshot = JSON.parse(core.call("initialize", JSON.stringify([scene])));
+  } finally {
+    core.free();
+  }
+  if (!snapshot.ok) return {...snapshot, code:"SCENE_DATA_INVALID"};
+  const models = new Map(snapshot.value.models);
+  for (const ref of scene.critical) {
+    let paths;
+    const model = models.get(ref);
+    try {
+      if (model?.kind === "animation") paths = [model.data.file];
+      else if (model) paths = imageStates(model).map(state => {
+        const source = imageSource(model, state);
+        return source.source?.plist ?? source.file;
+      });
+      else {
+        const dot = ref.indexOf(".");
+        paths = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]?.file];
+      }
+      for (const path of new Set(paths)) {
+        if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        try {
+          await assets.file(path);
+        } catch (error) {
+          return {...fail(error.message), path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        }
+      }
+    } catch (error) {
+      return {...fail(error.message), path:ref, code:"SCENE_DATA_INVALID"};
+    }
+  }
+  return ok(null);
+}
+
 export class SceneView {
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -92,10 +143,8 @@ export class SceneView {
         if(this.current===state)this.refresh();
         return;
       }
-      const definitions=model.kind==="button"?["idle","on push"]:model.kind==="toggle button"?["off","on"]:["normal"];
-      for(const key of definitions) {
-        const source=key==="normal"?model.data:model.data.state?.[key];
-        if(!source|| (key!=="normal"&&!source.source&&!source.uv))throw new Error("Missing image state: "+key);
+      for(const key of imageStates(model)) {
+        const source=imageSource(model,key);
         const image=await assets.image(source);
         if(state.disposed){image.close?.();return;}
         state.images.add(image);

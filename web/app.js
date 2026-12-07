@@ -1,7 +1,7 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {AudioSystem} from "./audio/audio-system.js";
 import {SceneRuntime} from "./scene/scene-runtime.js";
-import {SceneView} from "./scene/scene-view.js";
+import {confirmCriticalSceneFiles, SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
@@ -365,6 +365,16 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
       return {ok: false, setup: true};
     }
+    const title = await distribution.value.readScene("title");
+    if (!title.ok) return {...title, startupCode: "SCENE_DATA_MISSING",
+      startupMessage: "タイトルの画面データを確認できませんでした。"};
+    const schema = JSON.parse(wasm.validate_scene(new TextDecoder().decode(title.value), "title"));
+    if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
+      startupMessage:"タイトルの画面データに問題があります。"};
+    const assets = config.local_asset_source === true ? new SceneAssets({localAssetSource:true}) : recoveryAssets;
+    const checked = await confirmCriticalSceneFiles(schema.value, assets);
+    if (!checked.ok) return {...checked, startupCode: checked.code,
+      startupMessage: "タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
   }
   activeRuntime?.server.destroy();
   activeRuntime?.disposeLocalControllers();
