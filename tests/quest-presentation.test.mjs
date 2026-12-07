@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
+import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
@@ -63,6 +64,27 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
+});
+
+test("Quest Skill schedules confirmed hits after its effect is prepared", async () => {
+  const seen = [];
+  let current = true;
+  const cast = {hits:[{target_instance:2}]};
+  const movements = [{name:"blank",sourceDuration:30}];
+  const callbacks = {
+    current:() => current,
+    prepareEffect: async () => ({ok:true,value:movements}),
+    scheduleHits: (skill, timing) => { seen.push([skill,timing]); return {ok:true}; },
+    finish: async () => { seen.push("finish"); return {ok:true}; },
+  };
+  assert.equal((await presentQuestSkill(cast,callbacks)).ok,true);
+  assert.deepEqual(seen,[[cast,movements],"finish"]);
+  seen.length = 0;
+  assert.equal((await presentQuestSkill(cast,{...callbacks,prepareEffect:async () => {
+    current = false;
+    return {ok:true,value:movements};
+  }})).ok,false);
+  assert.deepEqual(seen,[]);
 });
 
 test("Quest selection disables unavailable entries and starts only the selected ready Quest", async () => {

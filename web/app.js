@@ -31,6 +31,7 @@ import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest/quest-normal-motion.js";
+import {presentQuestSkill} from "./quest/quest-skill-motion.js";
 import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -583,7 +584,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (homeVisit) showQuestRecovery(runtime.questRecovery);
     return ok(null);
   };
-  runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal}) => {
+  runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal, skill}) => {
     if (typeof scene !== "string" || !scene || !layout || typeof fallbackNode !== "function" ||
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
@@ -592,12 +593,28 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (![normal?.options, normal?.prepareEffect, normal?.canContinue].every(callback => typeof callback === "function"))
         return fail("通常攻撃の演出設定がありません。");
       adapter.normal = async (actor, plan, hit) => {
+        const battle = runtime.questBattle;
         const options = await normal.options(actor, plan);
         if (!options.ok) return options;
+        if (!battle || battle.signal.aborted || battle !== runtime.questBattle)
+          return fail("Questの演出先が更新されました。");
         return runtime.presentQuestNormalAction(actor, plan, hit, options.value, {
           prepareEffect: (movement, targets) => normal.prepareEffect(actor, movement, targets),
           canContinue: phase => normal.canContinue(actor, phase),
           onConfirmedHits: normal.onConfirmedHits,
+        });
+      };
+    }
+    if (!adapter.skill) {
+      if (typeof skill?.prepareEffect !== "function" || typeof skill?.finish !== "function")
+        return fail("Skillの演出設定がありません。");
+      adapter.skill = cast => {
+        const battle = runtime.questBattle;
+        return presentQuestSkill(cast, {
+          prepareEffect: skill.prepareEffect,
+          finish: skill.finish,
+          scheduleHits: runtime.scheduleQuestSkillHits,
+          current: () => battle && battle === runtime.questBattle && !battle.signal.aborted,
         });
       };
     }
