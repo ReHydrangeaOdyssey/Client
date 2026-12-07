@@ -65,10 +65,18 @@ pub struct RewardLine {
 }
 
 #[derive(Debug, Serialize)]
+pub struct GoldBreakdown {
+    pub enemy: u64,
+    pub fixed: u64,
+    pub drop: u64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct FinalizedRewards {
     pub fixed_rewards: Vec<RewardLine>,
     pub drops: Vec<RewardLine>,
     pub gold_reward: Option<RewardLine>,
+    pub gold_breakdown: GoldBreakdown,
     pub episode_pt_by_character_id: BTreeMap<u32, u64>,
 }
 
@@ -82,19 +90,13 @@ pub fn finalize(
     if drops.len() > 4 || enemy_gold > MAX_SAFE_INTEGER {
         return Err("Invalid Quest reward input".into());
     }
+    let gold_breakdown = GoldBreakdown {
+        enemy: enemy_gold,
+        fixed: sum_reward_gold(fixed)?,
+        drop: sum_reward_gold(drops)?,
+    };
     // Unmodified Gold = eligible enemy Gold + fixed Gold + adopted drop Gold.
-    let mut base_gold = enemy_gold;
-    for line in fixed.iter().chain(drops) {
-        if line.item_id == 0 || !(1..=MAX_SAFE_INTEGER).contains(&line.count) {
-            return Err("Invalid Quest reward line".into());
-        }
-        if line.item_id == GOLD_ITEM_ID {
-            base_gold = base_gold
-                .checked_add(line.count)
-                .filter(|total| *total <= MAX_SAFE_INTEGER)
-                .ok_or("Quest Gold exceeds the safe integer limit")?;
-        }
-    }
+    let base_gold = gold_breakdown.enemy + gold_breakdown.fixed + gold_breakdown.drop;
     let totals = calculate(base_gold, gold_effect_levels, members)?;
     let non_gold = |lines: &[RewardLine]| {
         lines
@@ -110,8 +112,25 @@ pub fn finalize(
             item_id: GOLD_ITEM_ID,
             count: totals.gold,
         }),
+        gold_breakdown,
         episode_pt_by_character_id: totals.episode_pt_by_character_id,
     })
+}
+
+fn sum_reward_gold(lines: &[RewardLine]) -> Result<u64, String> {
+    let mut gold = 0_u64;
+    for line in lines {
+        if line.item_id == 0 || !(1..=MAX_SAFE_INTEGER).contains(&line.count) {
+            return Err("Invalid Quest reward line".into());
+        }
+        if line.item_id == GOLD_ITEM_ID {
+            gold = gold
+                .checked_add(line.count)
+                .filter(|amount| *amount <= MAX_SAFE_INTEGER)
+                .ok_or("Quest Gold exceeds the safe integer limit")?;
+        }
+    }
+    Ok(gold)
 }
 
 pub(super) fn calculate(

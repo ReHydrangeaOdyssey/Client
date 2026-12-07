@@ -431,6 +431,9 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
         },
     ];
     let finalized = reward_totals::finalize(170, &fixed, &drops, &[2, 3], &members).unwrap();
+    assert_eq!(finalized.gold_breakdown.enemy, 170);
+    assert_eq!(finalized.gold_breakdown.fixed, 30);
+    assert_eq!(finalized.gold_breakdown.drop, 10);
     assert_eq!(
         finalized.gold_reward,
         Some(RewardLine {
