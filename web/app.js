@@ -522,6 +522,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
   };
   let resumeCandidate = null;
+  let homeVisit = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryTitle = document.querySelector("#offline-quest-recovery-title");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
@@ -557,7 +558,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
-    if (!candidate) return;
+    if (!homeVisit || !candidate) return;
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
     const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
@@ -639,9 +640,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   pendingDispose = runtime.disposeLocalControllers;
   const restoreQuest = async () => {
+    const visit = homeVisit;
+    if (!visit) return false;
     const attempt = await boundary(readQuestRecovery);
     const recovery = attempt.ok ? attempt.value : attempt;
-    if (activeRuntime !== runtime) return false;
+    if (activeRuntime !== runtime || homeVisit !== visit) return false;
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
@@ -652,15 +655,27 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
     return recovery.value.kind !== "reward";
   };
+  const commitLocalScene = view.onCommit;
+  view.onCommit = name => {
+    commitLocalScene(name);
+    homeVisit = name === "home" ? Symbol() : null;
+    resumeCandidate = null;
+    showQuestRecovery(null);
+    rewardView.show(null);
+    if (homeVisit) void restoreQuest().then(restored => {
+      if (restored) return verifyQuestResume();
+    });
+  };
   let questRecoveryBusy = false;
   const runQuestRecovery = async work => {
-    if (questRecoveryBusy || activeRuntime !== runtime) return;
+    if (questRecoveryBusy || !homeVisit || activeRuntime !== runtime) return;
+    const visit = homeVisit;
     questRecoveryBusy = true;
     questRecoveryRetry.disabled = questRecoveryDelete.disabled = true;
     try {
       await work();
     } catch (error) {
-      if (activeRuntime === runtime) questRecoveryStatus.textContent = userError("QUEST_RECOVERY_FAILED",
+      if (activeRuntime === runtime && homeVisit === visit) questRecoveryStatus.textContent = userError("QUEST_RECOVERY_FAILED",
         "クエストの再開データを確認できませんでした。", error);
     } finally {
       questRecoveryBusy = false;
@@ -671,10 +686,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (await restoreQuest()) await prepareGameData(false);
   });
   questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
+    const visit = homeVisit;
     const failed = runtime.questRecovery;
     if (!canDiscardQuestData(failed) || !window.confirm("クエストの再開データを削除しますか？")) return;
     const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
-    if (activeRuntime !== runtime) return;
+    if (activeRuntime !== runtime || homeVisit !== visit) return;
     if (!removed.ok) {
       questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",
         "クエストの保存データを削除できませんでした。", removed.error);
@@ -759,7 +775,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const economy = await boundary(refreshOfflineEconomy);
     if (activeRuntime !== runtime) return;
     if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
-    await restoreQuest();
     if (activeRuntime === runtime) await prepareGameData(false, initiallyPrepared);
   })();
   return ok(runtime);

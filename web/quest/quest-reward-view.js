@@ -3,6 +3,7 @@ import {storageError, userError} from "../shared/user-error.js";
 import {updateQuestReward} from "./quest-storage.js";
 
 export class QuestRewardView {
+  #display = null;
   constructor(panel, onAcknowledged) {
     this.panel = panel;
     this.onAcknowledged = onAcknowledged;
@@ -14,6 +15,10 @@ export class QuestRewardView {
 
   show(result) {
     if (this.destroyed) return;
+    const display = Symbol();
+    this.#display = display;
+    this.button.disabled = false;
+    this.button.onclick = null;
     this.panel.hidden = !result || result.reward_receipt_acknowledged === true;
     if (this.panel.hidden) return;
     const received = result.reward_applied === true;
@@ -37,10 +42,11 @@ export class QuestRewardView {
       return item;
     }));
     this.button.onclick = async () => {
+      const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
       try {
-        const saved = await boundary(() => this.apply(result.quest_run_id, received));
-        if (this.destroyed) return;
+        const saved = await boundary(() => this.apply(result.quest_run_id, received, current));
+        if (!current()) return;
         const outcome = saved.ok ? saved.value : saved;
         if (!outcome.ok && outcome.kind !== "capacity") {
           this.status.textContent = received
@@ -52,14 +58,14 @@ export class QuestRewardView {
           if (received) this.onAcknowledged();
         }
       } finally {
-        if (!this.destroyed) this.button.disabled = false;
+        if (current()) this.button.disabled = false;
       }
     };
   }
 
-  async apply(runId, received) {
+  async apply(runId, received, current) {
     const result = await updateQuestReward(runId, received);
-    if (this.destroyed || result.kind !== "capacity") return result;
+    if (!current() || result.kind !== "capacity") return result;
     const {plan} = result;
     const changes = [
       ...plan.items.map(({item_id, before, reduction}) => `Item #${item_id}（残高 ${before}）: ${reduction} 減少`),
