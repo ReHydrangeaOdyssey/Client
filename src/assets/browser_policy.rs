@@ -254,6 +254,74 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(paths))
 }
 
+struct DictionaryDestination {
+    name: String,
+    group: Option<usize>,
+}
+
+fn dictionary_destinations<'a>(
+    data: &'a Value,
+    groups: &mut BTreeMap<BTreeSet<&'a str>, usize>,
+) -> BTreeMap<&'a str, DictionaryDestination> {
+    // Both dictionaries have passed path and group validation before topology is compared.
+    let mut destinations = BTreeMap::new();
+    for (original, entry) in data.as_object().unwrap() {
+        let name = original.to_ascii_lowercase();
+        let path = entry["path"].as_str().unwrap();
+        if !path.is_empty() {
+            destinations.insert(path, DictionaryDestination { name, group: None });
+            continue;
+        }
+        for group in entry["paths"].as_object().unwrap().values() {
+            let paths = group
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|path| path.as_str().unwrap())
+                .collect::<BTreeSet<_>>();
+            let group_index = groups.len();
+            let group = *groups.entry(paths.clone()).or_insert(group_index);
+            for path in paths {
+                destinations.insert(
+                    path,
+                    DictionaryDestination {
+                        name: name.clone(),
+                        group: Some(group),
+                    },
+                );
+            }
+        }
+    }
+    destinations
+}
+
+fn dictionary_transition(
+    previous: &Value,
+    next: &Value,
+    extension: &str,
+) -> Result<Value, &'static str> {
+    dictionary(previous, extension)?;
+    dictionary(next, extension)?;
+    let mut groups = BTreeMap::new();
+    let previous = dictionary_destinations(previous, &mut groups);
+    let next = dictionary_destinations(next, &mut groups);
+    let mut retained = Vec::new();
+    let mut recheck = Vec::new();
+    let mut removed = Vec::new();
+    for (path, old) in &previous {
+        match next.get(path) {
+            Some(new) if old.name == new.name && old.group == new.group => retained.push(path),
+            Some(_) => recheck.push(path),
+            None => removed.push(path),
+        }
+    }
+    let added: Vec<_> = next
+        .keys()
+        .filter(|path| !previous.contains_key(*path))
+        .collect();
+    Ok(json!({"retained":retained,"recheck":recheck,"removed":removed,"added":added}))
+}
+
 pub(super) fn import_extension(name: &str) -> Option<&'static str> {
     let (_, extension) = name.rsplit_once('.')?;
     ["png", "jpg", "hca", "usm", "plist", "exportjson"]
@@ -686,6 +754,19 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
+        "dictionaryTransition" => {
+            let previous =
+                crate::serialization::json::parse(a[0].as_str().ok_or("Invalid AssetDictionary")?)
+                    .map_err(|_| "Invalid AssetDictionary")?;
+            let next =
+                crate::serialization::json::parse(a[1].as_str().ok_or("Invalid AssetDictionary")?)
+                    .map_err(|_| "Invalid AssetDictionary")?;
+            dictionary_transition(
+                &previous,
+                &next,
+                a[2].as_str().ok_or("Invalid asset extension")?,
+            )
+        }
         "dictionaryGeneration" => {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }

@@ -299,6 +299,31 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
 }
 
 #[test]
+fn dictionary_transition_preserves_names_and_group_topology_across_hash_changes() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let previous = json!({
+        "A.PNG":{"path":"shared.png","paths":{},"sha256":a},
+        "group.png":{"path":"","paths":{a:["first.png","second.png"]}},
+        "removed.png":{"path":"obsolete.png","paths":{}}
+    });
+    let next = json!({
+        "a.png":{"path":"shared.png","paths":{},"sha256":b},
+        "group.png":{"path":"","paths":{b:["third.png","first.png"]}},
+        "new.png":{"path":"new.png","paths":{}}
+    });
+    assert_eq!(
+        dispatch(
+            "dictionaryTransition",
+            &json!([previous.to_string(), next.to_string(), "png"])
+        )
+        .unwrap(),
+        json!({"retained":["shared.png"],"recheck":["first.png"],"removed":["obsolete.png","second.png"],"added":["new.png","third.png"]})
+    );
+}
+
+#[test]
 fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
     use reorsg_client::assets::browser_policy::dispatch;
     let source_hash = "a".repeat(64);
