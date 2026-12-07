@@ -400,7 +400,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
     assert_eq!((first.hp_loss, second.hp_loss), (0.0, 0.0));
-    assert_eq!((first.options & 64, second.options & 64), (64, 0));
+    assert_eq!((first.options, second.options), (32 | 64, 32 | 8));
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
         "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"

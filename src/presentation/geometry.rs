@@ -189,7 +189,7 @@ pub fn hit_delay(options: &Value) -> Result<f64, &'static str> {
     normal_hit_delay(options)
 }
 
-pub(super) const BYPASS_DAMAGE_LOCK: u32 = 8;
+pub(super) use crate::quest::hit_options::BYPASS_DAMAGE_LOCK;
 const ESCAPE: u32 = 256;
 
 #[derive(serde::Deserialize)]
@@ -211,7 +211,7 @@ enum NormalHitOutcome {
 fn normal_hit_options(records: &Value) -> Outcome {
     let records: Vec<NormalHitRecord> =
         serde::Deserialize::deserialize(records).map_err(|_| "invalid normal attack records")?;
-    let mut reacted = std::collections::BTreeSet::new();
+    let mut reacted = crate::quest::hit_options::NormalHitReactions::default();
     let mut options = Vec::with_capacity(records.len());
     for record in records {
         if record.target_instance_id == 0 {
@@ -224,9 +224,8 @@ fn normal_hit_options(records: &Value) -> Outcome {
         if matches!(
             record.outcome,
             NormalHitOutcome::Calculated | NormalHitOutcome::Evaded
-        ) && !reacted.insert(record.target_instance_id)
-        {
-            flags |= BYPASS_DAMAGE_LOCK;
+        ) {
+            flags |= reacted.record(record.target_instance_id);
         }
         options.push(flags);
     }

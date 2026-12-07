@@ -267,15 +267,17 @@ impl RestoredWave {
         }
         self.combo = combo;
         self.controls.random = random;
+        let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
             active.shake_pending = false;
+            options |= active.reactions.record(target_instance);
         }
         Ok(NormalHitResult {
             target_instance,
             damage: damage.trunc(),
             hp_loss,
             knocked_out,
-            options: GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 },
+            options,
         })
     }
 }

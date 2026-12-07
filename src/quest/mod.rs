@@ -3,6 +3,8 @@ use self::placement::{Drop, Enemy, FixedEnemy, Placement};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod hit_options;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wave {

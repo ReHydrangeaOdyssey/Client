@@ -21,6 +21,7 @@ pub struct NormalAction {
 pub(super) struct ActiveNormal {
     pub(super) instance_id: u32,
     pub(super) shake_pending: bool,
+    pub(super) reactions: crate::quest::hit_options::NormalHitReactions,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,6 +252,7 @@ impl RestoredWave {
             self.active_normal = action.as_ref().map(|action| ActiveNormal {
                 instance_id: action.instance_id,
                 shake_pending: action.panel.tray_type() > 4,
+                reactions: Default::default(),
             });
             if action
                 .as_ref()
