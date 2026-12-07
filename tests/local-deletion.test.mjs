@@ -10,6 +10,7 @@ import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
+import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
 import {opfsDirectory} from "../web/shared/io.js";
@@ -1358,14 +1359,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/tactics/tactics_master.csv", "tactics_csv",
         "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n"],
       ["./assets/data/formation/formation.csv", "formation_csv",
-        "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,NONE,,,,,,,,\n"],
-      ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[]}}'],
+        "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,BATTLE_ALL_ATKUP1,,,,,,,,\n"],
+      ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[{"item_id":2,"count":5}]}}'],
       ["./assets/data/quest_metadata/1.json", "quest_metadata_json", JSON.stringify({
         schema_version:1,quest_id:1,enemy_metadata:{9:{objecttype:0,animationeffect:null}},
         waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}}},
       })],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
-        enemy_status:{9:{attribute:0,hp:1,attack:0,defense:2.5,speed:32,skill1:1,skill2:0,gold:0}},
+        enemy_status:{9:{attribute:0,hp:0.25,attack:0,defense:0,speed:32,skill1:1,skill2:0,gold:3}},
         wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
       })],
     ];
@@ -1536,6 +1537,47 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(newBuild.questReady(1).ok,true);
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
+    const started = await newBuild.startQuestWave(1, async () => ({ok:true,value:{
+      party_snapshot:{formation_id:1,members:[{character_id:1,position_no:1,ability_ids:[0,0]}]},
+      party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},epochMicroseconds:1000000n,
+    }}));
+    assert.equal(started.ok,true,JSON.stringify(started));
+    await started.value.storage.release();
+    started.value.wave.free();
+    const recovery = await readQuestRecovery();
+    assert.equal(recovery.value.kind,"resume_confirmation");
+    const continued = await newBuild.resumeQuestWave(recovery.checkpointDigest);
+    assert.equal(continued.ok,true,JSON.stringify(continued));
+    assert.equal(continued.value.wave.wave_index(),1);
+    assert.equal(newBuild.activateQuestClock(continued.value.wave).ok,true);
+    const ally = JSON.parse(continued.value.wave.presentation_roster()).find(unit => unit.ally);
+    continued.value.wave.advance_wait(60);
+    const queued = newBuild.selectQuestAction(continued.value.wave,{kind:"normal",instance_id:ally.instance_id});
+    assert.equal(queued.ok,true,JSON.stringify(queued));
+    let receipt;
+    let presentedAttacks = 0;
+    const battle = new QuestBattleController(newBuild,continued.value,{
+      readiness:() => ({turn_update_pending:false,reactions_pending:false,
+        action_idle:true,effects_idle:true,living_units_idle:true}),
+      waveState:async () => {},clear:async () => {},retire:async () => {},waitForForeground:async () => {},
+      normal:async (_action,_plan,hit) => { presentedAttacks++; return hit(0); },
+    },{clear:result => { receipt = result; }});
+    try {
+      assert.equal((await battle.update({select:false})).value,"normal");
+      assert.equal(presentedAttacks,1);
+      assert.equal((await battle.update()).ok,true);
+      const cleared = await battle.update();
+      assert.equal(cleared.ok,true,JSON.stringify(cleared));
+      assert.deepEqual(receipt.gold_reward,{item_id:2,count:8});
+      const originalGold = env.records.get("state").balances[2];
+      assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
+      assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
+      assert.equal(env.records.get("state").balances[2],originalGold + 8);
+      assert.equal((await updateQuestReward(receipt.quest_run_id,true)).value.reward_receipt_acknowledged,true);
+      assert.equal((await readQuestRecovery()).value.kind,"home");
+    } finally {
+      await battle.dispose();
+    }
   } finally {
     globalThis.fetch = originalFetch;
     if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);
