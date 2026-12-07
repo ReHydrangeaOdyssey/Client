@@ -15,7 +15,7 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from ".
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
-import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
+import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles} from "../web/data/asset-import-controller.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
@@ -101,7 +101,11 @@ function browser() {
           }
           this.put(value, key);
         },
-        index() {
+        index(indexName) {
+          if (indexName === "status")
+            return {getAll: status => read([...store.values()].filter(job => job.status === status))};
+          if (indexName === "job_state")
+            return {count: ([job, state]) => read([...store.values()].filter(item => item.job_id === job && item.state === state).length)};
           const find = (job, source) => [...store.values()].find(item => item.job_id === job && item.source_index === source);
           return {contains:find, getKey:([job, source]) => read(find(job, source)?.import_id)};
         },
@@ -478,6 +482,9 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.equal(env.files.has(path.slice(2)), false);
   assert.equal(env.imports.get("asset_import_batches").size, 0);
   assert.deepEqual(env.imports.get("asset_import_items").get(item.import_id), item);
+  assert.deepEqual(await listWaitingImportJobs(), [{
+    id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
+  }]);
   await recoverAssetOperations(dictionaries);
 });
 

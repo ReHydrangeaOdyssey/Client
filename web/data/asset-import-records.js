@@ -2,6 +2,8 @@ import {assetPolicy} from "../shared/io.js";
 import {assetImportTransaction} from "./offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
+const ACTIVE = ["scanning", "planning", "importing"];
+const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required"];
 
 function reserveIds(counters, kind, count, handle, reserved) {
   const key = "local-id:" + kind;
@@ -115,4 +117,53 @@ export function finishImportJob(job, status) {
       jobs.put({...current, status}, job.job_id);
     });
   }, true);
+}
+
+// Run only during startup recovery, with both asset locks held and journals settled.
+export function pauseInterruptedImportJobs() {
+  return assetImportTransaction(({jobs, handle}) => {
+    const index = jobs.index("status");
+    for (const status of ACTIVE) {
+      const request = index.getAll(status);
+      request.onsuccess = handle(() => {
+        for (const job of request.result) {
+          if (job.schema_version !== 1 || !Number.isSafeInteger(job.job_id) || job.job_id < 1)
+            throw new Error("中断した素材取込の記録が不正です。");
+          jobs.put({...job, status: "paused"}, job.job_id);
+        }
+      });
+    }
+  }, true);
+}
+
+export function listWaitingImportJobs() {
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
+    let remainingJobs = WAITING.length;
+    const waiting = [];
+    for (const status of WAITING) {
+      const request = jobs.index("status").getAll(status);
+      request.onsuccess = handle(() => {
+        waiting.push(...request.result);
+        if (--remainingJobs === 0) finishWaitingSummary(waiting, items.index("job_state"), handle, complete);
+      });
+    }
+  });
+}
+
+function finishWaitingSummary(jobs, items, handle, complete) {
+  jobs.sort((left, right) => left.job_id - right.job_id);
+  let remaining = jobs.length * 3;
+  if (!remaining) return complete([]);
+  const summary = jobs.map(job => ({
+    id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
+  }));
+  for (const job of summary) {
+    for (const state of ["unread", "ready", "finished"]) {
+      const count = items.count([job.id, state]);
+      count.onsuccess = handle(() => {
+        job[state] = count.result;
+        if (--remaining === 0) complete(summary);
+      });
+    }
+  }
 }

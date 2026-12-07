@@ -8,6 +8,7 @@ import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopp
 import {pendingImportBatches} from "./asset-import-batches.js";
 import {placeDirectImportBatch, recoverDirectImportBatches} from "./asset-direct-placement.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
+import {pauseInterruptedImportJobs} from "./asset-import-records.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -181,6 +182,7 @@ export async function requireSettledAssetOperations(path = null) {
 export function recoverAssetOperations(sceneAssets = null) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await recoverUnderWriterLock(sceneAssets);
+    await pauseInterruptedImportJobs();
     let staging;
     try {
       staging = await opfsDirectory(["cache", "temp", "user_import"]);

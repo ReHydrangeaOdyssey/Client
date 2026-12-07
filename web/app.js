@@ -20,6 +20,7 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-eco
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {importDirectFiles} from "./data/asset-import-controller.js";
+import {listWaitingImportJobs} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
@@ -1196,14 +1197,26 @@ async function showPendingAssets() {
   const output = document.querySelector("#recovery-pending-list-result");
   output.hidden = false;
   output.textContent = "保留素材を確認しています…";
-  const result = await boundary(listPendingAssets);
+  const result = await boundary(async () => Promise.all([listPendingAssets(), listWaitingImportJobs()]));
   if (recoveryAssets !== source) return;
   pendingList.disabled = false;
   if (!result.ok) {
     output.textContent = userError("PENDING_ASSETS_READ_FAILED", "保留中の素材を読み込めませんでした。", result.error);
     return;
   }
-  const rows = result.value.map(({id, name, category, targetId, status, issue}) => {
+  const [assets, jobs] = result.value;
+  const rows = jobs.map(job => {
+    const row = document.createElement("p");
+    const status = {
+      paused: "中断", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
+      awaiting_placement: "配置待ち", recovery_required: "復旧が必要です",
+    }[job.status];
+    const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
+    const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
+    row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
+    return row;
+  });
+  for (const {id, name, category, targetId, status, issue} of assets) {
     const row = document.createElement("p");
     const target = targetId === null ? "" : ` / ${targetId}`;
     const state = issue || status === "invalid"
@@ -1217,10 +1230,10 @@ async function showPendingAssets() {
       resolve.onclick = () => void resolveRecoveryPendingAsset(Number(id), name);
       row.append(" ", resolve);
     }
-    return row;
-  });
+    rows.push(row);
+  }
   output.replaceChildren(...rows);
-  if (rows.length === 0) output.textContent = "保留素材はありません。";
+  if (rows.length === 0) output.textContent = "配置待ちや中断した取り込みはありません。";
 }
 
 async function resolveRecoveryPendingAsset(id, name) {
