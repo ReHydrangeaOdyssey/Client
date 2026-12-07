@@ -43,10 +43,10 @@ impl StaticSources {
     }
     pub fn finish(&self) -> Value {
         let Some(config) = self.decoded.get("runtime_config.json") else {
-            return failure("static", "runtime_config.json", "missing_config_or_index");
+            return failure("static", "runtime_config.json", "missing_required_file");
         };
         let Some(index) = self.decoded.get(INDEX) else {
-            return failure("static", "runtime_config.json", "missing_config_or_index");
+            return failure("scene", INDEX, "missing_required_file");
         };
         let invalid_source = match self.decoded.get("game_assets_source.json") {
             Some(value) => super::release_source::source(value).is_err(),
@@ -63,7 +63,7 @@ impl StaticSources {
             .as_array()
             .filter(|scenes| scenes.iter().all(|s| s["scene_name"].is_string()))
         else {
-            return failure("static", "runtime_config.json", "missing_config_or_index");
+            return failure("scene", INDEX, "invalid_scene_index");
         };
         let scene_count = self
             .files

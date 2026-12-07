@@ -31,8 +31,11 @@ export async function validateStaticSources(wasm, files, unavailable = new Map()
     }
     for (const path of unavailable.keys()) core.declare_missing_scene(path);
     const result=JSON.parse(core.finish());
-    if(!result.ok)return corruptData(result.dataType,result.path,result.error);
+    if (!result.ok) {
+      if (result.error === "missing_required_file") return missingData(result.dataType, result.path, result.error);
+      return invalidPublishedData(result.dataType, result.path, result.error);
+    }
     const validated=await validateSceneIndex(wasm,result.value);
-    return validated.ok?ok(null):corruptData("scene","assets/scene/scene_index.json",validated.error);
+    return validated.ok ? ok(null) : invalidPublishedData("scene", "assets/scene/scene_index.json", validated.error);
   } finally {core.free();}
 }

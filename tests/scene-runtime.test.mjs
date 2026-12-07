@@ -116,6 +116,14 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal((await start()).diagnostic, "size_mismatch");
   assert.equal(records.length, 0);
   opfsConfig = bodies["runtime_config.json"];
+  const verifiedSources = new Map(Object.entries(bodies).map(([path, body]) => [path, Buffer.from(body)]));
+  const index = "assets/scene/scene_index.json";
+  verifiedSources.delete(index);
+  assert.equal((await validateStaticSources(core, verifiedSources)).kind, "missing");
+  verifiedSources.set(index, Buffer.from('{"scenes":{}}'));
+  const invalidIndex = await validateStaticSources(core, verifiedSources);
+  assert.equal(invalidIndex.kind, "invalid_published_data");
+  assert.equal(invalidIndex.path, index);
   const ready = await start();
   assert.equal(ready.ok, true);
   assert.equal((await ready.value.readScene("title")).ok, true);
