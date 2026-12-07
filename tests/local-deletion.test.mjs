@@ -16,7 +16,7 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {placeDirectImportBatch} from "../web/data/asset-direct-placement.js";
+import {importDirectFiles} from "../web/data/asset-import-controller.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
@@ -333,27 +333,34 @@ test("direct placement writes each new destination once and removes a format fai
     if (decoder) Object.defineProperty(globalThis, "createImageBitmap", decoder);
     else delete globalThis.createImageBitmap;
   });
-  const job = await createImportJob("folder", "fixture", "copy", "immediate");
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const files = [
     Object.assign(new Blob([png]), {name:"valid.png"}),
     Object.assign(new Blob(["malformed"]), {name:"invalid.png"}),
   ];
-  const items = await appendImportItems(job.job_id, 1, 0, files.map(file =>
-    ({name:file.name, path:file.name, size:file.size})));
-  await completeImportEnumeration(job.job_id, 1, 2, 0);
-  const targets = files.map((file, index) => ({file, item:items[index], approvedAt:42,
-    path:`./assets/images/${file.name}`}));
-  const result = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeDirectImportBatch({
-    job, generationId:3, targets, signal:new AbortController().signal,
-    requireDictionary: generationId => assert.equal(generationId, 3),
-  }));
-  assert.deepEqual(result.outcomes.map(outcome => outcome.result), ["new_saved", "failed"]);
+  const signal = new AbortController().signal;
+  const assets = {
+    assetImportDictionaryGeneration: async () => 3,
+    importDictionary:async () => ({generationId:3, text:JSON.stringify(Object.fromEntries(
+      files.map(file => [file.name, {path:"images/" + file.name, paths:{}}])))}),
+  };
+  const outcomes = [];
+  await withAssetImportJob(assets, await generation(), signal, async (_importFile, _plan, preflight, place) => {
+    const entries = [];
+    for (const file of files) entries.push({
+      source:{name:file.name, path:file.name, size:file.size, useFile:use => use(file)},
+      result:await preflight(file.name, file.size),
+    });
+    await importDirectFiles({sourceKind:"folder", label:"fixture", move:false, entries,
+      excludedCount:0, signal, place, onResult:(_source, outcome) => outcomes.push(outcome)});
+  });
+  assert.deepEqual(outcomes.map(outcome => outcome.result), ["new_saved", "failed"]);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/valid.png")), png);
   assert.equal(env.files.has("assets/images/invalid.png"), false);
   assert.deepEqual(env.writes, ["assets/images/valid.png", "assets/images/invalid.png"]);
   assert.equal(env.imports.get("asset_import_batches").size, 0);
-  assert.equal(env.imports.get("asset_import_items").get(items[0].import_id).content_sha256,
+  assert.equal(env.imports.get("asset_import_jobs").get(1).status, "completed_with_issues");
+  assert.equal(env.imports.get("asset_import_items").get(outcomes[0].importId).content_sha256,
     createHash("sha256").update(png).digest("hex"));
 });
 

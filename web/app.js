@@ -19,6 +19,7 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
+import {importDirectFiles} from "./data/asset-import-controller.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
@@ -1071,7 +1072,7 @@ async function importRecoveryFiles(move = false) {
     progress("件数集計中…", true);
     const expected = await deletionGeneration();
     reader = await createAssetReader(signal);
-    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan, preflight) => {
+    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan, preflight, place) => {
       const found = await choice.scan(signal, count => {
         discovered = count;
         progress(`件数集計中… ${count}件`);
@@ -1102,7 +1103,29 @@ async function importRecoveryFiles(move = false) {
         return;
       }
       const skipped = await chooseConflictingSources(planned, job);
+      const direct = new Set(choice.kind === "zip" ? [] : planned.filter(item =>
+        item.result.hash === undefined && !skipped.has(item)));
+      if (direct.size) {
+        progress("OPFSへ直接保存中…", true);
+        await importDirectFiles({
+          sourceKind: choice.kind ?? "file", label: choice.name, move, entries: [...direct],
+          excludedCount: found.length - total, signal, place,
+          onResult(source, outcome) {
+            if (outcome.result === "new_saved") {
+              const [kind, description] = importOutcomes.dictionary_matched;
+              importEntries.push({source, path: source.path, kind, description});
+              if (move && source.removeFile) completed.push({source, receipt: {hash: outcome.sha256}});
+            } else {
+              importEntries.push({path: source.path, kind: "失敗",
+                description: importFailure({code: outcome.reason, error: outcome.error},
+                  "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
+            }
+            importProgress.value = ++processed;
+          },
+        });
+      }
       for (const item of planned) {
+        if (direct.has(item)) continue;
         const {source, result: plan} = item;
         signal.throwIfAborted();
         progress(`読み込み・検証中… ${processed} / ${total}（${Math.floor(processed * 100 / total)}%）\n${source.path}`);
@@ -1340,7 +1363,7 @@ async function selectRecoveryFolder() {
     const directory = await window.showDirectoryPicker({mode: "read"});
     const canMove = typeof directory.requestPermission === "function"
       && typeof directory.queryPermission === "function" && typeof directory.removeEntry === "function";
-    stageAssetSelection({name: directory.name,
+    stageAssetSelection({name: directory.name, kind: "folder",
       requestMove: canMove ? () => directory.requestPermission({mode: "readwrite"}) : null,
       async scan(signal, onFound) {
       try {
@@ -1500,6 +1523,7 @@ recoveryFolderInput.addEventListener("change", () => {
   const files = [...recoveryFolderInput.files];
   if (files.length) stageAssetSelection({
     name: files[0].webkitRelativePath.split("/")[0],
+    kind: "folder",
     scan: () => selectedFiles(files),
   });
   recoveryFolderInput.value = "";

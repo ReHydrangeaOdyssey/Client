@@ -1,7 +1,7 @@
 import {assetPolicy} from "../shared/io.js";
 import {assetImportTransaction} from "./offline-store.js";
 
-const MAX_BATCH_ITEMS = 256;
+export const MAX_BATCH_ITEMS = 256;
 
 function reserveIds(counters, kind, count, handle, reserved) {
   const key = "local-id:" + kind;
@@ -96,6 +96,23 @@ export function completeImportEnumeration(jobId, attemptId, count, excludedCount
         jobs.put(completed, jobId);
         complete(completed);
       });
+    });
+  }, true);
+}
+
+export function finishImportJob(job, status) {
+  if (!["completed", "completed_with_issues", "paused", "source_unavailable",
+      "storage_failed", "recovery_required"].includes(status))
+    throw new Error("不正な素材取込結果です。");
+  return assetImportTransaction(({jobs, handle}) => {
+    const request = jobs.get(job.job_id);
+    request.onsuccess = handle(() => {
+      const current = request.result;
+      if (current?.schema_version !== 1 || current.job_id !== job.job_id ||
+          current.attempt_id !== job.attempt_id ||
+          !["scanning", "planning", "importing"].includes(current.status))
+        throw new Error("素材取込の試行状態が更新されました。");
+      jobs.put({...current, status}, job.job_id);
     });
   }, true);
 }

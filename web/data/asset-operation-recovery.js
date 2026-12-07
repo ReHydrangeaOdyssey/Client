@@ -6,7 +6,7 @@ import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches} from "./asset-import-batches.js";
-import {recoverDirectImportBatches} from "./asset-direct-placement.js";
+import {placeDirectImportBatch, recoverDirectImportBatches} from "./asset-direct-placement.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -461,8 +461,22 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       if (await readFile(paths[0])) return null;
       return {...result.value, generationId: generation, name, size};
     };
+    const direct = (job, targets) => placeDirectImportBatch({
+      job, targets, generationId: generation, signal,
+      async requireDictionary(expected, entries) {
+        if (expected !== await sceneAssets.assetImportDictionaryGeneration())
+          throw Object.assign(new Error("Asset dictionary generation changed"),
+            {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+        for (const {file, path} of entries) {
+          const dictionary = await readDictionary(file.name.split(".").at(-1));
+          const match = dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
+          if (!match?.ok || match.value.status !== "matched" || "./assets/" + match.value.paths[0] !== path)
+            throw new Error("直接配置先を素材辞書で再確認できません。");
+        }
+      },
+    });
     try {
-      return await run(importFile, plan, preflight);
+      return await run(importFile, plan, preflight, direct);
     } finally {
       for (const dictionary of indexes.values()) dictionary?.index.free();
     }
