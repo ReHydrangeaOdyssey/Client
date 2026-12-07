@@ -29,7 +29,8 @@ pub(super) struct ActiveNormal {
     pub(super) modifiers: super::normal_modifiers::ActionModifiers,
     pub(super) counter_used: bool,
     pub(super) counter_knocked_out_attacker: bool,
-    pub(super) counter_checked: std::collections::BTreeSet<u32>,
+    pub(super) counter_checked:
+        std::collections::BTreeSet<(u32, super::normal_counter::CounterKind)>,
     pub(super) pursuit_checked: std::collections::BTreeSet<u32>,
     pub(super) pursuit_succeeded: std::collections::BTreeSet<u32>,
 }

@@ -298,6 +298,35 @@ impl RestoredWave {
                 pursuit: None,
             });
         }
+        if cover.is_none() && before_hp > 0.0 {
+            let before_accuracy = std::mem::replace(&mut self.controls.random, random);
+            let counter = self.resolve_counter(
+                action,
+                target_instance,
+                super::normal_counter::CounterKind::Evasion,
+                sources,
+            );
+            if let Ok(Some(counter)) = counter {
+                let options = self.active_normal.as_mut().map_or(EVASION, |active| {
+                    active.next_target += 1;
+                    EVASION | active.reactions.record(target_instance)
+                });
+                return Ok(NormalHitResult {
+                    target_instance,
+                    original_target_instance,
+                    damage: 0.0,
+                    hp_loss: 0.0,
+                    knocked_out: false,
+                    options,
+                    missed: true,
+                    evaded: true,
+                    counter: Some(counter),
+                    pursuit: None,
+                });
+            }
+            random = std::mem::replace(&mut self.controls.random, before_accuracy);
+            counter?;
+        }
         // Fold C × attach × attack × M_next in f32 before the shared damage
         // calculation continues with critical × type_up × type_down.
         let attack = action_modifiers.attack * attack;
@@ -322,6 +351,18 @@ impl RestoredWave {
             },
             &mut random,
         )?;
+        let (attackers, defenders) = match action.side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
+        };
+        let source = attackers
+            .iter_mut()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let target = defenders
+            .iter_mut()
+            .find(|placed| placed.instance_id == target_instance)
+            .ok_or(Error::InvalidFormation)?;
         let mut defender = target.battle.actor.clone();
         let survived = before_hp > 0.0
             && damage >= before_hp

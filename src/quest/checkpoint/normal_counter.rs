@@ -12,6 +12,12 @@ pub struct SecondaryHitResult {
 }
 pub type NormalCounterResult = SecondaryHitResult;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum CounterKind {
+    Ordinary,
+    Evasion,
+}
+
 impl RestoredWave {
     /// Resolves the ordinary counter branch after a hit, evasion or blindness miss.
     pub fn resolve_normal_counter(
@@ -20,13 +26,23 @@ impl RestoredWave {
         defender_id: u32,
         sources: &Sources,
     ) -> Result<Option<NormalCounterResult>, Error> {
+        self.resolve_counter(action, defender_id, CounterKind::Ordinary, sources)
+    }
+
+    pub(super) fn resolve_counter(
+        &mut self,
+        action: &NormalAction,
+        defender_id: u32,
+        kind: CounterKind,
+        sources: &Sources,
+    ) -> Result<Option<NormalCounterResult>, Error> {
         let active = self
             .active_normal
             .as_ref()
             .filter(|active| active.instance_id == action.instance_id)
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
         if active.counter_used
-            || active.counter_checked.contains(&defender_id)
+            || active.counter_checked.contains(&(defender_id, kind))
             || matches!(active.cover, Cover::Resolved(Some(_)))
         {
             return Ok(None);
@@ -57,12 +73,16 @@ impl RestoredWave {
         {
             return Ok(None);
         }
+        let effect = match kind {
+            CounterKind::Ordinary => "SELF_COUNTER",
+            CounterKind::Evasion => "SELF_EVADE_COUNTER",
+        };
         if !defender.battle.actor.ability_states.iter().any(|state| {
             sources
                 .abilities
                 .get(&state.ability_id)
                 .is_some_and(|source| {
-                    source.effect == "SELF_COUNTER" && source.condition == "ON_ENEMY_ATTACK"
+                    source.effect == effect && source.condition == "ON_ENEMY_ATTACK"
                 })
         }) {
             return Ok(None);
@@ -70,27 +90,29 @@ impl RestoredWave {
         let mut random = self.controls.random.clone();
         let counter = normal_evasion::roll(
             &defender.battle.actor,
-            "SELF_COUNTER",
+            effect,
             "ON_ENEMY_ATTACK",
             sources,
             &mut random,
         );
-        let disabled = counter.and_then(|_| {
-            normal_evasion::roll(
-                &attacker.battle.actor,
-                "IGNORE_ENEMY_COUNTER",
-                "ON_ATTACK",
-                sources,
-                &mut random,
-            )
-        });
+        let disabled = counter
+            .filter(|_| kind == CounterKind::Ordinary)
+            .and_then(|_| {
+                normal_evasion::roll(
+                    &attacker.battle.actor,
+                    "IGNORE_ENEMY_COUNTER",
+                    "ON_ATTACK",
+                    sources,
+                    &mut random,
+                )
+            });
         let active = self
             .active_normal
             .as_mut()
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
         if counter.is_none() || disabled.is_some() {
             normal_evasion::mark(&mut attacker.battle.actor, disabled);
-            active.counter_checked.insert(defender_id);
+            active.counter_checked.insert((defender_id, kind));
             self.controls.random = random;
             return Ok(None);
         }

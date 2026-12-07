@@ -61,6 +61,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_COUNTER") }),
             (29, AbilitySource { condition:"ON_ALLY_ATTACK".into(), effect_level:5,
                 ..ability("FOLLOW_UP_ATTACK") }),
+            (30, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:5,
+                ..ability("SELF_EVADE_COUNTER") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -1015,6 +1017,44 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         22,
     )
     .unwrap();
+    let mut evasion_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &saved,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    evasion_wave.advance_wait(1.5).unwrap();
+    assert_eq!(evasion_wave.register_normal_action(None).unwrap(), Some(3));
+    let evasion_action = evasion_wave.take_normal_action().unwrap().unwrap();
+    let holder = &mut evasion_wave.roster.allies[0].battle.actor;
+    holder.ability_states[0] = game_logic::model::AbilityBattleState {
+        ability_id: 30,
+        ..Default::default()
+    };
+    let hp_before_evade = holder.hp.current_hp;
+    evasion_wave.controls.random = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| seed.clone().probability(0.625))
+        .unwrap();
+    let evaded = evasion_wave
+        .apply_normal_hit(&evasion_action, 1, NormalHitModifiers::default(), &sources)
+        .unwrap();
+    assert!(evaded.evaded);
+    assert_eq!(evaded.options, 256);
+    assert!(evaded.counter.unwrap().knocked_out);
+    assert_eq!(
+        evasion_wave.roster.allies[0].battle.actor.hp.current_hp,
+        hp_before_evade
+    );
+    assert!(
+        evasion_wave
+            .complete_normal_action(evasion_action)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(
         round_trip.controls.random.state(),
         transition.controls.random.state()
