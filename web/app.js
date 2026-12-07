@@ -24,6 +24,7 @@ import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-rec
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
+import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {enterQuestSession} from "./quest/quest-entry.js";
 import {QuestStartSettings, readQuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
@@ -611,8 +612,18 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           ? started.error : "クエストを開始できませんでした。";
       showError(started.capacity ?? started.blockers ?? started.error,
         message, started.code ?? "QUEST_START_FAILED");
+      return {...started, userMessage:message};
     }
     return started;
+  };
+  const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
+    id => runtime.startOfflineQuest(id),
+    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId));
+  runtime.openOfflineQuestSelection = () => {
+    if (activeRuntime !== runtime || (runtime.questBattle && !runtime.questBattle.completed))
+      return fail("現在はクエストを選択できません。");
+    questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
+    return ok(null);
   };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
@@ -715,6 +726,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     inventoryRetry.onclick = null;
     rewardView.destroy();
     defeatView.destroy();
+    questSelection.close();
     disposeLocal();
   };
   pendingDispose = runtime.disposeLocalControllers;
@@ -737,6 +749,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const commitLocalScene = view.onCommit;
   view.onCommit = name => {
     commitLocalScene(name);
+    questSelection.close();
     homeVisit = name === "home" ? Symbol() : null;
     resumeCandidate = null;
     showQuestRecovery(null);

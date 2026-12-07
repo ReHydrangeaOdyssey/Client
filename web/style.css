@@ -33,6 +33,21 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #game-data-status { white-space: pre-line; overflow-wrap: anywhere; }
 #message, #error, [role="status"] { white-space: pre-line; overflow-wrap: anywhere; }
 #game-data-panel { position: absolute; top: 12px; left: 12px; max-width: min(480px, calc(100% - 24px)); background: #151b28; }
+#offline-quest-selection {
+  position: absolute;
+  z-index: 1;
+  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  max-width: 32rem;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid #8099bd;
+  border-radius: 6px;
+  background: #151b28;
+}
+#offline-quest-selection h2 { margin-top: 0; }
+#offline-quest-selection select { font: inherit; }
+#offline-quest-selection button { margin-block: 4px; }
 #quest-battle-hud {
   position: absolute;
   inset-inline-start: max(12px, env(safe-area-inset-left));

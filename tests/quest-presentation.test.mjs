@@ -5,6 +5,7 @@ import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
+import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -13,6 +14,36 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("Quest selection disables unavailable entries and starts only the selected ready Quest", async () => {
+  const controls = new Map();
+  const panel = {querySelector(selector) {
+    const control = {ownerDocument:{createElement:() => ({})}, replaceChildren(...children) {
+      this.children = children;
+      this.selectedIndex = children.length ? 0 : -1;
+    }};
+    controls.set(selector, control);
+    return control;
+  }};
+  const started = [];
+  const view = new QuestSelectionView(panel, async id => {
+    started.push(id);
+    return {ok:true};
+  }, () => assert.fail("Home was not selected"));
+  view.show([{quest_id:7,readiness:{ok:false,error:"データ不足"}},{quest_id:9,readiness:{ok:true}}],true);
+  const list = controls.get("select");
+  const start = controls.get("#offline-quest-start");
+  assert.equal(start.disabled,true);
+  assert.equal(controls.get("[role=status]").textContent,"データ不足");
+  await start.onclick();
+  assert.deepEqual(started,[]);
+  list.selectedIndex = 1;
+  list.onchange();
+  assert.equal(start.disabled,false);
+  await start.onclick();
+  assert.deepEqual(started,[9]);
+  assert.equal(panel.hidden,true);
+});
 
 test("Quest battle handoff resolves hits once and retries only the failed Wave save", async () => {
   const calls = [];

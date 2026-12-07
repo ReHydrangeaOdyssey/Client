@@ -102,6 +102,7 @@ export class QuestBattleController {
   }
 
   get signal() { return this.#lifecycle.signal; }
+  get completed() { return this.#finished && this.#outcome !== "defeat"; }
 
   dispose() {
     if (this.#release) return this.#release;
