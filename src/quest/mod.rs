@@ -108,9 +108,7 @@ pub fn definition(text: &str, items: &BTreeSet<u32>) -> Result<Definition, Strin
     let mut result = Vec::new();
     for (index, (number, wave)) in ordered.into_iter().enumerate() {
         if u32::try_from(index + 1).map_err(|_| "wave count overflow")? != number {
-            return Err(
-                "クエストデータが破損しています。データを再ダウンロードしてください。".into(),
-            );
+            return Err(format!("nonconsecutive wave number: wave{number}"));
         }
         let placement = match wave.placement {
             PlacementWire::Fixed { slots } => {
