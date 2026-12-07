@@ -245,7 +245,7 @@ def main():
                     raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
                 target.write_bytes(raw)
         scenes(scene_source, write=False)
-        subprocess.run(["cargo", "build", "--offline", "--locked", "--release",
+        subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "--lib",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         output.mkdir(exist_ok=True)
         web_root = ROOT / "web"
@@ -273,6 +273,9 @@ def main():
                                ("asset_dictionary_sha256.json", digests)):
             write_json(name, document, output)
             paths.append(name)
+        if args.client_version is not None:
+            subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                            "--", str(output)], cwd=ROOT, check=True)
         manifest = [{"path": path, "size_bytes": (output / path).stat().st_size, "sha256": hashlib.sha256((output / path).read_bytes()).hexdigest()}
                     for path in sorted(paths)]
         version, candidate = finalize_static_manifest(args.client_version, manifest, output)

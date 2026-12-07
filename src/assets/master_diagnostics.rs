@@ -26,6 +26,15 @@ struct Position<'a> {
     line: usize,
 }
 
+pub const MASTER_KINDS: [&str; 6] = [
+    "ability_csv",
+    "character_csv",
+    "formation_csv",
+    "offline_item_csv",
+    "skill_csv",
+    "tactics_csv",
+];
+
 pub fn duplicate_ids<'a>(
     manifest: &'a Manifest,
     files: &BTreeMap<String, String>,
