@@ -91,6 +91,7 @@ pub struct QuestWaveCore {
     wave: RestoredWave,
     normal_action: Option<NormalAction>,
     reactions: Vec<PendingTurnReaction>,
+    clock: crate::presentation::clock::ForegroundClock,
 }
 
 impl QuestWaveCore {
@@ -114,12 +115,33 @@ impl QuestWaveCore {
             wave,
             normal_action: None,
             reactions: Vec::new(),
+            clock: Default::default(),
         }
     }
 }
 
 #[wasm_bindgen]
 impl QuestWaveCore {
+    pub fn set_clock_foreground(&mut self, foreground: bool) {
+        self.clock.set_foreground(foreground);
+    }
+
+    pub fn tick_clock(&mut self, now: f64) -> Result<(), JsValue> {
+        let elapsed = self.clock.sample(now).map_err(JsValue::from_str)?;
+        if elapsed > 0.0 {
+            self.advance_wait(elapsed as f32)?;
+        }
+        Ok(())
+    }
+
+    pub fn change_battle_speed_at(&mut self, now: f64, speed: u8) -> Result<(), JsValue> {
+        if !matches!(speed, 1 | 2 | 4) {
+            return Err(JsValue::from_str("Quest battle speed is invalid"));
+        }
+        self.tick_clock(now)?;
+        self.set_battle_speed(speed)
+    }
+
     pub fn battle_view(&self) -> String {
         self.wave.battle_view().to_string()
     }

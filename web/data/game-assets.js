@@ -82,6 +82,8 @@ export class GameAssets {
   #published = null;
   #characterFallback = null;
   #questWaves = new WeakMap();
+  #clockWave = null;
+  #questForeground = true;
   #advancingQuestWaves = new WeakSet();
   #pendingQuestRetirements = new WeakMap();
   #build;
@@ -184,8 +186,26 @@ export class GameAssets {
     });
     return verified.ok ? verified.value : verified;
   }
-  resumeQuestWave(checkpointDigest) {
-    return resumeQuestCheckpoint(checkpointDigest, checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
+  #attachQuestClock(wave) {
+    this.#clockWave = wave;
+    wave.set_clock_foreground(this.#questForeground);
+  }
+  detachQuestClock(wave = this.#clockWave) {
+    if (this.#clockWave === wave) this.#clockWave = null;
+  }
+  setQuestForeground(value) {
+    if (this.#questForeground === value) return;
+    this.#questForeground = value;
+    this.#clockWave?.set_clock_foreground(value);
+  }
+  tickQuestClock(now) {
+    this.#clockWave?.tick_clock(now);
+  }
+  async resumeQuestWave(checkpointDigest) {
+    const restored = await resumeQuestCheckpoint(checkpointDigest,
+      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
+    if (restored.ok) this.#attachQuestClock(restored.value.wave);
+    return restored;
   }
   async startQuestWave(questId, party, settings, epochMicroseconds, storage) {
     const marker = this.#published;
@@ -227,6 +247,7 @@ export class GameAssets {
         const saved = await this.#saveQuestWave(wave, storage, {marker, quest});
         if (!saved.ok) return saved;
         this.#questWaves.set(wave, {marker, quest});
+        this.#attachQuestClock(wave);
         return ok(wave);
       } finally {
         if (!this.#questWaves.has(wave)) wave.free();
@@ -318,9 +339,11 @@ export class GameAssets {
       const result = JSON.parse(this.#core.final_quest_rewards(wave));
       if (!result.ok) return result;
       const {quest_id, quest_run_id, rewards} = result.value;
-      return await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
+      const saved = await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
         rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward,
         checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+      if (saved.ok) this.detachQuestClock(wave);
+      return saved;
     } finally {
       this.#advancingQuestWaves.delete(wave);
     }
@@ -343,7 +366,10 @@ export class GameAssets {
       });
       if (!saved.ok) return saved;
       const restored = await this.verifyQuestCheckpoint(saved.value, {restore:true});
-      if (restored.ok) this.#questWaves.delete(wave);
+      if (restored.ok) {
+        this.#questWaves.delete(wave);
+        this.#attachQuestClock(restored.value);
+      }
       return restored;
     } finally {
       this.#advancingQuestWaves.delete(wave);
@@ -359,7 +385,10 @@ export class GameAssets {
     this.#advancingQuestWaves.add(wave);
     try {
       const removed = await storage.deleteCheckpoint(identity.value.quest_run_id, true, identity.value);
-      if (removed.ok) this.#questWaves.delete(wave);
+      if (removed.ok) {
+        this.#questWaves.delete(wave);
+        this.detachQuestClock(wave);
+      }
       return removed;
     } finally {
       this.#advancingQuestWaves.delete(wave);

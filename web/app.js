@@ -1621,14 +1621,22 @@ function installLocalControllers(runtime,view,audio,showError) {
   let foregroundSerial=0;
   const foreground = async value => {
     const serial=++foregroundSerial;
+    runtime.gameAssets.setQuestForeground(value);
     runtime.questPresentation.setForeground(value);
     if(!value)runtime.questVoice.setForeground(false);
     try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。","AUDIO_PLAYBACK_FAILED");}
     if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
   };
-  document.addEventListener("visibilitychange", () => foreground(!document.hidden),{signal:lifecycle.signal});
-  window.addEventListener("pagehide", () => foreground(false),{signal:lifecycle.signal});
-  window.addEventListener("pageshow", () => foreground(!document.hidden),{signal:lifecycle.signal});
+  let pagePresent = true;
+  document.addEventListener("visibilitychange", () => foreground(pagePresent && !document.hidden),{signal:lifecycle.signal});
+  window.addEventListener("pagehide", () => {
+    pagePresent = false;
+    foreground(false);
+  },{signal:lifecycle.signal});
+  window.addEventListener("pageshow", () => {
+    pagePresent = true;
+    foreground(!document.hidden);
+  },{signal:lifecycle.signal});
   const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
   deletionChannel.onmessage = () => location.reload();
   const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
@@ -1658,6 +1666,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   let frame;
   const tick = now => {
     try {
+      runtime.gameAssets.tickQuestClock(now);
       runtime.questVoice.tick(now);
     } catch (error) {
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
@@ -1667,12 +1676,14 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    runtime.gameAssets.detachQuestClock();
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
     startSettings.setScene(null);
     assetAddTitle.hidden = true;
     assetSettings.hidden = true;
   };
   runtime.questPresentation.setForeground(!document.hidden);
+  runtime.gameAssets.setQuestForeground(!document.hidden);
   runtime.questVoice.setForeground(!document.hidden);
   return {
     deletionUI,

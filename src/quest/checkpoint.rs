@@ -94,7 +94,7 @@ impl RestoredWave {
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), game_logic::Error> {
         use game_logic::model::StatusAbnormalityID;
 
-        if self.awaiting_wave_checkpoint {
+        if !self.accepts_action_registration() {
             return Ok(());
         }
         let speed = self.controls.speed_multiplier;

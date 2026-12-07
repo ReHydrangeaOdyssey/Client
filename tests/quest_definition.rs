@@ -1083,6 +1083,14 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         WaveEndDecision::BeginPreparation
     );
     assert!(restored.register_normal_action(None).unwrap().is_none());
+    let ending_view = restored.battle_view();
+    let ending_registration = restored.queues.enemy_registration_remaining();
+    restored.advance_wait(10.0).unwrap();
+    assert_eq!(restored.battle_view(), ending_view);
+    assert_eq!(
+        restored.queues.enemy_registration_remaining(),
+        ending_registration
+    );
     assert_eq!(
         restored.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::QuestClear
