@@ -329,16 +329,21 @@ class QuestStorage {
     });
   }
   async #writeCheckpoint(directory, text, validate, confirm) {
+    const expected = new TextEncoder().encode(text);
+    async function matches(name) {
+      const handle = await directory.getFileHandle(name);
+      const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+      return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index]);
+    }
     await writeFile(directory, "quest.pending.json", text);
-    const handle = await directory.getFileHandle("quest.pending.json");
-    const saved = await (await handle.getFile()).text();
-    const checked = await validate(saved);
-    if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
+    if (!await matches("quest.pending.json")) return fail("再開データの保存検証に失敗しました");
+    const checked = await validate(text);
+    if (!checked.ok) return {...fail("再開データの保存検証に失敗しました"), ...checked};
     // createWritable keeps the prior committed file until close succeeds.
-    await writeFile(directory, "quest.json", saved);
-    const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
-    if (committed !== saved || !(await validate(committed)).ok) return fail("再開データの読戻し検証に失敗しました");
-    confirm?.(committed);
+    await writeFile(directory, "quest.json", text);
+    if (!await matches("quest.json")) return fail("再開データの読戻し検証に失敗しました");
+    // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
+    confirm?.(text);
     return ok(null);
   }
   deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null) {

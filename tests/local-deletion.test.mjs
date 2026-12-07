@@ -99,6 +99,7 @@ function browser() {
   const records=new Map([["asset-writer-store-uninitialized", true]]);
   const files=new Map(),held=new Set(),failures=new Set(),removed=[];
   const writes = [];
+  const readbacks = new Map();
   const abortFailures = new Set();
   const movePaths = new Set();
   const refusedMoves = new Set();
@@ -116,7 +117,7 @@ function browser() {
     },
     async getFileHandle(name,{create=false}={}) {
       const path=prefix+name;if(!create&&!files.has(path))throw notFound();
-      return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
+      return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([readbacks.get(path) ?? files.get(path)]);},
         ...(movePaths.has(path) ? {async move(target, filename) {
           if (refusedMoves.has(path)) throw new Error("synthetic unsupported move");
           if (!files.has(path)) throw notFound();
@@ -206,7 +207,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,imports,files,held,failures,abortFailures,movePaths,refusedMoves,removed,writes,restore(){
+  return {records,imports,files,held,failures,abortFailures,movePaths,refusedMoves,removed,writes,readbacks,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -967,6 +968,18 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(rejected.ok, false);
   assert.equal(confirmed, 0);
   assert.equal(env.files.get(path), previous);
+  const pendingPath = ".cache/quest.pending.json";
+  env.readbacks.set(pendingPath, "\uFEFF" + next);
+  validations = 0;
+  const changedBytes = await storage.savePreparedWave(wave, hash, async () => {
+    validations++;
+    return {ok:true};
+  });
+  assert.equal(changedBytes.ok, false);
+  assert.equal(validations, 1);
+  assert.equal(confirmed, 0);
+  assert.equal(env.files.get(path), previous);
+  env.readbacks.delete(pendingPath);
   validations = 0;
   const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();
@@ -975,7 +988,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     return {ok:true};
   });
   assert.equal(saved.ok, true, JSON.stringify(saved));
-  assert.equal(validations, 3);
+  assert.equal(validations, 2);
   assert.equal(confirmed, 1);
   assert.equal(env.files.get(path), next);
   assert.equal((await storage.saveCheckpoint(previous, async () => ({ok:true}))).ok, false);
