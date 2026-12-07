@@ -670,6 +670,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   runtime.questResults = {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
+    coverKnockout: instance => {
+      const motion = runtime.questPresentation.confirmCoverKnockout(instance);
+      return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
+    },
     wave: wave => {
       runtime.clearQuestFieldVisuals();
       return runtime.questPresentation.initializeWave(wave);

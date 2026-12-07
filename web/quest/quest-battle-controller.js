@@ -164,7 +164,10 @@ export class QuestBattleController {
     this.signal.throwIfAborted();
     await this.#display.waitForForeground(this.signal);
     this.signal.throwIfAborted();
-    await this.#reactions(value(JSON.parse(this.#wave.complete_normal_action())));
+    const {reactions, cover_knockout} = value(JSON.parse(this.#wave.complete_normal_action()));
+    if (cover_knockout !== null && this.#results?.coverKnockout)
+      value(await this.#results.coverKnockout(cover_knockout));
+    await this.#reactions(reactions);
   }
 
   async #reactions(reactions) {

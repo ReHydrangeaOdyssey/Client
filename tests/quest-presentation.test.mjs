@@ -20,7 +20,10 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   const decisions = ["continue", "begin_preparation", {broke_poor_boxes:[8]}, "next_wave"];
   const wave = {
     evaluate_wave_end: () => JSON.stringify(success(decisions.shift())),
-    complete_normal_action: () => { calls.push("complete"); return JSON.stringify(success([])); },
+    complete_normal_action: () => {
+      calls.push("complete");
+      return JSON.stringify(success({reactions:[],cover_knockout:2}));
+    },
   };
   const storage = {};
   let saves = 0;
@@ -51,14 +54,16 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     poorBoxes: ids => { calls.push(`boxes ${ids}`); },
     clear: decision => { calls.push(`clear ${decision}`); },
   };
-  const battle = new QuestBattleController(assets,{wave,storage},display);
+  const battle = new QuestBattleController(assets,{wave,storage},display,{
+    coverKnockout: id => { calls.push(`cover KO ${id}`); return success(null); },
+  });
   assert.equal((await battle.update()).value,"normal");
   assert.equal(lateHit(0).ok,false);
   await battle.update();
   await battle.update();
   assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).value,"next_wave");
-  assert.deepEqual(calls,["select","hit 0","complete","begin_preparation","boxes 8",
+  assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","begin_preparation","boxes 8",
     "clear next_wave","save","save"]);
 });
 
@@ -722,4 +727,12 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   assert.equal(motion.name,"damage");
   assert.equal(view.completeMovement(motion,1).value.name,"dead");
   assert.equal(view.presentBattleDamage({...records[0],request:1}).value,null);
+  const coverHit = {options:0,request:2,hit:{...second,damage:7,remaining_hp:0}};
+  const coverMotion = view.presentBattleDamage(coverHit).value;
+  assert.equal(coverMotion.name,"damage");
+  assert.equal(view.confirmCoverKnockout(2).value,null);
+  assert.equal(view.presentBattleDamage({...coverHit,hit:second}).value,null);
+  assert.equal(view.completeMovement(coverMotion,1).value.name,"dead");
+  assert.equal(view.presentBattleDamage(coverHit).value,null);
+  assert.deepEqual(view.takeBattleDamage().value,[]);
 });

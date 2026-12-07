@@ -75,15 +75,18 @@ impl RestoredWave {
         Ok(targets)
     }
 
-    pub(super) fn finalize_cover_knockout(&mut self, attacker_side: Side) -> Result<(), Error> {
+    pub(super) fn finalize_cover_knockout(
+        &mut self,
+        attacker_side: Side,
+    ) -> Result<Option<u32>, Error> {
         let Some(active) = &self.active_normal else {
-            return Ok(());
+            return Ok(None);
         };
         let Cover::Resolved(Some(holder)) = active.cover else {
-            return Ok(());
+            return Ok(None);
         };
         if !active.cover_knocked_out {
-            return Ok(());
+            return Ok(None);
         }
         let side = match attacker_side {
             Side::Ally => Side::Enemy,
@@ -109,7 +112,15 @@ impl RestoredWave {
         if let Some(active) = &mut self.active_normal {
             active.cover_knocked_out = false;
         }
-        Ok(())
+        let defenders = match side {
+            Side::Ally => &self.roster.allies,
+            Side::Enemy => &self.roster.enemies,
+        };
+        let target = defenders
+            .iter()
+            .find(|target| target.instance_id == holder)
+            .ok_or(Error::InvalidFormation)?;
+        Ok((target.battle.actor.hp.current_hp == 0.0).then_some(holder))
     }
 
     /// Resolves Cover once from the normal attack's selected cells, in Formation candidate order.

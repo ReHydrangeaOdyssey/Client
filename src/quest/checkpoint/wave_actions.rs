@@ -422,6 +422,14 @@ impl RestoredWave {
         &mut self,
         action: NormalAction,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
+        self.complete_normal_action_with_cover(action)
+            .map(|(reactions, _)| reactions)
+    }
+
+    pub(crate) fn complete_normal_action_with_cover(
+        &mut self,
+        action: NormalAction,
+    ) -> Result<(Vec<PendingTurnReaction>, Option<u32>), Error> {
         let active = self
             .active_normal
             .as_ref()
@@ -435,7 +443,7 @@ impl RestoredWave {
             return Err(Error::InvalidValue("unresolved Quest normal targets"));
         }
         let replaced_by_skill = active.replaced_by_skill;
-        self.finalize_cover_knockout(action.side)?;
+        let cover_knockout = self.finalize_cover_knockout(action.side)?;
         let (ally_alive, enemy_alive) = self.living_wave_sides()?;
         let reactions = if ally_alive && enemy_alive {
             self.begin_turn_update(Some(action.instance_id))?
@@ -457,6 +465,6 @@ impl RestoredWave {
                 .retain(|effect| !action.next_attack_sources.contains(&effect.source_skill_id));
         }
         self.active_normal = None;
-        Ok(reactions)
+        Ok((reactions, cover_knockout))
     }
 }

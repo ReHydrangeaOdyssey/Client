@@ -215,12 +215,16 @@ impl QuestWaveCore {
                 .normal_action
                 .as_ref()
                 .ok_or("No active Quest normal action")?;
-            self.reactions = self
+            let (reactions, cover_knockout) = self
                 .wave
-                .complete_normal_action(action.clone())
+                .complete_normal_action_with_cover(action.clone())
                 .map_err(|error| error.to_string())?;
+            self.reactions = reactions;
             self.normal_action = None;
-            Ok(self.turn_reaction_view())
+            Ok(serde_json::json!({
+                "reactions": self.turn_reaction_view(),
+                "cover_knockout": cover_knockout
+            }))
         })())
     }
 

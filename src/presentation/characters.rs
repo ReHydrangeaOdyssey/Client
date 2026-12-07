@@ -809,6 +809,20 @@ impl Characters {
         Ok(motion)
     }
 
+    pub fn confirm_cover_knockout(&mut self, id: &Value) -> Outcome {
+        let id = id.as_u64().ok_or("Invalid cover knockout target")?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown cover knockout target")?;
+        let mut motion = target.display.confirm_cover_knockout()?;
+        if let Some(fields) = motion.as_object_mut() {
+            fields.insert("id".into(), json!(id));
+            fields.insert("request".into(), json!(target.request));
+        }
+        Ok(motion)
+    }
+
     fn take_ready_damage(
         &mut self,
         id: &Value,

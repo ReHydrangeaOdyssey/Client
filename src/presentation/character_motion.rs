@@ -53,6 +53,7 @@ pub struct Motion {
     visible: bool,
     occupied: bool,
     pending_reactions: u32,
+    cover_knockout: bool,
     completion: Option<Completion>,
     missing_movement: bool,
 }
@@ -69,6 +70,7 @@ impl Default for Motion {
             visible: true,
             occupied: true,
             pending_reactions: 0,
+            cover_knockout: false,
             completion: None,
             missing_movement: false,
         }
@@ -101,8 +103,9 @@ impl Motion {
         {
             return Err("Invalid confirmed target HP");
         }
-        // COVER can continue at zero HP until the Battle confirms its knockout.
-        if remaining > 0.0 || knockout {
+        // A delayed HIT can arrive after the Battle confirms the coverer's knockout.
+        // Keep that confirmation until revival, even if the earlier HIT recorded positive HP.
+        if !next.cover_knockout && (remaining > 0.0 || knockout) {
             state.hp = remaining;
             state.incapacitated = knockout;
         }
@@ -116,8 +119,30 @@ impl Motion {
             }
         }
         let serial = next.serial;
-        if next.visible {
+        if next.visible && next.name != "dead" {
             next.apply("damage", options)?;
+        }
+        let movement = (serial != next.serial).then(|| {
+            json!({
+                "name":next.name,"serial":next.serial,"complete":next.completion.is_some()
+            })
+        });
+        *self = next;
+        Ok(json!(movement))
+    }
+
+    pub(super) fn confirm_cover_knockout(&mut self) -> Outcome {
+        let mut next = self.clone();
+        let state = next
+            .conditions
+            .as_mut()
+            .ok_or("Battle display conditions required")?;
+        state.hp = 0.0;
+        state.incapacitated = true;
+        next.cover_knockout = true;
+        let serial = next.serial;
+        if !matches!(next.completion, Some(Completion::LifeCheck)) {
+            next.life_check()?;
         }
         let movement = (serial != next.serial).then(|| {
             json!({
@@ -348,6 +373,7 @@ impl Motion {
                 }
                 self.cancel();
                 self.pending_reactions = 0;
+                self.cover_knockout = false;
                 self.ride = false;
                 self.visible = true;
                 self.occupied = true;
