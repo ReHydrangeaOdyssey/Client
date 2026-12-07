@@ -23,6 +23,32 @@ pub struct PoisonOutcome {
 }
 
 impl RestoredWave {
+    pub fn begin_forced_turn(&mut self) -> Result<Option<Vec<PendingTurnReaction>>, Error> {
+        if !self.controls.play_time_enabled
+            || !self.accepts_action_registration()
+            || self.active_normal.is_some()
+            || self.active_skill.is_some()
+            || !self.pending_turn_reactions.is_empty()
+            || self.living_wave_sides()? != (true, true)
+        {
+            return Ok(None);
+        }
+        let awake = self
+            .roster
+            .allies
+            .iter()
+            .chain(&self.roster.enemies)
+            .any(|placed| {
+                let actor = &placed.battle.actor;
+                actor.hp.current_hp > 0.0
+                    && !status_abnormality::contains(actor, StatusAbnormalityID::Coma)
+            });
+        if awake {
+            return Ok(None);
+        }
+        self.begin_turn_update(None).map(Some)
+    }
+
     pub fn resolve_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {
         if !reaction.woke {
             return Ok(false);

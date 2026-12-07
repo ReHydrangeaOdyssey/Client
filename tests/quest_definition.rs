@@ -485,12 +485,45 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             elapsed_turns: 3,
             poison_cycle_turns: 2,
         });
-    let mut reactions = restored.begin_turn_update(None).unwrap();
+    let before_forced = restored.controls.random.state();
+    assert!(restored.begin_forced_turn().unwrap().is_none());
+    assert_eq!(restored.controls.random.state(), before_forced);
+    for placed in restored
+        .roster
+        .allies
+        .iter_mut()
+        .chain(&mut restored.roster.enemies)
+    {
+        placed
+            .battle
+            .actor
+            .status_abnormalities
+            .push(game_logic::model::StatusAbnormalityState {
+                status_id: game_logic::model::StatusAbnormalityID::Coma,
+                elapsed_turns: 0,
+                poison_cycle_turns: 0,
+            });
+    }
+    let mut reactions = restored.begin_forced_turn().unwrap().unwrap();
+    assert_eq!(restored.controls.random.state(), before_forced);
     let before_pending = restored.controls.random.state();
     assert_eq!(restored.battle_view()["turn_reactions_pending"], true);
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.begin_turn_update(None).is_err());
+    assert!(restored.begin_forced_turn().unwrap().is_none());
     assert_eq!(restored.controls.random.state(), before_pending);
+    for placed in restored
+        .roster
+        .allies
+        .iter_mut()
+        .chain(&mut restored.roster.enemies)
+    {
+        placed
+            .battle
+            .actor
+            .status_abnormalities
+            .retain(|state| state.status_id != game_logic::model::StatusAbnormalityID::Coma);
+    }
     let tick = reactions
         .iter_mut()
         .find(|reaction| reaction.instance_id == 2)

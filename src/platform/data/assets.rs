@@ -94,6 +94,21 @@ pub struct QuestWaveCore {
 }
 
 impl QuestWaveCore {
+    fn turn_reaction_view(&self) -> serde_json::Value {
+        serde_json::Value::Array(
+            self.reactions
+                .iter()
+                .map(|reaction| {
+                    serde_json::json!({
+                        "instance_id": reaction.instance_id,
+                        "wake": reaction.woke,
+                        "poison": reaction.poison_damage > 0.0
+                    })
+                })
+                .collect(),
+        )
+    }
+
     fn new(wave: RestoredWave) -> Self {
         Self {
             wave,
@@ -164,16 +179,21 @@ impl QuestWaveCore {
                 .complete_normal_action(action.clone())
                 .map_err(|error| error.to_string())?;
             self.normal_action = None;
-            Ok(serde_json::json!(
-                self.reactions
-                    .iter()
-                    .map(|reaction| serde_json::json!({
-                        "instance_id": reaction.instance_id,
-                        "wake": reaction.woke,
-                        "poison": reaction.poison_damage > 0.0
-                    }))
-                    .collect::<Vec<_>>()
-            ))
+            Ok(self.turn_reaction_view())
+        })())
+    }
+
+    pub fn begin_forced_turn(&mut self) -> String {
+        crate::platform::response((|| {
+            let Some(reactions) = self
+                .wave
+                .begin_forced_turn()
+                .map_err(|error| error.to_string())?
+            else {
+                return Ok(serde_json::Value::Null);
+            };
+            self.reactions = reactions;
+            Ok(self.turn_reaction_view())
         })())
     }
 
