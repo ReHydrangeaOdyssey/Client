@@ -33,6 +33,8 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     beginQuestStep: () => success({kind:"normal",instance_id:1}),
     prepareQuestNormalTargets: () => success({targets:[{target_instance:2}]}),
     applyQuestNormalHit: (_wave,index) => { calls.push(`hit ${index}`); return success(null); },
+    detachQuestClock: () => { calls.push("pause"); },
+    activateQuestClock: () => { calls.push("resume"); return success(null); },
     advanceQuestWave: async (active,owner) => {
       assert.equal(active,wave);
       assert.equal(owner,storage);
@@ -42,6 +44,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     },
   };
   let lateHit;
+  let restarted = 0;
   const display = {
     readiness:() => ({}),
     normal: async (_,plan,hit) => {
@@ -53,6 +56,11 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     waveState: decision => { calls.push(decision); },
     poorBoxes: ids => { calls.push(`boxes ${ids}`); },
     clear: decision => { calls.push(`clear ${decision}`); },
+    restart: current => {
+      assert.equal(current,wave);
+      calls.push("restart");
+      return ++restarted === 1 ? {ok:false,error:"display unavailable"} : success(null);
+    },
   };
   const battle = new QuestBattleController(assets,{wave,storage},display,{
     coverKnockout: id => { calls.push(`cover KO ${id}`); return success(null); },
@@ -62,9 +70,10 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   await battle.update();
   await battle.update();
   assert.equal((await battle.update()).ok,false);
+  assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).value,"next_wave");
   assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","begin_preparation","boxes 8",
-    "clear next_wave","save","save"]);
+    "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
 });
 
 test("Quest retry shares the saved Wave when restarting the display fails", async () => {
@@ -97,7 +106,7 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
     waitForForeground: async () => {},
     restart: current => {
       assert.equal(current,restored);
-      if (++restarted === 1) throw new Error("display unavailable");
+      if (++restarted === 1) return {ok:false,error:"display unavailable"};
     },
   };
   const controller = new QuestBattleController(assets,{wave,storage},display);

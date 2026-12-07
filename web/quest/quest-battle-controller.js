@@ -17,6 +17,7 @@ export class QuestBattleController {
   #clearShown = false;
   #finished = false;
   #retryPrepared = false;
+  #nextWaveSaved = false;
   #lifecycle = new AbortController();
   #release = null;
 
@@ -64,7 +65,8 @@ export class QuestBattleController {
         await this.#display.waitForForeground(this.signal);
         this.signal.throwIfAborted();
         if (this.#results?.wave) value(this.#results.wave(this.#wave));
-        await this.#display.restart(this.#wave);
+        const restarted = await this.#display.restart(this.#wave);
+        if (restarted?.ok === false) return restarted;
         this.signal.throwIfAborted();
         const activated = this.#assets.activateQuestClock(this.#wave);
         if (!activated.ok) return activated;
@@ -213,11 +215,22 @@ export class QuestBattleController {
         return this.#display.retire(objects);
       };
       if (this.#outcome === "next_wave") {
-        const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
-        if (!saved.ok) return saved;
+        if (!this.#nextWaveSaved) {
+          this.#assets.detachQuestClock(this.#wave);
+          const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
+          if (!saved.ok) return saved;
+          this.#nextWaveSaved = true;
+        }
+        this.signal.throwIfAborted();
+        if (this.#results?.wave) value(this.#results.wave(this.#wave));
+        const restarted = await this.#display.restart(this.#wave);
+        if (restarted?.ok === false) return restarted;
+        this.signal.throwIfAborted();
+        const activated = this.#assets.activateQuestClock(this.#wave);
+        if (!activated.ok) return activated;
+        this.#nextWaveSaved = false;
         this.#outcome = null;
         this.#clearShown = false;
-        if (this.#results?.wave) value(this.#results.wave(this.#wave));
         return ok("next_wave");
       }
       const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
