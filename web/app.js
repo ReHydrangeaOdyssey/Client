@@ -23,6 +23,7 @@ import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFile
 import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
+import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
@@ -634,12 +635,19 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         if (restored && activeRuntime === runtime) return prepareGameData(false);
       });
     });
+  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), () =>
+    runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId));
+  runtime.questResults = {
+    defeat: choices => defeatView.show(choices),
+    clear: reward => rewardView.show(reward),
+  };
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
     questRecoveryPanel.hidden = true;
     questRecoveryRetry.onclick = questRecoveryDelete.onclick = null;
     inventoryRetry.onclick = null;
     rewardView.destroy();
+    defeatView.destroy();
     disposeLocal();
   };
   pendingDispose = runtime.disposeLocalControllers;
@@ -666,6 +674,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     resumeCandidate = null;
     showQuestRecovery(null);
     rewardView.show(null);
+    defeatView.show(null);
     if (homeVisit) void restoreQuest().then(restored => {
       if (restored) return verifyQuestResume();
     });
@@ -1696,7 +1705,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     presentationSpeed = speed;
   };
   runtime.attachQuestBattle = (session, display) => {
-    const controller = new QuestBattleController(runtime.gameAssets, session, display);
+    const controller = new QuestBattleController(runtime.gameAssets, session, display, runtime.questResults);
     runtime.questBattle = controller;
     return controller;
   };

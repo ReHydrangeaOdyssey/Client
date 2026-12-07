@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
+import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -99,6 +100,31 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   assert.equal((await choices.retry()).ok,true);
   assert.equal((await controller.update({select:false})).ok,true);
   assert.deepEqual([saved,freed,restarted],[1,1,2]);
+});
+
+test("Quest defeat retries home navigation without deleting the checkpoint again", async () => {
+  const controls = new Map();
+  const panel = {querySelector(selector) {
+    const control = {};
+    controls.set(selector, control);
+    return control;
+  }};
+  let deletes = 0;
+  let transitions = 0;
+  const display = new QuestDefeatView(panel, async () =>
+    ++transitions === 1 ? {ok:false,error:"home unavailable"} : {ok:true});
+  display.show({
+    retry: () => assert.fail("Only the decline action was selected"),
+    decline: async () => { deletes++; return {ok:true}; },
+  });
+  const retry = controls.get("#offline-quest-defeat-retry");
+  const decline = controls.get("#offline-quest-defeat-decline");
+  await decline.onclick();
+  assert.equal(panel.hidden,false);
+  assert.equal(retry.disabled,true);
+  await decline.onclick();
+  assert.equal(panel.hidden,true);
+  assert.deepEqual([deletes,transitions],[1,2]);
 });
 
 test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{

@@ -10,6 +10,7 @@ export class QuestBattleController {
   #wave;
   #storage;
   #display;
+  #results;
   #busy = false;
   #failure = null;
   #outcome = null;
@@ -17,11 +18,12 @@ export class QuestBattleController {
   #finished = false;
   #retryPrepared = false;
 
-  constructor(assets, {wave, storage}, display) {
+  constructor(assets, {wave, storage}, display, results = null) {
     this.#assets = assets;
     this.#wave = wave;
     this.#storage = storage;
     this.#display = display;
+    this.#results = results;
   }
 
   async update({select = true} = {}) {
@@ -151,11 +153,13 @@ export class QuestBattleController {
   async #finish() {
     const result = await boundary(async () => {
       if (this.#outcome === "defeat") {
-        await this.#display.defeat({
+        const choices = {
           retry: () => this.retry(),
           decline: () => this.declineRetry(),
-        });
+        };
+        await this.#display.defeat?.(choices);
         this.#finished = true;
+        this.#results?.defeat(choices);
         return ok("defeat");
       }
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
@@ -176,6 +180,7 @@ export class QuestBattleController {
       const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
       if (!saved.ok) return saved;
       this.#finished = true;
+      this.#results?.clear(saved.value);
       return ok({kind: "quest_clear", reward: saved.value});
     });
     return result.ok ? result.value : result;
