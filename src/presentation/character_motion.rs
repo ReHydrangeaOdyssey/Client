@@ -85,7 +85,12 @@ impl Motion {
         }
         Ok(())
     }
-    pub(super) fn apply_battle_damage(&mut self, hit: &Value, options: &Value) -> Outcome {
+    pub(super) fn apply_battle_damage(
+        &mut self,
+        hit: &Value,
+        options: &Value,
+        status: Option<u8>,
+    ) -> Outcome {
         let remaining = hit["remaining_hp"]
             .as_f64()
             .ok_or("Missing confirmed target HP")? as f32;
@@ -109,14 +114,8 @@ impl Motion {
             state.hp = remaining;
             state.incapacitated = knockout;
         }
-        if let Some(status) = hit["status_applied"].as_u64() {
-            if status > 4 {
-                return Err("Invalid confirmed target status");
-            }
-            let status = status as u8;
-            if !state.statuses.contains(&status) {
-                state.statuses.push(status);
-            }
+        if let Some(status) = status.filter(|status| !state.statuses.contains(status)) {
+            state.statuses.push(status);
         }
         let serial = next.serial;
         if next.visible && next.name != "dead" {
@@ -153,24 +152,13 @@ impl Motion {
         Ok(json!(movement))
     }
 
-    pub(super) fn confirm_status_release(&mut self, released: &Value) -> Outcome {
-        let released = released.as_array().ok_or("Invalid released statuses")?;
-        if released
-            .iter()
-            .any(|id| !id.as_u64().is_some_and(|id| id <= 4))
-        {
-            return Err("Invalid released status ID");
-        }
+    pub(super) fn confirm_status_release(&mut self, released: &[u8]) -> Outcome {
         let mut next = self.clone();
         next.conditions
             .as_mut()
             .ok_or("Battle display conditions required")?
             .statuses
-            .retain(|&status| {
-                !released
-                    .iter()
-                    .any(|id| id.as_u64() == Some(u64::from(status)))
-            });
+            .retain(|status| !released.contains(status));
         let serial = next.serial;
         if next.idle && next.visible {
             next.select_idle()?;

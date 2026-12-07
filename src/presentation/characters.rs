@@ -85,6 +85,7 @@ struct Character {
     movement: Option<Movement>,
     attack: Option<Attack>,
     damage: Vec<Damage>,
+    status_release_order: [u64; 5],
     previous_voice: i64,
     display: Motion,
     revival: Option<super::revival::Revival>,
@@ -220,6 +221,7 @@ impl Characters {
                 damage: Vec::new(),
                 previous_voice: -1,
                 display: Motion::default(),
+                status_release_order: [0; 5],
                 revival: None,
             },
         );
@@ -847,7 +849,7 @@ impl Characters {
             })
     }
 
-    pub fn take_battle_damage(&mut self) -> Vec<(u32, f64, Value)> {
+    pub fn take_battle_damage(&mut self) -> Vec<(u64, u32, f64, Value)> {
         let mut ready = Vec::new();
         for actor in self.values.values_mut() {
             let locked = actor.display.locked();
@@ -865,9 +867,6 @@ impl Characters {
         }
         ready.sort_by_key(|(order, _, _, _)| *order);
         ready
-            .into_iter()
-            .map(|(_, options, request, hit)| (options, request, hit))
-            .collect()
     }
 
     pub fn present_battle_damage(&mut self, record: &Value) -> Outcome {
@@ -883,9 +882,22 @@ impl Characters {
         if target.request != request {
             return Ok(Value::Null);
         }
+        let status = if let Some(status) = hit["status_applied"].as_u64() {
+            let release_order = target
+                .status_release_order
+                .get(usize::try_from(status).map_err(|_| "Invalid confirmed target status")?)
+                .ok_or("Invalid confirmed target status")?;
+            let order = record["order"]
+                .as_str()
+                .and_then(|order| order.parse::<u64>().ok())
+                .ok_or("Invalid damage order")?;
+            (order >= *release_order).then_some(status as u8)
+        } else {
+            None
+        };
         let mut motion = target
             .display
-            .apply_battle_damage(hit, &record["options"])?;
+            .apply_battle_damage(hit, &record["options"], status)?;
         if let Some(fields) = motion.as_object_mut() {
             fields.insert("id".into(), json!(id));
             fields.insert("request".into(), json!(request));
@@ -898,7 +910,23 @@ impl Characters {
     }
 
     pub fn confirm_status_release(&mut self, id: &Value, released: &Value) -> Outcome {
-        self.present_confirmed_motion(id, |motion| motion.confirm_status_release(released))
+        let released = released.as_array().ok_or("Invalid released statuses")?;
+        let statuses = released
+            .iter()
+            .map(|value| value.as_u64().filter(|id| *id <= 4).map(|id| id as u8))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("Invalid released status ID")?;
+        let movement =
+            self.present_confirmed_motion(id, |motion| motion.confirm_status_release(&statuses))?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown reaction target")?;
+        // The next enqueue order separates pre-release records from later status applications.
+        for status in statuses {
+            target.status_release_order[usize::from(status)] = self.next_damage;
+        }
+        Ok(movement)
     }
 
     fn present_confirmed_motion(

@@ -143,13 +143,13 @@ impl QuestPresentation {
             }
             "takeBattleDamage" => {
                 let damage = self.characters.take_battle_damage();
-                for (options, _, _) in &damage {
+                for (_, options, _, _) in &damage {
                     self.camera.normal_hit_shake(*options)?;
                 }
                 Ok(json!(
                     damage
                         .into_iter()
-                        .map(|(options, request, hit)| json!({"options":options,"request":request,"hit":hit}))
+                        .map(|(order, options, request, hit)| json!({"order":order.to_string(),"options":options,"request":request,"hit":hit}))
                         .collect::<Vec<_>>()
                 ))
             }
