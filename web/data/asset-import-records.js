@@ -1,0 +1,101 @@
+import {assetPolicy} from "../shared/io.js";
+import {assetImportTransaction} from "./offline-store.js";
+
+const MAX_BATCH_ITEMS = 256;
+
+function reserveIds(counters, kind, count, handle, reserved) {
+  const key = "local-id:" + kind;
+  const request = counters.get(key);
+  request.onsuccess = handle(() => {
+    const previous = request.result === undefined ? 0 : request.result;
+    if (!Number.isSafeInteger(previous) || previous < 0 ||
+        previous > Number.MAX_SAFE_INTEGER - count)
+      throw new Error("素材取込IDの上限に達したか、記録が破損しています。");
+    // Reserved IDs are previous + 1 through previous + count.
+    counters.put(previous + count, key);
+    reserved(previous + 1);
+  });
+}
+
+export function createImportJob(sourceKind, label, externalMode, placementMode) {
+  if (!["file", "folder", "zip", "opfs_pending"].includes(sourceKind) ||
+      typeof label !== "string" || !["copy", "move"].includes(externalMode) ||
+      (externalMode === "move" && !["file", "folder"].includes(sourceKind)) ||
+      !["immediate", "stage_only"].includes(placementMode))
+    throw new Error("不正な素材取込設定です。");
+  return assetImportTransaction(({jobs, counters, handle, complete}) => {
+    reserveIds(counters, "operation_id", 1, handle, jobId => {
+      const job = {
+        schema_version: 1, job_id: jobId, source_kind: sourceKind, source_label: label,
+        external_mode: externalMode, placement_mode: placementMode,
+        enumeration_complete: false, excluded_count: 0, status: "scanning",
+        attempt_id: 1, created_at: Date.now(),
+      };
+      jobs.add(job, jobId);
+      complete(job);
+    });
+  }, true);
+}
+
+export function appendImportItems(jobId, attemptId, firstIndex, sources) {
+  if (!Number.isSafeInteger(firstIndex) || firstIndex < 0 ||
+      sources.length < 1 || sources.length > MAX_BATCH_ITEMS ||
+      !Number.isSafeInteger(firstIndex + sources.length - 1))
+    throw new Error("素材取込の列挙範囲が不正です。");
+  for (const source of sources) {
+    const checked = assetPolicy("assetImportCandidate", source.name, source.size);
+    if (!checked.ok || checked.value !== null || typeof source.path !== "string")
+      throw new Error("不正な素材入力を登録できません。");
+  }
+  return assetImportTransaction(({jobs, items, counters, handle, complete}) => {
+    const request = jobs.get(jobId);
+    request.onsuccess = handle(() => {
+      const job = request.result;
+      if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
+          job.status !== "scanning" || job.enumeration_complete !== false)
+        throw new Error("素材取込の列挙状態が更新されました。");
+      const reserve = () => reserveIds(counters, "import_id", sources.length, handle, firstId => {
+        const registered = sources.map((source, index) => ({
+          schema_version: 1, import_id: firstId + index, job_id: jobId,
+          source_index: firstIndex + index, original_filename: source.name,
+          source_relative_path: source.path, size_bytes: source.size, content_sha256: null,
+          read_complete: false, state: "unread", operation_id: null,
+          destination_paths: [], result: null, reason: null,
+        }));
+        for (const item of registered) items.add(item, item.import_id);
+        complete(registered);
+      });
+      if (firstIndex === 0) return reserve();
+      const previous = items.index("job_source").getKey([jobId, firstIndex - 1]);
+      previous.onsuccess = handle(() => {
+        if (previous.result === undefined) throw new Error("素材取込の列挙に欠番があります。");
+        reserve();
+      });
+    });
+  }, true);
+}
+
+export function completeImportEnumeration(jobId, attemptId, count, excludedCount) {
+  if (![count, excludedCount].every(value => Number.isSafeInteger(value) && value >= 0))
+    throw new Error("素材取込の件数が不正です。");
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
+    const request = jobs.get(jobId);
+    request.onsuccess = handle(() => {
+      const job = request.result;
+      if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
+          job.status !== "scanning" || job.enumeration_complete !== false)
+        throw new Error("素材取込の列挙状態が更新されました。");
+      const index = items.index("job_source");
+      const extra = index.getKey([jobId, count]);
+      const last = count === 0 ? null : index.getKey([jobId, count - 1]);
+      // IDB completes requests in the order in which they were issued.
+      (last ?? extra).onsuccess = handle(() => {
+        if (extra.result !== undefined || (last && last.result === undefined))
+          throw new Error("素材取込の列挙件数が記録と一致しません。");
+        const completed = {...job, enumeration_complete: true, excluded_count: excludedCount, status: "planning"};
+        jobs.put(completed, jobId);
+        complete(completed);
+      });
+    });
+  }, true);
+}

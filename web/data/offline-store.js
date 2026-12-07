@@ -10,19 +10,56 @@ export function deletionPolicy(method,...args) {
 }
 const ASSET_WRITER_STORE = "asset_writer_state";
 const WRITER_UNINITIALIZED = "asset-writer-store-uninitialized";
+const IMPORT_JOBS = "asset_import_jobs";
+const IMPORT_ITEMS = "asset_import_items";
+const IMPORT_BATCHES = "asset_import_batches";
 
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",2);
+    const request=indexedDB.open("reorsg-offline",3);
     request.onupgradeneeded=event=>{
       const db=request.result;
-      const quest=event.oldVersion===0?db.createObjectStore("quest"):request.transaction.objectStore("quest");
-      db.createObjectStore(ASSET_WRITER_STORE);
-      quest.put(true,WRITER_UNINITIALIZED);
+      if (event.oldVersion === 0) db.createObjectStore("quest");
+      if (event.oldVersion < 2) {
+        db.createObjectStore(ASSET_WRITER_STORE);
+        request.transaction.objectStore("quest").put(true, WRITER_UNINITIALIZED);
+      }
+      if (event.oldVersion < 3) {
+        db.createObjectStore(IMPORT_JOBS);
+        db.createObjectStore(IMPORT_ITEMS).createIndex("job_source", ["job_id", "source_index"], {unique: true});
+        db.createObjectStore(IMPORT_BATCHES);
+      }
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
     request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db);};
+  });
+}
+// IDB callbacks must schedule all reads and writes without awaiting OPFS.
+export async function assetImportTransaction(work, write = false) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, "quest"],
+      write ? "readwrite" : "readonly");
+    let answer, failure;
+    const handle = callback => event => {
+      try {
+        callback(event);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材取込記録の保存が中断されました。")); };
+    handle(() => work({
+      jobs: tx.objectStore(IMPORT_JOBS),
+      items: tx.objectStore(IMPORT_ITEMS),
+      batches: tx.objectStore(IMPORT_BATCHES),
+      counters: tx.objectStore("quest"),
+      handle,
+      complete: value => { answer = value; },
+    }))();
   });
 }
 export async function assetWriterTransaction(change, write = false) {

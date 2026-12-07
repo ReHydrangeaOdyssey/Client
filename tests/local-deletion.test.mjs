@@ -14,6 +14,7 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from ".
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
+import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -60,13 +61,37 @@ function browser() {
       removed.push(path);
     }
   });
+  const imports = new Map([["asset_import_jobs", new Map()], ["asset_import_items", new Map()]]);
   const db={close(){},transaction(_name,mode){
-    const pending=new Map();let aborted=false;
-    const tx={abort(){aborted=true;setImmediate(()=>tx.onabort?.());},objectStore(){return {
-      get(key){const request={};queueMicrotask(()=>{request.result=structuredClone(records.get(key));request.onsuccess?.();});return request;},
-      put(value,key){assert.equal(mode,"readwrite");pending.set(key,structuredClone(value));}
-    };}};
-    setImmediate(()=>{if(!aborted){for(const [key,value] of pending)records.set(key,value);tx.oncomplete?.();}});return tx;
+    const writes = [];
+    let aborted = false;
+    const read = value => {
+      const request = {};
+      queueMicrotask(() => {
+        request.result = structuredClone(value);
+        request.onsuccess?.();
+      });
+      return request;
+    };
+    const tx={abort(){aborted=true;setImmediate(()=>tx.onabort?.());},objectStore(name){
+      const store = imports.get(name) ?? records;
+      return {
+        get: key => read(store.get(key)),
+        put(value,key){assert.equal(mode,"readwrite");writes.push(() => store.set(key, structuredClone(value)));},
+        add(value, key) {
+          if (store.has(key) || (name === "asset_import_items" && this.index().contains(value.job_id, value.source_index))) {
+            tx.abort();
+            return;
+          }
+          this.put(value, key);
+        },
+        index() {
+          const find = (job, source) => [...store.values()].find(item => item.job_id === job && item.source_index === source);
+          return {contains:find, getKey:([job, source]) => read(find(job, source)?.import_id)};
+        },
+      };
+    }};
+    setImmediate(()=>{if(!aborted){for(const write of writes) write();tx.oncomplete?.();}});return tx;
   }};
   const navigatorDescriptor=Object.getOwnPropertyDescriptor(globalThis,"navigator"),idbDescriptor=Object.getOwnPropertyDescriptor(globalThis,"indexedDB");
   Object.defineProperty(globalThis,"navigator",{configurable:true,value:{storage:{async getDirectory(){return directory();}},locks:{
@@ -240,6 +265,29 @@ test("asset import uses one validated dictionary per extension and rejects a sta
     await assert.rejects(importFile({file, plannedHash:first.hash}), {supportCode:"ASSET_IMPORT_DICTIONARY_CHANGED"});
     assert.equal(env.files.has("assets/images/example.png"), false);
   });
+});
+
+test("import enumeration reserves IDs and remains incomplete until all source indices are registered", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const job = await createImportJob("folder", "fixture", "copy", "immediate");
+  const source = {name:"fixture.png", path:"nested/fixture.png", size:12};
+  const append = (index, attempt = 1) => appendImportItems(job.job_id, attempt, index, [source]);
+  const finish = count => completeImportEnumeration(job.job_id, 1, count, 3);
+  assert.equal(job.enumeration_complete, false);
+  await assert.rejects(append(1));
+  await assert.rejects(append(0, 2));
+  const [first] = await append(0);
+  assert.equal(first.state, "unread");
+  assert.equal(first.read_complete, false);
+  await assert.rejects(finish(2));
+  await assert.rejects(append(0));
+  const [last] = await append(1);
+  assert.equal(last.import_id, first.import_id + 1);
+  const completed = await finish(2);
+  assert.equal(completed.enumeration_complete, true);
+  assert.equal(completed.excluded_count, 3);
+  await assert.rejects(append(2));
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
