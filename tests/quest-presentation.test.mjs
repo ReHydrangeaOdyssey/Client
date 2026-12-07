@@ -719,7 +719,7 @@ test("speed scales presentation only and cancelled/cleared requests cannot resta
 test("Quest damage presentation drains confirmed hits once in scheduling order", () => {
   const view = new QuestPresentation();
   const timing = {type:1,gx:0,sideFlag:true,start:0,span:0,spanFlip:0,options:0};
-  const actors = [1,2].map(instance_id => ({instance_id, formation_slot:5, ally:instance_id === 1,
+  const actors = [1,2,3].map(instance_id => ({instance_id, formation_slot:instance_id === 3 ? 6 : 5, ally:instance_id === 1,
     conditions:{hp:10,maxHp:10,statuses:[],incapacitated:false,defenseWait:false}}));
   assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify(actors)}).ok,true);
   view.beginRequest(1,1);
@@ -747,4 +747,15 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   assert.equal(view.completeMovement(coverMotion,1).value.name,"dead");
   assert.equal(view.presentBattleDamage(coverHit).value,null);
   assert.deepEqual(view.takeBattleDamage().value,[]);
+  const poison = {target_instance:3,attacker_instance:null,damage:0.75,display_damage:0,
+    remaining_hp:0,knocked_out:true,options:2};
+  assert.equal(view.scheduleTurnPoison({...poison,options:66}).ok,false);
+  assert.equal(view.scheduleTurnPoison(poison).ok,true);
+  view.advance(1);
+  const poisoned = view.takeBattleDamage().value;
+  assert.equal(poisoned.length,1);
+  assert.deepEqual(poisoned[0].hit,poison);
+  assert.equal(poisoned[0].options,2);
+  const poisonMotion = view.presentBattleDamage(poisoned[0]).value;
+  assert.equal(view.completeMovement(poisonMotion,1).value.name,"dead");
 });

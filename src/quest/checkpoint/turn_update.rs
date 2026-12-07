@@ -34,6 +34,7 @@ impl PoisonOutcome {
             "damage": self.damage,
             "display_damage": self.damage.trunc(),
             "hp": self.hp,
+            "remaining_hp": self.hp,
             "knocked_out": self.knocked_out,
             "options": POISON_OPTIONS,
             "status_mask": status::reference_mask(StatusAbnormalityID::Poison),

@@ -985,6 +985,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(record["options"], 2);
     assert_eq!(record["status_mask"], 0x00800000);
     assert_eq!(record["display_damage"], 0.0);
+    assert_eq!(record["remaining_hp"], record["hp"]);
     assert_eq!(record["hp"], 0.0);
     assert_eq!(
         restored.roster.enemies[1].battle.actor.ability_states[0].ally_ko_stack_count,

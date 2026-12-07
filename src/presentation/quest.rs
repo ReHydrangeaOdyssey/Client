@@ -117,6 +117,7 @@ impl QuestPresentation {
             "requestCurrent" => Ok(json!(self.characters.request_current(&a[0], &a[1]))),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
+            "scheduleTurnPoison" => self.characters.schedule_turn_poison(&a[0]),
             "scheduleNormalHit" => self
                 .characters
                 .schedule_normal_hit(&a[0], &a[1], &a[2], &a[3]),

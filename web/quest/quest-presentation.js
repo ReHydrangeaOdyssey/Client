@@ -103,6 +103,9 @@ export class QuestPresentation {
   }
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
+  scheduleTurnPoison(hit) {
+    return JSON.parse(this.#core.call("scheduleTurnPoison", JSON.stringify([hit])));
+  }
   scheduleNormalHit(...args) { return JSON.parse(this.#core.call("scheduleNormalHit", JSON.stringify(args))); }
   scheduleSkillHit(request, movements, hit) {
     return JSON.parse(this.#core.call("scheduleSkillHit", JSON.stringify([request, movements, hit])));

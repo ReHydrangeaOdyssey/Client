@@ -677,6 +677,20 @@ impl Characters {
         self.enqueue_damage(id, request, timing, None)
     }
 
+    pub fn schedule_turn_poison(&mut self, hit: &Value) -> Outcome {
+        let target = &hit["target_instance"];
+        if target.as_u64().is_none()
+            || !hit["attacker_instance"].is_null()
+            || hit["options"] != 2
+            || hit["remaining_hp"].as_f64().is_none()
+            || !hit["knocked_out"].is_boolean()
+        {
+            return Err("invalid Quest poison display record");
+        }
+        let request = self.damage_request(target)?;
+        self.enqueue_timed_damage(target, &request, 0.0, 2, Some(hit.clone()))
+    }
+
     pub fn schedule_normal_hit(
         &mut self,
         id: &Value,
@@ -790,12 +804,23 @@ impl Characters {
         timing: &Value,
         hit: Option<Value>,
     ) -> Outcome {
+        let (remaining, options) = geometry::damage_timing(timing)?;
+        self.enqueue_timed_damage(id, request, remaining, options, hit)
+    }
+
+    fn enqueue_timed_damage(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        remaining: f64,
+        options: u32,
+        hit: Option<Value>,
+    ) -> Outcome {
         let error = "stale damage request";
         let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
         if Some(c.request) != number(request) || c.request == 0.0 {
             return Err(error);
         }
-        let (remaining, options) = geometry::damage_timing(timing)?;
         let order = self.next_damage;
         self.next_damage = order.checked_add(1).ok_or("Damage record limit exceeded")?;
         c.damage.push(Damage {

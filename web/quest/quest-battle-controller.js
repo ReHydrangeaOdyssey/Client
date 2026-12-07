@@ -179,7 +179,13 @@ export class QuestBattleController {
     try {
       await this.#display.turnReactions(reactions, {
         wake: id => available() ? ok(this.#wave.resolve_turn_wake(id)) : fail("ターン反応を処理できません。"),
-        poison: id => available() ? JSON.parse(this.#wave.resolve_turn_poison(id)) : fail("ターン反応を処理できません。"),
+        poison: id => {
+          if (!available()) return fail("ターン反応を処理できません。");
+          const resolved = JSON.parse(this.#wave.resolve_turn_poison(id));
+          if (resolved.ok && resolved.value !== null && this.#results?.poison)
+            value(this.#results.poison(resolved.value));
+          return resolved;
+        },
       });
     } finally {
       current = false;
