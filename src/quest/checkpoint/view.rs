@@ -7,15 +7,39 @@ use game_logic::Error;
 use serde_json::{Value, json};
 
 impl RestoredWave {
+    fn normal_ready(&self, placed: &PlacedCombatant, occupied: bool) -> bool {
+        let battle = &placed.battle;
+        self.accepts_action_registration()
+            && self.controls.play_time_enabled
+            && !occupied
+            && self.queues.normal().len() < crate::quest::runtime::queue::NORMAL_CAPACITY
+            && battle.timing.enabled
+            && battle.timing.remaining == 0.0
+            && can_act(&battle.actor)
+    }
+
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn battle_hud(&self) -> Value {
+    pub(crate) fn battle_hud(&self, sources: &Sources) -> Value {
+        let accepts_input = self.accepts_action_registration() && self.controls.play_time_enabled;
+        let allies = self.roster.allies.iter().map(|placed| {
+            let battle = &placed.battle;
+            let occupied = self.queues.normal().iter().any(|&(id, _)| id == placed.instance_id);
+            json!({
+                "instance_id": placed.instance_id, "id": battle.actor.id,
+                "hp":battle.actor.hp.current_hp, "max_hp":battle.actor.hp.max_hp,
+                "normal_ready":self.normal_ready(placed, occupied),
+                "skill_gauge":battle.skill_gauge, "skill_gauge_max":gauge_limit(&battle.actor),
+                "skill_ready":accepts_input && self.preview_ally_skill(placed, sources).is_some(),
+            })
+        }).collect::<Vec<_>>();
         json!({
             "wave_index": self.wave_index,
             "wave_count": self.plans.len(),
             "ally_hit_combo": self.combo.value(),
             "auto_mode": self.controls.auto_mode,
             "speed_multiplier": self.controls.speed_multiplier,
-            "accepts_input": self.accepts_action_registration() && self.controls.play_time_enabled,
+            "accepts_input": accepts_input,
+            "allies": allies,
             "normal_sides": self.queues.normal().iter().map(|&(_, side)| side == Side::Ally).collect::<Vec<_>>(),
             "reserved_skills": self.queues.skills().len(),
             "panels": self.queues.panels().map(|panel| panel.tray_type()),
@@ -36,12 +60,7 @@ impl RestoredWave {
                 .normal()
                 .iter()
                 .any(|&(id, _)| id == placed.instance_id);
-            let ready = accepts_input
-                && !occupied
-                && self.queues.normal().len() < crate::quest::runtime::queue::NORMAL_CAPACITY
-                && battle.timing.enabled
-                && battle.timing.remaining == 0.0
-                && can_act(actor);
+            let ready = self.normal_ready(placed, occupied);
             json!({
                 "instance_id":placed.instance_id,"id":actor.id,"formation_slot":placed.formation_slot,
                 "occupied_slots":placed.occupied_slots,"hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,

@@ -215,7 +215,10 @@ export class GameAssets {
     this.#clockWave?.tick_clock(now);
   }
   activeQuestBattleHud() {
-    return this.#clockWave?.battle_hud() ?? null;
+    return this.#clockWave ? this.#core.quest_battle_hud(this.#clockWave) : null;
+  }
+  selectActiveQuestAction(manual) {
+    return this.#clockWave ? this.selectQuestAction(this.#clockWave, manual) : ok(null);
   }
   changeActiveQuestOption(option, now) {
     const wave = this.#clockWave;

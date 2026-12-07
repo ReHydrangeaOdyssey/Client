@@ -154,9 +154,6 @@ impl QuestWaveCore {
     pub fn battle_view(&self) -> String {
         self.wave.battle_view().to_string()
     }
-    pub fn battle_hud(&self) -> String {
-        self.wave.battle_hud().to_string()
-    }
 
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
         self.wave
@@ -420,6 +417,11 @@ impl GameAssetsCore {
     }
     pub fn quest_battle_view(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.quest_battle_view(&wave.wave))
+    }
+    pub fn quest_battle_hud(&self, wave: &QuestWaveCore) -> Result<String, JsValue> {
+        self.0
+            .quest_battle_hud(&wave.wave)
+            .map_err(|error| JsValue::from_str(&error))
     }
     pub fn execute_quest_ally_skill(&self, wave: &mut QuestWaveCore) -> String {
         crate::platform::response(self.0.execute_quest_ally_skill(&mut wave.wave))
