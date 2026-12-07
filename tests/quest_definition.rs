@@ -354,6 +354,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let action = restored.take_normal_action().unwrap().unwrap();
     assert_eq!(action.instance_id, 1);
     assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
+    assert_eq!(restored.battle_view()["active_normal_instance_id"], 1);
+    let pending_random = restored.controls.random.state();
+    assert!(restored.take_normal_action().unwrap().is_none());
+    assert_eq!(restored.controls.random.state(), pending_random);
+    assert_eq!(restored.queues.normal().len(), 1);
     assert_ne!(restored.controls.random.state(), 42);
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
@@ -386,6 +391,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(restored.controls.random.state(), expected.state());
     restored.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
+    restored.complete_normal_action(action).unwrap();
+    assert!(restored.battle_view()["active_normal_instance_id"].is_null());
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.queues.normal().is_empty());
     assert_eq!(restored.controls.panels, *restored.queues.panels());
@@ -568,7 +575,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(restored.begin_turn_update(Some(1)).unwrap().is_empty());
     let actor = &restored.roster.allies[0].battle;
-    assert_eq!(actor.individual_turn_count, 3);
+    assert_eq!(actor.individual_turn_count, 4);
     assert_eq!(actor.temporary_skills[0].remaining_turns, 9);
     let ally = &mut restored.roster.allies[0].battle;
     ally.actor.hp.current_hp = 5.0;
@@ -785,6 +792,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         1
     );
     assert_eq!(transition.controls.random.state(), chosen.state());
+    transition.complete_normal_action(enemy_action).unwrap();
     assert_eq!(transition.register_normal_action(Some(1)).unwrap(), Some(1));
     transition.roster.allies[0].battle.next_normal_attack =
         vec![reorsg_client::quest::checkpoint::SavedNextAttack {

@@ -54,6 +54,7 @@ pub struct RestoredWave {
     checkpoint_basis: serde_json::Value,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
+    active_normal: Option<u32>,
     combo: crate::quest::runtime::Combo,
     ending: wave_end::State,
 }
@@ -143,6 +144,7 @@ pub fn restore_wave(
         checkpoint_basis: snapshot.clone(),
         reserved_skills: Default::default(),
         active_skill: None,
+        active_normal: None,
         combo: Default::default(),
         ending: Default::default(),
     })

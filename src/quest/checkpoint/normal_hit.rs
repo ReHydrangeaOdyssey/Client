@@ -62,6 +62,9 @@ impl RestoredWave {
         mut input: Normal,
         sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
+        if self.active_normal != Some(action.instance_id) {
+            return Err(Error::InvalidValue("active Quest normal action"));
+        }
         let (attackers, defenders, target_side) = match action.side {
             Side::Ally => (
                 &mut self.roster.allies,

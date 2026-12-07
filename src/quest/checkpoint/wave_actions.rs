@@ -88,6 +88,9 @@ impl RestoredWave {
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
     ) -> Result<Option<SkillReservation>, Error> {
         use crate::quest::runtime::{gauge, queue::SKILL_ONE_GAUGE};
+        if self.active_normal.is_some() {
+            return Ok(None);
+        }
         if self.active_skill.is_some() {
             return Err(Error::InvalidValue("active Quest Skill"));
         }
@@ -197,6 +200,7 @@ impl RestoredWave {
     /// Takes the next normal action after the current action and any Skill reservations finish.
     pub fn take_normal_action(&mut self) -> Result<Option<NormalAction>, Error> {
         if !self.controls.play_time_enabled
+            || self.active_normal.is_some()
             || self.active_skill.is_some()
             || self.queues.next_skill().is_some()
         {
@@ -238,6 +242,7 @@ impl RestoredWave {
                         next_attack_sources,
                     });
             self.controls.panels = *self.queues.panels();
+            self.active_normal = action.as_ref().map(|action| action.instance_id);
             if action
                 .as_ref()
                 .is_some_and(|action| action.side == Side::Enemy)
@@ -254,6 +259,9 @@ impl RestoredWave {
         &mut self,
         action: NormalAction,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
+        if self.active_normal != Some(action.instance_id) {
+            return Err(Error::InvalidValue("active Quest normal action"));
+        }
         let reactions = self.begin_turn_update(Some(action.instance_id))?;
         let roster = match action.side {
             Side::Ally => &mut self.roster.allies,
@@ -267,6 +275,7 @@ impl RestoredWave {
             .battle
             .next_normal_attack
             .retain(|effect| !action.next_attack_sources.contains(&effect.source_skill_id));
+        self.active_normal = None;
         Ok(reactions)
     }
 }
