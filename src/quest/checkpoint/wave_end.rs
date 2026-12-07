@@ -1,5 +1,5 @@
 use super::RestoredWave;
-use crate::quest::runtime::queue::Queues;
+use crate::quest::{SettledWaveOutcome, runtime::queue::Queues, settled_wave_outcome};
 use game_logic::Error;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -72,7 +72,7 @@ impl RestoredWave {
             .allies
             .iter()
             .any(|ally| ally.battle.actor.hp.current_hp > 0.0);
-        if normal_alive {
+        if normal_alive && ally_alive {
             if self.ending.preparing {
                 self.ending.preparing = false;
                 for actor in self
@@ -90,12 +90,7 @@ impl RestoredWave {
                 self.ending.cancelled.clear();
                 return Ok(ResumeBattle);
             }
-            if ally_alive {
-                return Ok(Continue);
-            }
-            self.cancel_unstarted_actions()?;
-            self.ending.outcome = Some(Defeat);
-            return Ok(Defeat);
+            return Ok(Continue);
         }
         if !self.ending.preparing {
             self.cancel_unstarted_actions()?;
@@ -107,7 +102,7 @@ impl RestoredWave {
         {
             return Ok(Wait);
         }
-        if !boxes.is_empty() {
+        if !normal_alive && !boxes.is_empty() {
             boxes.sort_unstable();
             let mut broken = Vec::new();
             for (_, id) in boxes {
@@ -137,12 +132,15 @@ impl RestoredWave {
                 return Ok(BrokePoorBoxes(broken));
             }
         }
-        let outcome = if self.wave_index as usize == self.plans.len() {
-            QuestClear
-        } else if ally_alive {
-            NextWave
-        } else {
-            Defeat
+        let outcome = match settled_wave_outcome(
+            ally_alive,
+            normal_alive,
+            self.wave_index as usize == self.plans.len(),
+        ) {
+            SettledWaveOutcome::Continue => Continue,
+            SettledWaveOutcome::NextWave => NextWave,
+            SettledWaveOutcome::Clear => QuestClear,
+            SettledWaveOutcome::Defeat => Defeat,
         };
         self.ending.outcome = Some(outcome.clone());
         Ok(outcome)

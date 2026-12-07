@@ -158,6 +158,26 @@ pub enum Phase {
     Acknowledging,
 }
 
+pub(crate) enum SettledWaveOutcome {
+    Continue,
+    NextWave,
+    Clear,
+    Defeat,
+}
+
+pub(crate) fn settled_wave_outcome(
+    allies_alive: bool,
+    normal_enemies_alive: bool,
+    final_wave: bool,
+) -> SettledWaveOutcome {
+    match (allies_alive, normal_enemies_alive, final_wave) {
+        (_, false, true) => SettledWaveOutcome::Clear,
+        (true, false, false) => SettledWaveOutcome::NextWave,
+        (true, true, _) => SettledWaveOutcome::Continue,
+        (false, _, _) => SettledWaveOutcome::Defeat,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Controller {
     phase: Phase,
@@ -204,15 +224,13 @@ impl Controller {
     }
     pub fn outcome(&mut self, allies_alive: bool, enemies_alive: bool) -> Result<(), String> {
         self.require(Phase::Battle)?;
-        match (allies_alive, enemies_alive) {
-            (false, false) => {
-                return Err("simultaneous annihilation violates quest invariant".into());
-            }
-            (false, true) => self.phase = Phase::Failed,
-            (true, false) if self.wave == self.wave_count => self.phase = Phase::Finalizing,
-            (true, false) => self.phase = Phase::WaveTransition,
-            (true, true) => {}
-        }
+        self.phase =
+            match settled_wave_outcome(allies_alive, enemies_alive, self.wave == self.wave_count) {
+                SettledWaveOutcome::Continue => Phase::Battle,
+                SettledWaveOutcome::NextWave => Phase::WaveTransition,
+                SettledWaveOutcome::Clear => Phase::Finalizing,
+                SettledWaveOutcome::Defeat => Phase::Failed,
+            };
         Ok(())
     }
     pub fn next_wave_prepared(&mut self) -> Result<(), String> {

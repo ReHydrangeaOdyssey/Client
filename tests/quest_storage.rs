@@ -362,10 +362,14 @@ fn clear_reward_totals_round_gold_once_and_credit_only_the_ability_owner() {
         },
     ];
     let mut controller = Controller::default();
+    controller.begin(1, 2).unwrap();
+    controller.checkpoint_committed().unwrap();
+    controller.outcome(false, false).unwrap();
+    assert_eq!(controller.phase(), reorsg_client::quest::Phase::Failed);
     assert!(controller.reward_totals(13, &[1, 2], &members).is_err());
     controller.begin(1, 1).unwrap();
     controller.checkpoint_committed().unwrap();
-    controller.outcome(true, false).unwrap();
+    controller.outcome(false, false).unwrap();
     let rewards = controller.reward_totals(13, &[1, 2], &members).unwrap();
     assert_eq!(rewards.gold, 16);
     let fixed = [

@@ -564,6 +564,28 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         restored.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::Wait
     );
+    let mut defeated = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable, definition, metadata, &sources, 11, 22,
+    )
+    .unwrap();
+    defeated.roster.allies[0].battle.actor.hp.current_hp = 0.0;
+    assert_eq!(
+        defeated.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::BeginPreparation
+    );
+    assert_eq!(
+        defeated
+            .evaluate_wave_end(WaveEndReadiness {
+                effects_idle: false,
+                ..readiness(false)
+            })
+            .unwrap(),
+        WaveEndDecision::Wait
+    );
+    assert_eq!(
+        defeated.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::Defeat
+    );
     let rich_metadata = metadata.replace(r#""objecttype":0"#, r#""objecttype":1"#);
     resumable["final_wave_guaranteed_drop_reserved"] = json!(false);
     let mut rich = reorsg_client::quest::checkpoint::restore_wave(
