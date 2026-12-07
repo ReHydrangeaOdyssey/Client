@@ -49,7 +49,8 @@ export class QuestFieldVisuals {
     if (this.#models.has(actor.instance_id)) return this.#models.get(actor.instance_id);
     const resolved = await boundary(() => {
       if (!actor.ally) return readEnemyMovementModel(this.gameAssets, questId, actor.id, "left");
-      const orientation = this.allyOrientation?.(actor);
+      const orientation = typeof this.allyOrientation === "function"
+        ? this.allyOrientation(actor) : this.allyOrientation;
       return orientation === "left" || orientation === "right"
         ? readCharacterMovementModel(this.gameAssets, actor.id, orientation)
         : ok(null);
@@ -88,7 +89,8 @@ export class QuestFieldVisuals {
       const skipped = this.presentation.markMissingMovement(movement);
       if (!skipped.ok) throw new Error(skipped.error);
     }
-    this.#replace(actor.instance_id, {resource:fallback, movement:null});
+    const followUp = movement?.serial != null && movement.complete !== false ? movement : null;
+    this.#replace(actor.instance_id, {resource:fallback, movement:followUp, completed:false});
   }
 
   #replace(id, next) {
@@ -135,7 +137,10 @@ export class QuestFieldVisuals {
     const rendered = this.presentation.renderField(this.view, this.scene, this.#actors, this.layout, id => {
       const visual = this.#visuals.get(id);
       if (!visual) return [];
-      if (!visual.resource.evaluate) return [visual.resource];
+      if (!visual.resource.evaluate) {
+        if (visual.movement && !visual.completed) completed.push({visual});
+        return [visual.resource];
+      }
       visual.start ??= seconds;
       const frame = visual.resource.evaluate(seconds - visual.start);
       if (visual.movement && visual.movement.complete !== false && !visual.completed
@@ -147,18 +152,29 @@ export class QuestFieldVisuals {
     this.#mounted = true;
     this.#releaseRetired();
     for (const {visual,event} of completed) {
+      if (event === undefined) {
+        if (this.presentation.movementCurrent(visual.movement)) continue;
+        const actor = this.presentation.character(visual.movement.id);
+        if (!actor.ok) return actor;
+        visual.completed = true;
+        this.#continueMovement(visual.movement, actor.value.display);
+        continue;
+      }
       if (!this.presentation.movementCurrent(visual.movement)) continue;
       const delivered = this.presentation.completeMovement(visual.movement, event);
       if (!delivered.ok) return delivered;
       visual.completed = true;
-      const next = delivered.value;
-      if (visual.movement.serial != null && next?.visible && next.serial !== visual.movement.serial) {
-        const {id, request} = visual.movement;
-        void this.playMovement({id, request, name:next.name, serial:next.serial, complete:next.locked})
-          .then(result => { if (!result.ok && !this.#closed) this.#motionFailure = result; });
-      }
+      this.#continueMovement(visual.movement, delivered.value);
     }
     return rendered;
+  }
+
+  #continueMovement(movement, next) {
+    if (movement.serial == null || !next?.visible || next.serial === movement.serial ||
+        this.#pending.has(movement.id)) return;
+    const {id, request} = movement;
+    void this.playMovement({id, request, name:next.name, serial:next.serial, complete:next.locked})
+      .then(result => { if (!result.ok && !this.#closed) this.#motionFailure = result; });
   }
 
   #releaseRetired() {

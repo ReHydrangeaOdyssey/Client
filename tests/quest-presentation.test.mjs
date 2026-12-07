@@ -911,6 +911,31 @@ test("Quest field presents each confirmed damage record without a Scene handler"
   assert.deepEqual(played,[{id:2,name:"damage"}]);
 });
 
+test("Quest fallback completes both missing damage and knockout movements", async () => {
+  const presentation = new QuestPresentation();
+  const scene = {};
+  const actors = [{instance_id:1,id:1,formation_slot:5,ally:true,
+    conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}}];
+  const wave = {wave_index:() => 1,presentation_roster:() => JSON.stringify(actors)};
+  presentation.renderField = (_view,_scene,roster,_layout,nodes) => {
+    for (const actor of roster) nodes(actor.instance_id);
+    return {ok:true};
+  };
+  const gameAssets = {readCharacterFallbackImage:async () => ({ok:true,value:{close(){}}})};
+  const field = new QuestFieldVisuals({current:scene},scene,presentation,gameAssets,{},() => ({}));
+  assert.equal((await field.prepare(7,wave,() => true)).ok,true);
+  assert.equal(presentation.beginRequest(1,1).ok,true);
+  const damage = {target_instance:1,remaining_hp:0,knocked_out:true};
+  assert.equal((await field.presentDamage({hit:damage,request:1,options:0})).ok,true);
+  presentation.advance(0);
+  assert.equal(presentation.character(1).value.display.name,"dead");
+  assert.equal(field.render(0).ok,true);
+  await new Promise(resolve => setImmediate(resolve));
+  presentation.advance(1);
+  assert.equal(presentation.character(1).value.display.visible,false);
+  assert.equal(presentation.waveEndReadiness().living_units_idle,true);
+});
+
 test("Quest damage presentation drains confirmed hits once in scheduling order", () => {
   const view = new QuestPresentation();
   const timing = {type:1,gx:0,sideFlag:true,start:0,span:0,spanFlip:0,options:0};
