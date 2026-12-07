@@ -227,7 +227,10 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.equal((await checkDistributionRevision([])).diagnostic,"hash_mismatch");
   assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./game_assets_manifest.json", sourcePath]);
   updatedFiles.set(sourcePath,sourceText);
-  assert.deepEqual((await checkDistributionRevision([])).value,{changed:true});
+  const revision = (await checkDistributionRevision([])).value;
+  assert.equal(revision.changed,true);
+  assert.deepEqual(revision.source,JSON.parse(sourceText));
+  assert.equal(new TextDecoder().decode(revision.manifest),updatedFiles.get("./game_assets_manifest.json"));
   assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./game_assets_manifest.json", sourcePath]);
   servedManifest = manifest;
   assert.equal(stores.size,0);

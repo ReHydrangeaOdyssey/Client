@@ -73,8 +73,8 @@ export class QuestSelectionView {
     else {
       visit.busy = false;
       this.#renderSelection();
-      if (!outcome.ok || !outcome.value.ok) {
-        const message = outcome.ok ? outcome.value.userMessage ?? error : error;
+      const message = outcome.ok ? outcome.value.userMessage ?? (outcome.value.ok ? null : error) : error;
+      if (message) {
         this.status.textContent = closeOnSuccess ? message : [this.status.textContent, message].filter(Boolean).join("\n");
       }
     }

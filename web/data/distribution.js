@@ -23,11 +23,14 @@ export async function checkDistributionRevision(currentGameData) {
     if (!metadata.some(entry => entry.path === required))
       return missingData("game_assets", required, "missing_manifest_entry");
   }
+  const files = new Map();
   for (const entry of metadata) {
     const verified = await verifyRevisionMetadata(entry, limit.value);
     if (!verified.ok) return verified;
+    files.set(entry.path, verified.value);
   }
-  return ok({changed:true});
+  return ok({changed:true, source:files.get("game_assets_source.json").metadata,
+    manifest:files.get("game_assets_manifest.json").bytes});
 }
 
 async function verifyRevisionMetadata(entry, jsonLimit) {
@@ -42,7 +45,8 @@ async function verifyRevisionMetadata(entry, jsonLimit) {
   const validated = path === "game_assets_manifest.json"
     ? JSON.parse(rustCore().validate_game_assets_manifest(decoded.value))
     : assetPolicy(path === "game_assets_source.json" ? "sourceText" : "dictionaryDigests", decoded.value);
-  return validated.ok ? ok(null) : invalidPublishedData("game_assets", path, validated.error);
+  return validated.ok ? ok({metadata:validated.value, bytes:received.value})
+    : invalidPublishedData("game_assets", path, validated.error);
 }
 
 async function waitForWorker(signal) {

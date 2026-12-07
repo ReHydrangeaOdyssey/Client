@@ -1321,6 +1321,36 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     interruptedTransfers.clear();
     assert.deepEqual(initial.publication, {stored:entries.length - 2, total:entries.length});
     assert.equal(requestedPaths.includes(fallbackPath), false);
+    const markerPath = "cache/game_assets/candidate.json";
+    const activeMarker = env.files.get(markerPath);
+    available.add(paths[1]);
+    available.add(paths[2]);
+    const newerSource = {...source, commit_sha:"b".repeat(40)};
+    const additions = [
+      ["./assets/data/ability/ability_master.csv", "ability_csv",
+        "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,SELF_BUFF_ATK,ALWAYS,1,\n"],
+      ["./assets/data/tactics/tactics_master.csv", "tactics_csv",
+        "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n"],
+      ["./assets/data/formation/formation.csv", "formation_csv",
+        "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,NONE,,,,,,,,\n"],
+      ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[]}}'],
+      ["./assets/quest/1.json", "quest_json", JSON.stringify({
+        enemy_status:{9:{attribute:0,hp:1,attack:0,defense:2.5,speed:32,skill1:1,skill2:0,gold:0}},
+        wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
+      })],
+    ];
+    for (const [path,,body] of additions) {
+      available.add(path);
+      bodies.set(path,body);
+    }
+    const newerManifest = manifestFor([...entries,...additions].sort(([a],[b]) => a < b ? -1 : 1));
+    const staged = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(newerManifest)});
+    assert.equal(staged.staged,true,JSON.stringify(staged));
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
+    const revision = createHash("sha256").update(newerManifest).digest("hex");
+    assert.equal(JSON.parse(env.files.get(`cache/game_assets/${newerSource.commit_sha}/${revision}/update-journal.json`)).stage,"verified");
+    available.delete(paths[1]);
+    available.delete(paths[2]);
     online = false;
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);

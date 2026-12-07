@@ -630,6 +630,14 @@ export class GameAssets {
       })));
     return result.ok ? result.value : result;
   }
+  async stageRevision({source, manifest}, onProgress = () => {}) {
+    const validated = assetPolicy("source", source);
+    if (!validated.ok) return validated;
+    const result = await boundary(async () => guardedWrite(await generation(),
+      () => navigator.locks.request("reorsg-game-assets", {mode:"exclusive"}, () =>
+        this.#stageCandidate({source:validated.value, manifest, onProgress, stageOnly:true}))));
+    return result.ok ? result.value : result;
+  }
   async #prepare(redownload, onProgress, signal) {
     signal?.throwIfAborted();
     if (!redownload) {
@@ -643,20 +651,23 @@ export class GameAssets {
     onProgress("ゲームデータの目録を確認中", 0, null);
     const received = await this.#distributionManifest(signal);
     if (!received.ok) return received;
-    const text = DECODER.decode(received.value);
+    return this.#stageCandidate({source:this.#source, manifest:received.value, redownload, onProgress, signal});
+  }
+  async #stageCandidate({source, manifest, redownload = false, onProgress, signal, stageOnly = false}) {
+    const text = DECODER.decode(manifest);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
-    const revision = await digest(received.value);
+    const revision = await digest(manifest);
     const rejected = GameAssets.#rejectedRevision;
     if (rejected?.revision === revision && rejected.build === this.#build
-        && rejected.source.commit_sha === this.#source.commit_sha
-        && rejected.source.release_tag === this.#source.release_tag)
+        && rejected.source.commit_sha === source.commit_sha
+        && rejected.source.release_tag === source.release_tag)
       return {...rejected.failure, previousActive: this.#published !== null};
     await requireSettledAssetOperations();
-    const stage = await opfsDirectory(stagePath(this.#source, revision), true);
+    const stage = await opfsDirectory(stagePath(source, revision), true);
     const journal = {
       operation_id: await allocateLocalId("operation_id"),
-      target_identity: {unit: "game_assets_candidate", source: this.#source},
+      target_identity: {unit: "game_assets_candidate", source},
       manifest_sha256: revision,
       files: parsed.value.files,
     };
@@ -713,15 +724,15 @@ export class GameAssets {
     const previous = this.#published;
     const unavailable = failures.map(failure => failure.path);
     const extendsPrevious = previous?.revision === revision && previous.build === this.#build
-      && previous.source.commit_sha === this.#source.commit_sha
-      && previous.source.release_tag === this.#source.release_tag
+      && previous.source.commit_sha === source.commit_sha
+      && previous.source.release_tag === source.release_tag
       && unavailable.length < previous.unavailable.length
       && unavailable.every(path => previous.unavailable.includes(path));
-    if (failures.length && (sharedFailure || (previous && !extendsPrevious))) {
+    if (failures.length && (stageOnly || sharedFailure || (previous && !extendsPrevious))) {
       const invalid = failures.find(failure => failure.kind === "invalid_published_data");
       const failure = {...(invalid ?? failures[0]), failures, previousActive:previous !== null};
       if (invalid && failures.every(entry => entry.kind === "invalid_published_data")) {
-        GameAssets.#rejectedRevision = {revision, build:this.#build, source:this.#source, failure};
+        GameAssets.#rejectedRevision = {revision, build:this.#build, source, failure};
       }
       return failure;
     }
@@ -729,11 +740,13 @@ export class GameAssets {
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
       if (result.kind === "corrupt") {
-        return this.#catalogFailure(result, {revision, build: this.#build, source: this.#source}, failures);
+        return this.#catalogFailure(result, {revision, build: this.#build, source}, failures);
       }
       if (failures.length) result.failures = failures;
-      await writeFile(stage, MANIFEST, received.value);
+      if (stageOnly && !result.ok) return result;
+      await writeFile(stage, MANIFEST, manifest);
       if (!failures.length) await recordStage("verified");
+      if (stageOnly) return {...result, staged:true};
       return await withLocks(["reorsg-quest-run"], async () => {
         signal?.throwIfAborted();
         if (await questBlocksDataSwitch())
@@ -741,7 +754,7 @@ export class GameAssets {
             kind: "deferred"};
         await requireSettledAssetOperations();
         const control = await opfsDirectory(["cache", "game_assets"], true);
-        const marker = {revision, source: this.#source, build: this.#build, unavailable};
+        const marker = {revision, source, build: this.#build, unavailable};
         const published = await publishVerifiedAssets(control, stage, marker, parsed.value.files);
         if (!published.ok) return published;
         result.publication = {stored: total - unavailable.length, total};

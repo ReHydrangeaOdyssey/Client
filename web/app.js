@@ -592,8 +592,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "GAME_DATA_REVISION_CHECK_FAILED",
       "修正版を確認できませんでした。")};
     if (!revision.value.changed) return ok(null);
-    return {...fail("配布目録が更新されています。"),
-      userMessage:"新しい配布目録があります。この画面からの切り替えには対応していません。"};
+    const staged = await runtime.gameAssets.stageRevision(revision.value);
+    if (!staged.ok) return {...staged, userMessage:gameDataError(staged, "GAME_DATA_REVISION_STAGE_FAILED",
+      "修正版の配布データを準備できませんでした。")};
+    return {...ok(null), userMessage:"修正版の配布データを検証しました。現在は保存済みの配布データを使用中です。"};
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
@@ -743,7 +745,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         dataRetry.disabled = true;
         const revision = await checkGameDataRevision();
         if (activeRuntime !== runtime || dataRetry.onclick !== check) return;
-        status.textContent = revision.ok ? diagnostics : diagnostics + "\n" + revision.userMessage;
+        status.textContent = [diagnostics, revision.userMessage].filter(Boolean).join("\n");
         dataRetry.disabled = false;
       };
       dataRetry.onclick = check;
@@ -894,7 +896,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       const revision = await checkGameDataRevision();
       if (activeRuntime !== runtime || runtime.questRecovery !== recovery) return;
       showQuestRecovery(recovery);
-      if (!revision.ok) questRecoveryStatus.textContent += "\n" + revision.userMessage;
+      if (revision.userMessage) questRecoveryStatus.textContent += "\n" + revision.userMessage;
       return;
     }
     if (await restoreQuest()) await prepareGameData(false);
