@@ -544,7 +544,10 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "results" => state.clone(),
         "finalize" => finalize(&mut state, a)?,
         "receive" => receive(&mut state, &a[0])?,
-        "rewardRecoveryPlan" => recovery_plan(&state, &a[0])?,
+        "rewardRecoveryPlan" => match recovery_plan(&state, &a[0]) {
+            Ok(plan) => plan,
+            Err(reason) => json!({"read_only":true,"reason":reason}),
+        },
         "receiveRecovered" => receive_recovered(&mut state, &a[0], &a[1])?,
         "acknowledge" => {
             let key = count(&a[0])

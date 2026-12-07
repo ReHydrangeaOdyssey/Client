@@ -1032,6 +1032,12 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.deepEqual((await readQuestRecovery()).value,{kind:"reward",result});
     assert.equal(env.files.has(path),true);
     assert.equal((await updateQuestReward(2,false)).ok,false);
+    const capped = {...state, offline_balance_revision:Number.MAX_SAFE_INTEGER};
+    env.records.set("state",capped);
+    assert.equal((await updateQuestReward(1,false)).kind,"read_only_recovery");
+    assert.deepEqual(env.records.get("state"),capped);
+    assert.equal(env.files.has(path),true);
+    env.records.set("state",state);
     const blocked = await updateQuestReward(1,false);
     assert.equal(blocked.kind,"capacity");
     assert.deepEqual(blocked.plan.items,[{item_id:2,before:Number.MAX_SAFE_INTEGER - 20,reduction:10}]);

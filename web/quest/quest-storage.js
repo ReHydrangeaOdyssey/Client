@@ -138,6 +138,9 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
     if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
       const plan = await storage.rewardRecoveryPlan(runId);
       if (!plan.ok) return plan;
+      if (plan.value?.read_only) return {
+        ...fail(plan.value.reason), kind:"read_only_recovery",
+      };
       if (plan.value !== null) return {
         ...fail("報酬を受け取るための空き容量が不足しています。"),
         kind: "capacity",

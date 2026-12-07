@@ -44,7 +44,9 @@ export class QuestRewardView {
     }
     this.refreshItems();
     let acknowledged = false;
+    let readOnly = false;
     this.button.onclick = async () => {
+      if (readOnly || this.button.disabled) return;
       const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
       try {
@@ -55,7 +57,11 @@ export class QuestRewardView {
         const saved = await boundary(() => this.apply(result.quest_run_id, received, current));
         if (!current()) return;
         const outcome = saved.ok ? saved.value : saved;
-        if (!outcome.ok && outcome.kind !== "capacity") {
+        if (outcome.kind === "read_only_recovery") {
+          readOnly = true;
+          this.status.textContent = userError("QUEST_REWARD_READ_ONLY_RECOVERY",
+            "報酬を安全に受け取れない保存状態です。報酬明細は閲覧できます。", outcome.error);
+        } else if (!outcome.ok && outcome.kind !== "capacity") {
           this.status.textContent = received
             ? storageError(outcome, "QUEST_REWARD_ACKNOWLEDGE_FAILED", "報酬の確認を保存できませんでした。")
             : storageError(outcome, "QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。");
@@ -69,7 +75,7 @@ export class QuestRewardView {
           }
         }
       } finally {
-        if (current()) this.button.disabled = false;
+        if (current()) this.button.disabled = readOnly;
       }
     };
   }
