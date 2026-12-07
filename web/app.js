@@ -351,6 +351,8 @@ function startupTask(signal, task, completed, total, bytes) {
   }
 }
 
+let validateDistributionSources;
+
 async function start(networkOnly, allowSchemaOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
@@ -365,6 +367,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     startupCode: "WASM_INITIALIZE_FAILED",
     startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
   const wasm = wasmAttempt.value;
+  validateDistributionSources ??= (files, unavailable, scenePaths) =>
+    validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
   const localAssets = new SceneAssets();
   const localRecovery = await boundary(() => recoverAssetOperations(localAssets));
@@ -378,8 +382,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const distribution = await prepareDistribution({networkOnly,
     signal,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
-    validateCandidate: (files, unavailable, scenePaths) =>
-      validateStaticSources(wasm, files, unavailable, scenePaths),
+    validateCandidate: validateDistributionSources,
     onInitial() { firstConnection = true; startupDownloadCancel.hidden = false; },
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });

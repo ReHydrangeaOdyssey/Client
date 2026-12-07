@@ -32,6 +32,7 @@ export async function validateStaticSources(wasm, files, unavailable = new Map()
     for (const path of unavailable.keys()) core.declare_missing_scene(path);
     const result=JSON.parse(core.finish());
     if (!result.ok) {
+      if (unavailable.has(result.path)) return unavailable.get(result.path);
       if (result.error === "missing_required_file") return missingData(result.dataType, result.path, result.error);
       return invalidPublishedData(result.dataType, result.path, result.error);
     }

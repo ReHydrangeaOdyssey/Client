@@ -162,6 +162,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
   const stores = new Map();
   const requests = [];
   let lastId;
+  let completeDownload = false;
   const db = {close() {}, transaction() {
     const tx = {objectStore: () => ({
       get() {
@@ -195,7 +196,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
     }},
     fetch:async path => {
       requests.push(path);
-      if (path === "./b.js") throw new Error("interrupted fixture");
+      if (path === "./b.js" && !completeDownload) throw new Error("interrupted fixture");
       return new Response(path === "./static_manifest.json" ? manifest : path.slice(2));
     },
   };
@@ -217,6 +218,16 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.deepEqual(requests, ["./static_manifest.json", "./a.js", "./b.js"]);
   assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
   assert.equal(lastId, 3);
+  completeDownload = true;
+  const invalid = {ok: false, kind: "invalid_published_data", path: "b.js"};
+  const validateCandidate = () => invalid;
+  const check = () => prepareDistribution({clientBuildId: "7", networkOnly: true, validateCandidate});
+  requests.length = 0;
+  assert.equal(await check(), invalid);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./a.js", "./b.js"]);
+  assert.equal(await check(), invalid);
+  assert.deepEqual(requests, ["./static_manifest.json"]);
+  assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
 });
 
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {

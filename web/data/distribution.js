@@ -4,6 +4,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
+let rejectedCandidate;
 
 async function waitForWorker(signal) {
   if (!signal) return navigator.serviceWorker.ready;
@@ -93,6 +94,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const planned = assetPolicy("manifest", JSON.stringify(manifest));
   if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
   if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
+  if (!reuseActive && rejectedCandidate?.manifestUrl === manifestUrl.href &&
+      rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
+    return rejectedCandidate.failure;
   const result = await boundary(async () => {
     if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
@@ -201,7 +205,12 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged, unavailable, scenePaths);
     signal?.throwIfAborted();
-    if (!validated.ok) return validated;
+    if (!validated.ok) {
+      if (!reuseActive && unavailable.size === 0 && validated.kind === "invalid_published_data") {
+        rejectedCandidate = {manifestUrl: manifestUrl.href, manifestHash, validateCandidate, failure: validated};
+      }
+      return validated;
+    }
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");
     const sceneIndex = readJson("assets/scene/scene_index.json");
