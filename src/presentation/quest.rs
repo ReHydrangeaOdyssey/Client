@@ -104,6 +104,10 @@ impl QuestPresentation {
             "requestCurrent" => Ok(json!(self.characters.request_current(&a[0], &a[1]))),
             "continueAttack" => self.characters.continue_attack(&a[0], &a[1]),
             "scheduleDamage" => self.characters.schedule_damage(&a[0], &a[1], &a[2]),
+            "scheduleNormalHit" => self
+                .characters
+                .schedule_normal_hit(&a[0], &a[1], &a[2], &a[3]),
+            "takeDamageRecord" => self.characters.take_damage_record(&a[0], &a[1], &a[2]),
             "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),
             "clear" => {
                 self.camera.reset();

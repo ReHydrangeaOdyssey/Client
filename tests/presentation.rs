@@ -19,6 +19,31 @@ fn normal_hit_options_track_reactions_per_confirmed_target_and_action() {
         dispatch("normalHitOptions", &json!([[hits[1]]])),
         Ok(json!([64]))
     );
+    let mut view = QuestPresentation::default();
+    view.call("addCharacter", &json!([1, {"x":0,"y":0}]))
+        .unwrap();
+    view.call("beginRequest", &json!([1, 1])).unwrap();
+    let timing = json!({"type":1,"sideFlag":true,"gx":2,"start":0,"span":0,"spanFlip":0,"flipped":false,"options":0});
+    let first = json!({"target_instance":1,"damage":31,"options":64});
+    let second = json!({"target_instance":1,"damage":42,"options":8});
+    for hit in [&first, &second] {
+        view.call("scheduleNormalHit", &json!([1, 1, timing, hit]))
+            .unwrap();
+    }
+    view.call("advance", &json!([0])).unwrap();
+    assert_eq!(
+        view.call("takeDamageRecord", &json!([1, 1, true])).unwrap(),
+        json!({"options":8,"hit":second})
+    );
+    assert_eq!(
+        view.call("takeDamageRecord", &json!([1, 1, true])).unwrap(),
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        view.call("takeDamageRecord", &json!([1, 1, false]))
+            .unwrap(),
+        json!({"options":64,"hit":first})
+    );
 }
 
 #[test]

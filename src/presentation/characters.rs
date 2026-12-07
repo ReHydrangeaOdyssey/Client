@@ -26,6 +26,7 @@ struct Damage {
     remaining: f64,
     options: u32,
     ready: bool,
+    hit: Option<Value>,
 }
 #[derive(Clone)]
 struct Attack {
@@ -59,7 +60,7 @@ struct Character {
     consumed: bool,
     movement: Option<Movement>,
     attack: Option<Attack>,
-    damage: Option<Damage>,
+    damage: Vec<Damage>,
     previous_voice: i64,
     display: super::character_motion::Motion,
     revival: Option<super::revival::Revival>,
@@ -128,7 +129,7 @@ impl Characters {
                 consumed: false,
                 movement: None,
                 attack: None,
-                damage: None,
+                damage: Vec::new(),
                 previous_voice: -1,
                 display: super::character_motion::Motion::default(),
                 revival: None,
@@ -147,7 +148,7 @@ impl Characters {
         character.consumed = false;
         character.movement = None;
         character.attack = None;
-        character.damage = None;
+        character.damage.clear();
         character.revival = None;
         character.display.cancel();
         Ok(Value::Null)
@@ -339,7 +340,7 @@ impl Characters {
             c.destination = c.home;
             c.movement = None;
             c.attack = None;
-            c.damage = None;
+            c.damage.clear();
         } else if result["visible"] == false || (operation == "victory" && result["name"] == "win")
         {
             c.movement = None;
@@ -427,7 +428,7 @@ impl Characters {
         }
         c.attack = None;
         c.movement = None;
-        c.damage = None;
+        c.damage.clear();
         c.request = 0.0;
         c.revival = None;
         c.consumed = true;
@@ -557,36 +558,83 @@ impl Characters {
         Ok(Value::Null)
     }
     pub fn schedule_damage(&mut self, id: &Value, request: &Value, timing: &Value) -> Outcome {
+        self.enqueue_damage(id, request, timing, None)
+    }
+
+    pub fn schedule_normal_hit(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        timing: &Value,
+        hit: &Value,
+    ) -> Outcome {
+        if hit["target_instance"].as_u64() != id.as_u64() || id.as_u64().is_none() {
+            return Err("normal hit target does not match damage request");
+        }
+        let mut timing = timing.as_object().ok_or("damage timing required")?.clone();
+        timing.insert("options".into(), hit["options"].clone());
+        self.enqueue_damage(id, request, &Value::Object(timing), Some(hit.clone()))
+    }
+
+    fn enqueue_damage(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        timing: &Value,
+        hit: Option<Value>,
+    ) -> Outcome {
         let error = "stale damage request";
         let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
         if Some(c.request) != number(request) || c.request == 0.0 {
             return Err(error);
         }
-        if c.damage.is_some() {
-            return Err("damage display already pending");
-        }
         let (remaining, options) = geometry::damage_timing(timing)?;
-        c.damage = Some(Damage {
+        c.damage.push(Damage {
             remaining,
             options,
             ready: false,
+            hit,
         });
         Ok(Value::Null)
     }
     pub fn take_damage(&mut self, id: &Value, request: &Value, motion_locked: &Value) -> Outcome {
+        self.take_ready_damage(id, request, motion_locked)
+            .map(|damage| json!(damage.is_some()))
+    }
+
+    pub fn take_damage_record(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        motion_locked: &Value,
+    ) -> Outcome {
+        self.take_ready_damage(id, request, motion_locked)
+            .map(|damage| {
+                damage.map_or(
+                    Value::Null,
+                    |damage| json!({"options":damage.options,"hit":damage.hit}),
+                )
+            })
+    }
+
+    fn take_ready_damage(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        motion_locked: &Value,
+    ) -> Result<Option<Damage>, &'static str> {
         let error = "stale damage request";
         let c = self.values.get_mut(&id.to_string()).ok_or(error)?;
         if Some(c.request) != number(request) {
             return Err(error);
         }
         let locked = motion_locked.as_bool().ok_or(error)? || c.display.locked();
-        if c.damage.as_ref().is_none_or(|damage| {
-            !damage.ready || (locked && damage.options & geometry::BYPASS_DAMAGE_LOCK == 0)
-        }) {
-            return Ok(json!(false));
-        }
-        c.damage = None;
-        Ok(json!(true))
+        Ok(c.damage
+            .iter()
+            .position(|damage| {
+                damage.ready && (!locked || damage.options & geometry::BYPASS_DAMAGE_LOCK != 0)
+            })
+            .map(|index| c.damage.remove(index)))
     }
     pub fn clear(&mut self) {
         self.values.clear();
@@ -596,7 +644,7 @@ impl Characters {
             if let Some(revival) = c.revival.as_mut() {
                 revival.advance(seconds);
             }
-            if let Some(delay) = c.damage.as_mut() {
+            for delay in &mut c.damage {
                 // Positive timers only subtract this update; eligibility starts on the next update.
                 delay.ready = delay.remaining <= 0.0;
                 if !delay.ready {

@@ -76,6 +76,8 @@ export class QuestPresentation {
   }
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
+  scheduleNormalHit(...args) { return JSON.parse(this.#core.call("scheduleNormalHit", JSON.stringify(args))); }
+  takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }
 }
