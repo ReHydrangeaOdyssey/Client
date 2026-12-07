@@ -10,6 +10,7 @@ mod drop_runtime;
 mod encode;
 mod initial_plan;
 mod initial_wave;
+mod ko_ability;
 mod next_wave;
 mod normal_hit;
 mod placement;
@@ -50,6 +51,7 @@ pub struct RestoredWave {
     pub roster: RestoredRoster,
     pub drops: DropHistory,
     metadata: crate::quest::metadata::Metadata,
+    ko_abilities: ko_ability::KoAbilities,
     quest_id: u32,
     awaiting_wave_checkpoint: bool,
     checkpoint_basis: serde_json::Value,
@@ -141,6 +143,7 @@ pub fn restore_wave(
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
         metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
+        ko_abilities: ko_ability::from_sources(sources),
         quest_id,
         awaiting_wave_checkpoint: false,
         checkpoint_basis: snapshot.clone(),

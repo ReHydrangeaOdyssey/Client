@@ -171,9 +171,12 @@ impl RestoredWave {
             target.battle.timing.enabled = false;
         }
         actor.hp.current_hp -= damage;
+        if knocked_out {
+            self.record_ally_ko(reaction.instance_id, side);
+        }
         reaction.poison_damage = 0.0;
         Ok(Some(PoisonOutcome {
-            instance_id: target.instance_id,
+            instance_id: reaction.instance_id,
             side,
             damage,
             knocked_out,

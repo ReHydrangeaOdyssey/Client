@@ -28,8 +28,8 @@ pub(super) fn formation_and_buff_stats(
 }
 
 impl RestoredWave {
-    /// Reads the current Formation and buff-adjusted stats before hit-specific effects.
-    pub fn formation_and_buff_stats(
+    /// Reads the current Formation, buff and KO-adjusted stats before hit-specific effects.
+    pub fn effective_stats(
         &self,
         instance_id: u32,
         side: Side,
@@ -54,6 +54,8 @@ impl RestoredWave {
             .find(|placed| placed.instance_id == instance_id)
             .ok_or("Missing Quest combatant")?;
         let (_, attack, defense) = formation_and_buff_stats(actor, formation)?;
-        Ok((attack, defense))
+        let (attack_ko, defense_ko) = super::ko_ability::correction(actor, &self.ko_abilities);
+        // Effective stat = Formation and buff-adjusted stat × (1 + accumulated KO correction).
+        Ok((attack * (1.0 + attack_ko), defense * (1.0 + defense_ko)))
     }
 }

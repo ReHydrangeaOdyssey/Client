@@ -118,6 +118,7 @@ pub fn prepare_initial_wave(
         roster,
         drops,
         metadata,
+        ko_abilities: super::ko_ability::from_sources(sources),
         quest_id: input.quest_id,
         awaiting_wave_checkpoint: true,
         checkpoint_basis: basis,

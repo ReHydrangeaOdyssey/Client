@@ -35,6 +35,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             (12, ability("SELF_BUFF_ATK")), (15, ability("SELF_EVADE")),
             (16, AbilitySource { condition:"ON_LETHAL_DAMAGE".into(), effect_level:5,
                 ..ability("SELF_SURVIVE_HP1") }),
+            (17, AbilitySource { condition:"SCALE_WITH_ALLY_KO_COUNT".into(), effect_level:4,
+                ..ability("SELF_BUFF_ATK") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -321,7 +323,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     restored.controls.play_time_enabled = false;
     assert_eq!(
         restored
-            .formation_and_buff_stats(
+            .effective_stats(
                 1,
                 reorsg_client::quest::runtime::queue::Side::Ally,
                 &sources
@@ -331,7 +333,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(
         restored
-            .formation_and_buff_stats(
+            .effective_stats(
                 2,
                 reorsg_client::quest::runtime::queue::Side::Enemy,
                 &sources
@@ -550,6 +552,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .iter_mut()
         .find(|reaction| reaction.instance_id == 2)
         .unwrap();
+    let mut holder = reorsg_client::quest::checkpoint::restore_roster(&snapshot, &sources, 11, 22)
+        .unwrap()
+        .enemies
+        .pop()
+        .unwrap();
+    holder.instance_id = 90;
+    holder
+        .battle
+        .actor
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 17,
+            ..Default::default()
+        });
+    restored.roster.enemies.push(holder);
     assert!(
         restored
             .resolve_turn_poison(tick, false)
@@ -557,6 +574,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .unwrap()
             .knocked_out
     );
+    assert_eq!(
+        restored.roster.enemies[1].battle.actor.ability_states[0].ally_ko_stack_count,
+        1
+    );
+    assert_eq!(
+        restored
+            .effective_stats(
+                90,
+                reorsg_client::quest::runtime::queue::Side::Enemy,
+                &sources
+            )
+            .unwrap(),
+        (1.1, 1.0)
+    );
+    restored.roster.enemies.pop();
     assert_eq!(
         restored
             .drops

@@ -141,10 +141,10 @@ impl RestoredWave {
             Side::Enemy => Side::Ally,
         };
         let (effective_attack, _) = self
-            .formation_and_buff_stats(action.instance_id, action.side, sources)
+            .effective_stats(action.instance_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest attacker stats"))?;
         let (_, effective_defense) = self
-            .formation_and_buff_stats(target_instance, target_side, sources)
+            .effective_stats(target_instance, target_side, sources)
             .map_err(|_| Error::InvalidValue("Quest defender stats"))?;
         let (attackers, defenders) = match action.side {
             Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
@@ -254,6 +254,9 @@ impl RestoredWave {
         );
         defender.hp.current_hp = next_hp;
         target.battle.actor = defender;
+        if knocked_out {
+            self.record_ally_ko(target_instance, target_side);
+        }
         self.combo = combo;
         self.controls.random = random;
         Ok(NormalHitResult {
