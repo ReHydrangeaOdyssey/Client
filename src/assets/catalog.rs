@@ -191,6 +191,23 @@ impl Catalog {
         wave.final_rewards(sources)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn apply_quest_normal_hit(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+        action: &crate::quest::checkpoint::NormalAction,
+        index: usize,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let hit = wave
+            .apply_prepared_normal_hit(action, index, Default::default(), sources)
+            .map_err(|error| error.to_string())?;
+        serde_json::to_value(hit).map_err(|error| error.to_string())
+    }
+
     pub fn quest_checkpoint_inputs(
         &self,
         checkpoint: &str,

@@ -249,6 +249,12 @@ export class GameAssets {
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
     return JSON.parse(this.#core.prepare_quest_normal_targets(wave, origin));
   }
+  applyQuestNormalHit(wave, index) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) return fail("通常攻撃のヒット番号が不正です。");
+    return JSON.parse(this.#core.apply_quest_normal_hit(wave, index));
+  }
   async advanceQuestWave(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");

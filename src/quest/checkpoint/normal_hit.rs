@@ -15,7 +15,7 @@ const CAMERA_SHAKE: u32 = 1 << 6;
 const BLINDNESS_HIT_RATE: f32 = 0.5;
 const EVASION: u32 = 1 << 8;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, serde::Serialize)]
 pub struct NormalHitResult {
     pub target_instance: u32,
     pub original_target_instance: u32,

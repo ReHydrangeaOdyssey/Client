@@ -364,6 +364,17 @@ impl GameAssetsCore {
                 .prepare_quest_normal_targets(&mut wave.wave, action, origin)
         })())
     }
+
+    pub fn apply_quest_normal_hit(&self, wave: &mut QuestWaveCore, index: u32) -> String {
+        crate::platform::response((|| {
+            let action = wave
+                .normal_action
+                .as_ref()
+                .ok_or("No active Quest normal action")?;
+            self.0
+                .apply_quest_normal_hit(&mut wave.wave, action, index as usize)
+        })())
+    }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.final_quest_rewards(&wave.wave))
     }
