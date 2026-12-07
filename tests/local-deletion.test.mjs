@@ -1234,6 +1234,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const localOrigin = "https://client.invalid";
   let online = true;
   const requestedPaths = [];
+  const interruptedTransfers = new Set();
   const available = new Set([...masterEntries.map(([path]) => path), paths[0]]);
   Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
   globalThis.fetch = async input => {
@@ -1245,6 +1246,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     } else {
       const path = "." + new URL(url).pathname;
       requestedPaths.push(path);
+      if (interruptedTransfers.has(path)) throw new TypeError("synthetic network failure");
       response = available.has(path) ? new Response(bodies.get(path)) : new Response(null, {status:404});
     }
     Object.defineProperty(response, "url", {value:url});
@@ -1288,11 +1290,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(invalidValue.code, "PUBLISHED_DATA_INVALID", JSON.stringify(invalidValue));
     available.delete(paths[1]);
     available.delete(paths[2]);
+    interruptedTransfers.add(paths[1]);
     bodies.set(skillPath, skillCsv);
     servedManifest = manifest;
     requestedPaths.length = 0;
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
+    assert.equal(initial.failures.find(({path}) => path === paths[1])?.kind,"network");
+    assert.equal(initial.failures.find(({path}) => path === paths[2])?.kind,"missing");
+    interruptedTransfers.clear();
     assert.deepEqual(initial.publication, {stored:entries.length - 2, total:entries.length});
     assert.equal(requestedPaths.includes(fallbackPath), false);
     online = false;

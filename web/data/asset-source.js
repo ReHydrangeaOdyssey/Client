@@ -5,19 +5,38 @@ export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 
 export async function download(url,limit,{signal,onBytes}={}) {
   if (new URL(url,location.origin).origin !== location.origin)
-    return fail("Client????????????");
-  const response=await fetch(url,{credentials:"omit",redirect:"error",cache:"no-store",
-    mode:"same-origin",signal,headers:{"X-ReORSG-Redownload":"1"}});
+    return fail("Client と同じ配布元の URL が必要です。");
+  const connectionFailure = error => {
+    signal?.throwIfAborted();
+    return {...fail(error?.message ?? error), kind:"network"};
+  };
+  let response;
+  try {
+    response=await fetch(url,{credentials:"omit",redirect:"error",cache:"no-store",
+      mode:"same-origin",signal,headers:{"X-ReORSG-Redownload":"1"}});
+  } catch (error) {
+    return connectionFailure(error);
+  }
   if (!response.ok || !response.body)
-    return {...fail("?????????????????"),kind:response.status===404?"missing":"network"};
+    return response.status === 404
+      ? {...fail("必要な配布ファイルが見つかりません。"),kind:"missing"}
+      : {...fail(`配布ファイルを取得できませんでした（HTTP ${response.status}）。`),kind:"network"};
   if (new URL(response.url).origin !== location.origin) {
     await response.body.cancel();
-    return fail("Client????????????");
+    return fail("Client と同じ配布元からの応答が必要です。");
   }
   const reader=response.body.getReader(),buffer=new (rustCore().ApiResponseBody)(limit);
   let received=0;
   try {
-    while(true){const {done,value}=await reader.read();if(done)break;
+    while(true){
+      let chunk;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        return connectionFailure(error);
+      }
+      const {done,value}=chunk;
+      if(done)break;
       if(!buffer.append(value)){await reader.cancel();return fail("配布データの受信量が上限を超えました。");}
       received+=value.length;onBytes?.(received);}
     return ok(buffer.take());
