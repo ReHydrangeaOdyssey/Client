@@ -669,13 +669,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ..Default::default()
         });
     restored.roster.enemies.push(holder);
-    assert!(
-        restored
-            .resolve_turn_poison(tick, false)
-            .unwrap()
-            .unwrap()
-            .knocked_out
-    );
+    let poison = restored.resolve_turn_poison(tick, false).unwrap().unwrap();
+    assert!(poison.knocked_out);
+    assert_eq!(poison.damage, 0.01);
+    let record = poison.battle_record();
+    assert_eq!(record["attacker_instance"], Value::Null);
+    assert_eq!(record["target_instance"], 2);
+    assert_eq!(record["options"], 2);
+    assert_eq!(record["status_mask"], 0x00800000);
+    assert_eq!(record["display_damage"], 0.0);
+    assert_eq!(record["hp"], 0.0);
     assert_eq!(
         restored.roster.enemies[1].battle.actor.ability_states[0].ally_ko_stack_count,
         1

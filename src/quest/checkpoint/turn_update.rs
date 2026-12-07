@@ -19,7 +19,26 @@ pub struct PoisonOutcome {
     pub instance_id: u32,
     pub side: Side,
     pub damage: f32,
+    pub hp: f32,
     pub knocked_out: bool,
+}
+
+impl PoisonOutcome {
+    pub fn battle_record(&self) -> serde_json::Value {
+        const POISON_OPTIONS: u32 = 2;
+        serde_json::json!({
+            "instance_id": self.instance_id,
+            "target_instance": self.instance_id,
+            "attacker_instance": null,
+            "ally": self.side == Side::Ally,
+            "damage": self.damage,
+            "display_damage": self.damage.trunc(),
+            "hp": self.hp,
+            "knocked_out": self.knocked_out,
+            "options": POISON_OPTIONS,
+            "status_mask": status::reference_mask(StatusAbnormalityID::Poison),
+        })
+    }
 }
 
 impl RestoredWave {
@@ -194,6 +213,7 @@ impl RestoredWave {
             target.battle.timing.enabled = false;
         }
         actor.hp.current_hp -= damage;
+        let hp = actor.hp.current_hp;
         if knocked_out {
             self.record_ally_ko(reaction.instance_id, side);
         }
@@ -202,6 +222,7 @@ impl RestoredWave {
             instance_id: reaction.instance_id,
             side,
             damage,
+            hp,
             knocked_out,
         }))
     }

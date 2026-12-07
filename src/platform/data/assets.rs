@@ -225,14 +225,7 @@ impl QuestWaveCore {
                 .wave
                 .resolve_turn_poison(reaction, false)
                 .map_err(|error| error.to_string())?;
-            Ok(outcome.map_or(serde_json::Value::Null, |outcome| {
-                serde_json::json!({
-                    "instance_id": outcome.instance_id,
-                    "ally": outcome.side == Side::Ally,
-                    "damage": outcome.damage,
-                    "knocked_out": outcome.knocked_out
-                })
-            }))
+            Ok(outcome.map_or(serde_json::Value::Null, |outcome| outcome.battle_record()))
         })())
     }
 
