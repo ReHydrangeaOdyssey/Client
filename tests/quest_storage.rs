@@ -196,6 +196,21 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "ally_states":[actor.clone()],"enemy_states":[actor]});
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
+    let identity = json!({"quest_run_id":1,"quest_id":23,"wave_index":1});
+    let retry = apply(
+        state.clone(),
+        "retryCheckpoint",
+        &json!([snapshot.to_string(), identity, capacity[0]]),
+    )
+    .unwrap();
+    assert_eq!(retry["state"]["next_run_id"], 3);
+    assert_eq!(retry["state"]["results"], state["results"]);
+    let changed: Value = serde_json::from_str(retry["answer"].as_str().unwrap()).unwrap();
+    let mut expected = snapshot.clone();
+    expected["quest_run_id"] = json!(2);
+    assert_eq!(changed, expected);
+    assert!(apply(state.clone(), "retryCheckpoint",
+        &json!([snapshot.to_string(), {"quest_run_id":1,"quest_id":23,"wave_index":2}, capacity[0]])).is_err());
     let duplicate = format!(r#"{{"schema_version":4,{}"#, &snapshot.to_string()[1..]);
     let duplicate = json!([duplicate]);
     assert!(apply(state.clone(), "canSave", &duplicate).is_err());

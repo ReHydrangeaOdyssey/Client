@@ -116,6 +116,9 @@ impl QuestWaveCore {
     pub fn awaiting_checkpoint(&self) -> bool {
         self.0.awaiting_checkpoint()
     }
+    pub fn retry_identity(&self) -> String {
+        crate::serialization::value::response(self.0.retry_identity())
+    }
     pub fn evaluate_wave_end(&mut self, readiness: &str) -> String {
         crate::platform::response((|| {
             let readiness = crate::serialization::json::parse(readiness)?;

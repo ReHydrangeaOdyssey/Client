@@ -477,6 +477,30 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             state["next_run_id"] = json!(id + 1);
             json!(id)
         }
+        "retryCheckpoint" => {
+            let mut snapshot = checkpoint(&a[0])?;
+            if snapshot["schema_version"] != json!(super::checkpoint::SCHEMA_VERSION) {
+                return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
+            }
+            super::checkpoint::validate_scheduling(&snapshot)?;
+            let run = count(&snapshot["quest_run_id"]).ok_or("Invalid saved Quest run")?;
+            let next_run = count(&state["next_run_id"])
+                .filter(|next| run < *next && *next < MAX_SAFE)
+                .ok_or("Invalid Quest run counter")?;
+            if snapshot["quest_run_id"] != a[1]["quest_run_id"]
+                || snapshot["quest_id"] != a[1]["quest_id"]
+                || snapshot["resume_wave_index"] != a[1]["wave_index"]
+                || pending(&state)?
+                || applied(&state, run)?
+                || state["results"][run.to_string()]["result_finalized"] == true
+            {
+                return Err("保存したWaveが再挑戦対象と一致しません。".into());
+            }
+            check_reward_capacity(&state, &a[2])?;
+            state["next_run_id"] = json!(next_run + 1);
+            snapshot["quest_run_id"] = json!(next_run);
+            Value::String(snapshot.to_string())
+        }
         "checkRewardCapacity" => {
             check_reward_capacity(&state, &a[0])?;
             Value::Null

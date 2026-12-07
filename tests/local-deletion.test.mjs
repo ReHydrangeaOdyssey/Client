@@ -268,7 +268,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const env = browser();
   t.after(() => env.restore());
   env.records.set("state", {initialized:true, balances:{}, applied_runs:[], results:{},
-    offline_balance_revision:0, next_run_id:3});
+    episode_pt_by_character_id:{}, offline_balance_revision:0, next_run_id:3});
   const path = ".cache/quest.json";
   const hash = "a".repeat(64);
   const actor = {state:{hp:"3f800000", remaining_wait_seconds:"00000000",
@@ -337,6 +337,17 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const anotherRun = JSON.stringify({...JSON.parse(previous), quest_run_id:2});
   assert.equal((await storage.saveCheckpoint(anotherRun, async () => ({ok:true}))).ok, false);
   assert.equal(env.files.get(path), next);
+  const identity = {quest_id:1, quest_run_id:1, wave_index:2};
+  const capacity = {item_amounts:{}, episode_pt_by_character_id:{"1":100}};
+  const validate = async () => ({ok:true});
+  env.failures.add(path);
+  assert.equal((await storage.retryCheckpoint(identity, capacity, validate)).ok, false);
+  assert.equal(env.files.get(path), next);
+  env.failures.delete(path);
+  const retried = await storage.retryCheckpoint(identity, capacity, validate);
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  assert.deepEqual(JSON.parse(retried.value), {...JSON.parse(next), quest_run_id:4});
+  assert.equal(env.files.get(path), retried.value);
 });
 
 test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {

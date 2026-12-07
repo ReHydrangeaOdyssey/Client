@@ -195,6 +195,18 @@ class QuestStorage {
       wave.confirm_checkpoint(waveDigest, committed);
     });
   }
+  retryCheckpoint(identity, capacity, validate) {
+    return this.#exclusive(async () => {
+      const directory = await opfsDirectory([".cache"]);
+      const previous = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+      const verified = await validate(previous);
+      if (!verified.ok) return verified;
+      const next = await transaction(state => reduce(state, "retryCheckpoint", previous, identity, capacity));
+      if (!next.ok) return next;
+      const saved = await this.#writeCheckpoint(directory, next.value, validate);
+      return saved.ok ? ok(next.value) : saved;
+    });
+  }
   saveCheckpoint(text, validate, confirm = null) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
@@ -215,20 +227,23 @@ class QuestStorage {
           confirm?.(previous);
           return ok(null);
         }
-        await writeFile(directory, "quest.pending.json", text);
-        const handle = await directory.getFileHandle("quest.pending.json");
-        const saved = await (await handle.getFile()).text();
-        const checked = await validate(saved);
-        if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
-        // createWritable keeps the prior committed file until close succeeds.
-        await writeFile(directory, "quest.json", saved);
-        const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
-        if (committed !== saved || !(await validate(committed)).ok) return fail("再開データの読戻し検証に失敗しました");
-        confirm?.(committed);
-        return ok(null);
+        return this.#writeCheckpoint(directory, text, validate, confirm);
       });
       return result.ok ? result.value : result;
     });
+  }
+  async #writeCheckpoint(directory, text, validate, confirm) {
+    await writeFile(directory, "quest.pending.json", text);
+    const handle = await directory.getFileHandle("quest.pending.json");
+    const saved = await (await handle.getFile()).text();
+    const checked = await validate(saved);
+    if (!checked.ok || saved !== text) return fail("再開データの保存検証に失敗しました");
+    // createWritable keeps the prior committed file until close succeeds.
+    await writeFile(directory, "quest.json", saved);
+    const committed = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+    if (committed !== saved || !(await validate(committed)).ok) return fail("再開データの読戻し検証に失敗しました");
+    confirm?.(committed);
+    return ok(null);
   }
   deleteCheckpoint(expectedRunId, explicitlyDeclined = false) {
     return this.#exclusive(async () => {

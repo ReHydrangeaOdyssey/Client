@@ -36,6 +36,23 @@ pub(super) struct State {
 }
 
 impl RestoredWave {
+    pub fn retry_identity(&self) -> Result<serde_json::Value, &'static str> {
+        if self.ending.outcome != Some(WaveEndDecision::Defeat) {
+            return Err("Quest Wave is not defeated");
+        }
+        Ok(serde_json::json!({
+            "quest_run_id": self.checkpoint_basis["quest_run_id"],
+            "quest_id": self.quest_id,
+            "wave_index": self.wave_index,
+            "party": {
+                "schema_version": crate::quest::party::SCHEMA_VERSION,
+                "revision": self.checkpoint_basis["party_revision"],
+                "formation_id": self.checkpoint_basis["party_snapshot"]["formation_id"],
+                "members": self.checkpoint_basis["party_snapshot"]["members"],
+            }
+        }))
+    }
+
     pub(super) fn accepts_action_registration(&self) -> bool {
         !self.awaiting_wave_checkpoint && !self.ending.preparing && self.ending.outcome.is_none()
     }
