@@ -53,13 +53,14 @@ export class QuestBattleHud {
   #waveIndex = null;
   #allies = new Map();
   #enemies = new Map();
+  #queueText = null;
 
   constructor(panel, changeOption, submit) {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
-    this.queue = panel.querySelector("#quest-battle-queue");
     this.panels = panel.querySelector("#quest-battle-panels");
+    this.skillQueue = panel.querySelector("#quest-battle-skill-queue");
     this.auto = panel.querySelector("#quest-battle-auto");
     this.speed = panel.querySelector("#quest-battle-speed");
     this.party = panel.querySelector("#quest-battle-allies");
@@ -86,15 +87,31 @@ export class QuestBattleHud {
     this.#speed = battle.speed_multiplier;
     this.wave.textContent = `Wave ${battle.wave_index}/${battle.wave_count}`;
     this.combo.textContent = `コンボ ${battle.ally_hit_combo}`;
-    const turns = battle.normal_sides.map(ally => ally ? "味方" : "敵").join(" → ");
-    this.queue.textContent = `通常行動 ${turns || "なし"}　Skill 予約 ${battle.reserved_skills}件`;
-    this.panels.textContent = battle.panels.map(panel => panelNames[panel]).join(" ／ ");
+    this.#renderQueues(battle.panels, battle.skill_queue);
     this.auto.setAttribute("aria-pressed", String(battle.auto_mode === "auto"));
     this.auto.disabled = this.speed.disabled = !battle.accepts_input;
     this.speed.textContent = `速度 ${this.#speed}倍`;
     this.#renderAllies(battle.allies);
     this.#renderEnemies(battle.enemies);
     return this.#speed;
+  }
+
+  #renderQueues(panels, skills) {
+    const key = JSON.stringify([panels,skills]);
+    if (key === this.#queueText) return;
+    this.#queueText = key;
+    const render = (list, labels) => {
+      const document = list.ownerDocument;
+      list.replaceChildren(...labels.map(label => {
+        const item = document.createElement("li");
+        item.textContent = label;
+        return item;
+      }));
+    };
+    render(this.panels, panels.map(({type, actor}) =>
+      `${panelNames[type]} · ${actor ? `${actor.ally ? "味方" : "敵"} ID ${actor.id}` : "空き"}`));
+    render(this.skillQueue, skills.map(({skill_id, uf}) => `${uf ? "UF" : "Skill"} ID ${skill_id}`));
+    this.skillQueue.hidden = skills.length === 0;
   }
 
   #renderEnemies(enemies) {

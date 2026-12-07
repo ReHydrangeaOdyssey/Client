@@ -116,9 +116,19 @@ impl RestoredWave {
             "accepts_input": accepts_input,
             "allies": allies,
             "enemies": enemies,
-            "normal_sides": self.queues.normal().iter().map(|&(_, side)| side == Side::Ally).collect::<Vec<_>>(),
-            "reserved_skills": self.queues.skills().len(),
-            "panels": self.queues.panels().map(|panel| panel.tray_type()),
+            "panels":self.queues.panels().iter().enumerate().map(|(index, panel)| {
+                let actor = self.queues.normal().get(index).and_then(|&(instance, side)| {
+                    let roster = match side {
+                        Side::Ally => &self.roster.allies,
+                        Side::Enemy => &self.roster.enemies,
+                    };
+                    roster.iter().find(|actor| actor.instance_id == instance)
+                        .map(|actor| json!({"id":actor.battle.actor.id,"ally":side == Side::Ally}))
+                });
+                json!({"type":panel.tray_type(),"actor":actor})
+            }).collect::<Vec<_>>(),
+            "skill_queue":self.queues.skills().iter()
+                .filter_map(|instance| self.reserved_skills.get(instance)).collect::<Vec<_>>(),
         })
     }
 

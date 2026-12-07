@@ -20,6 +20,7 @@ const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9,
 test("Quest HUD tracks one enemy row per battle instance", () => {
   const document = {createElement: () => ({
     ownerDocument:document, children:[], setAttribute() {},
+    replaceChildren(...children) { this.children = children; },
     append(...children) {
       for (const child of children) {
         child.remove = () => { this.children = this.children.filter(node => node !== child); };
@@ -38,10 +39,17 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
     remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
   const second = {...first,instance_id:3,statuses:[]};
   const render = (wave_index, enemies) => hud.render(JSON.stringify({
-    wave_index,wave_count:2,speed_multiplier:1,normal_sides:[],panels:[],allies:[],enemies,
+    wave_index,wave_count:2,speed_multiplier:1,
+    panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
+    skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],allies:[],enemies,
   }));
   render(1,[first,second]);
   const list = controls.get("#quest-battle-enemies");
+  const panels = controls.get("#quest-battle-panels");
+  assert.equal(panels.children.length,5);
+  assert.equal(panels.children[0].textContent,"攻撃×1.5 · 敵 ID 7");
+  assert.deepEqual(controls.get("#quest-battle-skill-queue").children.map(item => item.textContent),
+    ["Skill ID 2","UF ID 3"]);
   assert.equal(list.children.length,2);
   const [row] = list.children;
   assert.equal(row.children[2].textContent,"毒");
