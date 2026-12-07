@@ -1,5 +1,5 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
-import {corruptData} from "./data-validation.js";
+import {corruptData, missingData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
@@ -20,6 +20,15 @@ function stagePath(source, revision) {
 
 async function readFile(directory, name) {
   return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
+}
+
+async function readCheckpointInput(stage, entry) {
+  try {
+    return await checkedBytes(entry, await readFile(stage, entry.sha256));
+  } catch (error) {
+    if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
+    throw error;
+  }
 }
 
 async function checkedBytes(entry, bytes) {
@@ -121,8 +130,14 @@ export class GameAssets {
     const marker = this.#published;
     if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
     const verified = await boundary(async () => {
-      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-      const manifest = await readFile(stage, MANIFEST);
+      let stage, manifest;
+      try {
+        stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+        manifest = await readFile(stage, MANIFEST);
+      } catch (error) {
+        if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, "checkpoint_manifest_missing");
+        throw error;
+      }
       if (await digest(manifest) !== marker.revision)
         return corruptData("game_assets", MANIFEST, "hash_mismatch");
       const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
@@ -131,7 +146,7 @@ export class GameAssets {
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
           return {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path};
-        const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+        const checked = await readCheckpointInput(stage, entry);
         if (!checked.ok) return checked;
         if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
         if (entry.kind === "quest_json") {
@@ -167,7 +182,7 @@ export class GameAssets {
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
           return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
-        const checked = await checkedBytes(entry, await readFile(stage, entry.sha256));
+        const checked = await readCheckpointInput(stage, entry);
         if (!checked.ok) return checked;
         if (entry.kind === "quest_json") quest = DECODER.decode(checked.value);
         if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
@@ -391,7 +406,7 @@ export class GameAssets {
     if (!redownload) {
       const saved = await this.#local(onProgress);
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
-      if (saved.kind !== "missing") return saved;
+      if (saved.code !== "GAME_ASSET_CANDIDATE_NOT_STORED") return saved;
     }
     onProgress("ゲームデータの目録を確認中", 0, null);
     const received = await this.#distributionManifest(signal);
@@ -510,7 +525,8 @@ export class GameAssets {
       const control = await opfsDirectory(["cache", "game_assets"]);
       marker = JSON.parse(DECODER.decode(await readFile(control, "candidate.json")));
     } catch (error) {
-      if (error.name === "NotFoundError") return {...fail("ゲームデータが未取得です。"), kind: "missing"};
+      if (error.name === "NotFoundError") return {...fail("ゲームデータが未取得です。"),
+        kind: "missing", code: "GAME_ASSET_CANDIDATE_NOT_STORED"};
       return corruptData("game_assets", MANIFEST, "invalid_local_marker");
     }
     if (!assetPolicy("revision", marker?.revision).ok) return corruptData("game_assets", MANIFEST, "invalid_revision");

@@ -122,13 +122,8 @@ impl Catalog {
         quest: &str,
         metadata: &str,
     ) -> Result<Value, String> {
-        self.restore_quest_wave(checkpoint, quest, metadata)?;
-        Ok(json!({
-            "ok": false,
-            "kind": "unsupported",
-            "diagnostic": "battle_runtime_restore_unavailable",
-            "error": "Questの戦闘状態を再開する処理は準備中です。"
-        }))
+        let restored = self.restore_quest_wave(checkpoint, quest, metadata)?;
+        Ok(json!({"ok": true, "value": {"wave_index": restored.wave_index}}))
     }
 
     pub fn restore_quest_wave(

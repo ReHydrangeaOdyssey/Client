@@ -472,24 +472,28 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   let resumeCandidate = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
+  const questRecoveryTitle = document.querySelector("#offline-quest-recovery-title");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
   const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
   const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
   questRecoveryPanel.hidden = true;
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
   const canDiscardQuestData = result =>
-    ["corrupt", "unsupported"].includes(result?.kind) && typeof result.checkpointDigest === "string";
+    ["corrupt", "unsupported", "resume_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
-    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing"].includes(result?.kind);
+    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing", "resume_verified"].includes(result?.kind);
+    questRecoveryTitle.textContent = result?.kind === "resume_verified"
+      ? "Quest の保存データ" : "Quest の再開データを利用できません";
+    questRecoveryRetry.hidden = result?.kind === "resume_verified";
+    questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (result.kind === "missing") {
+      if (result.kind === "resume_verified") {
+        questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
+      } else if (result.kind === "missing") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
-          "クエストの再開に必要なゲームデータがそろっていません。", result);
-      } else if (result.diagnostic === "battle_runtime_restore_unavailable") {
-        questRecoveryStatus.textContent = userError("QUEST_RESUME_RUNTIME_UNAVAILABLE",
-          "このバージョンでは戦闘の続きから再開できません。", result.error);
+          "クエストの再開に必要なゲームデータが不足しているか、確認できませんでした。", result);
       } else if (result.kind === "unsupported") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_UNSUPPORTED",
           "この形式のクエスト再開データには対応していません。", result.error);
@@ -505,9 +509,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (!candidate) return;
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
-    showQuestRecovery(verified.ok ? candidate : {
+    const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
+    showQuestRecovery(verified.ok ? {
+      kind: "resume_verified", waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
+    } : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
-      checkpointDigest: verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
+      ...(dependencyFailure ? {kind: "missing"} : {}),
+      checkpointDigest: dependencyFailure || verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
     });
   };
   const showDataStatus = result => {
