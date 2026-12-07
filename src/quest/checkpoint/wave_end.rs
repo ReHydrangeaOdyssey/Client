@@ -180,6 +180,18 @@ impl RestoredWave {
         self.ending.retired.contains(&instance_id)
     }
 
+    pub fn retire_for_clear(&mut self, final_wave: bool) -> Result<Vec<u32>, Error> {
+        let expected = if final_wave {
+            WaveEndDecision::QuestClear
+        } else {
+            WaveEndDecision::NextWave
+        };
+        if self.ending.outcome.as_ref() != Some(&expected) {
+            return Err(Error::InvalidValue("Quest Wave clear outcome mismatch"));
+        }
+        self.retire_remaining_objects()
+    }
+
     /// Applies the non-reward retirement phase after the successful clear presentation finishes.
     pub fn retire_remaining_objects(&mut self) -> Result<Vec<u32>, Error> {
         if !matches!(

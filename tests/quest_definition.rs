@@ -1133,8 +1133,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         rich.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::QuestClear
     );
-    assert_eq!(rich.retire_remaining_objects().unwrap(), [2]);
-    assert!(rich.retire_remaining_objects().unwrap().is_empty());
+    assert!(rich.retire_for_clear(false).is_err());
+    assert!(!rich.is_retired(2));
+    assert_eq!(rich.retire_for_clear(true).unwrap(), [2]);
+    assert!(rich.retire_for_clear(true).unwrap().is_empty());
     assert!(rich.is_retired(2));
     assert!(
         !rich
@@ -1173,7 +1175,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         WaveEndDecision::NextWave
     );
     assert!(transition.prepare_next_wave(&sources).is_err());
-    transition.retire_remaining_objects().unwrap();
+    assert!(transition.retire_for_clear(true).is_err());
+    transition.retire_for_clear(false).unwrap();
     let rng = transition.controls.random.clone();
     transition.prepare_next_wave(&sources).unwrap();
     assert_eq!(transition.wave_index, 2);

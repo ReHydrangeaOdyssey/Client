@@ -256,10 +256,10 @@ impl QuestWaveCore {
         })())
     }
 
-    pub fn retire_remaining_objects(&mut self) -> String {
+    pub fn retire_remaining_objects(&mut self, final_wave: bool) -> String {
         crate::platform::response(
             self.wave
-                .retire_remaining_objects()
+                .retire_for_clear(final_wave)
                 .map(|objects| serde_json::json!(objects))
                 .map_err(|error| error.to_string()),
         )

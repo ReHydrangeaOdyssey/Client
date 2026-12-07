@@ -83,6 +83,7 @@ export class GameAssets {
   #characterFallback = null;
   #questWaves = new WeakMap();
   #advancingQuestWaves = new WeakSet();
+  #pendingQuestRetirements = new WeakMap();
   #build;
   #playerId;
   #metadata;
@@ -278,9 +279,8 @@ export class GameAssets {
     try {
       const advanced = await boundary(async () => {
         if (!wave.awaiting_checkpoint()) {
-          const retired = JSON.parse(wave.retire_remaining_objects());
+          const retired = await this.#presentQuestRetirement(wave, false, onRetired);
           if (!retired.ok) return retired;
-          await onRetired(retired.value);
           if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
           this.#core.prepare_next_quest_wave(wave);
         }
@@ -291,13 +291,30 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
-  async finalizeQuest(wave, storage) {
+  async #presentQuestRetirement(wave, finalWave, onRetired) {
+    let pending = this.#pendingQuestRetirements.get(wave);
+    if (!pending) {
+      const retired = JSON.parse(wave.retire_remaining_objects(finalWave));
+      if (!retired.ok || retired.value.length === 0) return retired;
+      pending = {finalWave, objects: retired.value};
+      this.#pendingQuestRetirements.set(wave, pending);
+    }
+    if (pending.finalWave !== finalWave) return fail("Questの終了種別が一致しません。");
+    if (typeof onRetired !== "function") return fail("Questの退場表示を完了できませんでした。");
+    const shown = await boundary(() => onRetired([...pending.objects]));
+    if (shown.ok) this.#pendingQuestRetirements.delete(wave);
+    return shown;
+  }
+  async finalizeQuest(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published)
       return fail("Questの検証済みデータが更新されました。");
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの終了処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
     try {
+      const retired = await this.#presentQuestRetirement(wave, true, onRetired);
+      if (!retired.ok) return retired;
+      if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
       const result = JSON.parse(this.#core.final_quest_rewards(wave));
       if (!result.ok) return result;
       const {quest_id, quest_run_id, rewards} = result.value;
