@@ -1,7 +1,7 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
-import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
+import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
@@ -207,7 +207,19 @@ export class GameAssets {
     if (restored.ok) this.#attachQuestClock(restored.value.wave);
     return restored;
   }
-  async startQuestWave(questId, party, settings, epochMicroseconds, storage) {
+  async startQuestWave(questId, party, settings, epochMicroseconds) {
+    const acquired = await acquireQuestLease();
+    if (!acquired.ok) return acquired;
+    const storage = acquired.value;
+    let started;
+    try {
+      started = await this.#startQuestWave(questId, party, settings, epochMicroseconds, storage);
+      return started.ok ? ok({wave: started.value, storage}) : started;
+    } finally {
+      if (!started?.ok) await storage.release();
+    }
+  }
+  async #startQuestWave(questId, party, settings, epochMicroseconds, storage) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
@@ -349,7 +361,10 @@ export class GameAssets {
       const saved = await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
         rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward,
         checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
-      if (saved.ok) this.detachQuestClock(wave);
+      if (saved.ok) {
+        this.detachQuestClock(wave);
+        await storage.release();
+      }
       return saved;
     } finally {
       this.#advancingQuestWaves.delete(wave);
@@ -395,6 +410,7 @@ export class GameAssets {
       if (removed.ok) {
         this.#questWaves.delete(wave);
         this.detachQuestClock(wave);
+        await storage.release();
       }
       return removed;
     } finally {

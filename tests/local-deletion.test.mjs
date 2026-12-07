@@ -849,6 +849,8 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(lease.ok, true, JSON.stringify(lease));
   const storage = lease.value;
   t.after(() => storage.release());
+  const assets = new GameAssets(core, null, 1);
+  assert.match((await assets.startQuestWave(1, {}, {}, "0")).error, /別のタブ/);
   const previous = text;
   const next = JSON.stringify({...JSON.parse(text), resume_wave_index:2});
   env.files.set(path, previous);
@@ -909,6 +911,8 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(env.files.get(path), retried.value);
   assert.equal((await storage.deleteCheckpoint(4, false, retriedIdentity)).ok, false);
   await storage.release();
+  assert.match((await assets.startQuestWave(1, {}, {}, "0")).error, /検証済み/);
+  assert.equal(env.held.size, 0);
   const awaitingResume = await readQuestRecovery();
   assert.equal(awaitingResume.value.kind, "resume_confirmation");
   const staleDigest = createHash("sha256").update(next).digest("hex");
