@@ -594,7 +594,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     return ok(null);
   };
   runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal, skill}) => {
-    if (typeof scene !== "string" || !scene || !layout || typeof fallbackNode !== "function" ||
+    if (!sceneIndex.scenes.some(entry => entry.scene_name === scene))
+      return {...fail("クエストの戦闘 Scene が配布目録にありません。"), code:"QUEST_BATTLE_SCENE_UNLISTED"};
+    if (!layout || typeof fallbackNode !== "function" ||
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     const adapter = {...display};
