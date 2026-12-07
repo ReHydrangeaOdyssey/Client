@@ -121,6 +121,7 @@ pub fn prepare_initial_wave(
         metadata,
         ko_abilities: super::ko_ability::from_sources(sources),
         healing_abilities: super::periodic_heal::from_sources(sources),
+        knockout_stats: super::knockout_stats::from_sources(sources),
         turn_heals: Vec::new(),
         action_heals: Vec::new(),
         quest_id: input.quest_id,

@@ -53,23 +53,42 @@ pub(super) fn from_sources(sources: &Sources) -> HealingAbilities {
 }
 
 impl RestoredWave {
-    pub(super) fn evaluate_knockout_heals(&mut self, fallen: u32, side: Side) {
-        let roster = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
+    pub(super) fn evaluate_knockout_abilities(&mut self, fallen: u32, side: Side) {
+        let (roster, opponents) = match side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
         };
         if let Some(holder) = roster
             .iter()
             .position(|placed| placed.instance_id == fallen)
         {
-            apply_heals(
-                roster,
-                holder,
-                true,
-                &self.healing_abilities,
-                &mut self.controls.random,
-                &mut self.action_heals,
-            );
+            for slot in 0..roster[holder].battle.actor.ability_states.len() {
+                let state = &mut roster[holder].battle.actor.ability_states[slot];
+                if let Some(&correction) = self.knockout_stats.get(&state.ability_id) {
+                    if !state.activated_this_turn
+                        && self.controls.random.probability(correction.probability)
+                    {
+                        state.activated_this_turn = true;
+                        state.activation_count = state.activation_count.saturating_add(1);
+                        let targets = if correction.friend {
+                            &mut *roster
+                        } else {
+                            &mut *opponents
+                        };
+                        correction.apply(targets, &mut self.controls.random);
+                    }
+                } else {
+                    apply_heals(
+                        roster,
+                        holder,
+                        slot..slot + 1,
+                        true,
+                        &self.healing_abilities,
+                        &mut self.controls.random,
+                        &mut self.action_heals,
+                    );
+                }
+            }
         }
     }
 
@@ -99,9 +118,11 @@ impl RestoredWave {
         });
         // Quest allies have unique Formation cells and enemy definitions have no Ability slots.
         for holder in candidates {
+            let slots = 0..allies[holder].battle.actor.ability_states.len();
             apply_heals(
                 allies,
                 holder,
+                slots,
                 false,
                 &self.healing_abilities,
                 &mut self.controls.random,
@@ -114,12 +135,13 @@ impl RestoredWave {
 fn apply_heals(
     allies: &mut [PlacedCombatant],
     holder: usize,
+    slots: std::ops::Range<usize>,
     on_knockout: bool,
     abilities: &HealingAbilities,
     random: &mut Random,
     events: &mut Vec<HealEvent>,
 ) {
-    for slot in 0..allies[holder].battle.actor.ability_states.len() {
+    for slot in slots {
         let state = &mut allies[holder].battle.actor.ability_states[slot];
         let Some(heal) = abilities
             .get(&state.ability_id)

@@ -362,7 +362,7 @@ impl RestoredWave {
         self.controls.random = random;
         if immediate_knockout {
             self.record_ally_ko(target_instance, target_side);
-            self.evaluate_knockout_heals(target_instance, target_side);
+            self.evaluate_knockout_abilities(target_instance, target_side);
         }
         self.combo = combo;
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };

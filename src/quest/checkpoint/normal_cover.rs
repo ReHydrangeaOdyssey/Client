@@ -95,7 +95,7 @@ impl RestoredWave {
         self.controls.panels = *self.queues.panels();
         self.controls.random = random;
         self.record_ally_ko(holder, side);
-        self.evaluate_knockout_heals(holder, side);
+        self.evaluate_knockout_abilities(holder, side);
         if let Some(active) = &mut self.active_normal {
             active.cover_knocked_out = false;
         }

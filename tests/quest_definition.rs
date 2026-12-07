@@ -55,6 +55,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_TAKE_ALL_DAMAGE") }),
             (26, AbilitySource { condition:"ON_SELF_KO".into(), effect_level:8,
                 ..ability("FRIEND_HEAL_HP") }),
+            (27, AbilitySource { condition:"ON_SELF_KO".into(), effect_level:4,
+                ..ability("ALL_FRIEND_BUFF_DEF") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -1092,7 +1094,38 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(second_cover_hit.hp_loss, 0.0);
     assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 25.0);
     assert_eq!(cover_wave.roster.allies[1].battle.actor.hp.current_hp, 0.0);
+    cover_wave.roster.allies[1]
+        .battle
+        .actor
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 27,
+            ..Default::default()
+        });
+    cover_wave.controls.random = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| {
+            let mut trial = seed.clone();
+            trial.probability(1.0) && trial.probability(0.5)
+        })
+        .unwrap();
     cover_wave.complete_normal_action(cover_action).unwrap();
+    assert_eq!(
+        cover_wave.roster.allies[0]
+            .battle
+            .actor
+            .buff_debuff_effect
+            .defense_buff,
+        0.1
+    );
+    assert_eq!(
+        cover_wave.roster.allies[1]
+            .battle
+            .actor
+            .buff_debuff_effect
+            .defense_buff,
+        0.0
+    );
     assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 45.0);
     assert_eq!(cover_wave.battle_view()["action_heals"][0]["hp_gain"], 20.0);
     transition.roster.enemies[0].battle.actor.attack = 1000.0;

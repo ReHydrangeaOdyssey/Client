@@ -10,6 +10,7 @@ mod drop_runtime;
 mod encode;
 mod initial_plan;
 mod initial_wave;
+mod knockout_stats;
 mod ko_ability;
 mod next_wave;
 mod normal_cover;
@@ -60,6 +61,7 @@ pub struct RestoredWave {
     metadata: crate::quest::metadata::Metadata,
     ko_abilities: ko_ability::KoAbilities,
     healing_abilities: periodic_heal::HealingAbilities,
+    knockout_stats: knockout_stats::KnockoutStats,
     turn_heals: Vec<periodic_heal::HealEvent>,
     action_heals: Vec<periodic_heal::HealEvent>,
     quest_id: u32,
@@ -156,6 +158,7 @@ pub fn restore_wave(
         metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
         ko_abilities: ko_ability::from_sources(sources),
         healing_abilities: periodic_heal::from_sources(sources),
+        knockout_stats: knockout_stats::from_sources(sources),
         turn_heals: Vec::new(),
         action_heals: Vec::new(),
         quest_id,
