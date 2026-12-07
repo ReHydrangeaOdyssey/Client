@@ -2325,7 +2325,7 @@ fn unresolved_skill_blocks_only_its_quest() {
             &serde_json::to_string(&complete_files).unwrap(),
         )
         .unwrap();
-    assert_eq!(complete_catalog.quest_ready(&json!(1))["ok"], false);
+    assert_eq!(complete_catalog.quest_ready(&json!(1))["kind"], "missing");
     let readiness = complete_catalog.quest_ready(&json!(2));
     assert_eq!(readiness["ok"], true, "{readiness}");
     assert_eq!(
@@ -2335,6 +2335,31 @@ fn unresolved_skill_blocks_only_its_quest() {
             {"quest_id":2,"readiness":readiness}
         ])
     );
+    let path = "./assets/quest/1.json";
+    let invalid_definition = complete_files[path].replace("\"wave1\"", "\"wave2\"");
+    let mut invalid_entries = complete_entries.clone();
+    invalid_entries
+        .iter_mut()
+        .find(|entry| entry["path"] == path)
+        .unwrap()["size_bytes"] = json!(invalid_definition.len());
+    let mut invalid_files = complete_files.clone();
+    invalid_files.insert(path.into(), invalid_definition);
+    let mut invalid_catalog = reorsg_client::assets::catalog::Catalog::default();
+    invalid_catalog
+        .validate(
+            &json!({"schema_version":1,"files":invalid_entries}).to_string(),
+            &serde_json::to_string(&invalid_files).unwrap(),
+        )
+        .unwrap();
+    let invalid_quest = invalid_catalog.quest_ready(&json!(1));
+    assert_eq!(invalid_quest["kind"], "invalid_published_data");
+    assert!(
+        invalid_quest["diagnostic"]
+            .as_str()
+            .unwrap()
+            .contains("wave2")
+    );
+    assert_eq!(invalid_catalog.quest_ready(&json!(2))["ok"], true);
     assert!(catalog.party_character_abilities().is_err());
     let options = complete_catalog.party_character_abilities().unwrap();
     assert_eq!(options["characters"][0]["character_id"], 9);

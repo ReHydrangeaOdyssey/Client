@@ -387,6 +387,22 @@ impl Catalog {
             return json!({"ok":false,"kind":"unavailable","code":"QUEST_DATA_UNAVAILABLE","blockers":blockers,
                 "error":"クエストの配布データを確認できませんでした。"});
         }
+        if let Some(diagnostic) = blockers
+            .iter()
+            .filter(|reason| {
+                reason.starts_with("invalid_quest_definition:")
+                    || reason.starts_with("invalid_quest_metadata:")
+                    || matches!(
+                        reason.as_str(),
+                        "invalid_offline_reward" | "quest_metadata_definition_mismatch"
+                    )
+            })
+            .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))
+        {
+            return json!({"ok":false,"kind":"invalid_published_data","code":"QUEST_PUBLISHED_DATA_INVALID",
+                "diagnostic":diagnostic,"blockers":blockers,
+                "error":"配布元のクエストデータに不正があります。配布元の修正が必要です。"});
+        }
         json!({"ok":false,"kind":"unsupported","blockers":blockers,
             "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
     }

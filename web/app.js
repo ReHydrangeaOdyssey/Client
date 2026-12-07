@@ -676,7 +676,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && activeRuntime === runtime && (sameScreen || returned || started.sceneRecoveryError)) {
       const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
-        : ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE"].includes(started.code)
+        : ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE", "QUEST_PUBLISHED_DATA_INVALID"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。";
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}

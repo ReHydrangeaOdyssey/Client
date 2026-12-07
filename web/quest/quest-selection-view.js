@@ -52,7 +52,7 @@ export class QuestSelectionView {
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
     this.status.textContent = !entry ? "利用できるクエストデータがありません。"
-      : !entry.readiness.ok ? entry.readiness.error
+      : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
         : !visit.canStart ? "戦闘画面を準備できません。" : "";
   }
 
