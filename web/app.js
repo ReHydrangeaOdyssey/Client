@@ -1742,8 +1742,14 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   runtime.attachQuestBattle = (session, display) => {
     const controller = new QuestBattleController(runtime.gameAssets, session, display, runtime.questResults);
+    disposeQuestBattle();
     runtime.questBattle = controller;
     return controller;
+  };
+  const disposeQuestBattle = () => {
+    const battle = runtime.questBattle;
+    runtime.questBattle = null;
+    if (battle) void battle.dispose().catch(error => console.error(error));
   };
   const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
     try {
@@ -1790,6 +1796,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    disposeQuestBattle();
     runtime.gameAssets.detachQuestClock();
     questHud.destroy();
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();

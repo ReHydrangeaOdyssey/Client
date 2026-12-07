@@ -155,6 +155,42 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
+test("Disposing a Quest rejects late hits and releases its lease before the old animation ends", async () => {
+  const ok = value => ({ok:true,value});
+  let finishAnimation;
+  let lateHit;
+  const calls = [];
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify(ok("continue")),
+    complete_normal_action: () => assert.fail("Disposed action must not advance the turn"),
+    free: () => calls.push("free"),
+  };
+  const assets = {
+    questForeground:true,
+    beginQuestStep: () => ok({kind:"normal"}),
+    prepareQuestNormalTargets: () => ok({targets:[]}),
+    applyQuestNormalHit: () => assert.fail("Disposed action must not resolve a hit"),
+    detachQuestClock: () => calls.push("detach"),
+  };
+  const storage = {release: async () => calls.push("release")};
+  const display = {
+    readiness: () => ({}),
+    normal: (_step,_targets,hit) => {
+      lateHit = hit;
+      return new Promise(resolve => { finishAnimation = resolve; });
+    },
+  };
+  const controller = new QuestBattleController(assets,{wave,storage},display);
+  const updating = controller.update({select:false});
+  await controller.dispose();
+  assert.equal(lateHit(0).ok,false);
+  assert.deepEqual(calls,["detach","release"]);
+  finishAnimation();
+  assert.equal((await updating).value,null);
+  await controller.dispose();
+  assert.deepEqual(calls,["detach","release","free"]);
+});
+
 test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
   const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};
   assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b"});

@@ -17,6 +17,8 @@ export class QuestBattleController {
   #clearShown = false;
   #finished = false;
   #retryPrepared = false;
+  #lifecycle = new AbortController();
+  #release = null;
 
   constructor(assets, {wave, storage}, display, results = null) {
     this.#assets = assets;
@@ -27,12 +29,14 @@ export class QuestBattleController {
   }
 
   async update({select = true} = {}) {
+    if (this.signal.aborted) return ok(null);
     if (this.#failure) return this.#failure;
     if (this.#busy || this.#finished || !this.#assets.questForeground) return ok(null);
     this.#busy = true;
     try {
       if (this.#outcome) return await this.#finish();
       const updated = await boundary(() => this.#advance(select));
+      if (this.signal.aborted) return ok(null);
       if (!updated.ok) {
         this.#failure = updated;
         return updated;
@@ -40,7 +44,7 @@ export class QuestBattleController {
       if (this.#outcome) return await this.#finish();
       return updated;
     } finally {
-      this.#busy = false;
+      this.#endWork();
     }
   }
 
@@ -56,8 +60,11 @@ export class QuestBattleController {
           this.#wave = restored.value;
           this.#retryPrepared = true;
         }
-        await this.#display.waitForForeground();
+        this.signal.throwIfAborted();
+        await this.#display.waitForForeground(this.signal);
+        this.signal.throwIfAborted();
         await this.#display.restart(this.#wave);
+        this.signal.throwIfAborted();
         const activated = this.#assets.activateQuestClock(this.#wave);
         if (!activated.ok) return activated;
         this.#retryPrepared = false;
@@ -67,7 +74,7 @@ export class QuestBattleController {
       });
       return retried.ok ? retried.value : retried;
     } finally {
-      this.#busy = false;
+      this.#endWork();
     }
   }
 
@@ -78,16 +85,38 @@ export class QuestBattleController {
     try {
       const removed = await this.#assets.abandonDefeatedQuest(this.#wave, this.#storage);
       if (!removed.ok) return removed;
-      this.#wave.free();
+      this.#freeWave();
       this.#outcome = null;
       return ok("abandoned");
     } finally {
-      this.#busy = false;
+      this.#endWork();
     }
   }
 
   #canChooseDefeat() {
-    return !this.#busy && this.#finished && this.#outcome === "defeat" && this.#assets.questForeground;
+    return !this.signal.aborted && !this.#busy && this.#finished
+      && this.#outcome === "defeat" && this.#assets.questForeground;
+  }
+
+  get signal() { return this.#lifecycle.signal; }
+
+  dispose() {
+    if (this.#release) return this.#release;
+    this.#release = Promise.resolve().then(() => this.#storage.release());
+    this.#lifecycle.abort();
+    if (this.#wave) this.#assets.detachQuestClock(this.#wave);
+    if (!this.#busy) this.#freeWave();
+    return this.#release;
+  }
+
+  #endWork() {
+    this.#busy = false;
+    if (this.signal.aborted) this.#freeWave();
+  }
+
+  #freeWave() {
+    this.#wave?.free();
+    this.#wave = null;
   }
 
   async #advance(select) {
@@ -123,21 +152,24 @@ export class QuestBattleController {
       let current = true;
       try {
         await this.#display.normal(step, plan, index => {
-          if (!current || !this.#assets.questForeground) return fail("現在の攻撃を処理できません。");
+          if (!current || this.signal.aborted || !this.#assets.questForeground)
+            return fail("現在の攻撃を処理できません。");
           return this.#assets.applyQuestNormalHit(this.#wave, index);
         });
       } finally {
         current = false;
       }
     }
-    await this.#display.waitForForeground();
+    this.signal.throwIfAborted();
+    await this.#display.waitForForeground(this.signal);
+    this.signal.throwIfAborted();
     await this.#reactions(value(JSON.parse(this.#wave.complete_normal_action())));
   }
 
   async #reactions(reactions) {
     if (reactions.length === 0) return;
     let current = true;
-    const available = () => current && this.#assets.questForeground;
+    const available = () => current && !this.signal.aborted && this.#assets.questForeground;
     try {
       await this.#display.turnReactions(reactions, {
         wake: id => available() ? ok(this.#wave.resolve_turn_wake(id)) : fail("ターン反応を処理できません。"),
@@ -146,7 +178,7 @@ export class QuestBattleController {
     } finally {
       current = false;
     }
-    if (JSON.parse(this.#wave.battle_view()).turn_reactions_pending)
+    if (!this.signal.aborted && JSON.parse(this.#wave.battle_view()).turn_reactions_pending)
       throw new Error("未処理のターン反応があります。");
   }
 
@@ -158,6 +190,7 @@ export class QuestBattleController {
           decline: () => this.declineRetry(),
         };
         await this.#display.defeat?.(choices);
+        this.signal.throwIfAborted();
         this.#finished = true;
         this.#results?.defeat(choices);
         return ok("defeat");
@@ -166,10 +199,15 @@ export class QuestBattleController {
         return fail("Questの終了種別が不正です。");
       if (!this.#clearShown) {
         await this.#display.clear(this.#outcome);
+        this.signal.throwIfAborted();
         this.#clearShown = true;
       }
-      await this.#display.waitForForeground();
-      const retire = objects => this.#display.retire(objects);
+      await this.#display.waitForForeground(this.signal);
+      this.signal.throwIfAborted();
+      const retire = objects => {
+        this.signal.throwIfAborted();
+        return this.#display.retire(objects);
+      };
       if (this.#outcome === "next_wave") {
         const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
         if (!saved.ok) return saved;
@@ -179,6 +217,7 @@ export class QuestBattleController {
       }
       const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
       if (!saved.ok) return saved;
+      this.signal.throwIfAborted();
       this.#finished = true;
       this.#results?.clear(saved.value);
       return ok({kind: "quest_clear", reward: saved.value});
