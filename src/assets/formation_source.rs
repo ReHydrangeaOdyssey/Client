@@ -2,7 +2,7 @@
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-const HEADER: [&str; 13] = [
+pub(super) const HEADER: [&str; 13] = [
     "ID",
     "Name",
     "Description",

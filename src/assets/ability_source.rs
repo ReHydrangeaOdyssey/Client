@@ -135,19 +135,20 @@ impl AbilitySource {
     }
 }
 
+pub(super) const HEADER: [&str; 7] = [
+    "ID",
+    "Name",
+    "Description",
+    "Effect",
+    "Condition",
+    "EffectLevel",
+    "Attribute",
+];
+
 pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
-    let header = [
-        "ID",
-        "Name",
-        "Description",
-        "Effect",
-        "Condition",
-        "EffectLevel",
-        "Attribute",
-    ];
     let mut result = BTreeMap::new();
     for [id, name, description, effect, condition, level, attribute] in
-        crate::serialization::csv::records(text, header)?
+        crate::serialization::csv::records(text, HEADER)?
     {
         let id = crate::serialization::csv::integer(&id)?;
         if id == 0 || id == u32::MAX {

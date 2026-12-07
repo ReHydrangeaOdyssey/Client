@@ -1,6 +1,8 @@
 use crate::quest::data::OfflineItem;
 use std::collections::BTreeMap;
 
+pub(super) const HEADER: [&str; 3] = ["ID", "Name", "Description"];
+
 pub fn known_name(id: u32) -> Option<&'static str> {
     match id {
         1 => Some("聖王石"),
@@ -14,9 +16,7 @@ pub fn known_name(id: u32) -> Option<&'static str> {
 pub fn parse(text: &str) -> Result<BTreeMap<String, OfflineItem>, String> {
     let mut result = BTreeMap::new();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    for [id, name, description] in
-        crate::serialization::csv::records(text, ["ID", "Name", "Description"])?
-    {
+    for [id, name, description] in crate::serialization::csv::records(text, HEADER)? {
         let value = crate::serialization::json::canonical_u32(&id)?;
         if value == 0 {
             return Err("invalid_offline_item: zero ID".into());

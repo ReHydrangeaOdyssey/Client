@@ -21,19 +21,20 @@ pub struct TacticsSource {
     pub talent: bool,
 }
 
+pub(super) const HEADER: [&str; 10] = [
+    "ID",
+    "Name",
+    "Description",
+    "TP",
+    "Target",
+    "LimitType",
+    "Limit",
+    "Effect",
+    "EffectLevel",
+    "Talent",
+];
+
 pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
-    let header = [
-        "ID",
-        "Name",
-        "Description",
-        "TP",
-        "Target",
-        "LimitType",
-        "Limit",
-        "Effect",
-        "EffectLevel",
-        "Talent",
-    ];
     let mut result = BTreeMap::new();
     for [
         id,
@@ -46,7 +47,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, TacticsSource>, String> {
         effects,
         levels,
         talent,
-    ] in csv::records(text, header)?
+    ] in csv::records(text, HEADER)?
     {
         let id: u32 = csv::integer(&id)?;
         let tp_cost: u8 = csv::integer(&tp)?;

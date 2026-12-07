@@ -60,6 +60,7 @@ export class GameAssets {
   #build;
   #playerId;
   #metadata;
+  #rejectedRevision = null;
   constructor(wasm, source, build, playerId = () => null, metadata = null) {
     this.#wasm = wasm;
     this.#source = source;
@@ -397,6 +398,7 @@ export class GameAssets {
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const revision = await digest(received.value);
+    if (this.#rejectedRevision?.revision === revision) return this.#rejectedRevision.failure;
     const stage = await opfsDirectory(stagePath(this.#source, revision), true);
     const journal = {
       operation_id: await allocateLocalId("operation_id"),
@@ -452,7 +454,11 @@ export class GameAssets {
     const candidate = new this.#wasm.GameAssetsCore();
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
-      if (result.kind === "corrupt") return result;
+      if (result.kind === "corrupt") {
+        const failure = this.#catalogFailure(result, this.#source);
+        if (failure.kind === "invalid_published_data") this.#rejectedRevision = {revision, failure};
+        return failure;
+      }
       if (failures.length) result.failures = failures;
       candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
@@ -544,11 +550,17 @@ export class GameAssets {
   }
   #validate(manifest, files, failures, marker) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
+    if (result.kind === "corrupt") return this.#catalogFailure(result, marker.source);
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
       this.#core.set_status(JSON.stringify(result));
       this.#published = marker;
     }
     return result;
+  }
+  #catalogFailure(result, source) {
+    if (result.diagnostic !== "duplicate_id") return result;
+    return {...result, kind: "invalid_published_data", code: "MASTER_DUPLICATE_ID",
+      commitSha: source.commit_sha, previousActive: this.#published !== null};
   }
 }

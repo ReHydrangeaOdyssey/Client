@@ -11,19 +11,20 @@ use crate::assets::skill_code::{MAX_EFFECT_LEVEL, MainEffect, SubEffect};
 
 const MAX_PROBABILITY_LEVEL: u8 = 5;
 
+pub(super) const HEADER: [&str; 8] = [
+    "ID",
+    "Name",
+    "Description",
+    "MainEffect",
+    "SubEffect",
+    "MainEffectLevel",
+    "SubEffectLevel",
+    "ProbabilityLevel",
+];
+
 pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
-    let header = [
-        "ID",
-        "Name",
-        "Description",
-        "MainEffect",
-        "SubEffect",
-        "MainEffectLevel",
-        "SubEffectLevel",
-        "ProbabilityLevel",
-    ];
     let mut records = Vec::new();
-    for row in crate::serialization::csv::records(text, header)? {
+    for row in crate::serialization::csv::records(text, HEADER)? {
         let [
             id,
             name,

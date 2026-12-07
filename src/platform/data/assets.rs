@@ -314,6 +314,19 @@ impl GameAssetsCore {
         crate::platform::response(self.0.resolve_character_display(saved, key, models))
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
+        if let Ok(manifest) = crate::assets::game_assets::manifest(manifest)
+            && let Ok(files) = serde_json::from_str(files)
+        {
+            let diagnostics = crate::assets::master_diagnostics::duplicate_ids(&manifest, &files);
+            if let Some(first) = diagnostics.first() {
+                return serde_json::json!({
+                    "ok": false, "error": "マスターデータに重複IDがあります。",
+                    "kind": "corrupt", "dataType": "game_assets", "diagnostic": "duplicate_id",
+                    "path": first.path, "masterDiagnostics": diagnostics
+                })
+                .to_string();
+            }
+        }
         match self.0.validate(manifest,files) {
             Ok(value)=>value,
             Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),

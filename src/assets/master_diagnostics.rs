@@ -1,0 +1,101 @@
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use super::game_assets::Manifest;
+use super::{
+    ability_source, character_source, formation_source, master_source, offline_item_source,
+    tactics_source,
+};
+use crate::serialization::{csv, json};
+
+#[derive(Serialize)]
+pub struct DuplicateId<'a> {
+    code: &'static str,
+    master: &'static str,
+    pub(crate) path: &'a str,
+    id: u32,
+    count: usize,
+    positions: Vec<Position<'a>>,
+    sha256: &'a str,
+}
+
+#[derive(Serialize)]
+struct Position<'a> {
+    path: &'a str,
+    line: usize,
+}
+
+pub fn duplicate_ids<'a>(
+    manifest: &'a Manifest,
+    files: &BTreeMap<String, String>,
+) -> Vec<DuplicateId<'a>> {
+    let mut duplicates = Vec::new();
+    for entry in &manifest.files {
+        let (master, header): (_, &[_]) = match entry.kind.as_str() {
+            "character_csv" => ("Character", &character_source::HEADER),
+            "skill_csv" => ("Skill", &master_source::HEADER),
+            "ability_csv" => ("Ability", &ability_source::HEADER),
+            "tactics_csv" => ("Tactics", &tactics_source::HEADER),
+            "formation_csv" => ("Formation", &formation_source::HEADER),
+            "offline_item_csv" => ("OfflineItem", &offline_item_source::HEADER),
+            _ => continue,
+        };
+        let Some(text) = files.get(&entry.path) else {
+            continue;
+        };
+        let Ok(rows) = csv::positioned_rows(text.strip_prefix('\u{feff}').unwrap_or(text)) else {
+            continue; // The ordinary parser reports invalid CSV without speculative positions.
+        };
+        let Some(((_, actual_header), rows)) = rows.split_first() else {
+            continue;
+        };
+        if !actual_header
+            .iter()
+            .map(String::as_str)
+            .eq(header.iter().copied())
+        {
+            continue;
+        }
+        let mut ids = BTreeMap::<u32, Vec<Position<'_>>>::new();
+        for (line, row) in rows.iter().filter(|(_, row)| row.len() == header.len()) {
+            if let Some(id) = master_id(master, &row[0]) {
+                ids.entry(id).or_default().push(Position {
+                    path: &entry.path,
+                    line: *line,
+                });
+            }
+        }
+        duplicates.extend(
+            ids.into_iter()
+                .filter(|(_, positions)| positions.len() > 1)
+                .map(|(id, positions)| DuplicateId {
+                    code: "duplicate_id",
+                    master,
+                    path: &entry.path,
+                    id,
+                    count: positions.len(),
+                    positions,
+                    sha256: &entry.sha256,
+                }),
+        );
+    }
+    duplicates.sort_by_key(|group| (group.master, group.id));
+    duplicates
+}
+
+fn master_id(master: &str, raw: &str) -> Option<u32> {
+    let id = if master == "OfflineItem" {
+        json::canonical_u32(raw)
+    } else {
+        csv::integer(raw)
+    }
+    .ok()?;
+    match master {
+        "Ability" | "Skill" if id == 0 || id == u32::MAX => None,
+        "Character" if id == u32::MAX => None,
+        "Tactics" if id == 0 || id > u32::from(u16::MAX) => None,
+        "OfflineItem" if id == 0 => None,
+        _ => Some(id),
+    }
+}

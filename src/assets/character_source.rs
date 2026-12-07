@@ -6,7 +6,7 @@ use crate::{quest::data::CharacterLoadout, serialization::csv};
 const MAX_ATTRIBUTE: u8 = 3;
 const MAX_SPEED: u8 = 32;
 const MAX_BP: u8 = 99;
-const HEADER: [&str; 14] = [
+pub(super) const HEADER: [&str; 14] = [
     "ID",
     "Attribute",
     "BP",
