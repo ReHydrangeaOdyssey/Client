@@ -159,10 +159,26 @@ async function requireSettledImportBatches(path = null) {
   }
 }
 
+async function requireSettledDictionaryReplacement(path) {
+  if (!globalThis.caches || !globalThis.location?.href) return;
+  try {
+    const control = await caches.open("reorsg-active");
+    const response = await control.match(new URL("./static-update-journal", location.href));
+    if (!response) return;
+    const journal = await response.json();
+    if (journal.stage === "committed" || !journal.dictionary) return;
+    if (path === null || (journal.dictionary.obsolete ?? []).some(entry => entry.path === path))
+      throw new Error("素材辞書の切り替えを復元する必要があります。");
+  } catch (error) {
+    throw recoveryRequired(error);
+  }
+}
+
 // The caller holds the shared or exclusive data writer lock.
 export async function requireSettledAssetOperations(path = null) {
   await verifyAssetWriterStopped(path);
   await requireSettledImportBatches(path);
+  await requireSettledDictionaryReplacement(path);
   const root = await operationRoot();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {

@@ -1,8 +1,8 @@
 import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
-import {writeAssetBlob} from "./asset-blob.js";
+import {isManagedAssetPath, managedAssetInventory, managedAssetMarker, managedAssetPathKeys} from "./managed-asset-paths.js";
+import {assetHash, writeAssetBlob} from "./asset-blob.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
@@ -206,20 +206,110 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
     commitSha:source.commit_sha, releaseTag:source.release_tag,
   }, previous);
   if (!policy("dictionaryMatchesManifest", next, entries)) throw new Error("修正版の素材辞書が目録と一致しません。");
+  const obsolete = [];
+  const managed = await managedAssetPathKeys();
+  const incoming = new Set(entries.map(entry => assetPolicy("assetPathKey", entry.path.slice("./assets/".length)).value));
   for (const {recheck, removed, added} of Object.values(transitions)) {
-    for (const path of [...recheck, ...removed, ...added]) {
-      const parts = path.split("/");
-      const name = parts.pop();
-      try {
-        const parent = await opfsDirectory(["assets", ...parts]);
-        await parent.getFileHandle(name);
-        return null;
-      } catch (error) {
-        if (error.name !== "NotFoundError") throw error;
-      }
+    for (const path of [...recheck, ...added])
+      if (await dictionaryAssetFile("./assets/" + path)) return null;
+    for (const path of removed) {
+      const destination = "./assets/" + path;
+      const file = await dictionaryAssetFile(destination);
+      if (!file) continue;
+      if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
+      obsolete.push({path:destination, size_bytes:file.size, sha256:await assetHash(file)});
     }
   }
-  return {previous, next};
+  return {previous, next, obsolete};
+}
+
+async function dictionaryAssetFile(path) {
+  const parts = path.slice(2).split("/");
+  const name = parts.pop();
+  try {
+    const parent = await opfsDirectory(parts);
+    return await (await parent.getFileHandle(name)).getFile();
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+function obsoleteBackupPath(id, path) {
+  return `./cache/obsolete_assets/${id}/` + path.slice("./assets/".length);
+}
+
+export async function dictionaryObsoletePaths(replacement, id, requireAbsent = false) {
+  if (!Number.isSafeInteger(id) || id < 1) throw new Error("素材退避の操作IDが不正です。");
+  const obsolete = replacement.obsolete ?? [];
+  if (obsolete.length === 0) return [];
+  const previous = policy("dictionaryGeneration", JSON.stringify(replacement.previous));
+  const next = policy("dictionaryGeneration", JSON.stringify(replacement.next));
+  const files = Object.fromEntries(Object.entries(next.files).map(([extension, file]) =>
+    [extension, {sha256:file.sha256, sizeBytes:file.size_bytes}]));
+  const checked = await checkedDictionaryReplacement({
+    generationId:next.generation_id, validationLevel:next.validation_level, files,
+  }, {commitSha:next.commit_sha, releaseTag:next.release_tag}, previous);
+  const removed = new Set(Object.values(checked.transitions).flatMap(transition =>
+    transition.removed.map(path => "./assets/" + path)));
+  const paths = policy("assetOperationDestinations", obsolete.map(entry => entry.path));
+  const managed = await managedAssetPathKeys();
+  if (paths.length !== obsolete.length || obsolete.some(entry => !removed.has(entry.path) ||
+      isManagedAssetPath(managed, entry.path) || !/^[a-f0-9]{64}$/.test(entry.sha256) ||
+      !Number.isSafeInteger(entry.size_bytes) || entry.size_bytes < 0))
+    throw new Error("素材退避の対象が不正です。");
+  const backups = paths.map(path => obsoleteBackupPath(id, path));
+  if (requireAbsent) {
+    for (const path of backups)
+      if (await dictionaryAssetFile(path)) throw new Error("素材の退避先が既に使用されています: " + path);
+  }
+  return [...paths, ...backups];
+}
+
+async function matchesObsoleteFile(file, entry) {
+  return file && file.size === entry.size_bytes && await assetHash(file) === entry.sha256;
+}
+
+async function storeObsoleteFile(path, file, entry) {
+  const parts = path.slice(2).split("/");
+  const name = parts.pop();
+  const parent = await opfsDirectory(parts, true);
+  const {handle} = await writeAssetBlob(parent, name, file, undefined, entry.sha256);
+  if (!await matchesObsoleteFile(await handle.getFile(), entry))
+    throw new Error("素材退避の読戻しに失敗しました: " + path);
+}
+
+async function removeObsoleteFile(path) {
+  const parts = path.slice(2).split("/");
+  const name = parts.pop();
+  await (await opfsDirectory(parts)).removeEntry(name);
+}
+
+// The static publisher validates the journal paths and holds a writer ticket for both copies.
+export async function applyDictionaryObsoleteFiles(replacement, id, action) {
+  for (const entry of replacement.obsolete ?? []) {
+    const backupPath = obsoleteBackupPath(id, entry.path);
+    const current = await dictionaryAssetFile(entry.path);
+    const backup = await dictionaryAssetFile(backupPath);
+    if (action === "verify") {
+      if (current || !await matchesObsoleteFile(backup, entry))
+        throw new Error("確定した退避素材を確認できません: " + entry.path);
+    } else if (action === "restore") {
+      if (!current) {
+        if (!await matchesObsoleteFile(backup, entry)) throw new Error("退避素材を復元できません: " + entry.path);
+        await storeObsoleteFile(entry.path, backup, entry);
+      } else if (!await matchesObsoleteFile(current, entry)) {
+        throw new Error("復元先の素材が変更されています: " + entry.path);
+      }
+      if (backup) await removeObsoleteFile(backupPath);
+    } else if (action === "archive") {
+      if (backup || !await matchesObsoleteFile(current, entry)) throw new Error("退避対象が変更されています: " + entry.path);
+      await storeObsoleteFile(backupPath, current, entry);
+      await removeObsoleteFile(entry.path);
+    } else {
+      throw new Error("素材退避の操作が不正です。");
+    }
+  }
 }
 
 // The static update journal and writer ticket protect this compare-and-set.

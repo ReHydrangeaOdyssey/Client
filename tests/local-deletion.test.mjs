@@ -1714,18 +1714,23 @@ test("staged Client and dictionary activate together or restore the previous rev
   const newHtml = '<meta name="client-build-id" content="8">';
   const keys = ["exportjson", "hca", "jpg", "plist", "png", "usm"];
   const activeDictionaryPath = "assets/dict/active.json";
+  const oldPng = '{"old.png":{"path":"portraits/old.png","paths":{}}}';
+  const obsoletePath = "assets/portraits/old.png";
+  const userBytes = "old user asset";
   const oldFiles = Object.fromEntries(keys.map(key => [key, {sha256:hash("{}"), sizeBytes:2}]));
+  oldFiles.png = {sha256:hash(oldPng), sizeBytes:Buffer.byteLength(oldPng)};
   const oldDictionary = {generationId:1, validationLevel:"digest_verified", files:oldFiles};
   const nextPng = '{"new.png":{"path":"portraits/new.png","paths":{}}}';
   const nextFiles = {...oldFiles, png:{sha256:hash(nextPng), sizeBytes:Buffer.byteLength(nextPng)}};
   const nextDictionary = {generationId:2, validationLevel:"digest_verified", files:nextFiles};
   for (const key of keys) {
-    env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`, "{}");
+    env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`, key === "png" ? oldPng : "{}");
     env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`, key === "png" ? nextPng : "{}");
   }
   const first = await activateDictionaryGeneration(oldDictionary, {
     commitSha:"a".repeat(40), releaseTag:null, baseActiveRevision:null,
   });
+  env.files.set(obsoletePath,userBytes);
   const activeDictionary = async () => JSON.parse(await new Blob([env.files.get(activeDictionaryPath)]).text());
   const source = {schema_version:2, commit_sha:"b".repeat(40), release_tag:null};
   const metadata = {schema_version:1, files:keys.map(key => ({
@@ -1744,6 +1749,7 @@ test("staged Client and dictionary activate together or restore the previous rev
     ["reorsg-staging-" + next.version,next.records]]);
   let accepted = false;
   let titleChecks = 0;
+  let activationRequests = 0;
   const candidate = {generation:nextDictionary, async validateTitle(bytes, record) {
     assert.equal(new TextDecoder().decode(bytes), title);
     assert.equal(record.generation_id, 2);
@@ -1752,6 +1758,9 @@ test("staged Client and dictionary activate together or restore the previous rev
     return {ok:true};
   }};
   navigator.serviceWorker = {ready:Promise.resolve({active:{postMessage(message,[port]) {
+    assert.equal(env.files.has(obsoletePath),false);
+    assert.equal(env.files.has(`cache/obsolete_assets/${message.operationId}/portraits/old.png`),true);
+    activationRequests++;
     if (accepted) control.set(activeUrl,new Response("reorsg-static-" + message.version));
     port.postMessage({ok:accepted});
     port.close();
@@ -1792,16 +1801,24 @@ test("staged Client and dictionary activate together or restore the previous rev
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
   assert.equal(titleChecks,1);
+  assert.equal(activationRequests,1);
   assert.deepEqual(await activeDictionary(),first);
+  assert.equal(await new Blob([env.files.get(obsoletePath)]).text(),userBytes);
+  assert.equal([...env.files.keys()].some(path => path.startsWith("cache/obsolete_assets/")),false);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),oldHtml);
   assert.equal(env.files.has("game/pkg/game.wasm"),false);
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   accepted = true;
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,true);
   assert.equal(titleChecks,2);
+  assert.equal(activationRequests,2);
   const publishedDictionary = await activeDictionary();
   assert.equal(publishedDictionary.generation_id,2);
   assert.equal(publishedDictionary.commit_sha,source.commit_sha);
+  assert.equal(env.files.has(obsoletePath),false);
+  const archived = [...env.files].filter(([path]) => /^cache\/obsolete_assets\/\d+\/portraits\/old\.png$/.test(path));
+  assert.equal(archived.length,1);
+  assert.equal(await new Blob([archived[0][1]]).text(),userBytes);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),newHtml);
   assert.equal(await control.get(activeUrl).clone().text(),"reorsg-static-" + next.version);
 });

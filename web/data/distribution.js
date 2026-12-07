@@ -7,7 +7,7 @@ import {writeAssetBlob} from "./asset-blob.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
-import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest,
+import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
@@ -183,13 +183,21 @@ async function recoverStaticRevision(control, baseUrl) {
     const previous = await staticInventory(previousCache, name.slice(staticPrefix.length), baseUrl);
     const next = await staticInventory(await caches.open(staticPrefix + version), version, baseUrl);
     await restoreStaticFiles(journal.replacement, previous.files, next.files, previousCache, baseUrl);
-    if (journal.dictionary)
-      await trackDestinationWrites(await allocateLocalId("operation_id"), [ACTIVE_DICTIONARY_PATH],
-        () => switchStaticDictionary(journal.dictionary, false));
+    if (journal.dictionary) {
+      const paths = await dictionaryObsoletePaths(journal.dictionary, journal.operation_id);
+      await trackDestinationWrites(await allocateLocalId("operation_id"), [ACTIVE_DICTIONARY_PATH, ...paths], async () => {
+        await applyDictionaryObsoleteFiles(journal.dictionary, journal.operation_id, "restore");
+        await switchStaticDictionary(journal.dictionary, false);
+      });
+    }
     await control.delete(journalUrl);
     return;
   }
-  if (journal.dictionary) await switchStaticDictionary(journal.dictionary, true, true);
+  if (journal.dictionary) {
+    await dictionaryObsoletePaths(journal.dictionary, journal.operation_id);
+    await applyDictionaryObsoleteFiles(journal.dictionary, journal.operation_id, "verify");
+    await switchStaticDictionary(journal.dictionary, true, true);
+  }
   await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
 }
 
@@ -262,7 +270,8 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     ...(dictionary.value && {dictionary:dictionary.value})};
   const entries = [...replacement.created, ...replacement.replaced].map(path => next.files.get(path));
   const destinations = entries.map(entry => "./" + entry.parts.join("/"));
-  if (journal.dictionary) destinations.push(ACTIVE_DICTIONARY_PATH);
+  if (journal.dictionary)
+    destinations.push(ACTIVE_DICTIONARY_PATH, ...await dictionaryObsoletePaths(journal.dictionary, operationId, true));
   await control.put(journalUrl, Response.json({...journal, stage:"staging"}));
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
@@ -270,7 +279,10 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
         const saved = await storeStaticFile(entry.parts, await cacheFile(cache, entry, baseUrl), entry, "static");
         if (!saved.ok) throw new Error(saved.error);
       }
-      if (journal.dictionary) await switchStaticDictionary(journal.dictionary, true);
+      if (journal.dictionary) {
+        await applyDictionaryObsoleteFiles(journal.dictionary, operationId, "archive");
+        await switchStaticDictionary(journal.dictionary, true);
+      }
     });
     await control.put(journalUrl, Response.json({...journal, stage:"verified"}));
     const worker = (await navigator.serviceWorker.ready).active;
