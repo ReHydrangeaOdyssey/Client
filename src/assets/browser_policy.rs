@@ -678,6 +678,11 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[2].as_array().ok_or("Invalid dependency paths")?,
         ),
         "source" => super::release_source::source(&a[0]),
+        "sourceText" => {
+            let text = a[0].as_str().ok_or("invalid_source")?;
+            let source = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+            super::release_source::source(&source)
+        }
         "revision" => {
             if hash(&a[0]) {
                 Ok(Value::Null)

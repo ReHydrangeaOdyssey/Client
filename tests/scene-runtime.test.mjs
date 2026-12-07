@@ -159,6 +159,15 @@ test("initial distribution resumes only digest-matching staged files", async t =
   }));
   const manifest = JSON.stringify({schema_version:2, client_build_id:7,
     files:files.map(entry => ({...entry, path:"./" + entry.path, required_for:"client"}))});
+  const updatedFiles = new Map([
+    ["./game_assets_manifest.json", JSON.stringify({schema_version:1, files:[{
+      path:"./assets/example.bin", kind:"repository_data", size_bytes:1, sha256:hash("x"),
+    }]})],
+    ["./game_assets_source.json", JSON.stringify({schema_version:2, commit_sha:"a".repeat(40), release_tag:null})],
+  ]);
+  const updatedManifest = JSON.stringify({schema_version:2,client_build_id:8,
+    files:[...updatedFiles].map(([path,body]) => ({path,size_bytes:body.length,sha256:hash(body),required_for:"client"}))});
+  let servedManifest = manifest;
   const stores = new Map();
   const requests = [];
   let lastId;
@@ -197,7 +206,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
     fetch:async path => {
       requests.push(path);
       if (path === "./b.js" && !completeDownload) throw new Error("interrupted fixture");
-      return new Response(path === "./static_manifest.json" ? manifest : path.slice(2));
+      return new Response(path === "./static_manifest.json" ? servedManifest : updatedFiles.get(path) ?? path.slice(2));
     },
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -210,10 +219,17 @@ test("initial distribution resumes only digest-matching staged files", async t =
   }
   const start = () => prepareDistribution({clientBuildId:"7", validateCandidate: () => assert.fail("incomplete input")});
   assert.deepEqual((await checkDistributionRevision([])).value,{changed:false});
-  assert.deepEqual((await checkDistributionRevision([
-    {path:"game_assets_manifest.json",size_bytes:1,sha256:"a".repeat(64)},
-  ])).value,{changed:true});
-  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./static_manifest.json"]);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json"]);
+  servedManifest = updatedManifest;
+  const sourcePath = "./game_assets_source.json";
+  const sourceText = updatedFiles.get(sourcePath);
+  updatedFiles.set(sourcePath,sourceText.replace("a".repeat(40),"b".repeat(40)));
+  assert.equal((await checkDistributionRevision([])).diagnostic,"hash_mismatch");
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./game_assets_manifest.json", sourcePath]);
+  updatedFiles.set(sourcePath,sourceText);
+  assert.deepEqual((await checkDistributionRevision([])).value,{changed:true});
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./game_assets_manifest.json", sourcePath]);
+  servedManifest = manifest;
   assert.equal(stores.size,0);
   assert.equal((await start()).path, "b.js");
   assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./a.js", "./b.js"]);
