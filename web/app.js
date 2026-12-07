@@ -25,6 +25,7 @@ import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
+import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion-ui.js";
@@ -1682,17 +1683,37 @@ function installLocalControllers(runtime,view,audio,showError) {
     return balances.value;
   });
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
+  let presentationSpeed = 1;
+  const renderQuestHud = now => {
+    const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud());
+    if (speed === presentationSpeed) return;
+    const changed = runtime.questPresentation.changeSpeed(now, speed);
+    if (!changed.ok) throw new Error(changed.error);
+    presentationSpeed = speed;
+  };
+  const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
+    try {
+      const now = performance.now();
+      runtime.gameAssets.changeActiveQuestOption(option, now);
+      renderQuestHud(now);
+    } catch (error) {
+      showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
+    }
+  });
   view.onCommit = name => {
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
+    presentationSpeed = 1;
     startSettings.setScene(name);
     assetAddTitle.hidden = name !== "title";
     assetSettings.hidden = name !== "title";
     if (assetSettings.hidden) assetSettings.open = false;
   };
   let frame;
-  const tick = now => {
+  const tick = () => {
     try {
-      runtime.gameAssets.tickQuestClock(performance.now());
+      const now = performance.now();
+      runtime.gameAssets.tickQuestClock(now);
+      renderQuestHud(now);
       runtime.questVoice.tick(now);
     } catch (error) {
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
@@ -1703,6 +1724,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
     runtime.gameAssets.detachQuestClock();
+    questHud.destroy();
     cancelAnimationFrame(frame);lifecycle.abort();deletionChannel.close();dictionaryChannel.close();deletionUI.destroy();runtime.questVoice.destroy();
     startSettings.setScene(null);
     assetAddTitle.hidden = true;

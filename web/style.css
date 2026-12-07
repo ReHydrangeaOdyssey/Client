@@ -33,6 +33,22 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #game-data-status { white-space: pre-line; overflow-wrap: anywhere; }
 #message, #error, [role="status"] { white-space: pre-line; overflow-wrap: anywhere; }
 #game-data-panel { position: absolute; top: 12px; left: 12px; max-width: min(480px, calc(100% - 24px)); background: #151b28; }
+#quest-battle-hud {
+  position: absolute;
+  inset-inline-start: max(12px, env(safe-area-inset-left));
+  inset-block-end: max(12px, env(safe-area-inset-bottom));
+  max-inline-size: calc(100% - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #8099bd;
+  border-radius: 6px;
+  background: #151b28;
+}
+#quest-battle-hud p { margin: 0; }
+#quest-battle-hud button { padding: 8px 12px; }
 dialog { max-width: min(760px, 94vw); max-height: 90vh; overflow: auto; color: inherit; background: #151b28; border: 1px solid #8099bd; }
 dialog::backdrop { background: #0009; }
 dialog button { margin: 4px; }
