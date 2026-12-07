@@ -26,17 +26,33 @@ async function readText() {
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
 export class QuestPartyStorage {
   #validate;
-  #generation = null;
+  #edit = null;
   #replacement = null;
   constructor(validate) { this.#validate = validate; }
 
-  async #locked(work, epoch = this.#generation) {
+  async #locked(work, epoch) {
     return guardedWrite(epoch,work,["offline-economy-write",LOCK,...ASSET_STORAGE_WRITE_LOCKS]);
   }
 
   async read() {
-    const result=await boundary(async()=>{this.#generation=await generation();return this.#locked(()=>this.#read());});
+    const result=await boundary(async()=>this.#locked(()=>this.#read(), await generation()));
     return result.ok?result.value:result;
+  }
+
+  async beginEdit() {
+    const token = Symbol();
+    this.#edit = {token};
+    const result = await boundary(async () => {
+      const epoch = await generation();
+      return this.#locked(async () => {
+        const saved = await this.#read();
+        if (!saved.ok) return saved;
+        if (this.#edit?.token !== token) return fail("編成の編集が更新されました。");
+        this.#edit = {token, epoch, revision:saved.value?.revision ?? 0};
+        return ok({token, party:saved.value});
+      }, epoch);
+    });
+    return result.ok ? result.value : result;
   }
 
   async snapshot() {
@@ -90,10 +106,13 @@ export class QuestPartyStorage {
     }, replacement.epoch);
   }
 
-  save(edited, expectedRevision) {
-    if(this.#generation===null)return Promise.resolve(fail("編成を読み直してから保存してください。"));
+  save(edited, token) {
+    const edit = this.#edit;
+    if (!edit || token !== edit.token)
+      return Promise.resolve(fail("編成を読み直してから保存してください。"));
     return this.#locked(async () => {
-      const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,expectedRevision]), true));
+      if (this.#edit !== edit) return fail("編成の編集が更新されました。");
+      const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,edit.revision]), true));
       if (!revision.ok) return revision;
       const current = await readText();
       if (!current.ok) return current;
@@ -103,8 +122,10 @@ export class QuestPartyStorage {
         if (!checked.ok) return checked;
         previous = checked.value;
       }
-      return this.#validateAndCommit(previous, edited, expectedRevision, current.value);
-    });
+      const saved = await this.#validateAndCommit(previous, edited, edit.revision, current.value);
+      if (saved.ok && this.#edit === edit) this.#edit = null;
+      return saved;
+    }, edit.epoch);
   }
 
   #validateAndCommit(previous, edited, expectedRevision, backup) {

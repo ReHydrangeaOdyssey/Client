@@ -1375,11 +1375,13 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
 test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
   const env=browser();
   try{
-    env.files.set("settings/quest_party.json","party");env.files.set("cache/temp/a","temporary");
+    env.files.set("cache/temp/a","temporary");
     env.files.set("game_info.json","distribution");env.files.set("settings/token.json","authentication");
     const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}));
-    // Establish a generation without depending on the synthetic party's contents.
-    await editor.read();const epoch=await generation();
+    const staleEdit = await editor.beginEdit();
+    assert.equal(staleEdit.ok,true);
+    const epoch=await generation();
+    env.files.set("settings/quest_party.json","party");
     const deletion=new LocalDeletion(async()=>[]);
     const plan=await deletion.preview({categories:["party","cache"],assetPaths:[]});
     env.failures.add("settings/quest_party.json");
@@ -1391,7 +1393,12 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.equal((await new LocalDeletion(async()=>[]).resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
-    assert.equal((await editor.save({},0)).ok,false);
+    assert.equal((await editor.read()).value,null);
+    assert.equal((await editor.save({},staleEdit.value.token)).ok,false);
+    const freshEdit = await editor.beginEdit();
+    assert.equal(freshEdit.ok,true);
+    const party = {formation_id:1,members:[{character_id:2,position_no:1,ability_ids:[0,0]}]};
+    assert.equal((await editor.save(party,freshEdit.value.token)).value.revision,1);
     assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
   }finally{env.restore();}
 });
