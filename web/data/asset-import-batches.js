@@ -27,17 +27,21 @@ function checkJob(job, jobId, attemptId) {
 }
 
 export function prepareDirectImportBatch({operationId, jobId, attemptId, generationId, placements}) {
+  const needsBackup = placements.some(placement => placement.replacements?.length);
   const batch = checkedBatch({
     schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
-    dictionary_generation_id: generationId, phase: "prepared",
-    items: placements.map(({importId, path, paths = [path], retainedPaths = [], size, approvedAt, payloadHash = null, group = null}) => ({
+    dictionary_generation_id: generationId, phase: needsBackup ? "planned" : "prepared",
+    items: placements.map(({importId, path, paths = [path], retainedPaths = [], replacements = [],
+      size, approvedAt, payloadHash = null, group = null}) => ({
       import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: group, approved_at: approvedAt,
-      result_on_commit: null, reason: null, entries: paths.map(destination_path => {
+      result_on_commit: null, reason: null, entries: paths.map((destination_path, index) => {
         const retained = retainedPaths.includes(destination_path);
+        const replacement = replacements.find(([path]) => path === destination_path);
         return {
           destination_path, new_sha256: payloadHash, new_size_bytes: size,
-          previous_existed: retained, previous_sha256: retained ? payloadHash : null,
-          backup_path: null, write_required: !retained,
+          previous_existed: retained || Boolean(replacement), previous_sha256: retained ? payloadHash : replacement?.[1] ?? null,
+          backup_path: replacement ? `./cache/temp/asset_ops/${operationId}/${importId}/backup/${index}` : null,
+          write_required: !retained,
         };
       }),
     })),
@@ -71,7 +75,7 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
 function newPathsMatch(plan, size, digest) {
   return !plan.native_move && plan.entries.every(entry =>
     entry.new_size_bytes === size && entry.new_sha256 === digest &&
-    (entry.write_required ? !entry.previous_existed : plan.mode === "payload" &&
+    (entry.write_required ? (!entry.previous_existed || plan.mode === "payload") : plan.mode === "payload" &&
       entry.previous_existed && entry.previous_sha256 === digest));
 }
 
@@ -88,10 +92,12 @@ function commitDirectItem(record, batch, plan, outcome) {
       record.operation_id !== batch.operation_id || record.read_complete !== ready || record.result !== null ||
       (ready && record.content_sha256 !== entry.new_sha256) ||
       !newPathsMatch(plan, record.size_bytes, entry.new_sha256) || !pathsMatch(record, plan) ||
-      !outcome || ![null, "new_saved", "identical", "failed"].includes(outcome.result))
+      !outcome || ![null, "new_saved", "identical", "overwritten", "failed"].includes(outcome.result))
     throw new Error("直接配置の確定対象が耐久記録と一致しません。");
-  const success = outcome.result === "new_saved" || outcome.result === "identical";
-  if (success && (outcome.result === "new_saved") !== plan.entries.some(entry => entry.write_required))
+  const success = ["new_saved", "identical", "overwritten"].includes(outcome.result);
+  const written = plan.entries.filter(entry => entry.write_required);
+  const expected = written.some(entry => entry.previous_existed) ? "overwritten" : written.length ? "new_saved" : "identical";
+  if (success && outcome.result !== expected)
     throw new Error("素材の配置結果が変更予定と一致しません。");
   if (ready && success && outcome.sha256 !== entry.new_sha256)
     throw new Error("配置した素材のSHA-256が配置待ち記録と一致しません。");
@@ -129,7 +135,7 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
           const committed = checkedBatch({...batch, phase: "committed", items: updates.map(update => update.plan)});
           for (const {item, plan} of updates) {
             items.put(item, item.import_id);
-            if (item.result !== "new_saved" && item.result !== "identical") continue;
+            if (!["new_saved", "overwritten", "identical"].includes(item.result)) continue;
             for (const path of item.destination_paths) {
               verification.put({
                 schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
@@ -162,12 +168,12 @@ export function readDirectRecoveryItems(batch) {
       readPlacementItems(items, batch.items, handle, records => {
         const verified = batch.items.map(plan => {
           const item = records.get(plan.import_id);
-          if (batch.phase === "prepared") {
+          if (batch.phase !== "committed") {
             commitDirectItem(item, batch, plan, {result: null});
             return item;
           }
           const entry = plan.entries[0];
-          const success = plan.result_on_commit === "new_saved" || plan.result_on_commit === "identical";
+          const success = ["new_saved", "overwritten", "identical"].includes(plan.result_on_commit);
           const ready = plan.mode === "payload";
           if (item?.schema_version !== 1 || item.import_id !== plan.import_id ||
               item.job_id !== batch.job_id || item.result !== plan.result_on_commit ||
@@ -183,6 +189,20 @@ export function readDirectRecoveryItems(batch) {
       });
     });
   });
+}
+
+export function transitionPlannedImportBatch(batch) {
+  return assetImportTransaction(({batches, handle, complete}) => {
+    const request = batches.get(batch.operation_id);
+    request.onsuccess = handle(() => {
+      const current = checkedBatch(request.result);
+      if (current.phase !== "planned" || JSON.stringify(current) !== JSON.stringify(batch))
+        throw new Error("素材配置の計画が更新されました。");
+      const prepared = checkedBatch({...current, phase:"prepared"});
+      batches.put(prepared, batch.operation_id);
+      complete(prepared);
+    });
+  }, true);
 }
 
 export function finishDirectImportBatch(committed) {

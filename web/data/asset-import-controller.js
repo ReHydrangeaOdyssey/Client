@@ -67,7 +67,7 @@ async function placeRegistered(job, entries, signal, place, onResult) {
       const paths = assetPolicy("assetOperationDestinations", result.paths.map(path => "./assets/" + path));
       if (!paths.ok) throw new Error(paths.error);
       targets.push({item, file, paths:paths.value, retainedPaths:result.retainedPaths ?? [],
-        group:result.group ?? null, approvedAt: Date.now()});
+        replacements:result.replacements ?? [], group:result.group ?? null, approvedAt:result.approvedAt ?? Date.now()});
     }
     const {outcomes, stopped} = await place(job, targets);
     for (const outcome of outcomes) {
@@ -159,7 +159,8 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, label, move,
   });
 }
 
-export async function placeReadyImports({id, attemptId, signal, readyPlan, place, onResult, chooseGroup = () => null}) {
+export async function placeReadyImports({id, attemptId, signal, readyPlan, place, onResult,
+  chooseGroup = () => null, approveOverwrite = () => false}) {
   const saved = await readReadyPlacement(id, attemptId);
   const names = new Map();
   for (const item of saved.items) {
@@ -177,6 +178,14 @@ export async function placeReadyImports({id, attemptId, signal, readyPlan, place
       result = group === null ? null : await readyPlan(item, group);
     }
     if (!result) continue;
+    if (result.replacements?.length) {
+      const receipt = {size:item.size_bytes, hash:item.content_sha256,
+        paths:result.paths.map(path => "./assets/" + path), previous:result.replacements};
+      const approved = await approveOverwrite(item.original_filename, receipt);
+      signal.throwIfAborted();
+      if (!approved) continue;
+      result = {...result, approvedAt:Date.now()};
+    }
     const source = {name:item.original_filename, path:item.source_relative_path,
       useFile:async use => use(await readImportPayload(item))};
     entries.push({item, source, result});
@@ -186,7 +195,7 @@ export async function placeReadyImports({id, attemptId, signal, readyPlan, place
   let placed = 0;
   await runAttempt(job, signal, async () => {
     const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
-      if (outcome.result === "new_saved" || outcome.result === "identical") placed++;
+      if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
       onResult(source, outcome);
     });
     return issues || saved.hasIssues;

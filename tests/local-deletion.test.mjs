@@ -513,6 +513,29 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     assert.deepEqual(result, {placed:1, waiting:0});
     assert.deepEqual(env.writes, []);
   });
+  const previous = "older contents";
+  env.files.set("assets/" + otherPath, previous);
+  env.files.set("config.cnf", "allow_user_asset_override: true\n");
+  await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+    await stageImportFiles({sourceKind:"file", label:"replace", sources:[stageSources[0]],
+      excludedCount:0, signal, onResult:() => {}});
+    const [queued] = await listWaitingImportJobs();
+    const options = {id:queued.id, attemptId:queued.attemptId, signal, readyPlan, place,
+      onResult:(_source, result) => assert.equal(result.result, "overwritten")};
+    assert.deepEqual(await placeReadyImports(options), {placed:0, waiting:1});
+    assert.equal(env.files.get("assets/" + otherPath), previous);
+    env.writes.length = 0;
+    const result = await placeReadyImports({...options, approveOverwrite(_name, receipt) {
+      assert.deepEqual(receipt.previous, [["./assets/" + otherPath,
+        createHash("sha256").update(previous).digest("hex"), previous.length]]);
+      return true;
+    }});
+    assert.deepEqual(result, {placed:1, waiting:0});
+    assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")), ["assets/" + otherPath]);
+    assert.ok(env.writes.some(path => path.includes("/backup/")));
+    assert.equal([...env.files.keys()].some(path => path.includes("/backup/")), false);
+    assert.deepEqual(Buffer.from(env.files.get("assets/" + otherPath)), png);
+  });
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {

@@ -1250,7 +1250,7 @@ async function showPendingAssets() {
     if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
       const place = document.createElement("button");
       place.type = "button";
-      place.textContent = "新規の保存先へ配置";
+      place.textContent = "辞書を照合して配置";
       place.onclick = () => void placeWaitingAssets(job);
       row.append(" ", place);
     }
@@ -1307,6 +1307,7 @@ async function placeWaitingAssets(job) {
       (_importFile, _plan, _preflight, place, readyPlan) => placeReadyImports({
         id:job.id, attemptId:job.attemptId, signal:controller.signal, readyPlan, place,
         chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
+        approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
         onResult(_source, outcome) { if (outcome.result === "failed") failed++; },
       }));
     importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${failed} 件。`;

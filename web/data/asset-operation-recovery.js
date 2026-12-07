@@ -499,13 +499,16 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       const paths = match.value.paths.map(path => "./assets/" + path);
       requireUserAssetDestinations(paths, managed);
       const retainedPaths = [];
+      const replacements = [];
       for (const path of paths) {
         const file = await readFile(path);
         if (!file) continue;
-        if (file.size !== item.size_bytes || await contentHash(file, signal) !== item.content_sha256) return null;
-        retainedPaths.push(path);
+        const sha256 = await contentHash(file, signal);
+        if (file.size === item.size_bytes && sha256 === item.content_sha256) retainedPaths.push(path);
+        else replacements.push([path, sha256, file.size]);
       }
-      return {...match.value, retainedPaths};
+      if (replacements.length && !allowOverwrite) return null;
+      return {...match.value, retainedPaths, replacements};
     };
     const direct = (job, targets) => placeDirectImportBatch({
       job, targets, generationId: generation, signal,

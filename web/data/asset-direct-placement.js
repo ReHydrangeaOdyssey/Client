@@ -1,10 +1,10 @@
 import {opfsDirectory} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {allocateLocalId} from "./offline-store.js";
-import {assetHash, writeAssetSource} from "./asset-blob.js";
+import {assetHash, writeAssetBlob, writeAssetSource} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
-  prepareDirectImportBatch, readDirectRecoveryItems} from "./asset-import-batches.js";
+  prepareDirectImportBatch, readDirectRecoveryItems, transitionPlannedImportBatch} from "./asset-import-batches.js";
 import {trackDestinationWrites, verifyBatchWriterStopped} from "./asset-writer-state.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {importPayloadPath, readImportPayload, removeCommittedPayload} from "./asset-import-payloads.js";
@@ -38,24 +38,26 @@ async function readDestination(path) {
   }
 }
 
-async function placeOne(target, signal) {
-  const {paths, file, retainedPaths = []} = target;
+async function placeOne(target, plan, signal) {
+  const {file} = target;
   const created = [];
   let sha256 = target.item.content_sha256;
   try {
-    for (const path of paths) {
+    for (const entry of plan.entries) {
+      const path = entry.destination_path;
       signal.throwIfAborted();
-      if (retainedPaths.includes(path)) {
+      if (!entry.write_required) {
         await verifyRetainedPath(path, file.size, sha256, signal);
         continue;
       }
       const parts = path.slice(2).split("/");
       const name = parts.pop();
       const directory = await opfsDirectory(parts, true);
-      if (await exists(directory, name))
+      if (entry.previous_existed) await verifyPrevious(entry, signal);
+      else if (await exists(directory, name))
         throw Object.assign(new Error("配置先が計画後に変更されました。"), {supportCode:"ASSET_IMPORT_SELECTION_CHANGED"});
       const handle = await directory.getFileHandle(name, {create: true});
-      created.push({directory, name});
+      created.push(entry);
       const written = await writeAssetSource(handle, file, signal);
       if (sha256 !== null && sha256 !== written)
         throw Object.assign(new Error("素材の内容が記録と一致しません。"), {supportCode:"ASSET_IMPORT_SELECTION_CHANGED"});
@@ -66,14 +68,12 @@ async function placeOne(target, signal) {
       await validateImportFormat(saved, file.name.split(".").at(-1));
     }
     signal.throwIfAborted();
-    return {result: created.length ? "new_saved" : "identical", sha256};
+    return {result: created.some(entry => entry.previous_existed) ? "overwritten" :
+      created.length ? "new_saved" : "identical", sha256};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
     try {
-      for (const {directory, name} of created) {
-        if (await exists(directory, name)) await directory.removeEntry(name);
-        if (await exists(directory, name)) throw new Error("未確定の素材が残っています。");
-      }
+      for (const entry of created) await revertPath(entry);
     } catch (restoreError) {
       throw requireRecovery(new AggregateError([error, restoreError], error.message));
     }
@@ -81,6 +81,44 @@ async function placeOne(target, signal) {
       return {result: null, stopped: error};
     return {result: "failed", reason: error.supportCode ?? "ASSET_IMPORT_FAILED", error};
   }
+}
+
+async function verifyPrevious(entry, signal) {
+  const destination = await readDestination(entry.destination_path);
+  const file = await destination?.handle.getFile();
+  if (!file || await assetHash(file, signal) !== entry.previous_sha256)
+    throw new Error("上書き確認後に既存素材が変わりました。");
+  return file;
+}
+
+async function backupPrevious(entry, signal) {
+  const file = await verifyPrevious(entry, signal);
+  const parts = entry.backup_path.slice(2).split("/");
+  const name = parts.pop();
+  const {handle} = await writeAssetBlob(await opfsDirectory(parts, true), name, file, signal);
+  if (await assetHash(await handle.getFile(), signal) !== entry.previous_sha256)
+    throw new Error("既存素材のバックアップを検証できません。");
+}
+
+async function revertPath(entry) {
+  const destination = await readDestination(entry.destination_path);
+  if (!entry.previous_existed) {
+    if (destination) await destination.directory.removeEntry(destination.name);
+    if (await readDestination(entry.destination_path)) throw new Error("未確定の素材が残っています。");
+    return;
+  }
+  const current = await destination?.handle.getFile();
+  const digest = await assetHash(current);
+  if (digest === entry.previous_sha256) return;
+  if (current && digest !== entry.new_sha256) throw new Error("復元対象の既存素材が変わりました。");
+  const backup = await readDestination(entry.backup_path);
+  const previous = await backup?.handle.getFile();
+  if (!previous || await assetHash(previous) !== entry.previous_sha256)
+    throw new Error("既存素材のバックアップを確認できません。");
+  const parts = entry.destination_path.slice(2).split("/");
+  const name = parts.pop();
+  await writeAssetBlob(await opfsDirectory(parts, true), name, previous);
+  await verifyPrevious(entry);
 }
 
 async function verifyRetainedPath(path, size, sha256, signal) {
@@ -99,37 +137,45 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
       target.file.name !== target.item.original_filename || target.file.size !== target.item.size_bytes))
     throw new Error("直接配置の対象が計画と一致しません。");
   const changedPaths = [];
-  for (const {paths, retainedPaths = [], item} of targets) {
+  for (const {paths, retainedPaths = [], replacements = [], item} of targets) {
     for (const path of paths) {
       if (retainedPaths.includes(path)) await verifyRetainedPath(path, item.size_bytes, item.content_sha256, signal);
       else {
-        if (await readDestination(path)) throw new Error("配置先に既存の素材があります。");
+        const replacement = replacements.find(([destination]) => destination === path);
+        if (replacement) await verifyRetainedPath(path, replacement[2], replacement[1], signal);
+        else if (await readDestination(path)) throw new Error("配置先に既存の素材があります。");
         changedPaths.push(path);
       }
     }
   }
   const operationId = await allocateLocalId("operation_id");
-  const batch = await prepareDirectImportBatch({
+  let batch = await prepareDirectImportBatch({
     operationId, jobId: job.job_id, attemptId: job.attempt_id, generationId,
-    placements: targets.map(({item, paths, retainedPaths, approvedAt, group}) =>
-      ({importId: item.import_id, paths, retainedPaths, size: item.size_bytes, approvedAt, group,
+    placements: targets.map(({item, paths, retainedPaths, replacements, approvedAt, group}) =>
+      ({importId: item.import_id, paths, retainedPaths, replacements, size: item.size_bytes, approvedAt, group,
         payloadHash: item.state === "ready" ? item.content_sha256 : null})),
   });
   const outcomes = [];
   let stopped;
   try {
+    const backups = batch.items.flatMap(item => item.entries.filter(entry => entry.backup_path !== null));
     const write = async () => {
-      for (const target of targets) {
-        const outcome = stopped || signal.aborted ? {result: null} : await placeOne(target, signal);
+      if (batch.phase === "planned") {
+        for (const entry of backups) await backupPrevious(entry, signal);
+        batch = await transitionPlannedImportBatch(batch);
+      }
+      for (const [index, target] of targets.entries()) {
+        const outcome = stopped || signal.aborted ? {result: null} : await placeOne(target, batch.items[index], signal);
         stopped ??= outcome.stopped;
         outcomes.push({...outcome, importId: target.item.import_id});
       }
     };
-    if (changedPaths.length) await trackDestinationWrites(operationId, changedPaths, write, job);
+    if (changedPaths.length) await trackDestinationWrites(operationId,
+      [...changedPaths, ...backups.map(entry => entry.backup_path)], write, job);
     else await write();
     await requireDictionary(generationId, targets);
     const committed = await commitDirectImportBatch(operationId, batch.attempt_id, outcomes);
-    await clearPlacedPayloads(committed, targets.map(target => target.item));
+    await cleanPlacement(committed, targets.map(target => target.item));
     await finishDirectImportBatch(committed);
     return {outcomes, stopped};
   } catch (error) {
@@ -138,14 +184,20 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
   }
 }
 
-async function clearPlacedPayloads(batch, items) {
+async function cleanPlacement(batch, items) {
   const placed = batch.items.flatMap((plan, index) =>
-    plan.mode === "payload" && ["new_saved", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
-  if (!placed.length) return;
-  const paths = [...batch.items.flatMap(item => item.entries.map(entry => entry.destination_path)),
+    plan.mode === "payload" && ["new_saved", "overwritten", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
+  const entries = batch.items.flatMap(item => item.entries);
+  const backupPaths = entries.map(entry => entry.backup_path).filter(Boolean);
+  if (!placed.length && !backupPaths.length) return;
+  const paths = [...entries.map(entry => entry.destination_path), ...backupPaths,
     ...placed.map(item => importPayloadPath(item.import_id))];
   await trackDestinationWrites(batch.operation_id, paths, async () => {
     for (const item of placed) await removeCommittedPayload(item);
+    for (const path of backupPaths) {
+      const backup = await readDestination(path);
+      if (backup) await backup.directory.removeEntry(backup.name);
+    }
   }, batch);
 }
 
@@ -180,17 +232,25 @@ async function checkRecoveryDictionary(sceneAssets, batch, items) {
 
 // Called during startup only, with both asset locks held.
 export async function recoverDirectImportBatches(sceneAssets) {
-  for (const batch of await pendingImportBatches()) {
+  for (let batch of await pendingImportBatches()) {
     try {
       const items = await readDirectRecoveryItems(batch);
-      const paths = batch.items.flatMap(item => item.entries.filter(entry => entry.write_required).map(entry => entry.destination_path));
+      const written = batch.items.flatMap(item => item.entries.filter(entry => entry.write_required));
+      const paths = written.map(entry => entry.destination_path);
       await checkRecoveryDictionary(sceneAssets, batch, items);
       const destinations = new Map();
       for (const path of paths) {
         const destination = await readDestination(path);
         if (destination) destinations.set(path, destination);
       }
-      if (destinations.size || items.some(item => item.result === "new_saved"))
+      const mutated = [];
+      for (const entry of written) {
+        const file = await destinations.get(entry.destination_path)?.handle.getFile();
+        if (await assetHash(file) !== entry.previous_sha256) mutated.push(entry);
+      }
+      if (batch.phase === "planned" && mutated.length)
+        throw new Error("準備前の素材配置先が変わりました。");
+      if (mutated.length || items.some(item => ["new_saved", "overwritten"].includes(item.result)))
         await verifyBatchWriterStopped(batch, paths);
       if (batch.phase === "committed") {
         for (const [index, item] of items.entries()) {
@@ -200,8 +260,9 @@ export async function recoverDirectImportBatches(sceneAssets) {
               continue;
             }
             const destination = destinations.get(entry.destination_path);
-            if (item.result !== "new_saved") {
-              if (destination) throw new Error("確定対象外の保存先に素材が残っています。");
+            if (!["new_saved", "overwritten"].includes(item.result)) {
+              if (entry.previous_existed) await verifyPrevious(entry);
+              else if (destination) throw new Error("確定対象外の保存先に素材が残っています。");
               continue;
             }
             const file = await destination?.handle.getFile();
@@ -210,24 +271,24 @@ export async function recoverDirectImportBatches(sceneAssets) {
             await validateImportFormat(file, item.original_filename.split(".").at(-1));
           }
         }
-        await clearPlacedPayloads(batch, items);
+        await cleanPlacement(batch, items);
         await finishDirectImportBatch(batch);
-      } else if (batch.phase === "prepared") {
+      } else if (batch.phase === "prepared" || batch.phase === "planned") {
         for (const [index, plan] of batch.items.entries()) {
           if (plan.mode === "payload") await readImportPayload(items[index]);
           for (const entry of plan.entries)
             if (!entry.write_required) await verifyRetainedPath(entry.destination_path, entry.new_size_bytes, entry.previous_sha256);
         }
-        if (destinations.size) {
-          await trackDestinationWrites(batch.operation_id, paths, async () => {
-            for (const destination of destinations.values()) {
-              await destination.directory.removeEntry(destination.name);
-            }
-            for (const path of paths) if (await readDestination(path)) throw new Error("未確定の素材が残っています。");
+        if (mutated.length) {
+          await trackDestinationWrites(batch.operation_id,
+            [...paths, ...written.map(entry => entry.backup_path).filter(Boolean)], async () => {
+            for (const entry of mutated) await revertPath(entry);
           }, batch);
         }
+        if (batch.phase === "planned") batch = await transitionPlannedImportBatch(batch);
         const committed = await commitDirectImportBatch(batch.operation_id, batch.attempt_id,
           items.map(item => ({importId: item.import_id, result: null})));
+        await cleanPlacement(committed, items);
         await finishDirectImportBatch(committed);
       } else {
         throw new Error("未対応の素材配置段階です。");
