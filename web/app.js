@@ -619,9 +619,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const dictionaryCandidate = dictionaries.value && {
       generation:dictionaries.value,
       chooseRelocationGroup: (name, groups) => activeRuntime === runtime ? chooseImportGroup(name, groups) : null,
-      confirmRelocation: ({sources, targets, evidence}) => activeRuntime === runtime && window.confirm(
-        [`「${evidence.original_filename}」の保存先を変更して、修正版を適用しますか？`,
-          "現在の保存先", ...sources, "変更後の保存先", ...targets].join("\n")),
+      confirmRelocation: ({sources, targets, overwrites, existing, evidence}) => {
+        if (activeRuntime !== runtime) return false;
+        const paths = targets.map(path => overwrites.includes(path)
+          ? `${path}（上書き、現在の SHA-256 ${existing[path].sha256}）` : path);
+        return window.confirm([`「${evidence.original_filename}」の保存先を変更して、修正版を適用しますか？`,
+          `配置する素材の SHA-256 ${evidence.sha256}`, "現在の保存先", ...sources, "変更後の保存先", ...paths].join("\n"));
+      },
       async validateTitle(bytes, record) {
         const schema = JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal:true}).decode(bytes), "title"));
         if (!schema.ok) return schema;

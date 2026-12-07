@@ -1756,6 +1756,8 @@ test("staged Client and selected dictionary group activate together or restore t
   }}});
   const userBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const relocatedPath = "assets/portraits/new.png";
+  const existingBytes = Buffer.concat([userBytes, Buffer.from([0])]);
+  const retainedTarget = "assets/portraits/retained.png";
   const replica = "assets/scenes/new.png";
   const group = "a".repeat(64);
   const otherGroup = "b".repeat(64);
@@ -1763,7 +1765,7 @@ test("staged Client and selected dictionary group activate together or restore t
   oldFiles.png = {sha256:hash(oldPng), sizeBytes:Buffer.byteLength(oldPng)};
   const oldDictionary = {generationId:1, validationLevel:"digest_verified", files:oldFiles};
   const nextPng = JSON.stringify({"OLD.PNG":{path:"", paths:{
-    [group]:["portraits/new.png","scenes/new.png"], [otherGroup]:["portraits/other.png"],
+    [group]:["portraits/new.png","scenes/new.png","portraits/retained.png"], [otherGroup]:["portraits/other.png"],
   }}});
   const nextFiles = {...oldFiles, png:{sha256:hash(nextPng), sizeBytes:Buffer.byteLength(nextPng)}};
   const nextDictionary = {generationId:2, validationLevel:"digest_verified", files:nextFiles};
@@ -1804,9 +1806,10 @@ test("staged Client and selected dictionary group activate together or restore t
     assert.equal(name,"old.png");
     assert.deepEqual(Object.keys(groups),[group,otherGroup]);
     return group;
-  }, confirmRelocation:({sources, targets}) => {
+  }, confirmRelocation:({sources, targets, overwrites}) => {
     assert.deepEqual(sources,["./" + obsoletePath,"./" + obsoleteReplica]);
-    assert.deepEqual(targets,["./" + relocatedPath,"./" + replica]);
+    assert.deepEqual(targets,["./" + relocatedPath,"./" + replica,"./" + retainedTarget]);
+    assert.deepEqual(overwrites,["./" + relocatedPath]);
     return true;
   },
     async validateTitle(bytes, record) {
@@ -1849,12 +1852,17 @@ test("staged Client and selected dictionary group activate together or restore t
   env.files.set(".cache/quest.json","pending checkpoint");
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).kind,"deferred");
   env.files.delete(".cache/quest.json");
-  env.files.set("assets/portraits/new.png","existing user asset");
+  env.files.set(relocatedPath,existingBytes);
+  env.files.set(retainedTarget,userBytes);
+  await recordAssetVerification({
+    import_id:2, original_filename:"existing.png", dictionary_generation_id:1, candidate_group_sha256:null, approved_at:2,
+  }, [{destination_path:"./" + relocatedPath,new_sha256:hash(existingBytes),new_size_bytes:existingBytes.length}]);
+  const previousReceipt = await readAssetVerification("./" + relocatedPath);
   const collision = await activateStagedDistribution(next.version,8,candidate);
   assert.equal(collision.code,"ASSET_DICTIONARY_RELOCATION_REQUIRED",JSON.stringify(collision));
-  assert.equal(env.files.get("assets/portraits/new.png"),"existing user asset");
+  assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
   assert.equal(titleChecks,0);
-  env.files.delete("assets/portraits/new.png");
+  env.files.set("config.cnf","allow_user_asset_override: true\n");
   env.files.set(obsoleteReplica,"different source");
   const divergent = await activateStagedDistribution(next.version,8,candidate);
   assert.equal(divergent.code,"ASSET_DICTIONARY_RELOCATION_REQUIRED");
@@ -1864,13 +1872,13 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal(noGroup.code,"ASSET_DICTIONARY_RELOCATION_REQUIRED");
   const cancelled = await activateStagedDistribution(next.version,8,{...candidate, confirmRelocation:() => false});
   assert.equal(cancelled.code,"ASSET_DICTIONARY_RELOCATION_REQUIRED");
-  assert.equal(env.files.has(relocatedPath),false);
+  assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
   const invalidTitle = await activateStagedDistribution(next.version,8,{
     ...candidate, validateTitle:async () => ({ok:false, code:"SCENE_DATA_INVALID"}),
   });
   assert.equal(invalidTitle.code,"SCENE_DATA_INVALID");
   assert.deepEqual(await activeDictionary(),first);
-  assert.equal(env.files.has(relocatedPath),false);
+  assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   env.failures.add(replica);
   const writeFailure = await activateStagedDistribution(next.version,8,candidate);
@@ -1878,8 +1886,8 @@ test("staged Client and selected dictionary group activate together or restore t
   env.failures.delete(replica);
   assert.equal(titleChecks,0);
   assert.equal(activationRequests,0);
-  assert.equal(env.files.has(relocatedPath),false);
-  assert.equal(await readAssetVerification("./" + relocatedPath),undefined);
+  assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
+  assert.deepEqual(await readAssetVerification("./" + relocatedPath),previousReceipt);
   assert.deepEqual(Buffer.from(env.files.get(obsoletePath)),userBytes);
   assert.deepEqual(Buffer.from(env.files.get(obsoleteReplica)),userBytes);
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
@@ -1887,8 +1895,8 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal(activationRequests,1);
   assert.deepEqual(await activeDictionary(),first);
   assert.deepEqual(Buffer.from(env.files.get(obsoletePath)),userBytes);
-  assert.equal(env.files.has(relocatedPath),false);
-  assert.equal(await readAssetVerification("./" + relocatedPath),undefined);
+  assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
+  assert.deepEqual(await readAssetVerification("./" + relocatedPath),previousReceipt);
   assert.equal([...env.files.keys()].some(path => path.startsWith("cache/obsolete_assets/")),false);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),oldHtml);
   assert.equal(env.files.has("game/pkg/game.wasm"),false);
@@ -1909,6 +1917,11 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal((await readAssetVerification("./" + relocatedPath)).dictionary_generation_id,2);
   assert.equal((await readAssetVerification("./" + replica)).candidate_group_sha256,group);
   assert.deepEqual(Buffer.from(env.files.get(replica)),userBytes);
+  assert.deepEqual(Buffer.from(env.files.get(retainedTarget)),userBytes);
+  assert.equal(env.writes.includes(retainedTarget),false);
+  const displaced = [...env.files].filter(([path]) => /^cache\/obsolete_assets\/\d+\/portraits\/new\.png$/.test(path));
+  assert.equal(displaced.length,1);
+  assert.deepEqual(Buffer.from(displaced[0][1]),existingBytes);
   assert.equal(env.files.has("assets/portraits/other.png"),false);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),newHtml);
   assert.equal(await control.get(activeUrl).clone().text(),"reorsg-static-" + next.version);

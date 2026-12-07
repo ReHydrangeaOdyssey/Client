@@ -25,6 +25,16 @@ export function forgetAssetVerification(paths) {
   }, true, true);
 }
 
+export function restoreAssetVerification(paths, previous) {
+  return assetImportTransaction(({verification}) => {
+    for (const path of paths) {
+      const record = previous[path]?.receipt;
+      if (record) verification.put(record, path);
+      else verification.delete(path);
+    }
+  }, true, true);
+}
+
 export function recordAssetVerification(metadata, entries) {
   return assetImportTransaction(({verification}) => {
     for (const entry of entries) {
