@@ -195,7 +195,8 @@ export async function activateDictionaryGeneration(generation, {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
     const dictionary = await opfsDirectory(["assets", "dict"]);
-    const currentRevision = (await readActiveRecord(dictionary))?.active_revision ?? null;
+    const active = await readActiveRecord(dictionary);
+    const currentRevision = active?.active_revision ?? null;
     if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
     if (currentRevision !== null && typeof prepareActivation !== "function")
       throw new Error("Dictionary replacement requires Scene validation");
@@ -203,12 +204,22 @@ export async function activateDictionaryGeneration(generation, {
     const revision = (currentRevision ?? 0) + 1;
     if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
     const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
+    const previous = active && await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)]);
     const files = {};
+    const transitions = {};
+    const decoder = new TextDecoder("utf-8", {fatal:true});
     for (const extension of EXTENSIONS) {
       const key = extension.toLowerCase();
       const metadata = generation.files[key];
       const bytes = await readVerifiedDictionary(directory, key, metadata);
-      policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
+      const text = decoder.decode(bytes);
+      if (previous) {
+        const old = active.files[key];
+        const previousBytes = await readVerifiedDictionary(previous, key, {sha256:old.sha256,sizeBytes:old.size_bytes});
+        transitions[key] = policy("dictionaryTransition", decoder.decode(previousBytes), text, extension);
+      } else {
+        policy("dictionaryText", text, extension);
+      }
       files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
     }
     const record = {
@@ -219,7 +230,7 @@ export async function activateDictionaryGeneration(generation, {
     const text = JSON.stringify(record);
     const checked = policy("dictionaryGeneration", text);
     // On first installation there is no displayed Scene or existing generation to replace.
-    if (prepareActivation) await prepareActivation(checked);
+    if (prepareActivation) await prepareActivation(checked, transitions);
     await writeFile(dictionary, "active.json", text);
     return record;
   });

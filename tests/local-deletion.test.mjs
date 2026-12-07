@@ -1199,6 +1199,18 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files},
       {...release,baseActiveRevision:1}), /requires Scene validation/);
     assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
+    const newPngDictionary = JSON.stringify({"new.png":{path:"portrait/new.png",paths:{}}});
+    const replacementFiles = {...files,png:{sizeBytes:Buffer.byteLength(newPngDictionary),
+      sha256:createHash("sha256").update(newPngDictionary).digest("hex")}};
+    for (const key of keys) env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`,
+      key === "png" ? newPngDictionary : body);
+    await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files:replacementFiles},
+      {...release,baseActiveRevision:1,prepareActivation:async (_record,transitions) => {
+        assert.deepEqual(transitions.png,{retained:[],recheck:[],removed:[],added:["portrait/new.png"]});
+        assert.deepEqual(transitions.hca,{retained:[],recheck:[],removed:[],added:[]});
+        throw new Error("candidate Scene refused");
+      }}), /candidate Scene refused/);
+    assert.deepEqual(JSON.parse(env.files.get(path)),first);
     const png = "assets/dict/generations/1/png/assets_dict.json";
     env.files.delete(png);
     Object.defineProperty(globalThis,"location",{configurable:true,value:{protocol:"https:"}});
