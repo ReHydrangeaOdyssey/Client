@@ -78,6 +78,9 @@ export class QuestPresentation {
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
   scheduleNormalHit(...args) { return JSON.parse(this.#core.call("scheduleNormalHit", JSON.stringify(args))); }
+  scheduleSkillHit(request, movements, hit) {
+    return JSON.parse(this.#core.call("scheduleSkillHit", JSON.stringify([request, movements, hit])));
+  }
   applyNormalHit(gameAssets, wave, index, request, timing) {
     const plan = gameAssets.prepareQuestNormalTargets(wave);
     if (!plan.ok) return plan;

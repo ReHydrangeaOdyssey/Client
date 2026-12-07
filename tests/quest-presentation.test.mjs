@@ -402,6 +402,12 @@ test("damage delay is independent, pauses hidden, and can defer display", () => 
   view.advance(20503);
   assert.deepEqual(view.takeDamageRecord(1, 1, true).value, {options:8,hit});
   assert.equal(applied, 1);
+  const skillHit = {target_instance:1, damage:9, options:0,
+    timing:{timingGate:0,range:"other",gx:0,gy:0,representativeGx:0,representativeGy:0,
+      sideFlag:true,recordIndex:0,hitGroupIndex:0,repeatCount:1}};
+  assert.equal(view.scheduleSkillHit(1, [], skillHit).ok, true);
+  view.advance(20504);
+  assert.deepEqual(view.takeDamageRecord(1, 1, true).value, {options:8,hit:skillHit});
 });
 
 test("speed scales presentation only and cancelled/cleared requests cannot restart", () => {

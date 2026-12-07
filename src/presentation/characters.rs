@@ -591,6 +591,26 @@ impl Characters {
         Ok(Value::Null)
     }
 
+    pub fn schedule_skill_hit(
+        &mut self,
+        request: &Value,
+        movements: &Value,
+        hit: &Value,
+    ) -> Outcome {
+        let target = &hit["target_instance"];
+        if target.as_u64().is_none() || !movements.is_array() {
+            return Err("invalid attack Skill display input");
+        }
+        let mut skill = hit["timing"]
+            .as_object()
+            .ok_or("missing confirmed Skill timing")?
+            .clone();
+        skill.insert("movements".into(), movements.clone());
+        let timing =
+            json!({"options": hit["options"], "damage": hit["damage"], "skillTiming": skill});
+        self.enqueue_damage(target, request, &timing, Some(hit.clone()))
+    }
+
     fn enqueue_damage(
         &mut self,
         id: &Value,
