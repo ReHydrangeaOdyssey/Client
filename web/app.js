@@ -1840,8 +1840,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     ? questField.playMovement(movement) : Promise.resolve(fail("Questの描画先が見つかりません。"));
   runtime.presentQuestDamage = record => {
     if (!questField) return Promise.resolve(fail("Questの描画先が見つかりません。"));
-    const motion = runtime.questPresentation.presentBattleDamage(record);
-    return motion.ok && motion.value ? questField.playMovement(motion.value) : Promise.resolve(motion);
+    return questField.presentDamage(record);
   };
   const nextQuestFrame = signal => new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -1969,10 +1968,14 @@ function installLocalControllers(runtime,view,audio,showError) {
         const drawn = questField.render(runtime.questPresentation.elapsedSeconds());
         if (!drawn.ok) throw new Error(drawn.error);
       }
-      if (questDamage && questDamage.scene === view.current && runtime.gameAssets.questForeground) {
+      const damageHandler = questDamage && questDamage.scene === view.current ? questDamage.handler : null;
+      if ((questField || damageHandler) && runtime.gameAssets.questForeground) {
         const ready = runtime.questPresentation.takeBattleDamage();
         if (!ready.ok) throw new Error(ready.error);
-        if (ready.value.length) questDamage.handler(ready.value);
+        if (ready.value.length) {
+          if (damageHandler) damageHandler(ready.value);
+          else questField?.presentDamageBatch(ready.value);
+        }
       }
       const battle = runtime.questBattle;
       if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground)

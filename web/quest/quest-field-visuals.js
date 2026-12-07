@@ -110,6 +110,21 @@ export class QuestFieldVisuals {
     }
   }
 
+  presentDamage(record) {
+    if (this.#closed) return Promise.resolve(ok(false));
+    const motion = this.presentation.presentBattleDamage(record);
+    return motion.ok && motion.value ? this.playMovement(motion.value) : Promise.resolve(motion);
+  }
+
+  presentDamageBatch(records) {
+    for (const record of records) {
+      void boundary(() => this.presentDamage(record)).then(result => {
+        const displayed = result.ok ? result.value : result;
+        if (!displayed.ok && !this.#closed) this.#motionFailure ??= displayed;
+      });
+    }
+  }
+
   render(seconds) {
     if (this.#closed) return fail("Questの描画先が更新されました。");
     if (this.#motionFailure) return this.#motionFailure;

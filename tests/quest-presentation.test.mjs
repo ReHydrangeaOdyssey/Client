@@ -8,6 +8,7 @@ import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
+import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -827,6 +828,24 @@ test("speed scales presentation only and cancelled/cleared requests cannot resta
   assert.deepEqual(view.character(1).value.current, origin);
   view.setForeground(true); view.advance(1_450); view.advance(1_500);
   near(view.elapsedSeconds(), 0.05);
+});
+
+test("Quest field presents each confirmed damage record without a Scene handler", async () => {
+  const seen = [];
+  const presentation = {presentBattleDamage(record) {
+    seen.push(record);
+    return {ok:true,value:record === 1 ? null : {id:record,name:"damage"}};
+  }};
+  const field = new QuestFieldVisuals({}, {}, presentation);
+  const played = [];
+  field.playMovement = async motion => {
+    played.push(motion);
+    return {ok:true};
+  };
+  field.presentDamageBatch([1,2]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen,[1,2]);
+  assert.deepEqual(played,[{id:2,name:"damage"}]);
 });
 
 test("Quest damage presentation drains confirmed hits once in scheduling order", () => {
