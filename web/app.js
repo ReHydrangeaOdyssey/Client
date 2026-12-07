@@ -672,7 +672,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。";
-      showError(started.sceneRecoveryError ? {start:started.error, restore:started.sceneRecoveryError}
+      showError(started.sceneRecoveryError || started.questCleanupError
+        ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}
         : started.capacity ?? started.blockers ?? started.error,
         message, started.code ?? "QUEST_START_FAILED");
       return {...started, userMessage:message};
@@ -866,7 +867,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (candidate?.kind !== "resume_verified" || !prepareQuestBattle) return;
     const resumed = await enterQuest(() => runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
     if (!resumed.ok && activeRuntime === runtime && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
-      showError(resumed.sceneRecoveryError ?? resumed.error,
+      showError(resumed.sceneRecoveryError || resumed.questCleanupError
+        ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,
         "クエストの続きを開始できませんでした。", "QUEST_RESUME_FAILED");
     } else if (!resumed.ok && activeRuntime === runtime && homeVisit === visit) {
       questRecoveryStatus.textContent = userError("QUEST_RESUME_FAILED",

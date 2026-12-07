@@ -369,12 +369,17 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
 test("Quest battle entry mounts the confirmed Quest on entry and each Wave restart", async () => {
   const calls = [];
   let active = {scene:"home"};
+  let replaceSceneDuringMount = false;
   const ok = value => ({ok:true,value});
   const prepare = questBattleEntry({
     scene:"fixture_battle",
     enterScene: async name => { active = {scene:name}; calls.push(name); return ok(null); },
     currentScene: () => active,
-    mount: async (quest, wave) => { calls.push([quest,wave.wave_index()]); return ok(null); },
+    mount: async (quest, wave) => {
+      calls.push([quest,wave.wave_index()]);
+      if (replaceSceneDuringMount) active = {...active};
+      return ok(null);
+    },
     display:{restart: wave => { calls.push(wave.wave_index()); return ok(null); },
       readiness:() => ({action_idle:true,effects_idle:true,living_units_idle:true})},
     fieldReadiness: () => ({action_idle:true,effects_idle:false,living_units_idle:true}),
@@ -388,6 +393,8 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
   active = {scene:"home"};
   assert.equal((await entered.value.restart(next)).ok,false);
   assert.deepEqual(calls,["fixture_battle",[9,1],[9,2],2]);
+  replaceSceneDuringMount = true;
+  assert.equal((await prepare({wave:first},() => true)).ok,false);
 });
 
 test("Quest entry releases its lease if scene preparation fails", async () => {
@@ -415,6 +422,14 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.equal(stale.ok,false);
   assert.equal((await enterQuestSession(entry)).ok,false);
   assert.deepEqual(calls,["detach","free","release","restore scene"]);
+  calls.length = 0;
+  const release = session.storage.release;
+  session.storage.release = async () => { await release(); throw new Error("lease release failed"); };
+  const failed = await enterQuestSession(entry);
+  assert.equal(failed.error,"Scene unavailable");
+  assert.match(failed.questCleanupError,/lease release failed/);
+  assert.deepEqual(calls,["detach","free","release","restore scene"]);
+  session.storage.release = release;
   calls.length = 0;
   entry.prepare = async () => ok({});
   assert.equal((await enterQuestSession(entry)).value,"controller");

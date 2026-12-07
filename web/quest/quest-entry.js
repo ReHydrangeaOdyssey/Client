@@ -2,8 +2,11 @@ import {boundary, fail, ok} from "../shared/io.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, display, fieldReadiness}) {
   async function prepareField(wave) {
-    if (currentScene()?.scene !== scene) return fail("クエストの画面が更新されました。");
-    return mount(wave.quest_id(), wave);
+    const target = currentScene();
+    if (target?.scene !== scene) return fail("クエストの画面が更新されました。");
+    const prepared = await mount(wave.quest_id(), wave);
+    if (prepared.ok && currentScene() !== target) return fail("クエストの画面が更新されました。");
+    return prepared;
   }
   return async ({wave}, canEnter, onFailure) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
@@ -44,6 +47,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
   const session = acquired.value.value;
   let entered = false;
   let restoreScene = null;
+  let cleanup;
   let result;
   try {
     result = await boundary(async () => {
@@ -59,12 +63,21 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     });
   } finally {
     if (!entered) {
-      detachClock(session.wave);
-      session.wave.free();
-      await session.storage.release();
+      cleanup = await boundary(async () => {
+        try {
+          detachClock(session.wave);
+        } finally {
+          try {
+            session.wave.free();
+          } finally {
+            await session.storage.release();
+          }
+        }
+      });
     }
   }
-  const outcome = result.ok ? result.value : result;
+  let outcome = result.ok ? result.value : result;
+  if (cleanup && !cleanup.ok) outcome = {...outcome, questCleanupError:cleanup.error};
   if (entered || !restoreScene) return outcome;
   const restored = await boundary(restoreScene);
   const recovery = restored.ok ? restored.value : restored;
