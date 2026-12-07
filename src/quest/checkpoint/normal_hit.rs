@@ -56,7 +56,7 @@ impl Default for NormalHitModifiers {
     }
 }
 
-fn gauge_limit(actor: &CharacterBattle) -> u16 {
+pub(super) fn gauge_limit(actor: &CharacterBattle) -> u16 {
     // Gauge cap = 100 × occupied Skill slots.
     100 * (u16::from(actor.skill_state.skill_id != 0) + u16::from(actor.uf_skill_state.is_some()))
 }

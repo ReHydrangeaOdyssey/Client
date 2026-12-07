@@ -1,6 +1,6 @@
 use super::{AutoMode, PendingTurnReaction, RestoredWave};
 use crate::quest::runtime::{
-    Panel,
+    Panel, gauge,
     queue::{Candidate, Side},
 };
 use game_logic::{
@@ -277,6 +277,26 @@ impl RestoredWave {
                         next_attack_sources,
                     });
             self.controls.panels = *self.queues.panels();
+            if action
+                .as_ref()
+                .is_some_and(|action| action.panel == Panel::SkillGaugeUp)
+            {
+                let roster = match side {
+                    Side::Ally => &mut self.roster.allies,
+                    Side::Enemy => &mut self.roster.enemies,
+                };
+                let actor = roster
+                    .iter_mut()
+                    .find(|actor| actor.instance_id == instance_id)
+                    .ok_or(Error::InvalidFormation)?;
+                let battle = &mut actor.battle;
+                const PANEL_GAUGE_GAIN: u16 = 50;
+                battle.skill_gauge = gauge::add(
+                    battle.skill_gauge,
+                    PANEL_GAUGE_GAIN,
+                    super::normal_hit::gauge_limit(&battle.actor),
+                );
+            }
             self.active_normal = action.as_ref().map(|action| ActiveNormal {
                 instance_id: action.instance_id,
                 shake_pending: action.panel.tray_type() > 4,

@@ -248,6 +248,26 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
     resumable["panel_slots"][0]["effect"] = json!("normal_attack_damage_2_0");
+    let mut gauge_snapshot = resumable.clone();
+    gauge_snapshot["panel_slots"][0]["effect"] = json!("skill_gauge_up");
+    gauge_snapshot["ally_states"][0]["state"]["skill_gauge"] = json!(80);
+    let mut gauge_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &gauge_snapshot,
+        definition,
+        metadata,
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    gauge_wave.advance_wait(1.0).unwrap();
+    assert_eq!(gauge_wave.register_normal_action(Some(1)).unwrap(), Some(1));
+    assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 80);
+    let action = gauge_wave.take_normal_action().unwrap().unwrap();
+    assert_eq!(action.panel, game_logic::quest::Panel::SkillGaugeUp);
+    assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
+    assert!(gauge_wave.take_normal_action().unwrap().is_none());
+    assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
     let mut restored = reorsg_client::quest::checkpoint::restore_wave(
         &resumable, definition, metadata, &sources, 11, 22,
     )
