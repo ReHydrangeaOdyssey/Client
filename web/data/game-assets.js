@@ -211,6 +211,7 @@ export class GameAssets {
     this.#questForeground = value;
     this.#clockWave?.set_clock_foreground(value);
   }
+  get questForeground() { return this.#questForeground; }
   tickQuestClock(now) {
     this.#clockWave?.tick_clock(now);
   }

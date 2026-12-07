@@ -2,6 +2,7 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
+import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -9,6 +10,54 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("Quest battle handoff resolves hits once and retries only the failed Wave save", async () => {
+  const calls = [];
+  const success = value => ({ok:true,value});
+  const decisions = ["continue", "begin_preparation", {broke_poor_boxes:[8]}, "next_wave"];
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify(success(decisions.shift())),
+    complete_normal_action: () => { calls.push("complete"); return JSON.stringify(success([])); },
+  };
+  const storage = {};
+  let saves = 0;
+  const assets = {
+    questForeground:true,
+    selectQuestAction: () => { calls.push("select"); return success(null); },
+    beginQuestStep: () => success({kind:"normal",instance_id:1}),
+    prepareQuestNormalTargets: () => success({targets:[{target_instance:2}]}),
+    applyQuestNormalHit: (_wave,index) => { calls.push(`hit ${index}`); return success(null); },
+    advanceQuestWave: async (active,owner) => {
+      assert.equal(active,wave);
+      assert.equal(owner,storage);
+      calls.push("save");
+      if (++saves === 1) return {ok:false,error:"storage unavailable"};
+      return success(null);
+    },
+  };
+  let lateHit;
+  const display = {
+    readiness:() => ({}),
+    normal: async (_,plan,hit) => {
+      assert.equal(plan.targets[0].target_instance,2);
+      assert.equal(hit(0).ok,true);
+      lateHit = hit;
+    },
+    waitForForeground: async () => {},
+    waveState: decision => { calls.push(decision); },
+    poorBoxes: ids => { calls.push(`boxes ${ids}`); },
+    clear: decision => { calls.push(`clear ${decision}`); },
+  };
+  const battle = new QuestBattleController(assets,{wave,storage},display);
+  assert.equal((await battle.update()).value,"normal");
+  assert.equal(lateHit(0).ok,false);
+  await battle.update();
+  await battle.update();
+  assert.equal((await battle.update()).ok,false);
+  assert.equal((await battle.update()).value,"next_wave");
+  assert.deepEqual(calls,["select","hit 0","complete","begin_preparation","boxes 8",
+    "clear next_wave","save","save"]);
+});
 
 test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
   const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};

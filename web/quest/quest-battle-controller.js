@@ -1,0 +1,133 @@
+import {boundary, fail, ok} from "../shared/io.js";
+
+function value(result) {
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}
+
+export class QuestBattleController {
+  #assets;
+  #wave;
+  #storage;
+  #display;
+  #busy = false;
+  #failure = null;
+  #outcome = null;
+  #clearShown = false;
+  #finished = false;
+
+  constructor(assets, {wave, storage}, display) {
+    this.#assets = assets;
+    this.#wave = wave;
+    this.#storage = storage;
+    this.#display = display;
+  }
+
+  async update({select = true} = {}) {
+    if (this.#failure) return this.#failure;
+    if (this.#busy || this.#finished || !this.#assets.questForeground) return ok(null);
+    this.#busy = true;
+    try {
+      if (this.#outcome) return await this.#finish();
+      const updated = await boundary(() => this.#advance(select));
+      if (!updated.ok) {
+        this.#failure = updated;
+        return updated;
+      }
+      if (this.#outcome) return await this.#finish();
+      return updated;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async #advance(select) {
+    const decision = value(JSON.parse(this.#wave.evaluate_wave_end(JSON.stringify(this.#display.readiness()))));
+    if (decision === "wait") return null;
+    if (decision === "begin_preparation" || decision === "resume_battle") {
+      await this.#display.waveState(decision);
+      return null;
+    }
+    if (decision?.broke_poor_boxes) {
+      await this.#display.poorBoxes(decision.broke_poor_boxes);
+      return null;
+    }
+    if (decision !== "continue") {
+      this.#outcome = decision;
+      return null;
+    }
+    if (select) value(this.#assets.selectQuestAction(this.#wave));
+    const step = value(this.#assets.beginQuestStep(this.#wave));
+    if (!step) return null;
+    if (step.kind === "normal") await this.#normal(step);
+    else if (step.kind === "ally_skill") await this.#display.skill(step.skill);
+    else if (step.kind === "forced_turn") await this.#reactions(step.reactions);
+    else throw new Error("Questの行動種別が不正です。");
+    return step.kind;
+  }
+
+  async #normal(step) {
+    if (step.enemy_skill) {
+      await this.#display.skill(step.enemy_skill);
+    } else {
+      const plan = value(this.#assets.prepareQuestNormalTargets(this.#wave));
+      let current = true;
+      try {
+        await this.#display.normal(step, plan, index => {
+          if (!current || !this.#assets.questForeground) return fail("現在の攻撃を処理できません。");
+          return this.#assets.applyQuestNormalHit(this.#wave, index);
+        });
+      } finally {
+        current = false;
+      }
+    }
+    await this.#display.waitForForeground();
+    await this.#reactions(value(JSON.parse(this.#wave.complete_normal_action())));
+  }
+
+  async #reactions(reactions) {
+    if (reactions.length === 0) return;
+    let current = true;
+    const available = () => current && this.#assets.questForeground;
+    try {
+      await this.#display.turnReactions(reactions, {
+        wake: id => available() ? ok(this.#wave.resolve_turn_wake(id)) : fail("ターン反応を処理できません。"),
+        poison: id => available() ? JSON.parse(this.#wave.resolve_turn_poison(id)) : fail("ターン反応を処理できません。"),
+      });
+    } finally {
+      current = false;
+    }
+    if (JSON.parse(this.#wave.battle_view()).turn_reactions_pending)
+      throw new Error("未処理のターン反応があります。");
+  }
+
+  async #finish() {
+    const result = await boundary(async () => {
+      if (this.#outcome === "defeat") {
+        await this.#display.defeat();
+        this.#finished = true;
+        return ok("defeat");
+      }
+      if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
+        return fail("Questの終了種別が不正です。");
+      if (!this.#clearShown) {
+        await this.#display.clear(this.#outcome);
+        this.#clearShown = true;
+      }
+      await this.#display.waitForForeground();
+      const retire = objects => this.#display.retire(objects);
+      if (this.#outcome === "next_wave") {
+        const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
+        if (!saved.ok) return saved;
+        this.#outcome = null;
+        this.#clearShown = false;
+        return ok("next_wave");
+      }
+      const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
+      if (!saved.ok) return saved;
+      this.#finished = true;
+      return ok({kind: "quest_clear", reward: saved.value});
+    });
+    return result.ok ? result.value : result;
+  }
+}
