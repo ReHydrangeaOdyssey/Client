@@ -962,6 +962,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition.advance_wait(0.5).unwrap();
     assert_eq!(transition.register_normal_action(None).unwrap(), Some(3));
     let enemy_action = transition.take_normal_action().unwrap().unwrap();
+    let mut cover_wave = round_trip;
+    cover_wave.advance_wait(1.5).unwrap();
+    assert_eq!(cover_wave.register_normal_action(None).unwrap(), Some(3));
+    let cover_action = cover_wave.take_normal_action().unwrap().unwrap();
     let mut protector =
         reorsg_client::quest::checkpoint::restore_roster(&snapshot, &sources, 11, 22)
             .unwrap()
@@ -975,35 +979,44 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ability_id: 20,
         ..Default::default()
     };
-    transition.roster.allies.push(protector);
-    let previous_hp = std::mem::replace(
-        &mut transition.roster.allies[0].battle.actor.hp.current_hp,
-        25.0,
-    );
-    let mut expected_cover = transition.controls.random.clone();
+    cover_wave.roster.allies.push(protector);
+    cover_wave.roster.allies[0].battle.actor.hp.current_hp = 25.0;
+    cover_wave.roster.enemies[0].battle.actor.attack = 1000.0;
+    cover_wave.roster.allies[1].battle.actor.defense = 3000.0;
+    let mut expected_cover = cover_wave.controls.random.clone();
     assert!(expected_cover.probability(1.0));
     for _ in 0..2 {
         assert_eq!(
-            transition
-                .resolve_normal_cover(&enemy_action, &[(3, 1)], &sources)
+            cover_wave
+                .resolve_normal_cover(&cover_action, &[(3, 1)], &sources)
                 .unwrap(),
             Some(90)
         );
-        assert_eq!(transition.controls.random.state(), expected_cover.state());
+        assert_eq!(cover_wave.controls.random.state(), expected_cover.state());
     }
     assert_eq!(
-        transition
-            .roster
-            .allies
-            .pop()
-            .unwrap()
-            .battle
-            .actor
-            .ability_states[0]
-            .activation_count,
+        cover_wave.roster.allies[1].battle.actor.ability_states[0].activation_count,
         1
     );
-    transition.roster.allies[0].battle.actor.hp.current_hp = previous_hp;
+    let first_cover_hit = cover_wave
+        .apply_normal_hit(&cover_action, 1, NormalHitModifiers::default(), &sources)
+        .unwrap();
+    let second_cover_hit = cover_wave
+        .apply_normal_hit(&cover_action, 1, NormalHitModifiers::default(), &sources)
+        .unwrap();
+    assert_eq!(
+        (
+            first_cover_hit.original_target_instance,
+            first_cover_hit.target_instance
+        ),
+        (1, 90)
+    );
+    assert!(first_cover_hit.damage > 900.0);
+    assert!(!first_cover_hit.knocked_out);
+    assert_eq!(second_cover_hit.hp_loss, 0.0);
+    assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 25.0);
+    assert_eq!(cover_wave.roster.allies[1].battle.actor.hp.current_hp, 0.0);
+    cover_wave.complete_normal_action(cover_action).unwrap();
     transition.roster.enemies[0].battle.actor.attack = 1000.0;
     transition.roster.allies[0].battle.actor.defense = 1.0;
     let input = game_logic::damage::Normal {

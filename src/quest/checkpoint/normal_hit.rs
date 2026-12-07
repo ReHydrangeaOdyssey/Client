@@ -18,6 +18,7 @@ const EVASION: u32 = 1 << 8;
 #[derive(Debug, PartialEq)]
 pub struct NormalHitResult {
     pub target_instance: u32,
+    pub original_target_instance: u32,
     pub damage: f32,
     pub hp_loss: f32,
     pub knocked_out: bool,
@@ -35,7 +36,6 @@ pub struct NormalHitModifiers {
     pub type_down: f32,
     pub reduction: f32,
     pub ignores_defense: bool,
-    pub covered: bool,
 }
 
 impl Default for NormalHitModifiers {
@@ -49,7 +49,6 @@ impl Default for NormalHitModifiers {
             type_down: 1.0,
             reduction: 0.0,
             ignores_defense: false,
-            covered: false,
         }
     }
 }
@@ -140,7 +139,7 @@ impl RestoredWave {
     pub fn apply_normal_hit(
         &mut self,
         action: &NormalAction,
-        target_instance: u32,
+        original_target_instance: u32,
         modifiers: NormalHitModifiers,
         sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
@@ -150,6 +149,11 @@ impl RestoredWave {
             .filter(|active| active.instance_id == action.instance_id)
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
         let shake_pending = active.shake_pending;
+        let cover = match active.cover {
+            super::normal_cover::Cover::Resolved(Some(holder)) => Some(holder),
+            _ => None,
+        };
+        let target_instance = cover.unwrap_or(original_target_instance);
         let already_hit = active.reactions.contains(target_instance);
         let target_side = match action.side {
             Side::Ally => Side::Enemy,
@@ -159,7 +163,7 @@ impl RestoredWave {
             .effective_stats(action.instance_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest attacker stats"))?;
         let (_, effective_defense) = self
-            .effective_stats(target_instance, target_side, sources)
+            .effective_stats(original_target_instance, target_side, sources)
             .map_err(|_| Error::InvalidValue("Quest defender stats"))?;
         let (attackers, defenders) = match action.side {
             Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
@@ -199,7 +203,6 @@ impl RestoredWave {
             type_down,
             reduction,
             ignores_defense,
-            covered,
         } = modifiers;
         if [attach, attack]
             .into_iter()
@@ -207,7 +210,7 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("damage input"));
         }
-        let evasion = if covered || before_hp == 0.0 {
+        let evasion = if cover.is_some() || before_hp == 0.0 {
             super::normal_evasion::Evasion::default()
         } else {
             super::normal_evasion::evaluate(
@@ -225,6 +228,7 @@ impl RestoredWave {
             });
             return Ok(NormalHitResult {
                 target_instance,
+                original_target_instance,
                 damage: 0.0,
                 hp_loss: 0.0,
                 knocked_out: false,
@@ -240,6 +244,7 @@ impl RestoredWave {
             self.controls.random = random;
             return Ok(NormalHitResult {
                 target_instance,
+                original_target_instance,
                 damage: 0.0,
                 hp_loss: 0.0,
                 knocked_out: false,
@@ -284,7 +289,8 @@ impl RestoredWave {
         let hp_loss = before_hp - next_hp;
         let damage = if survived { hp_loss } else { damage };
         let knocked_out = before_hp > 0.0 && next_hp == 0.0;
-        if knocked_out && target_side == Side::Enemy {
+        let immediate_knockout = knocked_out && cover.is_none();
+        if immediate_knockout && target_side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,
                 &self.plans,
@@ -294,7 +300,7 @@ impl RestoredWave {
                 &mut random,
             )?;
         }
-        if knocked_out {
+        if immediate_knockout {
             self.queues
                 .remove_incapacitated(target_instance, &mut random)?;
             self.reserved_skills.remove(&target_instance);
@@ -315,6 +321,9 @@ impl RestoredWave {
         defender.hp.current_hp = next_hp;
         target.battle.actor = defender;
         if knocked_out {
+            target.battle.timing.enabled = false;
+        }
+        if immediate_knockout {
             self.record_ally_ko(target_instance, target_side);
         }
         self.combo = combo;
@@ -322,13 +331,15 @@ impl RestoredWave {
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
             active.shake_pending = false;
+            active.cover_knocked_out |= knocked_out && cover.is_some();
             options |= active.reactions.record(target_instance);
         }
         Ok(NormalHitResult {
             target_instance,
+            original_target_instance,
             damage: damage.trunc(),
             hp_loss,
-            knocked_out,
+            knocked_out: immediate_knockout,
             options,
             missed: false,
             evaded: false,

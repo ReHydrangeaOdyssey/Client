@@ -10,6 +10,42 @@ pub(super) enum Cover {
 }
 
 impl RestoredWave {
+    pub(super) fn finalize_cover_knockout(&mut self, attacker_side: Side) -> Result<(), Error> {
+        let Some(active) = &self.active_normal else {
+            return Ok(());
+        };
+        let Cover::Resolved(Some(holder)) = active.cover else {
+            return Ok(());
+        };
+        if !active.cover_knocked_out {
+            return Ok(());
+        }
+        let side = match attacker_side {
+            Side::Ally => Side::Enemy,
+            Side::Enemy => Side::Ally,
+        };
+        let mut random = self.controls.random.clone();
+        if side == Side::Enemy {
+            super::drop_runtime::evaluate_enemy(
+                &mut self.drops,
+                &self.plans,
+                &self.metadata,
+                self.wave_index,
+                holder,
+                &mut random,
+            )?;
+        }
+        self.queues.remove_incapacitated(holder, &mut random)?;
+        self.reserved_skills.remove(&holder);
+        self.controls.panels = *self.queues.panels();
+        self.controls.random = random;
+        self.record_ally_ko(holder, side);
+        if let Some(active) = &mut self.active_normal {
+            active.cover_knocked_out = false;
+        }
+        Ok(())
+    }
+
     /// Resolves Cover once from the normal attack's selected cells, in Formation candidate order.
     pub fn resolve_normal_cover(
         &mut self,

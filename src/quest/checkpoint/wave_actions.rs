@@ -23,6 +23,7 @@ pub(super) struct ActiveNormal {
     pub(super) shake_pending: bool,
     pub(super) reactions: crate::quest::hit_options::NormalHitReactions,
     pub(super) cover: super::normal_cover::Cover,
+    pub(super) cover_knocked_out: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +256,7 @@ impl RestoredWave {
                 shake_pending: action.panel.tray_type() > 4,
                 reactions: Default::default(),
                 cover: Default::default(),
+                cover_knocked_out: false,
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();
@@ -279,6 +281,7 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
+        self.finalize_cover_knockout(action.side)?;
         let (ally_alive, enemy_alive) = self.living_wave_sides()?;
         let reactions = if ally_alive && enemy_alive {
             self.begin_turn_update(Some(action.instance_id))?
