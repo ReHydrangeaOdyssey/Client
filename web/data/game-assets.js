@@ -344,6 +344,12 @@ export class GameAssets {
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
     return JSON.parse(this.#core.take_quest_action(wave));
   }
+  beginQuestStep(wave) {
+    if (!this.#questForeground) return ok(null);
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    return JSON.parse(this.#core.begin_quest_step(wave));
+  }
   async advanceQuestWave(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");

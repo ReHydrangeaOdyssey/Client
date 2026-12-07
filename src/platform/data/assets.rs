@@ -1,4 +1,4 @@
-use crate::quest::checkpoint::{NormalAction, PendingTurnReaction, RestoredWave};
+use crate::quest::checkpoint::{ActionStep, NormalAction, PendingTurnReaction, RestoredWave};
 use crate::quest::runtime::queue::Side;
 use wasm_bindgen::prelude::*;
 
@@ -445,6 +445,27 @@ impl GameAssetsCore {
             wave.normal_action = Some(action);
             Ok(summary)
         })())
+    }
+    pub fn begin_quest_step(&self, wave: &mut QuestWaveCore) -> String {
+        crate::platform::response(self.0.begin_quest_step(&mut wave.wave).map(|step| match step {
+            Some(ActionStep::AllySkill(skill)) => serde_json::json!({"kind":"ally_skill","skill":skill}),
+            Some(ActionStep::Normal { action, enemy_skill }) => {
+                let result = serde_json::json!({
+                    "kind":"normal",
+                    "instance_id": action.instance_id,
+                    "ally": action.side == Side::Ally,
+                    "panel": action.panel.tray_type(),
+                    "enemy_skill": enemy_skill,
+                });
+                wave.normal_action = Some(action);
+                result
+            }
+            Some(ActionStep::ForcedTurn(reactions)) => {
+                wave.reactions = reactions;
+                serde_json::json!({"kind":"forced_turn","reactions":wave.turn_reaction_view()})
+            }
+            None => serde_json::Value::Null,
+        }))
     }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.final_quest_rewards(&wave.wave))
