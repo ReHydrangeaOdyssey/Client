@@ -2,6 +2,7 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from 
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
+import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
@@ -367,7 +368,7 @@ export class GameAssets {
     try {
       const advanced = await boundary(async () => {
         if (!wave.awaiting_checkpoint()) {
-          const retired = await this.#presentQuestRetirement(wave, false, onRetired);
+          const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, false, onRetired);
           if (!retired.ok) return retired;
           if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
           this.#core.prepare_next_quest_wave(wave);
@@ -379,20 +380,6 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
-  async #presentQuestRetirement(wave, finalWave, onRetired) {
-    let pending = this.#pendingQuestRetirements.get(wave);
-    if (!pending) {
-      const retired = JSON.parse(wave.retire_remaining_objects(finalWave));
-      if (!retired.ok || retired.value.length === 0) return retired;
-      pending = {finalWave, objects: retired.value};
-      this.#pendingQuestRetirements.set(wave, pending);
-    }
-    if (pending.finalWave !== finalWave) return fail("Questの終了種別が一致しません。");
-    if (typeof onRetired !== "function") return fail("Questの退場表示を完了できませんでした。");
-    const shown = await boundary(() => onRetired([...pending.objects]));
-    if (shown.ok) this.#pendingQuestRetirements.delete(wave);
-    return shown;
-  }
   async finalizeQuest(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published)
@@ -400,7 +387,7 @@ export class GameAssets {
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの終了処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
     try {
-      const retired = await this.#presentQuestRetirement(wave, true, onRetired);
+      const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, true, onRetired);
       if (!retired.ok) return retired;
       if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
       const result = JSON.parse(this.#core.final_quest_rewards(wave));

@@ -4,6 +4,7 @@ import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
+import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
@@ -72,6 +73,28 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
+});
+
+test("Quest retirement retries the same confirmed objects after display failure", async () => {
+  const pending = new WeakMap();
+  let retirements = 0;
+  const wave = {retire_remaining_objects(finalWave) {
+    assert.equal(finalWave,true);
+    retirements++;
+    return JSON.stringify({ok:true,value:[3,7]});
+  }};
+  const failed = {ok:false,error:"retirement display failed"};
+  assert.deepEqual(await presentQuestRetirement(pending,wave,true,async ids => {
+    assert.deepEqual(ids,[3,7]);
+    ids.pop();
+    return failed;
+  }),failed);
+  assert.equal((await presentQuestRetirement(pending,wave,true,async ids => {
+    assert.deepEqual(ids,[3,7]);
+    return {ok:true};
+  })).ok,true);
+  assert.equal(retirements,1);
+  assert.equal(pending.has(wave),false);
 });
 
 test("Quest Skill schedules confirmed hits after its effect is prepared", async () => {
