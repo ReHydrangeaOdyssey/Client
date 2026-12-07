@@ -1,6 +1,7 @@
 import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, MAX_BATCH_ITEMS, readResumableImport, startImportAttempt} from "./asset-import-records.js";
 import {assetPolicy} from "../shared/io.js";
+import {stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
   return Object.assign(new Error("元データまたは辞書の保存先が取込記録と一致しません。"),
@@ -14,6 +15,30 @@ export async function importDirectFiles({sourceKind, label, move, entries, exclu
     await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
     return placeRegistered(job, items, signal, place, onResult);
   });
+}
+
+export async function stageImportFiles({sourceKind, label, sources, excludedCount, signal, onResult}) {
+  const job = await createImportJob(sourceKind, label, "copy", "stage_only");
+  let ready = false;
+  return runAttempt(job, signal, async () => {
+    const items = await registerEntries(job, 0, sources.map(source => ({source})), signal);
+    await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
+    let hasIssues = false;
+    for (let index = 0; index < items.length; index += MAX_BATCH_ITEMS) {
+      signal.throwIfAborted();
+      const segment = items.slice(index, index + MAX_BATCH_ITEMS);
+      const sourceById = new Map(segment.map(({item, source}) => [item.import_id, source]));
+      const {outcomes, stopped} = await stageImportPayloads(job, segment, signal);
+      for (const outcome of outcomes) {
+        ready ||= outcome.state === "ready";
+        hasIssues ||= outcome.state === "failed";
+        onResult(sourceById.get(outcome.importId), outcome);
+      }
+      if (stopped) throw stopped;
+      signal.throwIfAborted();
+    }
+    return hasIssues;
+  }, hasIssues => ready ? "awaiting_placement" : completedStatus(hasIssues));
 }
 
 async function registerEntries(job, firstIndex, entries, signal) {
@@ -53,10 +78,14 @@ async function placeRegistered(job, entries, signal, place, onResult) {
   return hasIssues;
 }
 
-async function runAttempt(job, signal, work) {
+function completedStatus(hasIssues) {
+  return hasIssues ? "completed_with_issues" : "completed";
+}
+
+async function runAttempt(job, signal, work, status = completedStatus) {
   try {
     const hasIssues = await work();
-    await finishImportJob(job, hasIssues ? "completed_with_issues" : "completed");
+    await finishImportJob(job, status(hasIssues));
   } catch (error) {
     if (error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
       const status = signal.aborted ? "paused"

@@ -1,7 +1,7 @@
 import {opfsDirectory} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {allocateLocalId} from "./offline-store.js";
-import {assetHash, writeAssetHandle, writeAssetStream} from "./asset-blob.js";
+import {assetHash, writeAssetSource} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems} from "./asset-import-batches.js";
@@ -47,9 +47,7 @@ async function placeOne(target, signal) {
   try {
     signal.throwIfAborted();
     handle = await directory.getFileHandle(name, {create: true});
-    const sha256 = file.streamChunks
-      ? await writeAssetStream(handle, use => file.streamChunks(signal, use), signal)
-      : await writeAssetHandle(handle, file, signal);
+    const sha256 = await writeAssetSource(handle, file, signal);
     if (target.item.content_sha256 !== null && target.item.content_sha256 !== sha256)
       throw Object.assign(new Error("再選択した素材の内容が記録と一致しません。"),
         {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});

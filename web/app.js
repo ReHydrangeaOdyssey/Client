@@ -19,7 +19,7 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
-import {importDirectFiles, resumeDirectFiles} from "./data/asset-import-controller.js";
+import {importDirectFiles, resumeDirectFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -1033,7 +1033,7 @@ async function deleteMovedSources(completed, reader, signal) {
   return `元ファイルを削除 ${removed}件 ／ 元ファイルを保持 ${retained}件`;
 }
 
-async function importRecoveryFiles(move = false, resume = null) {
+async function importRecoveryFiles(move = false, resume = null, stageOnly = false) {
   if (!recoveryAssets || importing || starting || !importChoice) return;
   const choice = importChoice;
   stageAssetSelection(null);
@@ -1122,6 +1122,21 @@ async function importRecoveryFiles(move = false, resume = null) {
       if (total) {
         importProgress.max = total;
         importProgress.value = 0;
+      }
+      if (stageOnly && total > 0) {
+        progress("素材を配置待ちに保存中…", true);
+        await stageImportFiles({
+          sourceKind: choice.kind ?? "file", label: choice.name, sources: candidates,
+          excludedCount: found.length - total, signal,
+          onResult(source, outcome) {
+            const ready = outcome.state === "ready";
+            importEntries.push({source, path: source.path, kind: ready ? "保留" : "失敗",
+              description: ready ? "配置待ちに保存しました。" :
+                importFailure({code: outcome.reason, error: outcome.error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
+            importProgress.value = ++processed;
+          },
+        });
+        return;
       }
       const size = Number.isSafeInteger(totalBytes)
         ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
@@ -1232,7 +1247,8 @@ async function showPendingAssets() {
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
     row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
-    if ((!job.enumerated || job.unread > 0) && ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
+    if (job.placementMode === "immediate" && (!job.enumerated || job.unread > 0) &&
+        ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
       const resume = document.createElement("button");
       resume.type = "button";
       resume.textContent = "選択した元データで再開";
@@ -1592,6 +1608,7 @@ recoveryZipInput.addEventListener("change", () => {
   recoveryZipInput.value = "";
 });
 document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
+document.querySelector("#recovery-import-stage").addEventListener("click", () => void importRecoveryFiles(false, null, true));
 importMove.addEventListener("click", () => {
   if (window.confirm("ゲーム内へファイルの移動はゲーム終了時に消える可能性がある。移動を開始しますか？"))
     void importRecoveryFiles(true);

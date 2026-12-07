@@ -105,7 +105,7 @@ export function completeImportEnumeration(jobId, attemptId, count, excludedCount
 
 export function finishImportJob(job, status) {
   if (!["completed", "completed_with_issues", "paused", "source_unavailable",
-      "storage_failed", "recovery_required"].includes(status))
+      "storage_failed", "recovery_required", "awaiting_placement"].includes(status))
     throw new Error("不正な素材取込結果です。");
   return assetImportTransaction(({jobs, handle}) => {
     const request = jobs.get(job.job_id);
@@ -116,6 +116,39 @@ export function finishImportJob(job, status) {
           !["scanning", "planning", "importing"].includes(current.status))
         throw new Error("素材取込の試行状態が更新されました。");
       jobs.put({...current, status}, job.job_id);
+    });
+  }, true);
+}
+
+export function recordStagedImportItems(job, outcomes) {
+  const ids = new Set(outcomes.map(({importId}) => importId));
+  if (outcomes.length < 1 || outcomes.length > MAX_BATCH_ITEMS || ids.size !== outcomes.length)
+    throw new Error("配置待ちの保存結果が不正です。");
+  return assetImportTransaction(({jobs, items, handle}) => {
+    const parent = jobs.get(job.job_id);
+    parent.onsuccess = handle(() => {
+      const current = parent.result;
+      if (current?.schema_version !== 1 || current.job_id !== job.job_id || current.attempt_id !== job.attempt_id ||
+          !["planning", "importing"].includes(current.status) || current.enumeration_complete !== true ||
+          current.placement_mode !== "stage_only")
+        throw new Error("配置待ちの取込試行が更新されました。");
+      for (const outcome of outcomes) {
+        const request = items.get(outcome.importId);
+        request.onsuccess = handle(() => {
+          const item = request.result;
+          if (item?.schema_version !== 1 || item.job_id !== job.job_id ||
+              item.import_id !== outcome.importId || item.state !== "unread" || item.read_complete !== false)
+            throw new Error("配置待ちの素材が未読込み記録と一致しません。");
+          if (outcome.state === "ready" && /^[a-f0-9]{64}$/.test(outcome.sha256)) {
+            items.put({...item, state:"ready", content_sha256:outcome.sha256, read_complete:true}, item.import_id);
+          } else if (outcome.state === "failed" && typeof outcome.reason === "string") {
+            items.put({...item, state:"finished", result:"failed", reason:outcome.reason}, item.import_id);
+          } else {
+            throw new Error("未検証の素材を配置待ちとして保存できません。");
+          }
+        });
+      }
+      jobs.put({...current, status:"importing"}, job.job_id);
     });
   }, true);
 }
@@ -158,6 +191,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
   const summary = jobs.map(job => ({
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
     attemptId: job.attempt_id, sourceKind: job.source_kind, move: job.external_mode === "move",
+    placementMode: job.placement_mode,
   }));
   for (const job of summary) {
     for (const state of ["unread", "ready", "finished"]) {

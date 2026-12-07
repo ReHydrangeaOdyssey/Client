@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
-import {generation,guardedWrite} from "../web/data/offline-store.js";
+import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
@@ -17,7 +17,7 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {importDirectFiles, resumeDirectFiles} from "../web/data/asset-import-controller.js";
+import {importDirectFiles, resumeDirectFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
@@ -458,6 +458,24 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   assert.deepEqual(env.writes, ["assets/images/zip-valid.png"]);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/zip-valid.png")), png);
   assert.equal(env.files.has("assets/images/zip-bad-crc.png"), false);
+
+  const staged = [];
+  const stageSources = files.map(file => ({name:file.name, path:"stage/" + file.name, size:file.size, useFile:use => use(file)}));
+  await withAssetImportJob(assets, await generation(), signal, async () => stageImportFiles({
+    sourceKind:"folder", label:"stage", sources:stageSources, excludedCount:0, signal,
+    onResult:(_source, outcome) => staged.push(outcome),
+  }));
+  assert.deepEqual(staged.map(outcome => outcome.state), ["ready", "failed"]);
+  const payload = `cache/temp/user_import/${staged[0].importId}/payload`;
+  assert.deepEqual(Buffer.from(env.files.get(payload)), png);
+  assert.equal(env.files.has(payload + ".part"), false);
+  assert.equal(deletionPolicy("category", payload, []), null);
+  assert.equal(deletionPolicy("category", "cache/temp/user_import/source-1", []), "cache");
+  await recoverAssetOperations();
+  assert.equal(env.files.has(payload), true);
+  const [waiting] = await listWaitingImportJobs();
+  assert.equal(waiting.status, "awaiting_placement");
+  assert.equal(waiting.ready, 1);
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
@@ -486,7 +504,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.deepEqual(env.imports.get("asset_import_items").get(item.import_id), item);
   assert.deepEqual(await listWaitingImportJobs(), [{
     id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
-    attemptId:1, sourceKind:"file", move:false,
+    attemptId:1, sourceKind:"file", move:false, placementMode:"immediate",
   }]);
   await recoverAssetOperations(dictionaries);
   const input = Object.assign(new Blob(["invalid data"]), {name:source.name});

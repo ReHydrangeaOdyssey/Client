@@ -33,6 +33,12 @@ export function writeAssetHandle(handle, file, signal) {
   return writeAssetStream(handle, use => readChunks(file, signal, use), signal);
 }
 
+export function writeAssetSource(handle, source, signal) {
+  return source.streamChunks
+    ? writeAssetStream(handle, use => source.streamChunks(signal, use), signal)
+    : writeAssetHandle(handle, source, signal);
+}
+
 export async function writeAssetStream(handle, stream, signal) {
   const writer = await handle.createWritable();
   const hash = new (rustCore().AssetSha256)();

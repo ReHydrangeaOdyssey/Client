@@ -147,6 +147,16 @@ fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
         .any(|prefix| path.starts_with(prefix))
 }
 fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'static str> {
+    if path
+        .strip_prefix("cache/temp/user_import/")
+        .and_then(|relative| relative.split_once('/'))
+        .is_some_and(|(id, _)| {
+            id.parse::<u64>()
+                .is_ok_and(|value| value > 0 && value.to_string() == id)
+        })
+    {
+        return None;
+    }
     if path == "settings/quest_party.json" {
         Some("party")
     } else if path == ".cache/quest.json" {
