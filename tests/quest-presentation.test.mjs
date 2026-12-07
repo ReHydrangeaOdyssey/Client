@@ -37,16 +37,29 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
     controls.set(selector, control);
     return control;
   }};
-  const hud = new QuestBattleHud(panel, () => {}, () => {});
+  const inputs = [];
+  const hud = new QuestBattleHud(panel, option => inputs.push(option), kind => inputs.push(kind));
   const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
     remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
   const second = {...first,instance_id:3,statuses:[]};
-  const render = (wave_index, enemies) => hud.render(JSON.stringify({
-    wave_index,wave_count:2,speed_multiplier:1,
+  const render = (wave_index, enemies, inputAvailable = true) => hud.render(JSON.stringify({
+    wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
     panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
-    skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],allies:[],enemies,
-  }));
+    skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],
+    allies:[{...first,instance_id:1,normal_ready:true,skill_ready:true}],enemies,
+  }), inputAvailable);
   render(1,[first,second]);
+  const [skill,attack] = controls.get("#quest-battle-allies").children[0].children;
+  const auto = controls.get("#quest-battle-auto");
+  attack.onclick();
+  render(1,[first,second],false);
+  assert.equal(attack.disabled,true);
+  assert.equal(skill.disabled,true);
+  attack.onclick();
+  auto.onclick();
+  render(1,[first,second]);
+  auto.onclick();
+  assert.deepEqual(inputs,["normal","auto"]);
   const list = controls.get("#quest-battle-enemies");
   const panels = controls.get("#quest-battle-panels");
   assert.equal(panels.children.length,5);

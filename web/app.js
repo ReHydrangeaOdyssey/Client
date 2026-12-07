@@ -1882,8 +1882,11 @@ function installLocalControllers(runtime,view,audio,showError) {
   });
   const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
   let presentationSpeed = 1;
+  let failedBattle = null;
+  const questInputAvailable = () => runtime.gameAssets.questForeground &&
+    runtime.questBattle !== null && runtime.questBattle !== failedBattle;
   const renderQuestHud = now => {
-    const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud());
+    const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud(), questInputAvailable());
     if (speed === presentationSpeed) return;
     const changed = runtime.questPresentation.changeSpeed(now, speed);
     if (!changed.ok) throw new Error(changed.error);
@@ -1985,6 +1988,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     if (battle) void battle.dispose().catch(error => console.error(error));
   };
   const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
+    if (!questInputAvailable()) return;
     try {
       const now = performance.now();
       runtime.gameAssets.changeActiveQuestOption(option, now);
@@ -1995,6 +1999,7 @@ function installLocalControllers(runtime,view,audio,showError) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
   }, (kind, instance_id) => {
+    if (!questInputAvailable()) return;
     try {
       const acquired = runtime.gameAssets.selectActiveQuestAction({kind, instance_id});
       if (!acquired.ok) throw new Error(acquired.error);
@@ -2018,7 +2023,6 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   let frame;
   let updatingBattle = null;
-  let failedBattle = null;
   const waveRetry = document.querySelector("#quest-wave-retry");
   const advanceBattle = battle => {
     updatingBattle = battle;

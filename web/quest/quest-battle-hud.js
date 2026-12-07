@@ -30,7 +30,7 @@ function allyControls(document, id, submit) {
   skill.setAttribute("aria-label", "Skill を左へドラッグして予約");
   hp.setAttribute("aria-label", "HP");
   gauge.setAttribute("aria-label", "Skill ゲージ");
-  attack.onclick = () => submit("normal", id);
+  attack.onclick = () => { if (!attack.disabled) submit("normal", id); };
   skill.onpointerdown = event => {
     if (skill.disabled || event.button !== 0 || gestures.has(event.pointerId)) return;
     skill.setPointerCapture(event.pointerId);
@@ -49,6 +49,7 @@ function allyControls(document, id, submit) {
 
 export class QuestBattleHud {
   #previous = null;
+  #inputAvailable = true;
   #speed = 1;
   #waveIndex = null;
   #allies = new Map();
@@ -68,13 +69,14 @@ export class QuestBattleHud {
     this.party = panel.querySelector("#quest-battle-allies");
     this.enemies = panel.querySelector("#quest-battle-enemies");
     this.submit = submit;
-    this.auto.onclick = () => changeOption("auto");
-    this.speed.onclick = () => changeOption("speed");
+    this.auto.onclick = () => { if (!this.auto.disabled) changeOption("auto"); };
+    this.speed.onclick = () => { if (!this.speed.disabled) changeOption("speed"); };
   }
 
-  render(serialized) {
-    if (serialized === this.#previous) return this.#speed;
+  render(serialized, inputAvailable = true) {
+    if (serialized === this.#previous && inputAvailable === this.#inputAvailable) return this.#speed;
     this.#previous = serialized;
+    this.#inputAvailable = inputAvailable;
     this.panel.hidden = serialized === null;
     if (serialized === null) {
       this.#deferredHp.clear();
@@ -97,9 +99,10 @@ export class QuestBattleHud {
     this.combo.textContent = `コンボ ${battle.ally_hit_combo}`;
     this.#renderQueues(battle.panels, battle.skill_queue);
     this.auto.setAttribute("aria-pressed", String(battle.auto_mode === "auto"));
-    this.auto.disabled = this.speed.disabled = !battle.accepts_input;
+    const acceptsInput = inputAvailable && battle.accepts_input;
+    this.auto.disabled = this.speed.disabled = !acceptsInput;
     this.speed.textContent = `速度 ${this.#speed}倍`;
-    this.#renderAllies(battle.allies);
+    this.#renderAllies(battle.allies, acceptsInput);
     this.#renderEnemies(battle.enemies);
     return this.#speed;
   }
@@ -172,7 +175,7 @@ export class QuestBattleHud {
     }
   }
 
-  #renderAllies(allies) {
+  #renderAllies(allies, acceptsInput) {
     const ids = new Set(allies.map(ally => ally.instance_id));
     for (const [id, controls] of this.#allies) {
       if (ids.has(id)) continue;
@@ -188,9 +191,10 @@ export class QuestBattleHud {
         this.party.append(controls.row);
       }
       controls.attack.textContent = `Character #${ally.id}`;
-      controls.attack.disabled = !ally.normal_ready;
-      controls.skill.hidden = controls.skill.disabled = !ally.skill_ready;
-      if (!ally.skill_ready) controls.cancel();
+      controls.attack.disabled = !acceptsInput || !ally.normal_ready;
+      controls.skill.hidden = !ally.skill_ready;
+      controls.skill.disabled = !acceptsInput || !ally.skill_ready;
+      if (controls.skill.disabled) controls.cancel();
       controls.hp.max = ally.max_hp || 1;
       controls.hp.value = this.#deferredHp.get(ally.instance_id) ?? ally.hp;
       controls.gauge.hidden = ally.skill_gauge_max === 0;
