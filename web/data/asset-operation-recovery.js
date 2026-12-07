@@ -6,6 +6,7 @@ import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches} from "./asset-import-batches.js";
+import {recoverDirectImportBatches} from "./asset-direct-placement.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -115,11 +116,12 @@ async function operationRoot() {
   }
 }
 
-async function recoverUnderWriterLock() {
+async function recoverUnderWriterLock(sceneAssets = null) {
   const root = await operationRoot();
   await beginAssetWriterRecovery();
   await verifyAssetWriterStopped();
-  await requireSettledImportBatches();
+  if (sceneAssets) await recoverDirectImportBatches(sceneAssets);
+  else await requireSettledImportBatches();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
     try {
@@ -163,9 +165,9 @@ export async function requireSettledAssetOperations(path = null) {
   }
 }
 
-export function recoverAssetOperations() {
+export function recoverAssetOperations(sceneAssets = null) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-    await recoverUnderWriterLock();
+    await recoverUnderWriterLock(sceneAssets);
     let staging;
     try {
       staging = await opfsDirectory(["cache", "temp", "user_import"]);

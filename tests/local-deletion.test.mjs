@@ -17,6 +17,7 @@ import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "..
 import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {placeDirectImportBatch} from "../web/data/asset-direct-placement.js";
+import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
@@ -354,6 +355,33 @@ test("direct placement writes each new destination once and removes a format fai
   assert.equal(env.imports.get("asset_import_batches").size, 0);
   assert.equal(env.imports.get("asset_import_items").get(items[0].import_id).content_sha256,
     createHash("sha256").update(png).digest("hex"));
+});
+
+test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const path = "./assets/images/unfinished.png";
+  const source = {name:"unfinished.png", path:"unfinished.png", size:12};
+  const job = await createImportJob("file", "fixture", "copy", "immediate");
+  const [item] = await appendImportItems(job.job_id, 1, 0, [source]);
+  await completeImportEnumeration(job.job_id, 1, 1, 0);
+  const batch = await prepareDirectImportBatch({
+    operationId:2, jobId:job.job_id, attemptId:1, generationId:3,
+    placements:[{importId:item.import_id, path, size:12, approvedAt:42}],
+  });
+  const dictionaries = {importDictionary:async () => ({generationId:3, text:JSON.stringify({
+    [source.name]:{path:path.slice("./assets/".length), paths:{}},
+  })})};
+  env.files.set(path.slice(2), "partial data");
+  await assert.rejects(recoverAssetOperations(dictionaries), {reason:"writer_stop_unconfirmed"});
+  assert.equal(env.files.has(path.slice(2)), true);
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => trackDestinationWrites(batch.operation_id, [path], async () => {}, job));
+  await assert.rejects(requireSettledAssetOperations(path), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  await recoverAssetOperations(dictionaries);
+  assert.equal(env.files.has(path.slice(2)), false);
+  assert.equal(env.imports.get("asset_import_batches").size, 0);
+  assert.deepEqual(env.imports.get("asset_import_items").get(item.import_id), item);
+  await recoverAssetOperations(dictionaries);
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

@@ -26,6 +26,18 @@ export function verifyAssetWriterStopped(path = null, operationId = null) {
   });
 }
 
+export function verifyBatchWriterStopped(batch, paths) {
+  return assetWriterTransaction((owner, fresh) => {
+    if (owner === undefined && fresh) throw unconfirmed();
+    const state = validate(owner);
+    const ticket = state.tickets.find(ticket => ticket.operation_id === batch.operation_id &&
+      ticket.job_id === batch.job_id && ticket.attempt_id === batch.attempt_id &&
+      ticket.state === "drained" && paths.every(path => ticket.paths.includes(path)));
+    if (!ticket || state.tickets.some(ticket => ticket.state === "issued")) throw unconfirmed();
+    return {};
+  });
+}
+
 export async function beginAssetWriterRecovery() {
   const interrupted = await assetWriterTransaction((owner, fresh) => {
     if (owner === undefined && fresh) return {answer: null};

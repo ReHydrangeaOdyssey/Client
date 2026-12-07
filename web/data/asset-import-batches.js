@@ -119,6 +119,37 @@ export function pendingImportBatches() {
   });
 }
 
+export function readDirectRecoveryItems(batch) {
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
+    const job = jobs.get(batch.job_id);
+    job.onsuccess = handle(() => {
+      checkJob(job.result, batch.job_id, batch.attempt_id);
+      readPlacementItems(items, batch.items, handle, records => {
+        const verified = batch.items.map(plan => {
+          const item = records.get(plan.import_id);
+          if (batch.phase === "prepared") {
+            commitDirectItem(item, batch, plan, {result: null});
+            return item;
+          }
+          const entry = plan.entries[0];
+          const success = plan.result_on_commit === "new_saved";
+          if (plan.mode !== "direct" || item?.schema_version !== 1 || item.import_id !== plan.import_id ||
+              item.job_id !== batch.job_id || item.result !== plan.result_on_commit ||
+              item.state !== (item.result === null ? "unread" : "finished") ||
+              item.read_complete !== success || item.content_sha256 !== entry.new_sha256 ||
+              item.size_bytes !== entry.new_size_bytes ||
+              item.operation_id !== (success ? batch.operation_id : null) ||
+              item.destination_paths?.length !== (success ? 1 : 0) ||
+              (success && item.destination_paths[0] !== entry.destination_path))
+            throw new Error("直接配置の確定記録が耐久記録と一致しません。");
+          return item;
+        });
+        complete(verified);
+      });
+    });
+  });
+}
+
 export function finishDirectImportBatch(committed) {
   return assetImportTransaction(({batches, handle, complete}) => {
     const request = batches.get(committed.operation_id);

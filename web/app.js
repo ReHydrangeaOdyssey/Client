@@ -328,13 +328,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
   const wasm = wasmAttempt.value;
   setRustCore(wasm);
-  const localRecovery = await boundary(recoverAssetOperations);
+  const localAssets = new SceneAssets();
+  const localRecovery = await boundary(() => recoverAssetOperations(localAssets));
   if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
     startupCode: localRecovery.reason, startupMessage: writerStopMessage};
   if (!localRecovery.ok) return {...localRecovery,
     startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
-  recoveryAssets = new SceneAssets();
+  recoveryAssets = localAssets;
   let firstConnection = false;
   const distribution = await prepareDistribution({networkOnly,
     signal,
