@@ -61,6 +61,9 @@ export class QuestRewardView {
           readOnly = true;
           this.status.textContent = userError("QUEST_REWARD_READ_ONLY_RECOVERY",
             "報酬を安全に受け取れない保存状態です。報酬明細は閲覧できます。", outcome.error);
+        } else if (outcome.code === "QUEST_REWARD_PLAN_CHANGED") {
+          this.status.textContent = userError(outcome.code,
+            "残高が変更されました。もう一度「受け取る」を選び、現在の内容を確認してください。", outcome.error);
         } else if (!outcome.ok && outcome.kind !== "capacity") {
           this.status.textContent = received
             ? storageError(outcome, "QUEST_REWARD_ACKNOWLEDGE_FAILED", "報酬の確認を保存できませんでした。")

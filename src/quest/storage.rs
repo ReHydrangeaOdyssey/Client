@@ -378,9 +378,12 @@ fn receive_recovered(
     if state["results"][&key]["reward_applied"] == true {
         return receive(state, run);
     }
-    let plan = recovery_plan(state, run)?;
+    let plan = match recovery_plan(state, run) {
+        Ok(plan) => plan,
+        Err(reason) => return Ok(json!({"read_only":true,"reason":reason})),
+    };
     if plan.is_null() || &plan != confirmed {
-        return Err("確定前に残高が変更されました。必要な減少量を確認してください");
+        return Ok(json!({"recovery_plan_changed":true}));
     }
     for (field, id_field, balances) in [
         ("items", "item_id", "balances"),

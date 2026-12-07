@@ -1046,6 +1046,15 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal(blocked.kind,"capacity");
     assert.deepEqual(blocked.plan.items,[{item_id:2,before:Number.MAX_SAFE_INTEGER - 20,reduction:10}]);
     assert.deepEqual(env.records.get("state"),state);
+    const changed = {...state, offline_balance_revision:state.offline_balance_revision + 1};
+    env.records.set("state",changed);
+    assert.equal((await updateQuestReward(1,false,blocked.plan)).code,"QUEST_REWARD_PLAN_CHANGED");
+    assert.deepEqual(env.records.get("state"),changed);
+    assert.equal(env.files.has(path),true);
+    env.records.set("state",capped);
+    assert.equal((await updateQuestReward(1,false,blocked.plan)).kind,"read_only_recovery");
+    assert.deepEqual(env.records.get("state"),capped);
+    env.records.set("state",state);
     assert.equal((await updateQuestReward(1,false,blocked.plan)).value.reward_applied,true);
     assert.equal(env.files.has(path),false);
     env.files.set(path,'{"quest_run_id":1,"schema_version":4}');

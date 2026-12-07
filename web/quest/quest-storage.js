@@ -23,7 +23,8 @@ async function transaction(change, mode = "readwrite") {
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
     const answer=change(state);
-    if (answer.code === "QUEST_START_REWARD_CAPACITY") return {answer};
+    if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY"].includes(answer.code))
+      return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
   },mode==="readwrite"));
@@ -210,7 +211,15 @@ class QuestStorage {
     return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
   }
   receiveRecovered(runId, plan) {
-    return this.#exclusive(() => transaction(state => reduce(state, "receiveRecovered", runId, plan)));
+    return this.#exclusive(() => transaction(state => {
+      const received = reduce(state, "receiveRecovered", runId, plan);
+      if (!received.ok) return received;
+      if (received.value.read_only) return {...fail(received.value.reason),
+        kind:"read_only_recovery", code:"QUEST_REWARD_READ_ONLY_RECOVERY"};
+      if (received.value.recovery_plan_changed) return {...fail("確定前に残高が変更されました。"),
+        code:"QUEST_REWARD_PLAN_CHANGED"};
+      return received;
+    }));
   }
   acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }
   readCheckpoint() {
