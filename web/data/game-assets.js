@@ -15,6 +15,7 @@ const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
+const SCENE_INDEX = "./assets/scene/scene_index.json";
 
 function stagePath(source, revision) {
   return ["cache", "game_assets", String(source.commit_sha), revision];
@@ -31,6 +32,20 @@ async function readCheckpointInput(stage, entry) {
     if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
     throw error;
   }
+}
+
+async function commonFile(entry) {
+  let parts = entry.path.slice(2).split("/");
+  if (entry.kind === "asset_dictionary") {
+    const dictionary = await opfsDirectory(["assets", "dict"]);
+    const active = assetPolicy("dictionaryGeneration", DECODER.decode(await readFile(dictionary, "active.json")));
+    if (!active.ok) return null;
+    parts = ["assets", "dict", "generations", String(active.value.generation_id), ...parts.slice(2)];
+  } else if (entry.kind !== "scene_json" && entry.path !== CHARACTER_FALLBACK && entry.path !== SCENE_INDEX) {
+    return null;
+  }
+  const directory = await opfsDirectory(parts.slice(0, -1));
+  return readFile(directory, parts.at(-1));
 }
 
 async function checkedBytes(entry, bytes) {
@@ -432,7 +447,7 @@ export class GameAssets {
     const failures = [];
     let sharedFailure = false;
     const total = parsed.value.files.length;
-    const bytesTotal = parsed.value.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+    let bytesTotal = parsed.value.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
     let receivedBytes = 0;
     let completed = 0;
     onProgress("ゲームデータを取得・検証中", completed, total);
@@ -441,9 +456,16 @@ export class GameAssets {
       if (!redownload) {
         const saved = await this.#readEntry(stage, entry, files);
         if (saved.ok) {
-          onProgress("ゲームデータを取得・検証中", ++completed, total);
+          bytesTotal -= entry.size_bytes;
+          onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
           continue;
         }
+      }
+      const common = await this.#reuseCommonEntry(stage, entry, files);
+      if (common?.ok) {
+        bytesTotal -= entry.size_bytes;
+        onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
+        continue;
       }
       let currentBytes = 0;
       const prepared = await boundary(() => this.#stageFile(entry, stage, files, signal, count => {
@@ -501,6 +523,18 @@ export class GameAssets {
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
+  }
+  async #reuseCommonEntry(stage, entry, files) {
+    let bytes;
+    try {
+      bytes = await commonFile(entry);
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+    if (!bytes || !(await checkedBytes(entry, bytes)).ok) return null;
+    await writeFile(stage, entry.sha256, bytes);
+    return this.#readEntry(stage, entry, files);
   }
   async #stageFile(entry, stage, files, signal, onBytes) {
     const received = await download(clientDataUrl(entry.path), entry.size_bytes, {signal, onBytes});

@@ -487,6 +487,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const source = {schema_version:2, commit_sha:"a".repeat(40), release_tag:"fixture"};
   const localOrigin = "https://client.invalid";
   let online = true;
+  const requestedPaths = [];
   const available = new Set([...masterEntries.map(([path]) => path), paths[0]]);
   Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
   globalThis.fetch = async input => {
@@ -497,6 +498,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       response = new Response(manifest);
     } else {
       const path = "." + new URL(url).pathname;
+      requestedPaths.push(path);
       response = available.has(path) ? new Response(bodies.get(path)) : new Response(null, {status:404});
     }
     Object.defineProperty(response, "url", {value:url});
@@ -516,8 +518,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await original.prepareCharacterFallback(staticEntry, {redownload: true})).kind, "missing");
     assert.deepEqual(env.files.get(fallbackPathInOpfs), savedImage);
     available.add(fallbackPath);
+    requestedPaths.length = 0;
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
+    assert.equal(requestedPaths.includes(fallbackPath), false);
     online = false;
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
