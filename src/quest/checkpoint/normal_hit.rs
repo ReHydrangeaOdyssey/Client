@@ -10,12 +10,16 @@ use game_logic::{
     status_abnormality,
 };
 
+const GAUGE_ON_DAMAGE: u32 = 1 << 5;
+const CAMERA_SHAKE: u32 = 1 << 6;
+
 #[derive(Debug, PartialEq)]
 pub struct NormalHitResult {
     pub target_instance: u32,
     pub damage: f32,
     pub hp_loss: f32,
     pub knocked_out: bool,
+    pub options: u32,
 }
 
 pub struct NormalHitModifiers {
@@ -88,7 +92,8 @@ impl RestoredWave {
         action: &NormalAction,
         origin: Option<Position>,
     ) -> Result<Vec<(u8, u32)>, Error> {
-        if self.active_normal != Some(action.instance_id) {
+        if self.active_normal.as_ref().map(|active| active.instance_id) != Some(action.instance_id)
+        {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
         let (attackers, defenders) = match action.side {
@@ -133,9 +138,12 @@ impl RestoredWave {
         modifiers: NormalHitModifiers,
         sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
-        if self.active_normal != Some(action.instance_id) {
-            return Err(Error::InvalidValue("active Quest normal action"));
-        }
+        let shake_pending = self
+            .active_normal
+            .as_ref()
+            .filter(|active| active.instance_id == action.instance_id)
+            .ok_or(Error::InvalidValue("active Quest normal action"))?
+            .shake_pending;
         let target_side = match action.side {
             Side::Ally => Side::Enemy,
             Side::Enemy => Side::Ally,
@@ -249,7 +257,7 @@ impl RestoredWave {
         );
         target.battle.skill_gauge = gauge::add(
             target.battle.skill_gauge,
-            gauge::damage_received(target_side, 1 << 5, damage),
+            gauge::damage_received(target_side, GAUGE_ON_DAMAGE, damage),
             gauge_limit(&defender),
         );
         defender.hp.current_hp = next_hp;
@@ -259,11 +267,15 @@ impl RestoredWave {
         }
         self.combo = combo;
         self.controls.random = random;
+        if let Some(active) = self.active_normal.as_mut() {
+            active.shake_pending = false;
+        }
         Ok(NormalHitResult {
             target_instance,
             damage: damage.trunc(),
             hp_loss,
             knocked_out,
+            options: GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 },
         })
     }
 }

@@ -18,6 +18,11 @@ pub struct NormalAction {
     next_attack_sources: Vec<u32>,
 }
 
+pub(super) struct ActiveNormal {
+    pub(super) instance_id: u32,
+    pub(super) shake_pending: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkillReservation {
     pub instance_id: u32,
@@ -243,7 +248,10 @@ impl RestoredWave {
                         next_attack_sources,
                     });
             self.controls.panels = *self.queues.panels();
-            self.active_normal = action.as_ref().map(|action| action.instance_id);
+            self.active_normal = action.as_ref().map(|action| ActiveNormal {
+                instance_id: action.instance_id,
+                shake_pending: action.panel.tray_type() > 4,
+            });
             if action
                 .as_ref()
                 .is_some_and(|action| action.side == Side::Enemy)
@@ -260,7 +268,8 @@ impl RestoredWave {
         &mut self,
         action: NormalAction,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
-        if self.active_normal != Some(action.instance_id) {
+        if self.active_normal.as_ref().map(|active| active.instance_id) != Some(action.instance_id)
+        {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
         let (ally_alive, enemy_alive) = self.living_wave_sides()?;

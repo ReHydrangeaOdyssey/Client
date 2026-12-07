@@ -384,6 +384,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(restored.controls.random.state(), pending_random);
     assert_eq!(restored.queues.normal().len(), 1);
     assert_ne!(restored.controls.random.state(), 42);
+    assert!(
+        restored
+            .apply_normal_hit(&action, 99, NormalHitModifiers::default(), &sources)
+            .is_err()
+    );
+    let fully_reduced_hit = || NormalHitModifiers {
+        reduction: 1.0,
+        ..Default::default()
+    };
+    let first = restored
+        .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
+        .unwrap();
+    let second = restored
+        .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
+        .unwrap();
+    assert_eq!((first.hp_loss, second.hp_loss), (0.0, 0.0));
+    assert_eq!((first.options & 64, second.options & 64), (64, 0));
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
         "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"

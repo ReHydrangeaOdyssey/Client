@@ -57,7 +57,7 @@ pub struct RestoredWave {
     checkpoint_basis: serde_json::Value,
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
-    active_normal: Option<u32>,
+    active_normal: Option<wave_actions::ActiveNormal>,
     pending_turn_reactions: std::collections::BTreeSet<(u32, turn_update::ReactionKind)>,
     combo: crate::quest::runtime::Combo,
     ending: wave_end::State,
