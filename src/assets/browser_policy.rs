@@ -534,6 +534,39 @@ fn static_manifest_v2(text: &str, active_game_data: &Value) -> Result<Value, &'s
         "game_data_changed":!active_game_data.is_null() && active_game_data != &game_data,
         "game_data":game_data}))
 }
+
+fn shared_distribution_assets(client: &Value, game: &Value) -> Result<Value, &'static str> {
+    const MISMATCH: &str = "static_game_assets_manifest_mismatch";
+    let client = client.as_array().ok_or(MISMATCH)?;
+    let game = game.as_array().ok_or(MISMATCH)?;
+    let paths: BTreeMap<_, _> = game
+        .iter()
+        .filter_map(|entry| Some((entry["path"].as_str()?, entry)))
+        .collect();
+    let mut scenes: BTreeSet<_> = game
+        .iter()
+        .filter(|entry| entry["kind"] == "scene_json")
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    for entry in client {
+        let path = entry["path"].as_str().ok_or(MISMATCH)?;
+        let expected = paths.get(path).ok_or(MISMATCH)?;
+        if entry["size_bytes"] != expected["size_bytes"] || entry["sha256"] != expected["sha256"] {
+            return Err(MISMATCH);
+        }
+        if path == "./assets/fallback_assets/character.png" {
+            if expected["kind"] != "fallback_asset" {
+                return Err(MISMATCH);
+            }
+        } else if !scenes.remove(path) {
+            return Err(MISMATCH);
+        }
+    }
+    if !scenes.is_empty() {
+        return Err(MISMATCH);
+    }
+    Ok(Value::Null)
+}
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = reference.replace('\\', "/");
     if !local_path(&reference) || reference.chars().any(char::is_control) {
@@ -668,6 +701,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?, &a[1]),
+        "sharedDistributionAssets" => shared_distribution_assets(&a[0], &a[1]),
         "manifest" => {
             let text = a[0].as_str().ok_or("invalid_manifest")?;
             let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;

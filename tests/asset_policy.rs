@@ -243,6 +243,20 @@ fn schema_two_static_manifest_checks_build_id_and_root_paths() {
     assert!(validate(&input).is_err());
 }
 #[test]
+fn staged_client_and_game_assets_share_the_same_scene_bytes() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let path = "./assets/scene/title.json";
+    let mut client = json!([{"path":path,"size_bytes":7,"sha256":"a".repeat(64)}]);
+    let game = json!([{"path":path,"kind":"scene_json","size_bytes":7,"sha256":"a".repeat(64)}]);
+    assert!(dispatch("sharedDistributionAssets", &json!([client, game])).is_ok());
+    client[0]["sha256"] = json!("b".repeat(64));
+    assert_eq!(
+        dispatch("sharedDistributionAssets", &json!([client, game])),
+        Err("static_game_assets_manifest_mismatch")
+    );
+    assert!(dispatch("sharedDistributionAssets", &json!([[], game])).is_err());
+}
+#[test]
 fn dictionary_digest_list_covers_exactly_the_six_expected_paths() {
     use reorsg_client::assets::browser_policy::dispatch;
     let mut files: Vec<_> = ["png", "jpg", "hca", "usm", "plist", "exportjson"]
