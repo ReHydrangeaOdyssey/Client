@@ -56,7 +56,7 @@ async function checkedBytes(entry, bytes) {
 }
 
 async function decodeFile(wasm,entry,bytes,files) {
-  if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return;
+  if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return ok(null);
   if(entry.kind==="scene_json") {
     // Scene bytes also belong to the validated Client build; both expectations must agree.
     const parts=entry.path.slice(2).split("/");
@@ -68,9 +68,15 @@ async function decodeFile(wasm,entry,bytes,files) {
     const mime=wasm.image_mime(entry.path.split(".").at(-1),bytes);
     const bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
     bitmap.close();
-    return;
+    return ok(null);
   }
-  files[entry.path]=(["formation_csv","offline_item_csv"].includes(entry.kind)?CSV_DECODER:DECODER).decode(bytes);
+  const decoder = ["formation_csv","offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER;
+  try {
+    files[entry.path] = decoder.decode(bytes);
+  } catch {
+    return invalidPublishedData("game_assets", entry.path, "invalid_utf8");
+  }
+  return ok(null);
 }
 
 export class GameAssets {
@@ -570,6 +576,7 @@ export class GameAssets {
       if (!checked.ok) return checked;
       const decoded = await boundary(() => decodeFile(this.#wasm, entry, checked.value, {}));
       if (!decoded.ok) return corruptData("game_assets", CHARACTER_FALLBACK, decoded.error);
+      if (!decoded.value.ok) return decoded.value;
       signal?.throwIfAborted();
       if (!image) {
         await writeFile(directory, "character.png", checked.value);
@@ -672,6 +679,12 @@ export class GameAssets {
           onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
           continue;
         }
+        if (saved.kind === "invalid_published_data") {
+          failures.push(saved);
+          sharedFailure = true;
+          bytesTotal -= entry.size_bytes;
+          continue;
+        }
       }
       const common = await this.#reuseCommonEntry(stage, entry, files);
       if (common?.ok) {
@@ -690,7 +703,7 @@ export class GameAssets {
       const outcome = prepared.ok ? prepared.value : prepared;
       if (!outcome.ok) {
         failures.push({...outcome, path: entry.path});
-        if (!FEATURE_FILES.has(entry.kind)) sharedFailure = true;
+        if (!FEATURE_FILES.has(entry.kind) || outcome.kind === "invalid_published_data") sharedFailure = true;
       } else {
         onProgress("ゲームデータを取得・検証中", ++completed, total);
       }
@@ -703,7 +716,14 @@ export class GameAssets {
       && previous.source.release_tag === this.#source.release_tag
       && unavailable.length < previous.unavailable.length
       && unavailable.every(path => previous.unavailable.includes(path));
-    if (failures.length && (sharedFailure || (previous && !extendsPrevious))) return {...failures[0], failures};
+    if (failures.length && (sharedFailure || (previous && !extendsPrevious))) {
+      const invalid = failures.find(failure => failure.kind === "invalid_published_data");
+      const failure = {...(invalid ?? failures[0]), failures, previousActive:previous !== null};
+      if (invalid && failures.every(entry => entry.kind === "invalid_published_data")) {
+        GameAssets.#rejectedRevision = {revision, build:this.#build, source:this.#source, failure};
+      }
+      return failure;
+    }
     const candidate = new this.#wasm.GameAssetsCore();
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
@@ -771,8 +791,7 @@ export class GameAssets {
       if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
       const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
       if (!checked.ok) return checked;
-      await decodeFile(this.#wasm, entry, checked.value, files);
-      return ok(null);
+      return decodeFile(this.#wasm, entry, checked.value, files);
     });
     return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
@@ -818,7 +837,7 @@ export class GameAssets {
         ? await this.#readInstalledEntry(entry, files)
         : await this.#readEntry(stage, entry, files);
       if (!checked.ok) {
-        if (!FEATURE_FILES.has(entry.kind)) return checked;
+        if (!FEATURE_FILES.has(entry.kind) || checked.kind === "invalid_published_data") return checked;
         failures.push(checked);
         continue;
       }
