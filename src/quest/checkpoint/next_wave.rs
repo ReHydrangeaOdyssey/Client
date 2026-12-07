@@ -71,6 +71,7 @@ impl RestoredWave {
         self.wave_index = wave;
         self.current_turn = 0;
         self.turn_heals.clear();
+        self.action_heals.clear();
         self.roster.enemies = enemies;
         self.controls.random = random;
         self.drops = drops;

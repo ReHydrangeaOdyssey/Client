@@ -1,16 +1,19 @@
 use std::collections::BTreeMap;
 
-use super::RestoredWave;
+use super::{PlacedCombatant, RestoredWave};
 use crate::assets::{ability_source::Magnitude, game_assets::Sources};
+use crate::quest::runtime::queue::Side;
+use game_logic::pseudorandom::Random;
 
 #[derive(Clone, Copy)]
 pub(super) struct Heal {
     rate: f32,
     probability: f32,
     friend: bool,
+    on_knockout: bool,
 }
 
-pub(super) type PeriodicHeals = BTreeMap<u32, Heal>;
+pub(super) type HealingAbilities = BTreeMap<u32, Heal>;
 
 #[derive(serde::Serialize)]
 pub(super) struct HealEvent {
@@ -21,17 +24,15 @@ pub(super) struct HealEvent {
     hp: f32,
 }
 
-pub(super) fn from_sources(sources: &Sources) -> PeriodicHeals {
+pub(super) fn from_sources(sources: &Sources) -> HealingAbilities {
     sources
         .abilities
         .iter()
         .filter_map(|(&id, source)| {
-            if source.condition != "PERIODIC" {
-                return None;
-            }
-            let friend = match source.effect.as_str() {
-                "FRIEND_HEAL_HP" => true,
-                "SELF_HEAL_HP" => false,
+            let (friend, on_knockout) = match (source.effect.as_str(), source.condition.as_str()) {
+                ("FRIEND_HEAL_HP", "PERIODIC") => (true, false),
+                ("SELF_HEAL_HP", "PERIODIC") => (false, false),
+                ("FRIEND_HEAL_HP", "ON_SELF_KO") => (true, true),
                 _ => return None,
             };
             let values = source.battle_values()?;
@@ -44,6 +45,7 @@ pub(super) fn from_sources(sources: &Sources) -> PeriodicHeals {
                     rate,
                     probability: values.probability_if_required?,
                     friend,
+                    on_knockout,
                 },
             ))
         })
@@ -51,6 +53,26 @@ pub(super) fn from_sources(sources: &Sources) -> PeriodicHeals {
 }
 
 impl RestoredWave {
+    pub(super) fn evaluate_knockout_heals(&mut self, fallen: u32, side: Side) {
+        let roster = match side {
+            Side::Ally => &mut self.roster.allies,
+            Side::Enemy => &mut self.roster.enemies,
+        };
+        if let Some(holder) = roster
+            .iter()
+            .position(|placed| placed.instance_id == fallen)
+        {
+            apply_heals(
+                roster,
+                holder,
+                true,
+                &self.healing_abilities,
+                &mut self.controls.random,
+                &mut self.action_heals,
+            );
+        }
+    }
+
     pub(super) fn evaluate_periodic_heals(&mut self) {
         self.turn_heals.clear();
         let allies = &mut self.roster.allies;
@@ -61,7 +83,10 @@ impl RestoredWave {
                 placed.battle.actor.hp.current_hp > 0.0
                     && placed.battle.actor.ability_states.iter().any(|state| {
                         !state.activated_this_turn
-                            && self.periodic_heals.contains_key(&state.ability_id)
+                            && self
+                                .healing_abilities
+                                .get(&state.ability_id)
+                                .is_some_and(|heal| !heal.on_knockout)
                     })
             })
             .map(|(index, _)| index)
@@ -74,50 +99,73 @@ impl RestoredWave {
         });
         // Quest allies have unique Formation cells and enemy definitions have no Ability slots.
         for holder in candidates {
-            for slot in 0..allies[holder].battle.actor.ability_states.len() {
-                let state = &mut allies[holder].battle.actor.ability_states[slot];
-                let Some(heal) = self.periodic_heals.get(&state.ability_id) else {
-                    continue;
-                };
-                if state.activated_this_turn || !self.controls.random.probability(heal.probability)
-                {
-                    continue;
-                }
-                state.activation_count = state.activation_count.saturating_add(1);
-                state.activated_this_turn = true;
-                let ability_id = state.ability_id;
-                let target = if heal.friend {
-                    allies
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, placed)| placed.battle.actor.hp.current_hp > 0.0)
-                        .min_by(|(_, a), (_, b)| {
-                            let a_hp = &a.battle.actor.hp;
-                            let b_hp = &b.battle.actor.hp;
-                            (a_hp.current_hp / a_hp.max_hp)
-                                .total_cmp(&(b_hp.current_hp / b_hp.max_hp))
-                                .then(a_hp.current_hp.total_cmp(&b_hp.current_hp))
-                                .then(a.formation_slot.cmp(&b.formation_slot))
-                        })
-                        .map_or(holder, |(index, _)| index)
-                } else {
-                    holder
-                };
-                let source_instance_id = allies[holder].instance_id;
-                let recipient = &mut allies[target];
-                let hp = &mut recipient.battle.actor.hp;
-                let before = hp.current_hp;
-                // Recovery = min(max HP × recovery rate, max HP).
-                hp.heal((hp.max_hp * heal.rate).min(hp.max_hp));
-                self.turn_heals.push(HealEvent {
-                    source_instance_id,
-                    target_instance_id: recipient.instance_id,
-                    ability_id,
-                    // Actual HP gain = clamped HP after recovery − HP before recovery.
-                    hp_gain: hp.current_hp - before,
-                    hp: hp.current_hp,
-                });
-            }
+            apply_heals(
+                allies,
+                holder,
+                false,
+                &self.healing_abilities,
+                &mut self.controls.random,
+                &mut self.turn_heals,
+            );
         }
+    }
+}
+
+fn apply_heals(
+    allies: &mut [PlacedCombatant],
+    holder: usize,
+    on_knockout: bool,
+    abilities: &HealingAbilities,
+    random: &mut Random,
+    events: &mut Vec<HealEvent>,
+) {
+    for slot in 0..allies[holder].battle.actor.ability_states.len() {
+        let state = &mut allies[holder].battle.actor.ability_states[slot];
+        let Some(heal) = abilities
+            .get(&state.ability_id)
+            .filter(|heal| heal.on_knockout == on_knockout)
+        else {
+            continue;
+        };
+        if state.activated_this_turn || !random.probability(heal.probability) {
+            continue;
+        }
+        state.activation_count = state.activation_count.saturating_add(1);
+        state.activated_this_turn = true;
+        let ability_id = state.ability_id;
+        let target = if heal.friend {
+            allies
+                .iter()
+                .enumerate()
+                .filter(|(_, placed)| placed.battle.actor.hp.current_hp > 0.0)
+                .min_by(|(_, a), (_, b)| {
+                    let a_hp = &a.battle.actor.hp;
+                    let b_hp = &b.battle.actor.hp;
+                    (a_hp.current_hp / a_hp.max_hp)
+                        .total_cmp(&(b_hp.current_hp / b_hp.max_hp))
+                        .then(a_hp.current_hp.total_cmp(&b_hp.current_hp))
+                        .then(a.formation_slot.cmp(&b.formation_slot))
+                })
+                .map(|(index, _)| index)
+        } else {
+            Some(holder)
+        };
+        let Some(target) = target else {
+            continue;
+        };
+        let source_instance_id = allies[holder].instance_id;
+        let recipient = &mut allies[target];
+        let hp = &mut recipient.battle.actor.hp;
+        let before = hp.current_hp;
+        // Recovery = min(max HP × recovery rate, max HP).
+        hp.heal((hp.max_hp * heal.rate).min(hp.max_hp));
+        events.push(HealEvent {
+            source_instance_id,
+            target_instance_id: recipient.instance_id,
+            ability_id,
+            // Actual HP gain = clamped HP after recovery − HP before recovery.
+            hp_gain: hp.current_hp - before,
+            hp: hp.current_hp,
+        });
     }
 }

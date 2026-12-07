@@ -266,6 +266,7 @@ impl RestoredWave {
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();
+                self.action_heals.clear();
             }
             if action
                 .as_ref()

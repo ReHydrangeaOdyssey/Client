@@ -359,11 +359,12 @@ impl RestoredWave {
         if knocked_out {
             target.battle.timing.enabled = false;
         }
+        self.controls.random = random;
         if immediate_knockout {
             self.record_ally_ko(target_instance, target_side);
+            self.evaluate_knockout_heals(target_instance, target_side);
         }
         self.combo = combo;
-        self.controls.random = random;
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
             active.next_target += 1;
