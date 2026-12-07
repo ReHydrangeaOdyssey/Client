@@ -44,8 +44,10 @@ export class QuestDefeatView {
     const result = attempt.ok ? attempt.value : attempt;
     if (result.ok) this.show(null);
     else {
-      this.status.textContent = storageError(result, "QUEST_DEFEAT_ACTION_FAILED",
-        retry ? "再挑戦を開始できませんでした。" : "ホームに戻る処理を完了できませんでした。");
+      this.status.textContent = result.code === "QUEST_START_REWARD_CAPACITY"
+        ? storageError(result, result.code, result.error, result.capacity)
+        : storageError(result, "QUEST_DEFEAT_ACTION_FAILED",
+          retry ? "再挑戦を開始できませんでした。" : "ホームに戻る処理を完了できませんでした。");
       this.#busy = false;
       this.retry.disabled = this.#deleted;
       this.decline.disabled = false;

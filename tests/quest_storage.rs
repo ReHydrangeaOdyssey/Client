@@ -164,10 +164,9 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         "balances":{"4":9007199254740990u64},"episode_pt_by_character_id":{},"results":{}});
     let capacity = json!([{"item_amounts":{"4":1},"episode_pt_by_character_id":{"1001":100}}]);
     let excess = json!([{"item_amounts":{"4":2},"episode_pt_by_character_id":{"1001":100}}]);
-    assert!(
-        apply(initialized.clone(), "allocateRun", &excess)
-            .unwrap_err()
-            .contains("Item #4")
+    assert_eq!(
+        apply(initialized.clone(), "allocateRun", &excess).unwrap(),
+        json!({"capacity_failure":{"reason":"item_limit","id":4,"additional_capacity":1}})
     );
     let mut state = apply(initialized, "allocateRun", &capacity).unwrap()["state"].clone();
     assert_eq!(state["next_run_id"], 2);

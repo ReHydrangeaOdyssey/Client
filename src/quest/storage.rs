@@ -155,9 +155,10 @@ fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
     }
 }
 
-fn check_reward_capacity(state: &Value, bounds: &Value) -> Result<(), String> {
-    if integer(&state["offline_balance_revision"]).is_none_or(|revision| revision >= MAX_SAFE) {
-        return Err("保存世代の上限です".into());
+fn reward_capacity_failure(state: &Value, bounds: &Value) -> Result<Option<Value>, String> {
+    let revision = integer(&state["offline_balance_revision"]).ok_or("Invalid balance revision")?;
+    if revision >= MAX_SAFE {
+        return Ok(Some(json!({"reason":"revision_limit"})));
     }
     let items = bounds["item_amounts"]
         .as_object()
@@ -172,8 +173,8 @@ fn check_reward_capacity(state: &Value, bounds: &Value) -> Result<(), String> {
         // Required extra headroom = max(0, current amount + reward bound - the amount limit).
         let missing = (before + amount).saturating_sub(MAX_SAFE);
         if missing > 0 {
-            return Err(format!(
-                "Item #{id} の報酬容量が不足しています。必要な追加容量: {missing}"
+            return Ok(Some(
+                json!({"reason":"item_limit","id":id,"additional_capacity":missing}),
             ));
         }
     }
@@ -188,12 +189,13 @@ fn check_reward_capacity(state: &Value, bounds: &Value) -> Result<(), String> {
         // Episode Pt uses the same headroom calculation as Item balances.
         let missing = (before + amount).saturating_sub(MAX_SAFE);
         if missing > 0 {
-            return Err(format!(
-                "Character ID {id} のEpisode Pt容量が不足しています。必要な追加容量: {missing}"
+            let id = crate::serialization::json::canonical_u32(id)?;
+            return Ok(Some(
+                json!({"reason":"episode_limit","id":id,"additional_capacity":missing}),
             ));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
@@ -470,7 +472,9 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください".into());
             }
-            check_reward_capacity(&state, &a[0])?;
+            if let Some(failure) = reward_capacity_failure(&state, &a[0])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
             let id = count(&state["next_run_id"])
                 .filter(|v| *v < MAX_SAFE)
                 .ok_or("QuestRunIDの上限です")?;
@@ -496,13 +500,17 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             {
                 return Err("保存したWaveが再挑戦対象と一致しません。".into());
             }
-            check_reward_capacity(&state, &a[2])?;
+            if let Some(failure) = reward_capacity_failure(&state, &a[2])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
             state["next_run_id"] = json!(next_run + 1);
             snapshot["quest_run_id"] = json!(next_run);
             Value::String(snapshot.to_string())
         }
         "checkRewardCapacity" => {
-            check_reward_capacity(&state, &a[0])?;
+            if let Some(failure) = reward_capacity_failure(&state, &a[0])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
             Value::Null
         }
         "results" => state.clone(),

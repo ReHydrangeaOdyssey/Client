@@ -587,15 +587,22 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     },
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
   });
-  runtime.startOfflineQuest = questId => enterQuest(canEnter =>
-    runtime.gameAssets.startQuestWave(questId, async () => {
+  runtime.startOfflineQuest = async questId => {
+    const scene = runtime.active;
+    const visit = homeVisit;
+    const started = await enterQuest(canEnter => runtime.gameAssets.startQuestWave(questId, async () => {
       const snapshot = await runtime.questParty.snapshot();
       if (!snapshot.ok) return snapshot;
       const settings = await readQuestStartSettings();
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
       return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
-    }), homeVisit);
+    }), visit, scene);
+    if (started.code === "QUEST_START_REWARD_CAPACITY" && activeRuntime === runtime &&
+        runtime.active === scene && homeVisit === visit)
+      showError(started.capacity, started.error, started.code);
+    return started;
+  };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
     if (!homeVisit || !candidate) return;

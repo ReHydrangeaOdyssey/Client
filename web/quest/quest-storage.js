@@ -6,6 +6,14 @@ import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,
 function reduce(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
   if (!result.ok) return result;
+  const capacity = result.value.capacity_failure;
+  if (capacity) {
+    const {reason, id, additional_capacity} = capacity;
+    const label = reason === "item_limit" ? `Item ID ${id}` : `Character ID ${id} の Episode Pt`;
+    const message = reason === "revision_limit" ? "報酬の保存世代が上限に達しています。"
+      : `${label} の報酬容量が不足しています。必要な追加容量は ${additional_capacity} です。`;
+    return {...fail(message), code:"QUEST_START_REWARD_CAPACITY", capacity};
+  }
   Object.assign(state, result.value.state);
   return ok(result.value.answer);
 }
@@ -15,6 +23,7 @@ async function transaction(change, mode = "readwrite") {
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
     const answer=change(state);
+    if (answer.code === "QUEST_START_REWARD_CAPACITY") return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
   },mode==="readwrite"));

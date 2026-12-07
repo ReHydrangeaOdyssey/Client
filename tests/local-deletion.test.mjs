@@ -930,6 +930,14 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const assets = new GameAssets(core, null, 1);
   const readStartInputs = () => assert.fail("Quest start inputs require the run lease and verified data");
   assert.match((await assets.startQuestWave(1, readStartInputs)).error, /別のタブ/);
+  const state = env.records.get("state");
+  const full = {...state, episode_pt_by_character_id:{1:Number.MAX_SAFE_INTEGER}};
+  env.records.set("state", full);
+  const capacityFailure = await storage.allocateRun({item_amounts:{},episode_pt_by_character_id:{1:3}});
+  assert.equal(capacityFailure.code,"QUEST_START_REWARD_CAPACITY");
+  assert.deepEqual(capacityFailure.capacity,{reason:"episode_limit",id:1,additional_capacity:3});
+  assert.deepEqual(env.records.get("state"),full);
+  env.records.set("state", state);
   const previous = text;
   const next = JSON.stringify({...JSON.parse(text), resume_wave_index:2});
   env.files.set(path, previous);
