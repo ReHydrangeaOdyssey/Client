@@ -7,6 +7,7 @@ import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
+import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -15,6 +16,42 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
 const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
+
+test("Quest HUD tracks one enemy row per battle instance", () => {
+  const document = {createElement: () => ({
+    ownerDocument:document, children:[], setAttribute() {},
+    append(...children) {
+      for (const child of children) {
+        child.remove = () => { this.children = this.children.filter(node => node !== child); };
+        this.children.push(child);
+      }
+    },
+  })};
+  const controls = new Map();
+  const panel = {querySelector(selector) {
+    const control = document.createElement();
+    controls.set(selector, control);
+    return control;
+  }};
+  const hud = new QuestBattleHud(panel, () => {}, () => {});
+  const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0]};
+  const second = {...first,instance_id:3,statuses:[]};
+  const render = (wave_index, enemies) => hud.render(JSON.stringify({
+    wave_index,wave_count:2,speed_multiplier:1,normal_sides:[],panels:[],allies:[],enemies,
+  }));
+  render(1,[first,second]);
+  const list = controls.get("#quest-battle-enemies");
+  assert.equal(list.children.length,2);
+  const [row] = list.children;
+  assert.equal(row.children[2].textContent,"毒");
+  render(1,[{...first,hp:2,statuses:[]},second]);
+  assert.equal(list.children[0],row);
+  assert.equal(row.children[1].value,2);
+  assert.equal(row.children[2].textContent,"");
+  render(2,[{...second,instance_id:4}]);
+  assert.equal(list.children.length,1);
+  assert.notEqual(list.children[0],row);
+});
 
 test("Quest selection disables unavailable entries and starts only the selected ready Quest", async () => {
   const controls = new Map();

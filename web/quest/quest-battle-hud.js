@@ -1,4 +1,5 @@
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
+const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
 
 function allyControls(document, id, submit) {
@@ -43,6 +44,7 @@ export class QuestBattleHud {
   #speed = 1;
   #waveIndex = null;
   #allies = new Map();
+  #enemies = new Map();
 
   constructor(panel, changeOption, submit) {
     this.panel = panel;
@@ -53,6 +55,7 @@ export class QuestBattleHud {
     this.auto = panel.querySelector("#quest-battle-auto");
     this.speed = panel.querySelector("#quest-battle-speed");
     this.party = panel.querySelector("#quest-battle-allies");
+    this.enemies = panel.querySelector("#quest-battle-enemies");
     this.submit = submit;
     this.auto.onclick = () => changeOption("auto");
     this.speed.onclick = () => changeOption("speed");
@@ -66,6 +69,7 @@ export class QuestBattleHud {
       this.#speed = 1;
       this.#waveIndex = null;
       this.#renderAllies([]);
+      this.#renderEnemies([]);
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
@@ -81,7 +85,36 @@ export class QuestBattleHud {
     this.auto.disabled = this.speed.disabled = !battle.accepts_input;
     this.speed.textContent = `速度 ${this.#speed}倍`;
     this.#renderAllies(battle.allies);
+    this.#renderEnemies(battle.enemies);
     return this.#speed;
+  }
+
+  #renderEnemies(enemies) {
+    const ids = new Set(enemies.map(enemy => enemy.instance_id));
+    for (const [id, controls] of this.#enemies) {
+      if (ids.has(id)) continue;
+      controls.row.remove();
+      this.#enemies.delete(id);
+    }
+    const document = this.enemies.ownerDocument;
+    for (const enemy of enemies) {
+      let controls = this.#enemies.get(enemy.instance_id);
+      if (!controls) {
+        const row = document.createElement("li");
+        const label = document.createElement("span");
+        const hp = document.createElement("progress");
+        const status = document.createElement("span");
+        row.append(label, hp, status);
+        this.enemies.append(row);
+        controls = {row, label, hp, status};
+        this.#enemies.set(enemy.instance_id, controls);
+      }
+      controls.label.textContent = `敵 ID ${enemy.id}`;
+      controls.hp.setAttribute("aria-label", `敵 ${enemy.id} の HP`);
+      controls.hp.max = enemy.max_hp || 1;
+      controls.hp.value = enemy.hp;
+      controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");
+    }
   }
 
   #renderAllies(allies) {

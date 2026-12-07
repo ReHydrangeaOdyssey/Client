@@ -89,6 +89,20 @@ impl RestoredWave {
                 "skill_ready":accepts_input && self.preview_ally_skill(placed, sources).is_some(),
             })
         }).collect::<Vec<_>>();
+        let enemies = self
+            .roster
+            .enemies
+            .iter()
+            .map(|placed| {
+                let actor = &placed.battle.actor;
+                json!({
+                    "instance_id":placed.instance_id,"id":actor.id,
+                    "hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
+                    "statuses":actor.status_abnormalities.iter()
+                        .map(|status| status.status_id as u8).collect::<Vec<_>>(),
+                })
+            })
+            .collect::<Vec<_>>();
         json!({
             "wave_index": self.wave_index,
             "wave_count": self.plans.len(),
@@ -97,6 +111,7 @@ impl RestoredWave {
             "speed_multiplier": self.controls.speed_multiplier,
             "accepts_input": accepts_input,
             "allies": allies,
+            "enemies": enemies,
             "normal_sides": self.queues.normal().iter().map(|&(_, side)| side == Side::Ally).collect::<Vec<_>>(),
             "reserved_skills": self.queues.skills().len(),
             "panels": self.queues.panels().map(|panel| panel.tray_type()),

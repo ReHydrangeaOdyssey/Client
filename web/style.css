@@ -53,6 +53,8 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
   inset-inline-start: max(12px, env(safe-area-inset-left));
   inset-block-end: max(12px, env(safe-area-inset-bottom));
   max-inline-size: calc(100% - 32px);
+  max-block-size: 45%;
+  overflow: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -69,6 +71,8 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #quest-battle-allies progress, #quest-battle-allies button:not(.quest-skill-drag) { grid-column: 2; }
 #quest-battle-allies progress { width: 100%; }
 #quest-battle-allies .quest-skill-drag { touch-action: none; }
+#quest-battle-enemies { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+#quest-battle-enemies li { display: grid; gap: 2px; }
 dialog { max-width: min(760px, 94vw); max-height: 90vh; overflow: auto; color: inherit; background: #151b28; border: 1px solid #8099bd; }
 dialog::backdrop { background: #0009; }
 dialog button { margin: 4px; }
