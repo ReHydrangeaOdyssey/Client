@@ -39,12 +39,16 @@ async function readDestination(path) {
 }
 
 async function placeOne(target, signal) {
-  const {paths, file} = target;
+  const {paths, file, retainedPaths = []} = target;
   const created = [];
   let sha256 = target.item.content_sha256;
   try {
     for (const path of paths) {
       signal.throwIfAborted();
+      if (retainedPaths.includes(path)) {
+        await verifyRetainedPath(path, file.size, sha256, signal);
+        continue;
+      }
       const parts = path.slice(2).split("/");
       const name = parts.pop();
       const directory = await opfsDirectory(parts, true);
@@ -62,7 +66,7 @@ async function placeOne(target, signal) {
       await validateImportFormat(saved, file.name.split(".").at(-1));
     }
     signal.throwIfAborted();
-    return {result: "new_saved", sha256};
+    return {result: created.length ? "new_saved" : "identical", sha256};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
     try {
@@ -79,6 +83,13 @@ async function placeOne(target, signal) {
   }
 }
 
+async function verifyRetainedPath(path, size, sha256, signal) {
+  const destination = await readDestination(path);
+  const file = await destination?.handle.getFile();
+  if (file?.size !== size || await assetHash(file, signal) !== sha256)
+    throw new Error("既存素材が確認時の内容と一致しません。");
+}
+
 // The Controller holds the owner and I/O locks for the entire batch.
 export async function placeDirectImportBatch({job, generationId, targets, signal, requireDictionary}) {
   signal.throwIfAborted();
@@ -87,27 +98,35 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
   if (targets.some(target => target.paths.some(path => isManagedAssetPath(managed, path)) ||
       target.file.name !== target.item.original_filename || target.file.size !== target.item.size_bytes))
     throw new Error("直接配置の対象が計画と一致しません。");
-  const paths = targets.flatMap(target => target.paths);
-  for (const path of paths) {
-    if (await readDestination(path)) throw new Error("配置先に既存の素材があります。");
+  const changedPaths = [];
+  for (const {paths, retainedPaths = [], item} of targets) {
+    for (const path of paths) {
+      if (retainedPaths.includes(path)) await verifyRetainedPath(path, item.size_bytes, item.content_sha256, signal);
+      else {
+        if (await readDestination(path)) throw new Error("配置先に既存の素材があります。");
+        changedPaths.push(path);
+      }
+    }
   }
   const operationId = await allocateLocalId("operation_id");
   const batch = await prepareDirectImportBatch({
     operationId, jobId: job.job_id, attemptId: job.attempt_id, generationId,
-    placements: targets.map(({item, paths, approvedAt, group}) =>
-      ({importId: item.import_id, paths, size: item.size_bytes, approvedAt, group,
+    placements: targets.map(({item, paths, retainedPaths, approvedAt, group}) =>
+      ({importId: item.import_id, paths, retainedPaths, size: item.size_bytes, approvedAt, group,
         payloadHash: item.state === "ready" ? item.content_sha256 : null})),
   });
   const outcomes = [];
   let stopped;
   try {
-    await trackDestinationWrites(operationId, paths, async () => {
+    const write = async () => {
       for (const target of targets) {
         const outcome = stopped || signal.aborted ? {result: null} : await placeOne(target, signal);
         stopped ??= outcome.stopped;
         outcomes.push({...outcome, importId: target.item.import_id});
       }
-    }, job);
+    };
+    if (changedPaths.length) await trackDestinationWrites(operationId, changedPaths, write, job);
+    else await write();
     await requireDictionary(generationId, targets);
     const committed = await commitDirectImportBatch(operationId, batch.attempt_id, outcomes);
     await clearPlacedPayloads(committed, targets.map(target => target.item));
@@ -121,7 +140,7 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
 
 async function clearPlacedPayloads(batch, items) {
   const placed = batch.items.flatMap((plan, index) =>
-    plan.mode === "payload" && plan.result_on_commit === "new_saved" ? [items[index]] : []);
+    plan.mode === "payload" && ["new_saved", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
   if (!placed.length) return;
   const paths = [...batch.items.flatMap(item => item.entries.map(entry => entry.destination_path)),
     ...placed.map(item => importPayloadPath(item.import_id))];
@@ -164,7 +183,7 @@ export async function recoverDirectImportBatches(sceneAssets) {
   for (const batch of await pendingImportBatches()) {
     try {
       const items = await readDirectRecoveryItems(batch);
-      const paths = batch.items.flatMap(item => item.entries.map(entry => entry.destination_path));
+      const paths = batch.items.flatMap(item => item.entries.filter(entry => entry.write_required).map(entry => entry.destination_path));
       await checkRecoveryDictionary(sceneAssets, batch, items);
       const destinations = new Map();
       for (const path of paths) {
@@ -176,6 +195,10 @@ export async function recoverDirectImportBatches(sceneAssets) {
       if (batch.phase === "committed") {
         for (const [index, item] of items.entries()) {
           for (const entry of batch.items[index].entries) {
+            if (!entry.write_required) {
+              await verifyRetainedPath(entry.destination_path, entry.new_size_bytes, entry.previous_sha256);
+              continue;
+            }
             const destination = destinations.get(entry.destination_path);
             if (item.result !== "new_saved") {
               if (destination) throw new Error("確定対象外の保存先に素材が残っています。");
@@ -192,6 +215,8 @@ export async function recoverDirectImportBatches(sceneAssets) {
       } else if (batch.phase === "prepared") {
         for (const [index, plan] of batch.items.entries()) {
           if (plan.mode === "payload") await readImportPayload(items[index]);
+          for (const entry of plan.entries)
+            if (!entry.write_required) await verifyRetainedPath(entry.destination_path, entry.new_size_bytes, entry.previous_sha256);
         }
         if (destinations.size) {
           await trackDestinationWrites(batch.operation_id, paths, async () => {

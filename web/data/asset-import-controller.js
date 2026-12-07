@@ -66,12 +66,13 @@ async function placeRegistered(job, entries, signal, place, onResult) {
       sources.set(item.import_id, source);
       const paths = assetPolicy("assetOperationDestinations", result.paths.map(path => "./assets/" + path));
       if (!paths.ok) throw new Error(paths.error);
-      targets.push({item, file, paths:paths.value, group:result.group ?? null, approvedAt: Date.now()});
+      targets.push({item, file, paths:paths.value, retainedPaths:result.retainedPaths ?? [],
+        group:result.group ?? null, approvedAt: Date.now()});
     }
     const {outcomes, stopped} = await place(job, targets);
     for (const outcome of outcomes) {
       if (outcome.result === null) continue;
-      hasIssues ||= outcome.result !== "new_saved";
+      hasIssues ||= outcome.result === "failed";
       onResult(sources.get(outcome.importId), outcome);
     }
     if (stopped) throw stopped;
@@ -185,7 +186,7 @@ export async function placeReadyImports({id, attemptId, signal, readyPlan, place
   let placed = 0;
   await runAttempt(job, signal, async () => {
     const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
-      if (outcome.result === "new_saved") placed++;
+      if (outcome.result === "new_saved" || outcome.result === "identical") placed++;
       onResult(source, outcome);
     });
     return issues || saved.hasIssues;

@@ -30,12 +30,16 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
   const batch = checkedBatch({
     schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
     dictionary_generation_id: generationId, phase: "prepared",
-    items: placements.map(({importId, path, paths = [path], size, approvedAt, payloadHash = null, group = null}) => ({
+    items: placements.map(({importId, path, paths = [path], retainedPaths = [], size, approvedAt, payloadHash = null, group = null}) => ({
       import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: group, approved_at: approvedAt,
-      result_on_commit: null, reason: null, entries: paths.map(destination_path => ({
-        destination_path, new_sha256: payloadHash, new_size_bytes: size,
-        previous_existed: false, previous_sha256: null, backup_path: null, write_required: true,
-      })),
+      result_on_commit: null, reason: null, entries: paths.map(destination_path => {
+        const retained = retainedPaths.includes(destination_path);
+        return {
+          destination_path, new_sha256: payloadHash, new_size_bytes: size,
+          previous_existed: retained, previous_sha256: retained ? payloadHash : null,
+          backup_path: null, write_required: !retained,
+        };
+      }),
     })),
   });
   return assetImportTransaction(({jobs, items, batches, handle, complete}) => {
@@ -66,7 +70,9 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
 
 function newPathsMatch(plan, size, digest) {
   return !plan.native_move && plan.entries.every(entry =>
-    !entry.previous_existed && entry.write_required && entry.new_size_bytes === size && entry.new_sha256 === digest);
+    entry.new_size_bytes === size && entry.new_sha256 === digest &&
+    (entry.write_required ? !entry.previous_existed : plan.mode === "payload" &&
+      entry.previous_existed && entry.previous_sha256 === digest));
 }
 
 function pathsMatch(record, plan) {
@@ -82,9 +88,11 @@ function commitDirectItem(record, batch, plan, outcome) {
       record.operation_id !== batch.operation_id || record.read_complete !== ready || record.result !== null ||
       (ready && record.content_sha256 !== entry.new_sha256) ||
       !newPathsMatch(plan, record.size_bytes, entry.new_sha256) || !pathsMatch(record, plan) ||
-      !outcome || ![null, "new_saved", "failed"].includes(outcome.result))
+      !outcome || ![null, "new_saved", "identical", "failed"].includes(outcome.result))
     throw new Error("直接配置の確定対象が耐久記録と一致しません。");
-  const success = outcome.result === "new_saved";
+  const success = outcome.result === "new_saved" || outcome.result === "identical";
+  if (success && (outcome.result === "new_saved") !== plan.entries.some(entry => entry.write_required))
+    throw new Error("素材の配置結果が変更予定と一致しません。");
   if (ready && success && outcome.sha256 !== entry.new_sha256)
     throw new Error("配置した素材のSHA-256が配置待ち記録と一致しません。");
   const digest = success ? outcome.sha256 : ready ? entry.new_sha256 : null;
@@ -121,7 +129,7 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
           const committed = checkedBatch({...batch, phase: "committed", items: updates.map(update => update.plan)});
           for (const {item, plan} of updates) {
             items.put(item, item.import_id);
-            if (item.result !== "new_saved") continue;
+            if (item.result !== "new_saved" && item.result !== "identical") continue;
             for (const path of item.destination_paths) {
               verification.put({
                 schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
@@ -159,7 +167,7 @@ export function readDirectRecoveryItems(batch) {
             return item;
           }
           const entry = plan.entries[0];
-          const success = plan.result_on_commit === "new_saved";
+          const success = plan.result_on_commit === "new_saved" || plan.result_on_commit === "identical";
           const ready = plan.mode === "payload";
           if (item?.schema_version !== 1 || item.import_id !== plan.import_id ||
               item.job_id !== batch.job_id || item.result !== plan.result_on_commit ||
