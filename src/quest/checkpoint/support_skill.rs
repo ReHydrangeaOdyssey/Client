@@ -89,14 +89,12 @@ impl RestoredWave {
         let plan = self
             .support_skill(reservation.instance_id, reservation.skill_id, sources)
             .ok_or(Error::InvalidValue("Quest support Skill definition"))?;
-        let targets = self.execute_ally_support_skill_with_resistance(
+        let targets = self.execute_ally_support_skill(
             reservation,
             &plan.main,
             &plan.values.sub_effects,
             plan.power,
-            |target, status, random| {
-                super::normal_status::resists(&mut target.battle.actor, status, sources, random)
-            },
+            |_, _, _| false,
             |_| true,
         )?;
         Ok(Some((reservation, targets)))

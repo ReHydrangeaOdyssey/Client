@@ -684,7 +684,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     restored.controls.random = seed.clone();
     let mut expected = seed;
-    assert!(expected.probability(0.99) && expected.probability(0.625));
+    assert!(expected.probability(0.99));
     let status_reservation = restored
         .reserve_castable_support_skill(1, &sources)
         .unwrap()
@@ -692,12 +692,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(status_reservation.skill_id, 4);
     assert_eq!(
         restored.execute_queued_support_skill(&sources).unwrap(),
-        Some((status_reservation, vec![]))
+        Some((status_reservation, vec![2]))
     );
     assert_eq!(restored.controls.random.state(), expected.state());
     let target = &mut restored.roster.enemies[0].battle.actor;
-    assert!(target.status_abnormalities.is_empty());
-    assert_eq!(target.ability_states.pop().unwrap().activation_count, 1);
+    assert!(
+        target
+            .status_abnormalities
+            .iter()
+            .any(|state| state.status_id == blind)
+    );
+    assert_eq!(target.ability_states.pop().unwrap().activation_count, 0);
     target.status_abnormalities = previous_statuses;
     restored.roster.allies[0].battle.actor.skill_state = previous_skill;
     assert!(
