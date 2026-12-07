@@ -297,6 +297,36 @@ test("asset import uses one validated dictionary per extension and rejects a sta
   });
 });
 
+test("multi-path import preserves matching bytes while verifying every destination", async t => {
+  const env = browser();
+  const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
+  t.after(() => {
+    env.restore();
+    if (decoder) Object.defineProperty(globalThis, "createImageBitmap", decoder);
+    else delete globalThis.createImageBitmap;
+  });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const hash = createHash("sha256").update(png).digest("hex");
+  const file = Object.assign(new Blob([png]), {name:"fixture.png"});
+  const existing = "images/existing.png";
+  const added = "images/new.png";
+  const text = JSON.stringify({[file.name]:{path:"", paths:{[hash]:[existing, added]}}});
+  const sceneAssets = {importDictionary:async () => ({generationId:3, text})};
+  env.files.set("assets/" + existing, png);
+  const options = {sceneAssets, file, deletionGeneration:await generation()};
+  assert.equal((await importSelectedAsset(options)).status, "dictionary_matched");
+  assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")), ["assets/" + added]);
+  assert.equal(env.writes.some(path => path.includes("/backup/")), false);
+  for (const path of [existing, added]) {
+    assert.deepEqual(Buffer.from(env.files.get("assets/" + path)), png);
+    assert.equal(env.imports.get("asset_verification").get("./assets/" + path).sha256, hash);
+  }
+  env.writes.length = 0;
+  assert.equal((await importSelectedAsset(options)).status, "unchanged");
+  assert.equal(env.writes.some(path => path.startsWith("assets/")), false);
+});
+
 test("import enumeration reserves IDs and remains incomplete until all source indices are registered", async t => {
   const env = browser();
   t.after(() => env.restore());
