@@ -29,6 +29,7 @@ import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
+import {presentNormalMotion} from "./quest/quest-normal-motion.js";
 import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -1766,6 +1767,30 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.clearQuestFieldVisuals = disposeQuestField;
   runtime.playQuestMovement = movement => questField
     ? questField.playMovement(movement) : Promise.resolve(fail("Questの描画先が見つかりません。"));
+  const nextQuestFrame = signal => new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    let pending;
+    const cancel = () => {
+      cancelAnimationFrame(pending);
+      reject(signal.reason);
+    };
+    const check = () => {
+      if (!runtime.gameAssets.questForeground) {
+        pending = requestAnimationFrame(check);
+        return;
+      }
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    };
+    signal.addEventListener("abort", cancel, {once:true});
+    pending = requestAnimationFrame(check);
+  });
+  runtime.presentQuestNormalMotion = (actor, options, callbacks) => {
+    if (!questField || !runtime.questBattle) return Promise.resolve(fail("Questの描画先が見つかりません。"));
+    return presentNormalMotion(runtime.questPresentation, questField, actor, options, {
+      ...callbacks, nextFrame:nextQuestFrame, signal:runtime.questBattle.signal,
+    });
+  };
   runtime.prepareQuestFieldVisuals = async (questId, wave, layout, fallbackNode, allyOrientation) => {
     const scene = view.current;
     if (!scene) return fail("Questの描画先が見つかりません。");
@@ -1830,6 +1855,9 @@ function installLocalControllers(runtime,view,audio,showError) {
         if (!drawn.ok) throw new Error(drawn.error);
       }
     } catch (error) {
+      disposeQuestBattle();
+      disposeQuestField();
+      questHud.render(null);
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
       return;
     }
