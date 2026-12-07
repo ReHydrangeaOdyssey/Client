@@ -65,6 +65,7 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
     setQuestField: (_scene,_layer,nodes) => { assert.deepEqual(nodes,[]); return {ok:true}; },
   };
   const presentation = {
+    ensureWave: wave => { assert.equal(typeof wave.presentation_roster,"function"); return {ok:true}; },
     character: () => ({ok:true,value:{display:{visible:true,name:"wait"}}}),
     movementCurrent: ({request}) => request === activeRequest,
     completeMovement: (movement,event) => { calls.push([movement.name,event]); return {ok:true}; },
@@ -75,7 +76,7 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
       return {ok:true};
     },
   };
-  const visuals = new QuestFieldVisuals(view,scene,presentation,assets,{layer:1},asset => ({image:asset}),() => "right");
+  const visuals = new QuestFieldVisuals(view,scene,presentation,assets,{layer:1},asset => ({image:asset}),"right");
   const roster = [{instance_id:1,id:9,ally:true},{instance_id:2,id:9,ally:false},{instance_id:3,id:10,ally:false}];
   assert.equal((await visuals.prepare(4,{presentation_roster:() => JSON.stringify(roster)},() => true)).ok,true);
   assert.equal(visuals.render(0).ok,true);
