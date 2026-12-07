@@ -19,7 +19,7 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
-import {importDirectFiles, placeReadyImports, resumeDirectFiles, stageImportFiles} from "./data/asset-import-controller.js";
+import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -1092,11 +1092,19 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         }
         importProgress.value = ++processed;
       };
+      const onStageResult = (source, outcome) => {
+        const ready = outcome.state === "ready";
+        importEntries.push({source, path: source.path, kind: ready ? "保留" : "失敗",
+          description: ready ? "配置待ちに保存しました。" :
+            importFailure({code: outcome.reason, error: outcome.error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
+        importProgress.value = ++processed;
+      };
       if (resume) {
         progress("未読込みの素材を照合中…", true);
-        await resumeDirectFiles({
+        await resumeImportFiles({
           id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", label: choice.name, move,
-          sources: found, signal, plan, preflight, place, onResult: onDirectResult,
+          sources: found, signal, plan, preflight, place,
+          onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
           onTotal(count) {
             total = count;
             importProgress.hidden = count === 0;
@@ -1128,13 +1136,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         await stageImportFiles({
           sourceKind: choice.kind ?? "file", label: choice.name, sources: candidates,
           excludedCount: found.length - total, signal,
-          onResult(source, outcome) {
-            const ready = outcome.state === "ready";
-            importEntries.push({source, path: source.path, kind: ready ? "保留" : "失敗",
-              description: ready ? "配置待ちに保存しました。" :
-                importFailure({code: outcome.reason, error: outcome.error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
-            importProgress.value = ++processed;
-          },
+          onResult: onStageResult,
         });
         return;
       }
@@ -1254,7 +1256,7 @@ async function showPendingAssets() {
       place.onclick = () => void placeWaitingAssets(job);
       row.append(" ", place);
     }
-    if (job.placementMode === "immediate" && (!job.enumerated || job.unread > 0) &&
+    if ((!job.enumerated || job.unread > 0) &&
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
       const resume = document.createElement("button");
       resume.type = "button";

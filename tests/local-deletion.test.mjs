@@ -17,7 +17,8 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {importDirectFiles, placeReadyImports, resumeDirectFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
+import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
+import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
@@ -612,12 +613,12 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
     const options = {id:job.job_id, attemptId:1, sourceKind:"file", move:false, signal, plan, preflight, place,
       onResult:(_source, outcome) => assert.equal(outcome.result, "failed")};
     const selected = {...source, useFile: use => use(input)};
-    await assert.rejects(resumeDirectFiles({...options, sources:[{...selected, size:13}]}));
+    await assert.rejects(resumeImportFiles({...options, sources:[{...selected, size:13}]}));
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 1);
-    await resumeDirectFiles({...options, sources:[selected]});
+    await resumeImportFiles({...options, sources:[selected]});
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 2);
     assert.equal(env.imports.get("asset_import_items").get(item.import_id).result, "failed");
-    await assert.rejects(resumeDirectFiles({...options, sources:[selected]}));
+    await assert.rejects(resumeImportFiles({...options, sources:[selected]}));
   });
 });
 
@@ -641,9 +642,9 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
     const resume = {id:job.job_id, attemptId:1, sourceKind:"folder", label:"fixture", move:false,
       sources, signal, plan, preflight, place,
       onTotal:count => assert.equal(count, 2), onResult:(_source, result) => outcomes.push(result)};
-    await assert.rejects(resumeDirectFiles({...resume, label:"another-folder"}));
+    await assert.rejects(resumeImportFiles({...resume, label:"another-folder"}));
     assert.equal(env.imports.get("asset_import_items").size, 1);
-    await resumeDirectFiles(resume);
+    await resumeImportFiles(resume);
   });
   const recorded = env.imports.get("asset_import_jobs").get(job.job_id);
   assert.equal(recorded.attempt_id, 2);
@@ -651,6 +652,44 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
   assert.equal(recorded.enumeration_complete, true);
   assert.deepEqual(outcomes.map(outcome => outcome.importId), [first.import_id, first.import_id + 1]);
   assert.deepEqual(outcomes.map(outcome => outcome.result), ["failed", "failed"]);
+});
+
+test("resuming a stage-only job preserves ready payloads and reads only the unfinished source", async t => {
+  const env = browser();
+  const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
+  t.after(() => {
+    env.restore();
+    if (decoder) Object.defineProperty(globalThis, "createImageBitmap", decoder);
+    else delete globalThis.createImageBitmap;
+  });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const sources = ["first.png", "last.png"].map(name => {
+    const file = Object.assign(new Blob([png]), {name});
+    return {name, path:"fixture/" + name, size:file.size, useFile:use => use(file)};
+  });
+  const job = await createImportJob("folder", "fixture", "copy", "stage_only");
+  const [first, last] = await appendImportItems(job.job_id, 1, 0, sources);
+  await completeImportEnumeration(job.job_id, 1, 2, 0);
+  const signal = new AbortController().signal;
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => stageImportPayloads(job, [{item:first, source:sources[0]}], signal));
+  await recoverAssetOperations();
+  env.writes.length = 0;
+  const store = env.imports.get("asset_import_items");
+  const firstRecorded = structuredClone(store.get(first.import_id));
+  const results = [];
+  const assets = {assetImportDictionaryGeneration:async () => null};
+  await withAssetImportJob(assets, await generation(), signal, () => resumeImportFiles({
+    id:job.job_id, attemptId:1, sourceKind:"folder", label:"fixture", move:false,
+    sources:[sources[1]], signal, onResult:(_source, outcome) => results.push(outcome),
+  }));
+  assert.deepEqual(results.map(result => [result.importId, result.state]), [[last.import_id, "ready"]]);
+  assert.deepEqual(store.get(first.import_id), firstRecorded);
+  assert.equal(env.writes.some(path => path.includes(`/${first.import_id}/`)), false);
+  const [waiting] = await listWaitingImportJobs();
+  assert.equal(waiting.attemptId, 2);
+  assert.equal(waiting.status, "awaiting_placement");
+  assert.equal(waiting.ready, 2);
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

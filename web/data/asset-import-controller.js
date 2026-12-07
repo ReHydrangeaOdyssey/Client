@@ -24,22 +24,29 @@ export async function stageImportFiles({sourceKind, label, sources, excludedCoun
   return runAttempt(job, signal, async () => {
     const items = await registerEntries(job, 0, sources.map(source => ({source})), signal);
     await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
-    let hasIssues = false;
-    for (let index = 0; index < items.length; index += MAX_BATCH_ITEMS) {
-      signal.throwIfAborted();
-      const segment = items.slice(index, index + MAX_BATCH_ITEMS);
-      const sourceById = new Map(segment.map(({item, source}) => [item.import_id, source]));
-      const {outcomes, stopped} = await stageImportPayloads(job, segment, signal);
-      for (const outcome of outcomes) {
-        ready ||= outcome.state === "ready";
-        hasIssues ||= outcome.state === "failed";
-        onResult(sourceById.get(outcome.importId), outcome);
-      }
-      if (stopped) throw stopped;
-      signal.throwIfAborted();
-    }
-    return hasIssues;
+    const result = await stageRegistered(job, items, signal, onResult);
+    ready = result.ready;
+    return result.hasIssues;
   }, hasIssues => ready ? "awaiting_placement" : completedStatus(hasIssues));
+}
+
+async function stageRegistered(job, items, signal, onResult) {
+  let ready = false;
+  let hasIssues = false;
+  for (let index = 0; index < items.length; index += MAX_BATCH_ITEMS) {
+    signal.throwIfAborted();
+    const segment = items.slice(index, index + MAX_BATCH_ITEMS);
+    const sourceById = new Map(segment.map(({item, source}) => [item.import_id, source]));
+    const {outcomes, stopped} = await stageImportPayloads(job, segment, signal);
+    for (const outcome of outcomes) {
+      ready ||= outcome.state === "ready";
+      hasIssues ||= outcome.state === "failed";
+      onResult(sourceById.get(outcome.importId), outcome);
+    }
+    if (stopped) throw stopped;
+    signal.throwIfAborted();
+  }
+  return {ready, hasIssues};
 }
 
 async function registerEntries(job, firstIndex, entries, signal) {
@@ -100,9 +107,10 @@ async function runAttempt(job, signal, work, status = completedStatus) {
   }
 }
 
-export async function resumeDirectFiles({id, attemptId, sourceKind, label, move, sources,
+export async function resumeImportFiles({id, attemptId, sourceKind, label, move, sources,
   signal, plan, preflight, place, onResult, onTotal = () => {}}) {
   const saved = await readResumableImport(id, attemptId);
+  const staging = saved.job.placement_mode === "stage_only";
   if (saved.job.source_kind !== sourceKind || (saved.job.external_mode === "move") !== move)
     throw sourceChanged();
   const reenumerate = !saved.job.enumeration_complete;
@@ -127,10 +135,10 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, label, move,
     signal.throwIfAborted();
     const source = byPath.get(item.source_relative_path);
     if (!source || source.name !== item.original_filename || source.size !== item.size_bytes ||
-        names.get(source.name.toLowerCase()) !== 1) throw sourceChanged();
-    const match = await preflight(source.name, source.size);
-    if (!match) throw sourceChanged();
-    if (item.content_sha256 !== null) {
+        (!staging && names.get(source.name.toLowerCase()) !== 1)) throw sourceChanged();
+    const match = staging ? null : await preflight(source.name, source.size);
+    if (!staging && !match) throw sourceChanged();
+    if (!staging && item.content_sha256 !== null) {
       const hashed = await source.useFile(file => plan(file));
       if (hashed.hash !== item.content_sha256) throw sourceChanged();
     }
@@ -141,22 +149,28 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, label, move,
     const registered = new Set(entries.map(entry => entry.source.path));
     for (const source of byPath.values()) {
       signal.throwIfAborted();
-      if (registered.has(source.path) || names.get(source.name.toLowerCase()) !== 1) continue;
-      const result = await preflight(source.name, source.size);
-      if (result) additions.push({source, result});
+      if (registered.has(source.path) || (!staging && names.get(source.name.toLowerCase()) !== 1)) continue;
+      const result = staging ? null : await preflight(source.name, source.size);
+      if (staging || result) additions.push({source, result});
     }
   }
   signal.throwIfAborted();
   const job = await startImportAttempt(saved.job);
+  let hasReady = saved.hasReady;
   return runAttempt(job, signal, async () => {
     if (reenumerate) {
       for (const entry of await registerEntries(job, saved.items.length, additions, signal)) entries.push(entry);
       await completeImportEnumeration(job.job_id, job.attempt_id, entries.length, excludedCount);
     }
     onTotal(entries.length);
+    if (staging) {
+      const staged = await stageRegistered(job, entries, signal, onResult);
+      hasReady ||= staged.ready;
+      return staged.hasIssues || saved.hasIssues;
+    }
     const issues = await placeRegistered(job, entries, signal, place, onResult);
     return issues || saved.hasIssues;
-  });
+  }, hasIssues => hasReady ? "awaiting_placement" : completedStatus(hasIssues));
 }
 
 export async function placeReadyImports({id, attemptId, signal, readyPlan, place, onResult,

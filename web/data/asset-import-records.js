@@ -208,7 +208,7 @@ function checkResumable(job, id, attemptId) {
   if (job?.schema_version !== 1 || job.job_id !== id || job.attempt_id !== attemptId ||
       !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
       !RESUMABLE.includes(job.status) || typeof job.enumeration_complete !== "boolean" ||
-      job.placement_mode !== "immediate")
+      !["immediate", "stage_only"].includes(job.placement_mode))
     throw new Error("この素材取込は現在の状態から再開できません。");
 }
 
@@ -223,12 +223,14 @@ export function readResumableImport(id, attemptId) {
         const records = all.result.sort((left, right) => left.source_index - right.source_index);
         for (const [index, item] of records.entries()) {
           if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
-              !["unread", "finished"].includes(item.state) ||
+              !["unread", "ready", "finished"].includes(item.state) ||
+              (item.state === "ready" && job.placement_mode !== "stage_only") ||
               (!job.enumeration_complete && item.state !== "unread"))
             throw new Error("再開する素材の記録を確認できません。");
         }
         complete({job, items: records.filter(item => item.state === "unread"),
-          hasIssues: records.some(item => item.result === "failed")});
+          hasIssues: records.some(item => item.result === "failed"),
+          hasReady: records.some(item => item.state === "ready")});
       });
     });
   });

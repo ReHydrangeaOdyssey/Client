@@ -64,6 +64,8 @@ async function stageOne(item, source, signal) {
   try {
     const part = await directory.getFileHandle(PART, {create: true});
     const sha256 = await writeAssetSource(part, source, signal);
+    if (item.content_sha256 !== null && item.content_sha256 !== sha256)
+      throw new Error("再選択した素材が取込時の検証記録と一致しません。");
     const snapshot = await part.getFile();
     if (snapshot.size !== item.size_bytes || await assetHash(snapshot, signal) !== sha256)
       throw new Error("配置待ち素材の一時保存が一致しません。");
