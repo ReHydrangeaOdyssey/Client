@@ -23,11 +23,7 @@ impl Catalog {
             .candidate
             .as_ref()
             .ok_or("Verified Quest inputs are unavailable")?;
-        if candidate
-            .quest_blockers
-            .get(&quest_id)
-            .is_some_and(|blockers| !blockers.is_empty())
-        {
+        if self.quest_ready(&json!(quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
         }
         let manifest = game_assets::manifest(manifest)?;
@@ -99,11 +95,7 @@ impl Catalog {
             .as_ref()
             .ok_or("Verified Quest inputs are unavailable")?;
         let start: Start = crate::serialization::json::parse(input)?;
-        if sources
-            .quest_blockers
-            .get(&start.quest_id)
-            .is_some_and(|blockers| !blockers.is_empty())
-        {
+        if self.quest_ready(&json!(start.quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
         }
         checkpoint::prepare_initial_wave(
@@ -223,28 +215,26 @@ impl Catalog {
         }
     }
     pub fn quest_ready(&self, id: &Value) -> Value {
-        if let Some(blockers) = id
+        let Some(candidate) = &self.candidate else {
+            return self.status();
+        };
+        let Some(id) = id
             .as_u64()
             .and_then(|id| u32::try_from(id).ok())
-            .and_then(|id| self.candidate.as_ref()?.quest_blockers.get(&id))
-            .filter(|blockers| !blockers.is_empty())
-        {
-            return json!({"ok":false,"kind":"unsupported","blockers":blockers,
-                "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"});
+            .filter(|id| candidate.quest_paths.contains_key(id))
+        else {
+            return json!({"ok":false,"kind":"missing","error":"指定されたQuestデータがありません。"});
+        };
+        let blockers: std::collections::BTreeSet<_> = candidate
+            .blockers
+            .iter()
+            .chain(candidate.quest_blockers.get(&id).into_iter().flatten())
+            .collect();
+        if blockers.is_empty() {
+            return json!({"ok":true});
         }
-        if id
-            .as_u64()
-            .and_then(|id| u32::try_from(id).ok())
-            .is_some_and(|id| {
-                self.candidate
-                    .as_ref()
-                    .is_some_and(|c| c.quest_paths.contains_key(&id))
-            })
-        {
-            self.status()
-        } else {
-            json!({"ok":false,"error":"指定されたQuestデータがありません。"})
-        }
+        json!({"ok":false,"kind":"unsupported","blockers":blockers,
+            "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
     }
     pub fn quest_attack_effect(
         &self,
@@ -397,23 +387,18 @@ impl Catalog {
         self.party_ready = ["character_csv", "ability_csv", "formation_csv"]
             .iter()
             .all(|kind| manifest.files.iter().any(|e| e.kind == *kind));
-        let code = if sources
-            .blockers
-            .iter()
-            .any(|reason| reason.starts_with("missing_"))
-        {
-            "GAME_DATA_MISSING"
-        } else {
-            "QUEST_RUNTIME_UNAVAILABLE"
-        };
-        let result = json!({
-            "ok": false,
-            "error": "このゲームデータはまだ実行できません。",
-            "kind": "unsupported",
-            "code": code,
+        let usable = sources.blockers.is_empty();
+        let mut result = json!({
+            "ok": usable,
             "blockers": sources.blockers,
+            "quest_blockers": sources.quest_blockers,
             "gacha_blockers": sources.gacha_blockers,
         });
+        if !usable {
+            result["kind"] = json!("missing");
+            result["code"] = json!("GAME_DATA_MISSING");
+            result["error"] = json!("必要なゲームデータがありません。");
+        }
         self.candidate = Some(sources);
         self.status = result.clone();
         Ok(result)

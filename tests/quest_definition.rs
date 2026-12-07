@@ -1206,6 +1206,49 @@ fn unresolved_skill_blocks_only_its_quest() {
             .unwrap()
             .contains(&json!("missing_ability_csv"))
     );
+    let mut complete_files = files.clone();
+    let mut complete_entries = manifest
+        .files
+        .iter()
+        .map(|entry| serde_json::to_value(entry).unwrap())
+        .collect::<Vec<_>>();
+    for (path, kind, text) in [
+        (
+            "./assets/data/ability/ability_master.csv",
+            "ability_csv",
+            "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n1,,,SELF_BUFF_ATK,ALWAYS,1,\n",
+        ),
+        (
+            "./assets/data/tactics/tactics_master.csv",
+            "tactics_csv",
+            "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n",
+        ),
+        (
+            "./assets/data/formation/formation.csv",
+            "formation_csv",
+            "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,NONE,,,,,,,,\n",
+        ),
+        (
+            "./assets/data/items.csv",
+            "offline_item_csv",
+            "ID,Name,Description\n5,Example,\n",
+        ),
+    ] {
+        complete_files.insert(path.to_owned(), text.to_owned());
+        complete_entries
+            .push(json!({"path":path,"kind":kind,"size_bytes":text.len(),"sha256":"b".repeat(64)}));
+    }
+    complete_entries.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    let mut complete_catalog = reorsg_client::assets::catalog::Catalog::default();
+    complete_catalog
+        .validate(
+            &json!({"schema_version":1,"files":complete_entries}).to_string(),
+            &serde_json::to_string(&complete_files).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(complete_catalog.quest_ready(&json!(1))["ok"], false);
+    let readiness = complete_catalog.quest_ready(&json!(2));
+    assert_eq!(readiness["ok"], true, "{readiness}");
     let hash = "a".repeat(64);
     let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture","structure_sha256":hash});
     let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();

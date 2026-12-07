@@ -154,6 +154,8 @@ export class GameAssets {
   async startQuestWave(questId, party, settings, epochMicroseconds, storage) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
+    const ready = this.questReady(questId);
+    if (!ready.ok) return ready;
     const started = await boundary(async () => {
       const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
       const manifest = await readFile(stage, MANIFEST);

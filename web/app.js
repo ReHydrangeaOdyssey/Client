@@ -126,8 +126,6 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
     blockers: failure.blockers};
   if (Object.hasOwn(sceneDataMessages, failure.code))
     return userError(failure.code, sceneDataMessages[failure.code], detail);
-  if (failure.code === "QUEST_RUNTIME_UNAVAILABLE")
-    return userError(failure.code, "このバージョンではクエストの戦闘を開始できません。", detail);
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
   if (failure.code === "MASTER_DUPLICATE_ID")
@@ -515,12 +513,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const showDataStatus = result => {
     if (activeRuntime !== runtime) return;
     const status = document.querySelector("#game-data-status");
-    const failures = result.failures ?? [result];
-    status.textContent = result.ok ? "" : [...new Set(failures.map(failure =>
+    const failures = result.failures?.length ? result.failures : result.ok ? [] : [result];
+    status.textContent = [...new Set(failures.map(failure =>
       gameDataError(failure, "GAME_DATA_LOAD_FAILED", "ゲームデータを読み込めませんでした。")))].join("\n");
-    status.hidden = result.ok;
+    status.hidden = failures.length === 0;
     showMasterDiagnostics(document.querySelector("#game-data-master-diagnostics"), result);
-    dataRetry.hidden = result.ok || source === null || result.kind === "invalid_published_data";
+    dataRetry.hidden = failures.length === 0 || source === null || result.kind === "invalid_published_data";
   };
   const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;

@@ -321,10 +321,6 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
             result.character_attack_effects = records;
         }
     }
-    // Source validation cannot supply the still-unconfirmed battle conversion inputs.
-    result
-        .blockers
-        .insert("battle_master_conversion_unavailable".into());
     Ok(result)
 }
 
@@ -564,7 +560,6 @@ fn validate_references(
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
         if !result.rewards.contains_key(&id.to_string()) {
             blockers.insert("missing_quest_rewards".into());
-            result.blockers.insert(format!("missing_rewards:{id}"));
         }
         let Some(text) = files.get(path) else {
             result.quest_blockers.insert(*id, blockers);
