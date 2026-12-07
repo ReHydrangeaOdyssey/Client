@@ -1985,6 +1985,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   const disposeQuestBattle = () => {
     const battle = runtime.questBattle;
     runtime.questBattle = null;
+    if (failedBattle === battle) failedBattle = null;
     if (battle) void battle.dispose().catch(error => console.error(error));
   };
   const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
@@ -2036,6 +2037,7 @@ function installLocalControllers(runtime,view,audio,showError) {
         waveRetry.hidden = !battle.canRetryWaveEnd;
         showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
       } else if (failedBattle === battle) {
+        runtime.gameAssets.resetQuestClock();
         failedBattle = null;
         waveRetry.hidden = true;
         document.querySelector("#error").hidden = true;
@@ -2056,7 +2058,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   const tick = () => {
     try {
       const now = performance.now();
-      runtime.gameAssets.tickQuestClock(now);
+      if (!failedBattle) runtime.gameAssets.tickQuestClock(now);
       renderQuestHud(now);
       runtime.questVoice.tick(now);
       if (questField && runtime.gameAssets.questForeground) {
