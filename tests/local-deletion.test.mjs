@@ -1013,6 +1013,26 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(confirmed, 0);
   assert.equal(env.files.get(path), previous);
   env.readbacks.delete(pendingPath);
+  env.readbacks.set(path, () => env.files.get(path) === next ? "truncated" : env.files.get(path));
+  const invalidCommit = await storage.savePreparedWave(wave, hash, async () => ({ok:true}));
+  assert.equal(invalidCommit.ok,false);
+  assert.equal(confirmed,0);
+  assert.equal(await new Blob([env.files.get(path)]).text(),previous);
+  assert.equal(env.files.has(".cache/quest.previous.json"),false);
+  env.files.set(path,previous);
+  env.readbacks.set(path, () => {
+    if (env.files.get(path) !== next) return env.files.get(path);
+    env.failures.add(path);
+    return "truncated";
+  });
+  const restoreFailure = await storage.savePreparedWave(wave, hash, async () => ({ok:true}));
+  assert.equal(restoreFailure.code,"QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+  assert.equal(restoreFailure.backupPath,"./.cache/quest.previous.json");
+  assert.deepEqual(Buffer.from(env.files.get(".cache/quest.previous.json")),Buffer.from(previous));
+  assert.equal(confirmed,0);
+  env.failures.delete(path);
+  env.readbacks.delete(path);
+  env.files.set(path,previous);
   validations = 0;
   const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();

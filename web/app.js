@@ -2121,7 +2121,12 @@ function installLocalControllers(runtime,view,audio,showError) {
         failedBattle = battle;
         runtime.questResults?.waveTransition(false);
         waveRetry.hidden = !battle.canRetryWaveEnd;
-        showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
+        if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
+          showError({error:updated.error, backupPath:updated.backupPath},
+            "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
+        } else {
+          showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
+        }
       } else if (failedBattle === battle) {
         runtime.gameAssets.resetQuestClock();
         failedBattle = null;
