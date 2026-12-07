@@ -262,6 +262,22 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
+  async finalizeQuest(wave, storage) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published)
+      return fail("Questの検証済みデータが更新されました。");
+    if (this.#advancingQuestWaves.has(wave)) return fail("Questの終了処理を実行中です。");
+    this.#advancingQuestWaves.add(wave);
+    try {
+      const result = JSON.parse(this.#core.final_quest_rewards(wave));
+      if (!result.ok) return result;
+      const {quest_id, quest_run_id, rewards} = result.value;
+      return await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
+        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward);
+    } finally {
+      this.#advancingQuestWaves.delete(wave);
+    }
+  }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }

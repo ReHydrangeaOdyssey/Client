@@ -160,6 +160,17 @@ impl Catalog {
             .map_err(|error| error.to_string())
     }
 
+    pub fn final_quest_rewards(
+        &self,
+        wave: &crate::quest::checkpoint::RestoredWave,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        wave.final_rewards(sources)
+    }
+
     pub fn quest_checkpoint_inputs(
         &self,
         checkpoint: &str,

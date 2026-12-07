@@ -14,6 +14,7 @@ mod next_wave;
 mod normal_hit;
 mod placement;
 mod revival;
+mod rewards;
 mod roster;
 mod saved_party;
 mod saved_stats;

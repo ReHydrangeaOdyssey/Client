@@ -37,6 +37,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
         })).unwrap())].into())].into(),
+        rewards: [("23".to_owned(), serde_json::from_value(json!([{"item_id":2,"count":10}])).unwrap())].into(),
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
             "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
             "1,,,SELF_BUFF_ATK,,1,0,0\n"
@@ -152,6 +153,42 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .confirm_next_checkpoint(&hash, &first_checkpoint)
         .unwrap();
     assert!(!first.awaiting_checkpoint());
+    {
+        use reorsg_client::quest::checkpoint::{WaveEndDecision, WaveEndReadiness};
+        let ready = || WaveEndReadiness {
+            turn_update_pending: false,
+            reactions_pending: false,
+            action_idle: true,
+            effects_idle: true,
+            living_units_idle: true,
+        };
+        assert!(first.final_rewards(&sources).is_err());
+        assert_eq!(
+            first.evaluate_wave_end(ready()).unwrap(),
+            WaveEndDecision::BeginPreparation
+        );
+        assert_eq!(
+            first.evaluate_wave_end(ready()).unwrap(),
+            WaveEndDecision::QuestClear
+        );
+        assert!(first.final_rewards(&sources).is_err());
+        first.retire_remaining_objects().unwrap();
+        let settled = first.final_rewards(&sources).unwrap();
+        assert_eq!(settled["quest_run_id"], 1);
+        assert_eq!(settled["quest_id"], 23);
+        assert_eq!(
+            settled["rewards"]["gold_reward"],
+            json!({"item_id":2,"count":10})
+        );
+        assert_eq!(
+            settled["rewards"]["drops"],
+            json!([{"item_id":3,"count":2},{"item_id":10,"count":4294967296u64}])
+        );
+        assert_eq!(
+            settled["rewards"]["episode_pt_by_character_id"],
+            json!({"9":100})
+        );
+    }
     resumable["ally_states"][0]["state"]["remaining_wait_seconds"] = json!("3f800000");
     resumable["ally_states"][0]["state"]["remaining_wait_max_seconds"] = json!("3f800000");
     resumable["panel_slots"][0]["effect"] = json!("normal_attack_damage_2_0");

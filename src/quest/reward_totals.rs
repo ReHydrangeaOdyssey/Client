@@ -10,9 +10,7 @@ pub fn enemy_gold(
     enemy_status: &BTreeMap<String, EnemyData>,
     evaluated: &BTreeSet<(u32, u8)>,
 ) -> Result<u64, String> {
-    let mut total = 0_u64;
-    for &(wave, position) in evaluated {
-        // Wave keys are one-based. The position identifies the primary slot, not an array index.
+    evaluated_enemy_gold(enemy_status, evaluated, |wave, position| {
         let index = wave.checked_sub(1).ok_or("Invalid reward wave")? as usize;
         let mut matches = waves
             .get(index)
@@ -23,10 +21,21 @@ pub fn enemy_gold(
             .next()
             .ok_or("Reward enemy is missing from the wave plan")?;
         if matches.next().is_some() {
-            return Err("Ambiguous reward enemy in the wave plan".into());
+            return Err("Ambiguous reward enemy in the wave plan");
         }
+        Ok(enemy.enemy.id)
+    })
+}
+
+pub(super) fn evaluated_enemy_gold(
+    enemy_status: &BTreeMap<String, EnemyData>,
+    evaluated: &BTreeSet<(u32, u8)>,
+    enemy_id: impl Fn(u32, u8) -> Result<u32, &'static str>,
+) -> Result<u64, String> {
+    let mut total = 0_u64;
+    for &(wave, position) in evaluated {
         let status = enemy_status
-            .get(&enemy.enemy.id.to_string())
+            .get(&enemy_id(wave, position)?.to_string())
             .ok_or("Reward enemy has no status record")?;
         // Enemy Gold is the sum of each distinct evaluated enemy's configured Gold.
         total = total

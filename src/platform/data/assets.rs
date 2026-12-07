@@ -214,6 +214,9 @@ impl GameAssetsCore {
             .prepare_next_quest_wave(&mut wave.0)
             .map_err(|error| JsValue::from_str(&error))
     }
+    pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
+        crate::platform::response(self.0.final_quest_rewards(&wave.0))
+    }
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
