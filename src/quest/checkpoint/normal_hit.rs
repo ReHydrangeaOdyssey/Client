@@ -179,6 +179,7 @@ impl RestoredWave {
             return Err(Error::InvalidValue("Quest normal hit is out of order"));
         }
         let shake_pending = active.shake_pending;
+        let action_modifiers = active.modifiers;
         let cover = match active.cover {
             super::normal_cover::Cover::Resolved(Some(holder)) => Some(holder),
             _ => None,
@@ -289,6 +290,7 @@ impl RestoredWave {
         }
         // Fold C × attach × attack × M_next in f32 before the shared damage
         // calculation continues with critical × type_up × type_down.
+        let attack = action_modifiers.attack * attack;
         let prefix = ((combo_multiplier * attach) * attack) * action.next_attack_multiplier;
         let tray = match action.panel {
             Panel::DamageOneAndHalf => 1.5,
@@ -298,7 +300,7 @@ impl RestoredWave {
         let damage = damage::normal(
             Normal {
                 attack: effective_attack,
-                defense: if ignores_defense {
+                defense: if ignores_defense || action_modifiers.ignores_defense {
                     0.0
                 } else {
                     effective_defense

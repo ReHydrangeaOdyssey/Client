@@ -39,6 +39,7 @@ impl RestoredWave {
         }
         let cells = self.normal_target_cells(action, origin)?;
         let cover_instance_id = self.resolve_normal_cover(action, &cells, sources)?;
+        let modifiers = self.resolve_normal_action_modifiers(action, sources)?;
         let targets = NormalTargets {
             cover_instance_id,
             targets: cells
@@ -52,6 +53,7 @@ impl RestoredWave {
         };
         if let Some(active) = &mut self.active_normal {
             active.targets = Some(targets.clone());
+            active.modifiers = modifiers;
         }
         Ok(targets)
     }

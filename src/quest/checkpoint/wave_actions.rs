@@ -26,6 +26,7 @@ pub(super) struct ActiveNormal {
     pub(super) cover_knocked_out: bool,
     pub(super) targets: Option<super::NormalTargets>,
     pub(super) next_target: usize,
+    pub(super) modifiers: super::normal_modifiers::ActionModifiers,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +262,7 @@ impl RestoredWave {
                 cover_knocked_out: false,
                 targets: None,
                 next_target: 0,
+                modifiers: Default::default(),
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();

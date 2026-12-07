@@ -43,6 +43,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_EVADE") }),
             (20, AbilitySource { condition:"ON_FRIEND_PINCH".into(), effect_level:8,
                 ..ability("COVER_FRIEND") }),
+            (21, AbilitySource { condition:"ON_ATTACK".into(), effect_level:8,
+                ..ability("IGNORE_ENEMY_DEF") }),
+            (22, AbilitySource { condition:"ON_SELF_HP_FULL".into(), effect_level:8,
+                ..ability("SELF_BUFF_NORMAL_ATTACK_DAMAGE") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -999,9 +1003,41 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         1
     );
     cover_wave.roster.allies[0].occupied_slots = vec![2, 3];
+    cover_wave.roster.allies[0].battle.actor.defense = 300.0;
+    cover_wave.roster.enemies[0].battle.actor.ability_states = [21, 22]
+        .into_iter()
+        .map(|ability_id| game_logic::model::AbilityBattleState {
+            ability_id,
+            ..Default::default()
+        })
+        .collect();
+    let mut expected_modifiers = cover_wave.controls.random.clone();
+    assert!(expected_modifiers.probability(1.0));
+    assert!(expected_modifiers.probability(1.0));
     cover_wave
         .prepare_normal_targets(&cover_action, None, &sources)
         .unwrap();
+    assert_eq!(
+        cover_wave.controls.random.state(),
+        expected_modifiers.state()
+    );
+    let expected_hit = game_logic::damage::normal(
+        game_logic::damage::Normal {
+            attack: 1000.0,
+            defense: 0.0,
+            hp_bonus: 0.0,
+            multipliers: [1.2, 1.0, 1.0, 1.0, 1.0, 1.0],
+            tray: match cover_action.panel {
+                game_logic::quest::Panel::DamageOneAndHalf => 1.5,
+                game_logic::quest::Panel::DamageDouble => 2.0,
+                _ => 1.0,
+            },
+            reduction: 0.0,
+        },
+        &mut expected_modifiers,
+    )
+    .unwrap()
+    .trunc();
     assert!(
         cover_wave
             .complete_normal_action(cover_action.clone())
@@ -1025,7 +1061,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ),
         (1, 90)
     );
-    assert!(first_cover_hit.damage > 900.0);
+    assert_eq!(first_cover_hit.damage, expected_hit);
     assert!(!first_cover_hit.knocked_out);
     assert_eq!(second_cover_hit.hp_loss, 0.0);
     assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 25.0);
