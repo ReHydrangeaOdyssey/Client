@@ -35,6 +35,7 @@ pub use combatant_state::{
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
+pub use normal_cover::NormalTargets;
 pub use normal_hit::{NormalHitModifiers, NormalHitResult};
 pub use placement::{
     Drop as PlannedDrop, EnemyIdentity, PlannedEnemy, WavePlan, validate_wave_plans,

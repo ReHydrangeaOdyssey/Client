@@ -174,20 +174,10 @@ impl Catalog {
             .map(game_logic::formation::Position::new)
             .transpose()
             .map_err(|error| error.to_string())?;
-        let cells = wave
-            .normal_target_cells(action, origin)
+        let targets = wave
+            .prepare_normal_targets(action, origin, sources)
             .map_err(|error| error.to_string())?;
-        let cover = wave
-            .resolve_normal_cover(action, &cells, sources)
-            .map_err(|error| error.to_string())?;
-        Ok(json!({
-            "cover_instance_id": cover,
-            "targets": cells.into_iter().map(|(cell, instance)| json!({
-                "formation_slot": cell,
-                "original_target_instance": instance,
-                "target_instance": cover.unwrap_or(instance),
-            })).collect::<Vec<_>>()
-        }))
+        serde_json::to_value(targets).map_err(|error| error.to_string())
     }
 
     pub fn final_quest_rewards(

@@ -90,7 +90,6 @@ pub struct GameAssetsCore(crate::assets::catalog::Catalog);
 pub struct QuestWaveCore {
     wave: RestoredWave,
     normal_action: Option<NormalAction>,
-    normal_targets: Option<serde_json::Value>,
     reactions: Vec<PendingTurnReaction>,
 }
 
@@ -114,7 +113,6 @@ impl QuestWaveCore {
         Self {
             wave,
             normal_action: None,
-            normal_targets: None,
             reactions: Vec::new(),
         }
     }
@@ -164,7 +162,6 @@ impl QuestWaveCore {
                         "panel": action.panel.tray_type()
                     });
                     self.normal_action = Some(action);
-                    self.normal_targets = None;
                     summary
                 })
                 .map_err(|error| error.to_string()),
@@ -182,7 +179,6 @@ impl QuestWaveCore {
                 .complete_normal_action(action.clone())
                 .map_err(|error| error.to_string())?;
             self.normal_action = None;
-            self.normal_targets = None;
             Ok(self.turn_reaction_view())
         })())
     }
@@ -364,14 +360,8 @@ impl GameAssetsCore {
                 .normal_action
                 .as_ref()
                 .ok_or("No active Quest normal action")?;
-            if let Some(targets) = &wave.normal_targets {
-                return Ok(targets.clone());
-            }
-            let targets = self
-                .0
-                .prepare_quest_normal_targets(&mut wave.wave, action, origin)?;
-            wave.normal_targets = Some(targets.clone());
-            Ok(targets)
+            self.0
+                .prepare_quest_normal_targets(&mut wave.wave, action, origin)
         })())
     }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {

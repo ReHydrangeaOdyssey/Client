@@ -1,6 +1,6 @@
 use super::{NormalAction, RestoredWave};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, pseudorandom::shuffle};
+use game_logic::{Error, formation::Position, pseudorandom::shuffle};
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum Cover {
@@ -9,7 +9,53 @@ pub(super) enum Cover {
     Resolved(Option<u32>),
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct NormalTargets {
+    cover_instance_id: Option<u32>,
+    pub(super) targets: Vec<NormalTarget>,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub(super) struct NormalTarget {
+    formation_slot: u8,
+    pub(super) original_target_instance: u32,
+    target_instance: u32,
+}
+
 impl RestoredWave {
+    pub fn prepare_normal_targets(
+        &mut self,
+        action: &NormalAction,
+        origin: Option<Position>,
+        sources: &Sources,
+    ) -> Result<NormalTargets, Error> {
+        let active = self
+            .active_normal
+            .as_ref()
+            .filter(|active| active.instance_id == action.instance_id)
+            .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        if let Some(targets) = &active.targets {
+            return Ok(targets.clone());
+        }
+        let cells = self.normal_target_cells(action, origin)?;
+        let cover_instance_id = self.resolve_normal_cover(action, &cells, sources)?;
+        let targets = NormalTargets {
+            cover_instance_id,
+            targets: cells
+                .into_iter()
+                .map(|(formation_slot, instance)| NormalTarget {
+                    formation_slot,
+                    original_target_instance: instance,
+                    target_instance: cover_instance_id.unwrap_or(instance),
+                })
+                .collect(),
+        };
+        if let Some(active) = &mut self.active_normal {
+            active.targets = Some(targets.clone());
+        }
+        Ok(targets)
+    }
+
     pub(super) fn finalize_cover_knockout(&mut self, attacker_side: Side) -> Result<(), Error> {
         let Some(active) = &self.active_normal else {
             return Ok(());

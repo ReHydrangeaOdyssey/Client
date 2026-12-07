@@ -24,6 +24,8 @@ pub(super) struct ActiveNormal {
     pub(super) reactions: crate::quest::hit_options::NormalHitReactions,
     pub(super) cover: super::normal_cover::Cover,
     pub(super) cover_knocked_out: bool,
+    pub(super) targets: Option<super::NormalTargets>,
+    pub(super) next_target: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +259,8 @@ impl RestoredWave {
                 reactions: Default::default(),
                 cover: Default::default(),
                 cover_knocked_out: false,
+                targets: None,
+                next_target: 0,
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();
@@ -277,9 +281,17 @@ impl RestoredWave {
         &mut self,
         action: NormalAction,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
-        if self.active_normal.as_ref().map(|active| active.instance_id) != Some(action.instance_id)
+        let active = self
+            .active_normal
+            .as_ref()
+            .filter(|active| active.instance_id == action.instance_id)
+            .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        if active
+            .targets
+            .as_ref()
+            .is_some_and(|targets| active.next_target < targets.targets.len())
         {
-            return Err(Error::InvalidValue("active Quest normal action"));
+            return Err(Error::InvalidValue("unresolved Quest normal targets"));
         }
         self.finalize_cover_knockout(action.side)?;
         let (ally_alive, enemy_alive) = self.living_wave_sides()?;

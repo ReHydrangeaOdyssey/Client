@@ -998,11 +998,25 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         cover_wave.roster.allies[1].battle.actor.ability_states[0].activation_count,
         1
     );
-    let first_cover_hit = cover_wave
-        .apply_normal_hit(&cover_action, 1, NormalHitModifiers::default(), &sources)
+    cover_wave.roster.allies[0].occupied_slots = vec![2, 3];
+    cover_wave
+        .prepare_normal_targets(&cover_action, None, &sources)
         .unwrap();
+    assert!(
+        cover_wave
+            .complete_normal_action(cover_action.clone())
+            .is_err()
+    );
+    let first_cover_hit = cover_wave
+        .apply_prepared_normal_hit(&cover_action, 0, NormalHitModifiers::default(), &sources)
+        .unwrap();
+    assert!(
+        cover_wave
+            .apply_prepared_normal_hit(&cover_action, 0, NormalHitModifiers::default(), &sources)
+            .is_err()
+    );
     let second_cover_hit = cover_wave
-        .apply_normal_hit(&cover_action, 1, NormalHitModifiers::default(), &sources)
+        .apply_prepared_normal_hit(&cover_action, 1, NormalHitModifiers::default(), &sources)
         .unwrap();
     assert_eq!(
         (

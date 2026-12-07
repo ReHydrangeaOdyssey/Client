@@ -91,6 +91,27 @@ fn resolves_lethal_survival(
 }
 
 impl RestoredWave {
+    pub fn apply_prepared_normal_hit(
+        &mut self,
+        action: &NormalAction,
+        index: usize,
+        modifiers: NormalHitModifiers,
+        sources: &Sources,
+    ) -> Result<NormalHitResult, Error> {
+        let target = self
+            .active_normal
+            .as_ref()
+            .filter(|active| {
+                active.instance_id == action.instance_id && active.next_target == index
+            })
+            .and_then(|active| active.targets.as_ref()?.targets.get(index))
+            .ok_or(Error::InvalidValue(
+                "Quest normal hit index is out of order",
+            ))?
+            .original_target_instance;
+        self.apply_normal_hit(action, target, modifiers, sources)
+    }
+
     /// Resolves the occupied attack cells after the caller resolves any targeting origin.
     pub fn normal_target_cells(
         &self,
@@ -148,6 +169,15 @@ impl RestoredWave {
             .as_ref()
             .filter(|active| active.instance_id == action.instance_id)
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        if let Some(targets) = &active.targets
+            && targets
+                .targets
+                .get(active.next_target)
+                .map(|target| target.original_target_instance)
+                != Some(original_target_instance)
+        {
+            return Err(Error::InvalidValue("Quest normal hit is out of order"));
+        }
         let shake_pending = active.shake_pending;
         let cover = match active.cover {
             super::normal_cover::Cover::Resolved(Some(holder)) => Some(holder),
@@ -224,6 +254,7 @@ impl RestoredWave {
             super::normal_evasion::mark(&mut target.battle.actor, evasion.defender_slot);
             self.controls.random = random;
             let options = self.active_normal.as_mut().map_or(EVASION, |active| {
+                active.next_target += 1;
                 EVASION | active.reactions.record(target_instance)
             });
             return Ok(NormalHitResult {
@@ -241,6 +272,9 @@ impl RestoredWave {
             && !random.probability(BLINDNESS_HIT_RATE)
         {
             super::normal_evasion::mark(&mut source.battle.actor, evasion.attacker_slot);
+            if let Some(active) = &mut self.active_normal {
+                active.next_target += 1;
+            }
             self.controls.random = random;
             return Ok(NormalHitResult {
                 target_instance,
@@ -330,6 +364,7 @@ impl RestoredWave {
         self.controls.random = random;
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
+            active.next_target += 1;
             active.shake_pending = false;
             active.cover_knocked_out |= knocked_out && cover.is_some();
             options |= active.reactions.record(target_instance);
