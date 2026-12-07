@@ -170,9 +170,13 @@ export class QuestBattleController {
   }
 
   async #skill(skill) {
+    const updates = skill.support_updates ?? [];
+    for (const update of updates) {
+      if (update.previous_hp === 0 && update.hp > 0) this.#results?.revivePending?.(update);
+    }
     checkDisplay(await this.#display.skill(skill));
     this.signal.throwIfAborted();
-    for (const update of skill.support_updates ?? []) {
+    for (const update of updates) {
       if (update.hp <= 0) continue;
       this.signal.throwIfAborted();
       const present = update.previous_hp === 0 ? this.#results?.revive : this.#results?.support;

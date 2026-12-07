@@ -54,6 +54,7 @@ export class QuestBattleHud {
   #allies = new Map();
   #enemies = new Map();
   #queueText = null;
+  #deferredHp = new Map();
 
   constructor(panel, changeOption, submit) {
     this.panel = panel;
@@ -76,6 +77,7 @@ export class QuestBattleHud {
     this.#previous = serialized;
     this.panel.hidden = serialized === null;
     if (serialized === null) {
+      this.#deferredHp.clear();
       this.revival.hidden = true;
       this.#speed = 1;
       this.#waveIndex = null;
@@ -87,6 +89,7 @@ export class QuestBattleHud {
     if (this.#waveIndex !== battle.wave_index) {
       this.cancelGestures();
       this.revival.hidden = true;
+      this.#deferredHp.clear();
     }
     this.#waveIndex = battle.wave_index;
     this.#speed = battle.speed_multiplier;
@@ -102,11 +105,23 @@ export class QuestBattleHud {
   }
 
   presentRevivalEvents(batch) {
+    for (const {instance_id, events} of batch) {
+      const hpUpdate = events.find(event => event.kind === "hpUpdate");
+      if (!hpUpdate || !this.#deferredHp.delete(instance_id)) continue;
+      const controls = this.#allies.get(instance_id) ?? this.#enemies.get(instance_id);
+      if (controls) controls.hp.value = hpUpdate.hp;
+      this.#previous = undefined;
+    }
     const recoveries = batch.flatMap(({events}) =>
       events.filter(event => event.kind === "recoveryNumber").map(event => `HP ＋${event.value}`));
     if (!recoveries.length) return;
     this.revival.textContent = recoveries.join(" ／ ");
     this.revival.hidden = false;
+  }
+
+  deferRevivalHp({instance_id, previous_hp}) {
+    this.#deferredHp.set(instance_id, previous_hp);
+    this.#previous = undefined;
   }
 
   #renderQueues(panels, skills) {
@@ -151,7 +166,7 @@ export class QuestBattleHud {
       controls.label.textContent = `敵 ID ${enemy.id}`;
       controls.hp.setAttribute("aria-label", `敵 ${enemy.id} の HP`);
       controls.hp.max = enemy.max_hp || 1;
-      controls.hp.value = enemy.hp;
+      controls.hp.value = this.#deferredHp.get(enemy.instance_id) ?? enemy.hp;
       controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");
       renderWait(controls.wait, enemy);
     }
@@ -177,7 +192,7 @@ export class QuestBattleHud {
       controls.skill.hidden = controls.skill.disabled = !ally.skill_ready;
       if (!ally.skill_ready) controls.cancel();
       controls.hp.max = ally.max_hp || 1;
-      controls.hp.value = ally.hp;
+      controls.hp.value = this.#deferredHp.get(ally.instance_id) ?? ally.hp;
       controls.gauge.hidden = ally.skill_gauge_max === 0;
       controls.gauge.max = ally.skill_gauge_max || 1;
       controls.gauge.value = ally.skill_gauge;

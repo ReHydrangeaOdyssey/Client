@@ -765,6 +765,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
     },
     revive: update => runtime.presentQuestRevival(update),
+    revivePending: update => runtime.deferQuestRevivalHp(update),
     statusRelease: (instance, released) => {
       const motion = runtime.questPresentation.confirmStatusRelease(instance, released);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
@@ -1973,6 +1974,7 @@ function installLocalControllers(runtime,view,audio,showError) {
       showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
     }
   });
+  runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
   view.onCommit = name => {
     questDamage = null;
     disposeQuestField();

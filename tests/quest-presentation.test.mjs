@@ -61,6 +61,14 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   assert.equal(row.children[1].value,2);
   assert.equal(row.children[2].textContent,"");
   assert.equal(row.children[3].textContent,"行動待ち 0.00 / 2.00 秒");
+  hud.deferRevivalHp({instance_id:2,previous_hp:0});
+  render(1,[{...first,hp:3,statuses:[]},second]);
+  assert.equal(row.children[1].value,0);
+  hud.presentRevivalEvents([{instance_id:2,events:[
+    {kind:"hpUpdate",hp:3},{kind:"recoveryNumber",value:3},
+  ]}]);
+  assert.equal(row.children[1].value,3);
+  assert.equal(controls.get("#quest-battle-revival").textContent,"HP ＋3");
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
