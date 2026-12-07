@@ -17,7 +17,10 @@ export class QuestVoiceController {
   async normalAttack(id,request,input,showRange) {
     const epoch=this.epoch;
     const zoom=this.presentation.attackZoom(input);if(!zoom.ok)throw new Error(zoom.error);
-    await showRange();if(this.closed||epoch!==this.epoch)return;
+    await showRange();
+    const current = () => !this.closed && epoch === this.epoch;
+    await this.#waitForForeground(current);
+    if (!current()) return;
     const voice=this.presentation.normalAttackVoice(id,request,input);if(!voice.ok)throw new Error(voice.error);
     this.request(voice.value);
   }
@@ -32,8 +35,10 @@ export class QuestVoiceController {
     const completed=display.open(plan);
     try{this.request(this.call("cutinVoice",plan.id));}catch(error){this.onError(error.message);}
     void this.soundEffect(plan.se);
-    return Promise.resolve(completed).then(()=>{
-      if(this.closed||epoch!==this.epoch)return {ready:false};
+    return Promise.resolve(completed).then(async () => {
+      const current = () => !this.closed && epoch === this.epoch;
+      await this.#waitForForeground(current);
+      if (!current()) return {ready:false};
       return this.call("finishCutin",plan.id);
     });
   }
@@ -58,9 +63,9 @@ export class QuestVoiceController {
     this.resume();
     this.voice?.stop();this.voice=null;this.pending=serial;
     void this.assets.voice(voice.reference??voice.explicitName).then(async resource=>{
-      if(!this.foreground&&!this.closed&&epoch===this.epoch&&serial===this.serial)
-        await new Promise(resolve=>this.resumeWaiters.add(resolve));
-      if(this.closed||epoch!==this.epoch||serial!==this.serial)return;
+      const current = () => !this.closed && epoch === this.epoch && serial === this.serial;
+      await this.#waitForForeground(current);
+      if (!current()) return;
       const result=await this.audio.play(resource,"voice");
       if(this.closed||epoch!==this.epoch||serial!==this.serial){result.playback?.stop();return;}
       this.voice=result.playback??null;
@@ -76,6 +81,9 @@ export class QuestVoiceController {
   }
   drain(){for(const event of this.call("voiceEvents")){this.onEvent(event);if(event.kind==="showConversation")this.stop();if(event.voice)this.request(event.voice);}}
   skip(){this.call("skipTalk");}
+  async #waitForForeground(current) {
+    while (!this.foreground && current()) await new Promise(resolve => this.resumeWaiters.add(resolve));
+  }
   setForeground(value){this.foreground=value;if(value)this.resume();}
   resume(){for(const resolve of this.resumeWaiters)resolve();this.resumeWaiters.clear();}
   stop(){this.epoch++;this.serial++;this.pending=0;this.voice?.stop();this.voice=null;this.resume();}

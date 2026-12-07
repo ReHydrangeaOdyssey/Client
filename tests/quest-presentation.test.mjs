@@ -646,8 +646,16 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
     {voice:name=>new Promise(resolve=>loaded.push({name,resolve}))},()=>{},error=>errors.push(error));
   const input={side:"RIGHT",characterId:1001,prologue:false,reaction:false,skill:{category:1,voice:"18"}};
   let plan;
-  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);}});
-  assert.equal(plan.kind,"full");assert.equal(plan.se,82);complete();assert.equal((await completion).ready,true);
+  let cutinReady = false;
+  const completion=controller.cutin(1,0,input,{open(value){plan=value;return new Promise(resolve=>complete=resolve);}})
+    .then(result => { cutinReady = result.ready; return result; });
+  assert.equal(plan.kind,"full");assert.equal(plan.se,82);
+  controller.setForeground(false);
+  complete();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(cutinReady,false);
+  controller.setForeground(true);
+  assert.equal((await completion).ready,true);
   controller.stop();loaded[0].resolve({hash:"stale"});await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(played,[]);assert.deepEqual(errors,[]);
   assert.equal(p.voiceEvent("beginCutin",1,0,{...input,reaction:true,skill:{code:76,flags:0},maxHp:10,currentHp:10}).value,null);
@@ -656,7 +664,14 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
   await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(played,[]);
   controller.setForeground(true);await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(played,[{hash:"resumed"}]);
+  const staleCutin = controller.cutin(1,0,input,{open:() => Promise.resolve()});
+  controller.setForeground(false);
+  await new Promise(resolve=>setImmediate(resolve));
   controller.destroy();
+  assert.deepEqual(await staleCutin,{ready:false});
+  for (const entry of loaded.slice(2)) entry.resolve({hash:"cancelled"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(played,[{hash:"resumed"}]);
   const effects=[];
   const withEffects=new QuestVoiceController(p,{play(resource,kind){effects.push([resource,kind]);return {ok:true};}},
     {soundEffect:async reference=>reference},()=>{},error=>errors.push(error),new Map([[82,"registered-effect"]]));
