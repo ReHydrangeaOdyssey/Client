@@ -55,6 +55,24 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   let homeFile;
   let homeCache;
   let activeVersion = version;
+  const storageRecords = new Map([["quest:asset-writer-store-uninitialized",true]]);
+  const db = {close() {}, transaction() {
+    let pending = 0;
+    const tx = {objectStore: store => ({
+      get(key) {
+        const request = {};
+        pending++;
+        queueMicrotask(() => {
+          request.result = storageRecords.get(`${store}:${key}`);
+          request.onsuccess();
+          if (--pending === 0) tx.oncomplete();
+        });
+        return request;
+      },
+      put: (value,key) => storageRecords.set(`${store}:${key}`,value),
+    })};
+    return tx;
+  }};
   const directory = {
     getDirectoryHandle: async () => directory,
     getFileHandle: async name => ({
@@ -66,6 +84,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
       createWritable: async () => ({
         write: async bytes => {
           assert.equal(name, "home.json");
+          assert.equal(storageRecords.get("asset_writer_state:owner").tickets[0].state,"issued");
           homeFile = bytes;
         },
         close: async () => {},
@@ -76,6 +95,11 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
     location: new URL("https://client.invalid/"),
     navigator: {locks:{request: async (_key, _options, callback) => callback({})},
       storage:{getDirectory: async () => directory}},
+    indexedDB:{open() {
+      const request = {result:db};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }},
     fetch: async (path, options) => {
       assert.notEqual(homeDownload, undefined, "offline startup must not fetch");
       assert.equal(path, "./assets/scene/home.json");
@@ -140,6 +164,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(homeFile, undefined);
   homeDownload = bodies["assets/scene/home.json"];
   assert.equal((await repair()).ok, true);
+  assert.equal(storageRecords.get("asset_writer_state:owner").tickets[0].state,"drained");
   assert.equal((await ready.value.readScene("home")).ok, true);
   homeCache = undefined;
   const restarted = await start();

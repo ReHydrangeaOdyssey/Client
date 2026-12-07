@@ -1,8 +1,10 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
-import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
+import {writeAssetBlob} from "./asset-blob.js";
+import {trackDestinationWrites} from "./asset-writer-state.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 let rejectedCandidate;
@@ -173,11 +175,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
           return failure;
         }
         const parts = planned.value.files[index].parts;
-        const parent = await opfsDirectory(parts.slice(0, -1), true);
-        const fileName = parts.at(-1);
-        await writeFile(parent, fileName, bytes.value);
-        const handle = await parent.getFileHandle(fileName);
-        const saved = await verifiedBytes(await handle.getFile(), entry, "scene");
+        const operationId = await allocateLocalId("operation_id");
+        const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
+          storeStaticFile(parts, bytes.value, entry, "scene"));
         if (!saved.ok) return saved;
         await cache.put(new URL("./" + path, baseUrl), new Response(saved.value, {
           headers: {"Content-Type": "application/json"},
@@ -290,32 +290,33 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     }
     // No existing file is touched until every candidate byte sequence has been verified.
     // Once publication starts, finish its existing readback and activation boundary.
-    const directory = await opfsDirectory([], true);
+    const destinations = manifest.files.flatMap((entry, index) =>
+      unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath
+        ? [] : ["./" + planned.value.files[index].parts.join("/")]);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
-    for (const [index, entry] of manifest.files.entries()) {
-      if (unavailable.has(entry.path)) continue;
-      let bytes = staged.get(entry.path);
-      // The GameAssets loader validates the shared fallback before writing it to OPFS.
-      if (entry.path !== separatelyVerifiedFallbackPath) {
-        const parts = planned.value.files[index].parts;
-        let parent = directory;
-        for (const part of parts.slice(0, -1))
-          parent = await parent.getDirectoryHandle(part, {create: true});
-        await writeFile(parent, parts.at(-1), bytes);
-        const handle = await parent.getFileHandle(parts.at(-1));
-        const saved = await verifiedBytes(await handle.getFile(), entry, "static");
-        if (!saved.ok) return saved;
-        bytes = saved.value;
+    const written = await trackDestinationWrites(journal.operation_id, destinations, async () => {
+      for (const [index, entry] of manifest.files.entries()) {
+        if (unavailable.has(entry.path)) continue;
+        let bytes = staged.get(entry.path);
+        // The GameAssets loader validates the shared fallback before writing it to OPFS.
+        if (entry.path !== separatelyVerifiedFallbackPath) {
+          const parts = planned.value.files[index].parts;
+          const saved = await storeStaticFile(parts, bytes, entry, "static");
+          if (!saved.ok) return saved;
+          bytes = saved.value;
+        }
+        const url = new URL("./" + entry.path, location.href);
+        const type = planned.value.files[index].content_type;
+        await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
+        const cached = await cache.match(url);
+        if (!cached) return missingData("static", entry.path, "missing_cached_file");
+        const verified = await verifiedBytes(await cached.blob(), entry, "static");
+        if (!verified.ok) return verified;
+        onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
       }
-      const url = new URL("./" + entry.path, location.href);
-      const type = planned.value.files[index].content_type;
-      await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
-      const cached = await cache.match(url);
-      if (!cached) return missingData("static", entry.path, "missing_cached_file");
-      const verified = await verifiedBytes(await cached.blob(), entry, "static");
-      if (!verified.ok) return verified;
-      onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
-    }
+      return ok(null);
+    });
+    if (!written.ok) return written;
     // The completion marker is published only after the entire immutable set is verified.
     await cache.put(manifestUrl, new Response(downloaded.value, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
@@ -344,4 +345,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return ok(distribution);
   });
   return result.ok ? result.value : result;
+}
+
+async function storeStaticFile(parts, bytes, entry, kind) {
+  const parent = await opfsDirectory(parts.slice(0, -1), true);
+  const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), undefined, entry.sha256);
+  return verifiedBytes(await handle.getFile(), entry, kind);
 }
