@@ -10,9 +10,9 @@ async function embeddedImage(value) {
   if(bytes[0]===31&&bytes[1]===139){if(!globalThis.DecompressionStream)throw new Error("gzip decoding unavailable");bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());}
   return createImageBitmap(new Blob([bytes]),{premultiplyAlpha:"none",imageOrientation:"none"});
 }
-async function atlasImage(plist,source,assets) {
-  const selected=plan("atlas",plist,source);
-  if(Object.hasOwn(selected,"embedded"))return embeddedImage(selected.embedded);
+async function atlasSource(plist, source, assets) {
+  const selected = plan("atlas", plist, source);
+  if (Object.hasOwn(selected, "embedded")) return selected;
   const candidates=[];
   for(const name of selected.names){
     const {file,extension}=plan("external",source.plist,name);
@@ -23,7 +23,7 @@ async function atlasImage(plist,source,assets) {
       candidates.push(file);
     }
   }
-  return assets.image({file:plan("select_external",candidates)});
+  return {file:plan("select_external",candidates)};
 }
 async function restore(image,g) {
   const {x,y,sw,sh,tw,th,width,height,ox,oy,rotated}=g;
@@ -33,16 +33,31 @@ async function restore(image,g) {
   else context.drawImage(image,x,y,sw,sh,ox,oy,tw,th);
   return createImageBitmap(canvas,{premultiplyAlpha:"none"});
 }
-export async function loadPlistAtlas(source,assets) {
+async function readAtlas(source, assets) {
   const loaded=await assets.bytes(source.plist),plist=parsePlist(loaded.bytes);
   if(!plist.frames)throw new Error("Plist is not a sprite atlas");
   const parsed=JSON.parse(rustCore().animation("atlasFrames",JSON.stringify([plist.frames])));
   if(!parsed.ok)throw new Error(parsed.error);
-  const frames=new Map(parsed.value);
-  const image=await atlasImage(plist,source,assets);
+  return {frames:new Map(parsed.value), structureBytes:loaded.bytes, texture:await atlasSource(plist,source,assets)};
+}
+export async function confirmPlistSpriteFiles(source, assets) {
+  plan("source", source);
+  const {frames, texture} = await readAtlas(source, assets);
+  if (!frames.has(source.sprite)) throw new Error("Unknown atlas sprite");
+  if (texture.file) {
+    try {
+      await assets.file(texture.file);
+    } catch (error) {
+      throw Object.assign(error, {assetPath:texture.file});
+    }
+  }
+}
+export async function loadPlistAtlas(source,assets) {
+  const {frames, structureBytes, texture} = await readAtlas(source, assets);
+  const image = texture.file ? await assets.image(texture) : await embeddedImage(texture.embedded);
   try{
     plan("bounds",[...frames.values()],image.width,image.height);
-    return {frames,structureBytes:loaded.bytes,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
+    return {frames,structureBytes,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
   }catch(error){image.close();throw error;}
 }
 export async function decodePlistSprite(source,assets) {

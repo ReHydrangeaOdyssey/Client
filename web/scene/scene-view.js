@@ -4,6 +4,7 @@ import {multiply} from "../graphics/sprite-animation.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {transform, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
+import {confirmPlistSpriteFiles} from "../graphics/plist-sprite.js";
 
 function imageStates(model) {
   if (model.kind === "button") return ["idle", "on push"];
@@ -29,24 +30,23 @@ export async function confirmCriticalSceneFiles(scene, assets) {
   if (!snapshot.ok) return {...snapshot, code:"SCENE_DATA_INVALID"};
   const models = new Map(snapshot.value.models);
   for (const ref of scene.critical) {
-    let paths;
+    let sources;
     const model = models.get(ref);
     try {
-      if (model?.kind === "animation") paths = [model.data.file];
-      else if (model) paths = imageStates(model).map(state => {
-        const source = imageSource(model, state);
-        return source.source?.plist ?? source.file;
-      });
+      if (model?.kind === "animation") sources = [{file:model.data.file}];
+      else if (model) sources = imageStates(model).map(state => imageSource(model, state));
       else {
         const dot = ref.indexOf(".");
-        paths = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]?.file];
+        sources = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]];
       }
-      for (const path of new Set(paths)) {
+      for (const source of sources) {
+        const path = source?.source?.plist ?? source?.file;
         if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         try {
-          await assets.file(path);
+          if (source.source) await confirmPlistSpriteFiles(source.source, assets);
+          else await assets.file(path);
         } catch (error) {
-          return {...fail(error.message), path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+          return {...fail(error.message), path:error.assetPath ?? path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
       }
     } catch (error) {

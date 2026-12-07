@@ -7,6 +7,27 @@ import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
+import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
+
+test("plist startup preflight checks the canonical external texture before decoding", async () => {
+  // Binary plist containing one frame, hero, with metadata.textureFileName = Texture.PNG.
+  const plist = Buffer.from("YnBsaXN0MDDSAQIDClZmcmFtZXNYbWV0YWRhdGHRBAVUaGVyb9IGBwgJVWZyYW1lWnNvdXJjZVNpemVZezAsMCw0LDh9V3sxMCwxMn3RCwxfEA90ZXh0dXJlRmlsZU5hbWVbVGV4dHVyZS5QTkcIDRQdICUqMDtFTVBiAAAAAAAAAQEAAAAAAAAADQAAAAAAAAAAAAAAAAAAAG4=", "base64");
+  const source = {type:"plist_sprite", plist:"./assets/atlas/Hero.PLIST", sprite:"hero"};
+  const assets = {
+    async bytes(path) {
+      assert.equal(path, source.plist);
+      return {bytes:plist};
+    },
+    async canonicalAssetPath(path, extension) {
+      if (path === "atlas/Texture.PNG") {
+        assert.equal(extension, "png");
+        return "atlas/texture.png";
+      }
+    },
+    async file(path) { assert.equal(path, "./assets/atlas/texture.png"); throw new Error("texture missing"); },
+  };
+  await assert.rejects(confirmPlistSpriteFiles(source, assets), {assetPath:"./assets/atlas/texture.png"});
+});
 
 const fixture = () => ({armature_data:[{name:"body",bone_data:[
   {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},

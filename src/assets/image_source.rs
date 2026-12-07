@@ -31,7 +31,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             }
             let file = source["plist"].as_str().ok_or("Invalid plist source")?;
             let basename = file.rsplit('/').next().unwrap_or(file);
-            let stem = basename.strip_suffix(".plist").unwrap_or(basename);
+            let stem = basename
+                .rsplit_once('.')
+                .filter(|(_, extension)| extension.eq_ignore_ascii_case("plist"))
+                .map_or(basename, |(stem, _)| stem);
             let mut names: Vec<_> = [
                 source.get("image"),
                 a[0]["metadata"].get("realTextureFileName"),
@@ -49,8 +52,8 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 .as_str()
                 .filter(|s| super::browser_policy::local_path(s))
                 .ok_or("Unsafe external atlas reference")?;
-            let extension = name.rsplit('.').next().unwrap_or(name);
-            if !["png", "jpg"].contains(&extension) {
+            let extension = name.rsplit('.').next().unwrap_or(name).to_ascii_lowercase();
+            if !["png", "jpg"].contains(&extension.as_str()) {
                 return Err("Unsupported external atlas image format");
             }
             let file = a[0].as_str().ok_or("Invalid plist source")?;
