@@ -8,13 +8,50 @@ export function deletionPolicy(method,...args) {
   if(!result.ok)throw new Error(result.error);
   return result.value;
 }
+const ASSET_WRITER_STORE = "asset_writer_state";
+const WRITER_UNINITIALIZED = "asset-writer-store-uninitialized";
+
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",1);
-    request.onupgradeneeded=()=>request.result.createObjectStore("quest");
+    const request=indexedDB.open("reorsg-offline",2);
+    request.onupgradeneeded=event=>{
+      const db=request.result;
+      const quest=event.oldVersion===0?db.createObjectStore("quest"):request.transaction.objectStore("quest");
+      db.createObjectStore(ASSET_WRITER_STORE);
+      quest.put(true,WRITER_UNINITIALIZED);
+    };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
     request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db);};
+  });
+}
+export async function assetWriterTransaction(change, write = false) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([ASSET_WRITER_STORE, "quest"], write ? "readwrite" : "readonly");
+    const store = tx.objectStore(ASSET_WRITER_STORE);
+    const quest = tx.objectStore("quest");
+    const owner = store.get("owner");
+    const initialized = quest.get(WRITER_UNINITIALIZED);
+    let pending = 2;
+    let answer, failure;
+    const ready = () => {
+      if (--pending) return;
+      try {
+        const result = change(owner.result, initialized.result === true);
+        answer = result.answer;
+        if (write && Object.hasOwn(result, "owner")) {
+          store.put(result.owner, "owner");
+          if (initialized.result === true) quest.put(false, WRITER_UNINITIALIZED);
+        }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    owner.onsuccess = initialized.onsuccess = ready;
+    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材書込み記録の保存が中断されました。")); };
   });
 }
 export async function allocateLocalId(kind) {

@@ -4,6 +4,7 @@ import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -115,9 +116,11 @@ async function operationRoot() {
 
 async function recoverUnderWriterLock() {
   const root = await operationRoot();
+  await verifyAssetWriterStopped();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
     try {
+      await verifyAssetWriterStopped(null, Number(name));
       await recoverOperation(root, name, directory);
     } catch (error) {
       throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
@@ -127,6 +130,7 @@ async function recoverUnderWriterLock() {
 
 // The caller holds the shared or exclusive data writer lock.
 export async function requireSettledAssetOperations(path = null) {
+  await verifyAssetWriterStopped(path);
   const root = await operationRoot();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
@@ -233,14 +237,18 @@ async function replaceImportedAsset(paths, file, approvedHashes, signal) {
     await persist("staged");
     signal?.throwIfAborted();
     // After the first destination write, complete installation or rollback as a unit.
-    for (const path of paths) {
-      const parts = path.slice(2).split("/");
-      await writeAssetBlob(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), file);
-    }
+    await trackDestinationWrites(operationId, paths, async () => {
+      for (const path of paths) {
+        const parts = path.slice(2).split("/");
+        await writeAssetBlob(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), file);
+      }
+    });
     await persist("installed");
     await verifyDestinations(journal, true);
     await persist("committed");
   } catch (error) {
+    if (error.reason === "writer_stop_unconfirmed" || error.ioStopUnconfirmed)
+      throw recoveryRequired(error);
     try {
       if (prepared) await recoverOperation(root, name, directory);
       else await root.removeEntry(name, {recursive: true});

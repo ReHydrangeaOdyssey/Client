@@ -2,7 +2,7 @@ import core from "./wasm-core.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {importSelectedAsset, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
+import {importSelectedAsset, recoverAssetOperations, requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -17,8 +17,10 @@ import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "..
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
-  const records=new Map(),files=new Map(),held=new Set(),failures=new Set(),removed=[];
+  const records=new Map([["asset-writer-store-uninitialized", true]]);
+  const files=new Map(),held=new Set(),failures=new Set(),removed=[];
   const writes = [];
+  const abortFailures = new Set();
   const notFound=()=>Object.assign(new Error("missing"),{name:"NotFoundError"});
   const directory=(prefix="")=>({kind:"directory",
     async getDirectoryHandle(name,{create=false}={}) {
@@ -34,7 +36,20 @@ function browser() {
     async getFileHandle(name,{create=false}={}) {
       const path=prefix+name;if(!create&&!files.has(path))throw notFound();
       return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
-        async createWritable(){let staged;return {async write(value){staged=value;},async close(){if(failures.has(path))throw new Error("synthetic write failure");files.set(path,staged);writes.push(path);},async abort(){}};}};
+        async createWritable() {
+          let staged;
+          return {
+            async write(value) { staged = value; },
+            async close() {
+              if (failures.has(path)) throw new Error("synthetic write failure");
+              files.set(path, staged);
+              writes.push(path);
+            },
+            async abort() {
+              if (abortFailures.has(path)) throw new Error("synthetic abort failure");
+            },
+          };
+        }};
     },
     async removeEntry(name, {recursive = false} = {}) {
       const path = prefix + name;
@@ -58,7 +73,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,files,held,failures,removed,writes,restore(){
+  return {records,files,held,failures,abortFailures,removed,writes,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -170,6 +185,17 @@ test("asset overwrite approval expires when a destination changes", async t => {
   assert.equal(env.writes.filter(path => path.startsWith("cache/temp/user_import/source-")).length, 1);
   assert.equal(env.writes.filter(path => path.endsWith("/staged")).length, 0);
   assert.equal(env.writes.filter(path => path === destination).length, 1);
+
+  env.files.delete(destination);
+  env.failures.add(destination);
+  env.abortFailures.add(destination);
+  const failure = {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED", reason: "writer_stop_unconfirmed"};
+  await assert.rejects(importSelectedAsset(options), failure);
+  assert.equal(env.records.get("owner").tickets[0].state, "issued");
+  assert.equal(env.held.size, 0);
+  await assert.rejects(recoverAssetOperations(), failure);
+  await assert.rejects(requireSettledAssetOperations("./" + destination), failure);
+  await requireSettledAssetOperations("./assets/images/unrelated.png");
 });
 
 test("asset import uses one validated dictionary per extension and rejects a stale generation", async t => {

@@ -37,7 +37,11 @@ export async function writeAssetBlob(directory, name, file, signal) {
     await writer.close();
     return {handle, hash: hash.hex()};
   } catch (error) {
-    try { await writer.abort(); } catch { /* The browser may already have closed the writer. */ }
+    try {
+      await writer.abort();
+    } catch (abortError) {
+      throw Object.assign(new AggregateError([error, abortError], error.message), {ioStopUnconfirmed: true});
+    }
     throw error;
   } finally {
     hash.free();
