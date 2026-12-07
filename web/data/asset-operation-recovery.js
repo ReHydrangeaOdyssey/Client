@@ -4,7 +4,7 @@ import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -116,6 +116,7 @@ async function operationRoot() {
 
 async function recoverUnderWriterLock() {
   const root = await operationRoot();
+  await beginAssetWriterRecovery();
   await verifyAssetWriterStopped();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
@@ -123,6 +124,7 @@ async function recoverUnderWriterLock() {
       await verifyAssetWriterStopped(null, Number(name));
       await recoverOperation(root, name, directory);
     } catch (error) {
+      if (error.reason === "writer_stop_unconfirmed") throw error;
       throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
     }
   }

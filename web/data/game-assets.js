@@ -475,6 +475,7 @@ export class GameAssets {
     const rejected = GameAssets.#rejectedRevision;
     if (rejected?.revision === revision && rejected.build === this.#build)
       return {...rejected.failure, previousActive: this.#published !== null};
+    await requireSettledAssetOperations();
     const stage = await opfsDirectory(stagePath(this.#source, revision), true);
     const journal = {
       operation_id: await allocateLocalId("operation_id"),

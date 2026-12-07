@@ -191,9 +191,17 @@ test("asset overwrite approval expires when a destination changes", async t => {
   env.abortFailures.add(destination);
   const failure = {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED", reason: "writer_stop_unconfirmed"};
   await assert.rejects(importSelectedAsset(options), failure);
-  assert.equal(env.records.get("owner").tickets[0].state, "issued");
+  const interrupted = env.records.get("owner");
+  assert.equal(interrupted.tickets[0].state, "issued");
   assert.equal(env.held.size, 0);
   await assert.rejects(recoverAssetOperations(), failure);
+  const handover = env.records.get("owner");
+  assert.ok(handover.writer_epoch > interrupted.writer_epoch);
+  assert.equal(handover.state, "recovering");
+  assert.deepEqual(handover.tickets, interrupted.tickets);
+  await assert.rejects(recoverAssetOperations(), failure);
+  assert.deepEqual(env.records.get("owner"), handover);
+  await assert.rejects(repairActiveDictionaryGeneration(), failure);
   await assert.rejects(requireSettledAssetOperations("./" + destination), failure);
   await requireSettledAssetOperations("./assets/images/unrelated.png");
 });

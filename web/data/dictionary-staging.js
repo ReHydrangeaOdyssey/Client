@@ -1,5 +1,6 @@
 import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
+import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
@@ -115,6 +116,7 @@ async function placeDictionaryGeneration(generation) {
 
 export async function prepareDictionaryGeneration(options) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
     const generation = await stageDictionaryGeneration(options);
     await placeDictionaryGeneration(generation);
     return generation;
@@ -136,6 +138,7 @@ async function readActiveRecord(directory) {
 
 export async function repairActiveDictionaryGeneration() {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
     let dictionary;
     try {
       dictionary = await opfsDirectory(["assets", "dict"]);
@@ -178,6 +181,7 @@ export async function activateDictionaryGeneration(generation, {
       || !["schema_only", "digest_verified"].includes(generation.validationLevel))
     throw new Error("Invalid dictionary generation");
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
     const dictionary = await opfsDirectory(["assets", "dict"]);
     const currentRevision = (await readActiveRecord(dictionary))?.active_revision ?? null;
     if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");

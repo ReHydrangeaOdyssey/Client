@@ -26,6 +26,22 @@ export function verifyAssetWriterStopped(path = null, operationId = null) {
   });
 }
 
+export async function beginAssetWriterRecovery() {
+  const interrupted = await assetWriterTransaction((owner, fresh) => {
+    if (owner === undefined && fresh) return {answer: null};
+    const state = validate(owner);
+    const issued = state.tickets.some(ticket => ticket.state === "issued");
+    return {answer: issued && state.state !== "recovering" ? state.writer_epoch : null};
+  });
+  if (interrupted === null) return;
+  const epoch = await allocateLocalId("operation_id");
+  await assetWriterTransaction(owner => {
+    const state = validate(owner);
+    if (state.writer_epoch !== interrupted || epoch <= interrupted) throw unconfirmed();
+    return {owner: validate({...state, writer_epoch: epoch, state: "recovering"})};
+  }, true);
+}
+
 // The caller holds both asset locks and has already checked for unresolved legacy operations.
 async function issueDestinationWrite(operationId, paths) {
   const epoch = await allocateLocalId("operation_id");
