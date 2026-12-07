@@ -668,7 +668,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   runtime.questResults = {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
-    wave: wave => runtime.questPresentation.initializeWave(wave),
+    wave: wave => {
+      runtime.clearQuestFieldVisuals();
+      return runtime.questPresentation.initializeWave(wave);
+    },
   };
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
@@ -1760,6 +1763,9 @@ function installLocalControllers(runtime,view,audio,showError) {
     questField?.destroy();
     questField = null;
   };
+  runtime.clearQuestFieldVisuals = disposeQuestField;
+  runtime.playQuestMovement = movement => questField
+    ? questField.playMovement(movement) : Promise.resolve(fail("Questの描画先が見つかりません。"));
   runtime.prepareQuestFieldVisuals = async (questId, wave, layout, fallbackNode, allyOrientation) => {
     const scene = view.current;
     if (!scene) return fail("Questの描画先が見つかりません。");
@@ -1819,6 +1825,10 @@ function installLocalControllers(runtime,view,audio,showError) {
       runtime.gameAssets.tickQuestClock(now);
       renderQuestHud(now);
       runtime.questVoice.tick(now);
+      if (questField && runtime.gameAssets.questForeground) {
+        const drawn = questField.render(runtime.questPresentation.elapsedSeconds());
+        if (!drawn.ok) throw new Error(drawn.error);
+      }
     } catch (error) {
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
       return;
