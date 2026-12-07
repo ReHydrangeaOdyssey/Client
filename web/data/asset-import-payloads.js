@@ -6,7 +6,6 @@ import {allocateLocalId} from "./offline-store.js";
 import {recordStagedImportItems} from "./asset-import-records.js";
 
 const PAYLOAD_ROOT = ["cache", "temp", "user_import"];
-const PART = "payload.part";
 const PAYLOAD = "payload";
 
 export function importPayloadPath(importId) {
@@ -62,24 +61,18 @@ async function stageOne(item, source, signal) {
   const directory = await opfsDirectory([...PAYLOAD_ROOT, String(item.import_id)], true);
   const extension = item.original_filename.split(".").at(-1);
   try {
-    const part = await directory.getFileHandle(PART, {create: true});
-    const sha256 = await writeAssetSource(part, source, signal);
+    const handle = await directory.getFileHandle(PAYLOAD, {create: true});
+    const sha256 = await writeAssetSource(handle, source, signal);
     if (item.content_sha256 !== null && item.content_sha256 !== sha256)
       throw new Error("再選択した素材が取込時の検証記録と一致しません。");
-    const snapshot = await part.getFile();
+    const snapshot = await handle.getFile();
     if (snapshot.size !== item.size_bytes || await assetHash(snapshot, signal) !== sha256)
       throw new Error("配置待ち素材の一時保存が一致しません。");
     await validateImportFormat(snapshot, extension);
-    const {handle} = await writeAssetBlob(directory, PAYLOAD, snapshot, signal);
-    const saved = await handle.getFile();
-    if (saved.size !== item.size_bytes || await assetHash(saved, signal) !== sha256)
-      throw new Error("配置待ち素材の読戻し検証に失敗しました。");
-    await removeIfPresent(directory, PART);
     return {importId:item.import_id, state:"ready", sha256};
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
     try {
-      await removeIfPresent(directory, PART);
       await removeIfPresent(directory, PAYLOAD);
     } catch (cleanupError) {
       throw Object.assign(new AggregateError([error, cleanupError], "配置待ちの一時保存を解除できません。"),
@@ -92,8 +85,7 @@ async function stageOne(item, source, signal) {
 // The import Controller holds the asset locks. Tickets cover the entire stage batch.
 export async function stageImportPayloads(job, entries, signal) {
   const operationId = await allocateLocalId("operation_id");
-  const paths = entries.flatMap(({item}) => [PART, PAYLOAD].map(name =>
-    "./" + [...PAYLOAD_ROOT, String(item.import_id), name].join("/")));
+  const paths = entries.map(({item}) => importPayloadPath(item.import_id));
   const outcomes = [];
   let stopped;
   await trackDestinationWrites(operationId, paths, async () => {

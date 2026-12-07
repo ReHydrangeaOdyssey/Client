@@ -778,6 +778,8 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   await completeImportEnumeration(job.job_id, 1, 2, 0);
   const signal = new AbortController().signal;
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => stageImportPayloads(job, [{item:first, source:sources[0]}], signal));
+  assert.deepEqual(env.writes.filter(path => path.includes(`/user_import/${first.import_id}/`)),
+    [`cache/temp/user_import/${first.import_id}/payload`]);
   await recoverAssetOperations();
   env.writes.length = 0;
   const store = env.imports.get("asset_import_items");
