@@ -163,6 +163,20 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
 });
 
+test("Quest stops before action completion if normal presentation reports a failure", async () => {
+  const ok = value => ({ok:true,value});
+  const failed = {ok:false,error:"normal display failed"};
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify(ok("continue")),
+    complete_normal_action: () => assert.fail("Failed presentation must not close the action"),
+  };
+  const controller = new QuestBattleController({
+    questForeground:true, beginQuestStep:() => ok({kind:"normal",instance_id:1}),
+    prepareQuestNormalTargets:() => ok({targets:[]}),
+  }, {wave}, {readiness:() => ({}), normal:async () => failed});
+  assert.deepEqual(await controller.update({select:false}), failed);
+});
+
 test("Quest handles single-kind turn reactions without a Scene handler in confirmed order", async () => {
   const ok = value => ({ok:true,value});
   const processed = [];

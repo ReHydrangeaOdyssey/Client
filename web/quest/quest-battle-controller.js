@@ -5,6 +5,10 @@ function value(result) {
   return result.value;
 }
 
+function checkDisplay(result) {
+  if (result?.ok === false) value(result);
+}
+
 export class QuestBattleController {
   #assets;
   #wave;
@@ -131,11 +135,11 @@ export class QuestBattleController {
     const decision = value(JSON.parse(this.#wave.evaluate_wave_end(JSON.stringify(this.#display.readiness()))));
     if (decision === "wait") return null;
     if (decision === "begin_preparation" || decision === "resume_battle") {
-      await this.#display.waveState(decision);
+      checkDisplay(await this.#display.waveState(decision));
       return null;
     }
     if (decision?.broke_poor_boxes) {
-      await this.#display.poorBoxes(decision.broke_poor_boxes);
+      checkDisplay(await this.#display.poorBoxes(decision.broke_poor_boxes));
       return null;
     }
     if (decision !== "continue") {
@@ -147,7 +151,7 @@ export class QuestBattleController {
     if (!step) return null;
     if (step.kind === "normal") await this.#normal(step);
     else if (step.kind === "ally_skill") {
-      await this.#display.skill(step.skill);
+      checkDisplay(await this.#display.skill(step.skill));
       this.signal.throwIfAborted();
       if (this.#results?.heal) await this.#presentHeals(this.#wave.take_action_heal_display());
     }
@@ -167,16 +171,16 @@ export class QuestBattleController {
 
   async #normal(step) {
     if (step.enemy_skill) {
-      await this.#display.skill(step.enemy_skill);
+      checkDisplay(await this.#display.skill(step.enemy_skill));
     } else {
       const plan = value(this.#assets.prepareQuestNormalTargets(this.#wave));
       let current = true;
       try {
-        await this.#display.normal(step, plan, index => {
+        checkDisplay(await this.#display.normal(step, plan, index => {
           if (!current || this.signal.aborted || !this.#assets.questForeground)
             return fail("現在の攻撃を処理できません。");
           return this.#assets.applyQuestNormalHit(this.#wave, index);
-        });
+        }));
       } finally {
         current = false;
       }
