@@ -16,7 +16,7 @@ const IMPORT_BATCHES = "asset_import_batches";
 
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",3);
+    const request=indexedDB.open("reorsg-offline",4);
     request.onupgradeneeded=event=>{
       const db=request.result;
       if (event.oldVersion === 0) db.createObjectStore("quest");
@@ -29,6 +29,8 @@ function openDatabase() {
         db.createObjectStore(IMPORT_ITEMS).createIndex("job_source", ["job_id", "source_index"], {unique: true});
         db.createObjectStore(IMPORT_BATCHES);
       }
+      if (event.oldVersion < 4)
+        request.transaction.objectStore(IMPORT_BATCHES).createIndex("job", "job_id", {unique: true});
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));

@@ -15,6 +15,7 @@ import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
+import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -61,7 +62,8 @@ function browser() {
       removed.push(path);
     }
   });
-  const imports = new Map([["asset_import_jobs", new Map()], ["asset_import_items", new Map()]]);
+  const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches"]
+    .map(name => [name, new Map()]));
   const db={close(){},transaction(_name,mode){
     const writes = [];
     let aborted = false;
@@ -79,7 +81,9 @@ function browser() {
         get: key => read(store.get(key)),
         put(value,key){assert.equal(mode,"readwrite");writes.push(() => store.set(key, structuredClone(value)));},
         add(value, key) {
-          if (store.has(key) || (name === "asset_import_items" && this.index().contains(value.job_id, value.source_index))) {
+          if (store.has(key) ||
+              (name === "asset_import_items" && this.index().contains(value.job_id, value.source_index)) ||
+              (name === "asset_import_batches" && [...store.values()].some(batch => batch.job_id === value.job_id))) {
             tx.abort();
             return;
           }
@@ -98,7 +102,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,files,held,failures,abortFailures,removed,writes,restore(){
+  return {records,imports,files,held,failures,abortFailures,removed,writes,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -288,6 +292,31 @@ test("import enumeration reserves IDs and remains incomplete until all source in
   assert.equal(completed.enumeration_complete, true);
   assert.equal(completed.excluded_count, 3);
   await assert.rejects(append(2));
+
+  const placement = {
+    operationId: 2, jobId: job.job_id, attemptId: 1, generationId: 3,
+    placements: [
+      {importId:first.import_id, path:"./assets/images/first.png", size:12, approvedAt:42},
+      {importId:last.import_id, path:"./assets/images/last.png", size:12, approvedAt:42},
+    ],
+  };
+  await assert.rejects(prepareDirectImportBatch({...placement, attemptId:2}));
+  const prepared = await prepareDirectImportBatch(placement);
+  assert.equal(prepared.phase, "prepared");
+  const items = env.imports.get("asset_import_items");
+  assert.equal(items.get(first.import_id).operation_id, 2);
+  assert.equal(items.get(last.import_id).state, "placing");
+  const outcomes = [{importId:first.import_id, result:"new_saved"}, {importId:last.import_id, result:null}];
+  await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
+  assert.equal(items.get(first.import_id).state, "placing");
+  assert.equal(env.imports.get("asset_import_batches").get(2).phase, "prepared");
+  outcomes[0].sha256 = "b".repeat(64);
+  const committed = await commitDirectImportBatch(2, 1, outcomes);
+  assert.equal(committed.phase, "committed");
+  assert.equal(items.get(first.import_id).read_complete, true);
+  assert.equal(items.get(first.import_id).content_sha256, outcomes[0].sha256);
+  assert.deepEqual(items.get(last.import_id), last);
+  await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

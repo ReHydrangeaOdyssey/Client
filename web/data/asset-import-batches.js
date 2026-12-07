@@ -1,0 +1,113 @@
+import {assetPolicy} from "../shared/io.js";
+import {assetImportTransaction} from "./offline-store.js";
+
+function checkedBatch(batch) {
+  const checked = assetPolicy("assetImportBatch", batch);
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.value;
+}
+
+function readPlacementItems(items, planned, handle, loaded) {
+  let remaining = planned.length;
+  const records = new Map();
+  for (const plan of planned) {
+    const request = items.get(plan.import_id);
+    request.onsuccess = handle(() => {
+      records.set(plan.import_id, request.result);
+      if (--remaining === 0) loaded(records);
+    });
+  }
+}
+
+function checkJob(job, jobId, attemptId) {
+  if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
+      job.enumeration_complete !== true || job.placement_mode !== "immediate" ||
+      !["planning", "importing"].includes(job.status))
+    throw new Error("素材取込の試行状態が更新されました。");
+}
+
+export function prepareDirectImportBatch({operationId, jobId, attemptId, generationId, placements}) {
+  const batch = checkedBatch({
+    schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
+    dictionary_generation_id: generationId, phase: "prepared",
+    items: placements.map(({importId, path, size, approvedAt}) => ({
+      import_id: importId, mode: "direct", candidate_group_sha256: null, approved_at: approvedAt,
+      result_on_commit: null, reason: null, entries: [{
+        destination_path: path, new_sha256: null, new_size_bytes: size,
+        previous_existed: false, previous_sha256: null, backup_path: null, write_required: true,
+      }],
+    })),
+  });
+  return assetImportTransaction(({jobs, items, batches, handle, complete}) => {
+    const request = jobs.get(jobId);
+    request.onsuccess = handle(() => {
+      checkJob(request.result, jobId, attemptId);
+      readPlacementItems(items, batch.items, handle, records => {
+        for (const plan of batch.items) {
+          const item = records.get(plan.import_id);
+          const entry = plan.entries[0];
+          if (item?.schema_version !== 1 || item.import_id !== plan.import_id || item.job_id !== jobId ||
+              item.state !== "unread" || item.operation_id !== null || item.read_complete !== false ||
+              item.result !== null || item.size_bytes !== entry.new_size_bytes)
+            throw new Error("配置対象の素材が未読込み状態と一致しません。");
+          items.put({...item, state: "placing", operation_id: operationId,
+            destination_paths: [entry.destination_path]}, item.import_id);
+        }
+        batches.add(batch, operationId);
+        jobs.put({...request.result, status: "importing"}, jobId);
+        complete(batch);
+      });
+    });
+  }, true);
+}
+
+function commitDirectItem(record, batch, plan, outcome) {
+  const entry = plan.entries[0];
+  if (plan.mode !== "direct" || record?.schema_version !== 1 || record.import_id !== plan.import_id ||
+      record.job_id !== batch.job_id || record.state !== "placing" ||
+      record.operation_id !== batch.operation_id || record.read_complete !== false || record.result !== null ||
+      record.size_bytes !== entry.new_size_bytes || record.destination_paths?.length !== 1 ||
+      record.destination_paths[0] !== entry.destination_path ||
+      !outcome || ![null, "new_saved", "failed"].includes(outcome.result))
+    throw new Error("直接配置の確定対象が耐久記録と一致しません。");
+  const success = outcome.result === "new_saved";
+  const digest = success ? outcome.sha256 : null;
+  const reason = outcome.reason ?? null;
+  const item = {
+    ...record, state: outcome.result === null ? "unread" : "finished",
+    content_sha256: digest, read_complete: success, result: outcome.result, reason,
+  };
+  if (!success) {
+    item.operation_id = null;
+    item.destination_paths = [];
+  }
+  return {item, plan: {...plan, result_on_commit: outcome.result, reason,
+    entries: [{...entry, new_sha256: digest}]}};
+}
+
+// Only call after every destination was verified or reverted under the writer lock.
+export function commitDirectImportBatch(operationId, attemptId, outcomes) {
+  const results = new Map(outcomes.map(outcome => [outcome.importId, outcome]));
+  if (results.size !== outcomes.length) throw new Error("直接配置の確定結果が重複しています。");
+  return assetImportTransaction(({jobs, items, batches, handle, complete}) => {
+    const request = batches.get(operationId);
+    request.onsuccess = handle(() => {
+      const batch = checkedBatch(request.result);
+      if (batch.operation_id !== operationId || batch.attempt_id !== attemptId ||
+          batch.phase !== "prepared" || batch.items.length !== results.size)
+        throw new Error("直接配置の確定対象が更新されました。");
+      const job = jobs.get(batch.job_id);
+      job.onsuccess = handle(() => {
+        checkJob(job.result, batch.job_id, attemptId);
+        readPlacementItems(items, batch.items, handle, records => {
+          const updates = batch.items.map(plan => commitDirectItem(
+            records.get(plan.import_id), batch, plan, results.get(plan.import_id)));
+          const committed = checkedBatch({...batch, phase: "committed", items: updates.map(update => update.plan)});
+          for (const {item} of updates) items.put(item, item.import_id);
+          batches.put(committed, operationId);
+          complete(committed);
+        });
+      });
+    });
+  }, true);
+}
