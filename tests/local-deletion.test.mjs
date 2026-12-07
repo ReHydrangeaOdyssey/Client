@@ -1396,6 +1396,35 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
   }finally{env.restore();}
 });
 
+test("unsupported Quest party re-edit checks the confirmed file before saving revision one", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const path = "settings/quest_party.json";
+  const original = '{"schema_version":2,"revision":8}';
+  env.files.set(path, original);
+  const editor = new QuestPartyStorage(text => {
+    const value = JSON.parse(text);
+    return value.schema_version === 3 ? {ok:true,value} :
+      {ok:false,code:"QUEST_PARTY_SCHEMA_UNSUPPORTED"};
+  });
+  const edited = {formation_id:1,members:[{character_id:2,position_no:1,ability_ids:[0,0]}]};
+  const first = await editor.beginUnsupportedPartyEdit();
+  assert.equal(first.ok,true);
+  const changed = original.replace("8","9");
+  env.files.set(path, changed);
+  assert.equal((await editor.saveUnsupportedPartyEdit(edited, first.value)).ok,false);
+  assert.equal(env.files.get(path),changed);
+  const second = await editor.beginUnsupportedPartyEdit();
+  env.failures.add(path);
+  assert.equal((await editor.saveUnsupportedPartyEdit(edited, second.value)).ok,false);
+  assert.equal(env.files.get(path),changed);
+  env.failures.delete(path);
+  const saved = await editor.saveUnsupportedPartyEdit(edited, second.value);
+  assert.equal(saved.ok,true);
+  assert.deepEqual(saved.value,{...edited,schema_version:3,revision:1});
+  assert.equal((await editor.saveUnsupportedPartyEdit(edited, second.value)).ok,false);
+});
+
 test("changed confirmation and competing Quest lease do not delete anything",async()=>{
   const env=browser();
   try{
