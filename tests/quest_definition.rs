@@ -57,6 +57,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("FRIEND_HEAL_HP") }),
             (27, AbilitySource { condition:"ON_SELF_KO".into(), effect_level:4,
                 ..ability("ALL_FRIEND_BUFF_DEF") }),
+            (28, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:5,
+                ..ability("SELF_COUNTER") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -474,6 +476,45 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!((first.hp_loss, second.hp_loss), (0.0, 0.0));
     assert_eq!((first.options, second.options), (32 | 64 | 8, 32 | 8));
+    let original_hp = restored.roster.allies[0].battle.actor.hp.clone();
+    restored.roster.allies[0].battle.actor.hp = game_logic::model::HitPoints {
+        max_hp: 1000.0,
+        current_hp: 1000.0,
+    };
+    restored.roster.enemies[0].battle.actor.ability_states.push(
+        game_logic::model::AbilityBattleState {
+            ability_id: 28,
+            ..Default::default()
+        },
+    );
+    let counter_seed = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| seed.clone().probability(0.625))
+        .unwrap();
+    restored.controls.random = counter_seed.clone();
+    let mut expected_counter = counter_seed;
+    assert!(expected_counter.probability(0.625));
+    let expected_counter_damage =
+        game_logic::damage::secondary(1.0, 1.0, 1.0, 0.0, &mut expected_counter).unwrap();
+    let counter = restored
+        .resolve_normal_counter(&action, 2, &sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!((counter.attacker_instance, counter.target_instance), (2, 1));
+    assert_eq!(counter.damage, expected_counter_damage.trunc());
+    assert_eq!(
+        restored.roster.allies[0].battle.actor.hp.current_hp,
+        1000.0 - expected_counter_damage
+    );
+    assert!(
+        restored
+            .resolve_normal_counter(&action, 2, &sources)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(restored.controls.random.state(), expected_counter.state());
+    restored.roster.allies[0].battle.actor.hp = original_hp;
+    restored.roster.enemies[0].battle.actor.ability_states.pop();
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
         "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"

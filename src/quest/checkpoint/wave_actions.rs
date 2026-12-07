@@ -27,6 +27,8 @@ pub(super) struct ActiveNormal {
     pub(super) targets: Option<super::NormalTargets>,
     pub(super) next_target: usize,
     pub(super) modifiers: super::normal_modifiers::ActionModifiers,
+    pub(super) counter_used: bool,
+    pub(super) counter_checked: std::collections::BTreeSet<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,6 +265,8 @@ impl RestoredWave {
                 targets: None,
                 next_target: 0,
                 modifiers: Default::default(),
+                counter_used: false,
+                counter_checked: Default::default(),
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();

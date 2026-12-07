@@ -13,6 +13,7 @@ mod initial_wave;
 mod knockout_stats;
 mod ko_ability;
 mod next_wave;
+mod normal_counter;
 mod normal_cover;
 mod normal_evasion;
 mod normal_hit;
@@ -38,6 +39,7 @@ pub use combatant_state::{
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
+pub use normal_counter::NormalCounterResult;
 pub use normal_cover::NormalTargets;
 pub use normal_hit::{NormalHitModifiers, NormalHitResult};
 pub use placement::{

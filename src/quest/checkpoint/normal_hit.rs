@@ -58,7 +58,7 @@ fn gauge_limit(actor: &CharacterBattle) -> u16 {
     100 * (u16::from(actor.skill_state.skill_id != 0) + u16::from(actor.uf_skill_state.is_some()))
 }
 
-fn resolves_lethal_survival(
+pub(super) fn resolves_lethal_survival(
     actor: &mut CharacterBattle,
     sources: &Sources,
     random: &mut Random,
