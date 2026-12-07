@@ -30,6 +30,7 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #scene-notice { position: absolute; bottom: 20px; left: 20px; right: 20px; }
 #error { margin: 0; padding: 16px; background: #351f2b; overflow-wrap: anywhere; }
 #scene-retry { margin-top: 8px; }
+#quest-wave-status { display: inline-block; margin: 0; padding: 8px 12px; background: #151b28; }
 #game-data-status { white-space: pre-line; overflow-wrap: anywhere; }
 #message, #error, [role="status"] { white-space: pre-line; overflow-wrap: anywhere; }
 #game-data-panel { position: absolute; top: 12px; left: 12px; max-width: min(480px, calc(100% - 24px)); background: #151b28; }

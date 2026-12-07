@@ -178,6 +178,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   const battle = new QuestBattleController(assets,{wave,storage},display,{
     coverKnockout: id => { calls.push(`cover KO ${id}`); return success(null); },
     heal: event => { calls.push(`heal ${event.target_instance_id} to ${event.hp}`); return success(null); },
+    waveTransition: pending => { calls.push(pending ? "wave pending" : "wave ready"); },
   });
   assert.equal((await battle.update()).value,"normal");
   assert.equal(lateHit(0).ok,false);
@@ -190,7 +191,8 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   assert.equal((await battle.update()).value,"next_wave");
   assert.equal(battle.canRetryWaveEnd,false);
   assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 7","heal 2 to 8","begin_preparation","boxes 8",
-    "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
+    "wave pending","clear next_wave","pause","save","wave pending","pause","save","restart",
+    "wave pending","restart","resume","wave ready"]);
 });
 
 test("Quest stops before action completion if normal presentation reports a failure", async () => {

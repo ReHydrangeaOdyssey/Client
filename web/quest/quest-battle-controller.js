@@ -268,6 +268,7 @@ export class QuestBattleController {
       }
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
         return fail("Questの終了種別が不正です。");
+      if (this.#outcome === "next_wave") this.#results?.waveTransition?.(true);
       if (!this.#clearShown) {
         const shown = await this.#display.clear(this.#outcome);
         if (shown?.ok === false) return shown;
@@ -297,6 +298,7 @@ export class QuestBattleController {
         this.#nextWaveSaved = false;
         this.#outcome = null;
         this.#clearShown = false;
+        this.#results?.waveTransition?.(false);
         return ok("next_wave");
       }
       const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);

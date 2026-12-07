@@ -758,6 +758,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   runtime.questResults = {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
+    waveTransition: pending => {
+      const status = document.querySelector("#quest-wave-status");
+      status.textContent = pending ? "次の Wave を準備しています。" : "";
+      status.hidden = !pending;
+    },
     heal: event => {
       const motion = runtime.questPresentation.confirmHeal(event);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
@@ -2001,6 +2006,7 @@ function installLocalControllers(runtime,view,audio,showError) {
       const updated = result.ok ? result.value : result;
       if (!updated.ok) {
         failedBattle = battle;
+        runtime.questResults?.waveTransition(false);
         waveRetry.hidden = !battle.canRetryWaveEnd;
         showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
       } else if (failedBattle === battle) {
@@ -2045,6 +2051,7 @@ function installLocalControllers(runtime,view,audio,showError) {
         advanceBattle(battle);
     } catch (error) {
       waveRetry.hidden = true;
+      runtime.questResults?.waveTransition(false);
       disposeQuestBattle();
       disposeQuestField();
       questHud.render(null);
@@ -2055,6 +2062,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    runtime.questResults?.waveTransition(false);
     waveRetry.hidden = true;
     waveRetry.onclick = null;
     questDamage = null;
