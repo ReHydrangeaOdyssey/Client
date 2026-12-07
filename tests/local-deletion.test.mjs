@@ -2,7 +2,7 @@ import core from "./wasm-core.mjs";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {importSelectedAsset} from "../web/data/asset-operation-recovery.js";
+import {importSelectedAsset, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -79,6 +79,31 @@ test("asset overwrite approval expires when a destination changes", async t => {
   env.files.set(destination, "changed by another operation");
   await assert.rejects(importSelectedAsset({...options, confirmed: proposed.receipt}), /変更/);
   assert.equal(env.files.get(destination), "changed by another operation");
+});
+
+test("asset import uses one validated dictionary per extension and rejects a stale generation", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const file = Object.assign(new Blob(["fixture"]), {name: "EXAMPLE.PNG"});
+  let reads = 0;
+  let generationId = 3;
+  const assets = {
+    assetImportDictionaryGeneration: async () => generationId,
+    importDictionary: async extension => {
+      assert.equal(extension, "png");
+      reads++;
+      return {generationId, text: JSON.stringify({"example.png": {path: "images/example.png", paths:{}}})};
+    },
+  };
+  await withAssetImportJob(assets, await generation(), new AbortController().signal, async (importFile, plan) => {
+    const first = await plan(file);
+    assert.deepEqual(first.paths, ["images/example.png"]);
+    assert.deepEqual(await plan(file), first);
+    assert.equal(reads, 1);
+    generationId++;
+    await assert.rejects(importFile({file, plannedHash:first.hash}), {supportCode:"ASSET_IMPORT_DICTIONARY_CHANGED"});
+    assert.equal(env.files.has("assets/images/example.png"), false);
+  });
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

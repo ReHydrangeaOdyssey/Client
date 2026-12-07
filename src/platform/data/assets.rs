@@ -1,6 +1,27 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
+
+#[wasm_bindgen]
+impl AssetImportIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new(text: &str, extension: &str) -> Result<AssetImportIndex, JsValue> {
+        crate::assets::browser_policy::DictionaryImportIndex::new(text, extension)
+            .map(Self)
+            .map_err(JsValue::from_str)
+    }
+
+    pub fn plan(&self, input: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str::<[serde_json::Value; 4]>(input)
+                .map_err(|_| "Invalid asset import arguments")
+                .and_then(|[name, size, digest, group]| self.0.plan(&name, &size, &digest, &group)),
+        )
+    }
+}
+
+#[wasm_bindgen]
 #[derive(Default)]
 pub struct StaticSourcesCore(crate::assets::static_sources::StaticSources);
 #[wasm_bindgen]

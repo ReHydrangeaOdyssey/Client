@@ -338,40 +338,82 @@ fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'static str> {
     if !reason.is_null() {
         return Ok(json!({"status": "invalid", "reason": reason}));
     }
-    let name = arguments[1].as_str().ok_or("Invalid asset import name")?;
-    let extension = import_extension(name).ok_or("Invalid asset extension")?;
-    let content_hash = arguments[3]
-        .as_str()
-        .filter(|_| hash(&arguments[3]))
-        .ok_or("Invalid imported asset hash")?;
     let text = arguments[0]
         .as_str()
         .ok_or("Invalid AssetDictionary text")?;
-    let data: Value =
-        crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
-    dictionary(&data, extension)?;
-    let Some((_, entry)) = data.as_object().and_then(|entries| {
-        entries
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-    }) else {
-        return Ok(json!({"status": "unmatched"}));
-    };
-    if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
-        return Ok(json!({"status": "matched", "paths": [path]}));
+    let extension = arguments[1]
+        .as_str()
+        .and_then(import_extension)
+        .ok_or("Invalid asset extension")?;
+    DictionaryImportIndex::new(text, extension)?.plan(
+        &arguments[1],
+        &arguments[2],
+        &arguments[3],
+        &arguments[4],
+    )
+}
+
+pub struct DictionaryImportIndex {
+    extension: String,
+    entries: BTreeMap<String, Value>,
+}
+
+impl DictionaryImportIndex {
+    pub fn new(text: &str, extension: &str) -> Result<Self, &'static str> {
+        let data: Value =
+            crate::serialization::json::parse(text).map_err(|_| "Invalid AssetDictionary JSON")?;
+        dictionary(&data, extension)?;
+        let Value::Object(data) = data else {
+            return Err("Invalid AssetDictionary");
+        };
+        let entries = data
+            .into_iter()
+            .map(|(key, entry)| (key.to_ascii_lowercase(), entry))
+            .collect();
+        Ok(Self {
+            extension: extension.to_ascii_lowercase(),
+            entries,
+        })
     }
-    let groups = &entry["paths"];
-    let selection = if groups.get(content_hash).is_some() {
-        content_hash
-    } else if arguments[4].is_null() {
-        return Ok(json!({"status": "selection_required", "groups": groups}));
-    } else {
-        arguments[4]
+
+    pub fn plan(
+        &self,
+        name: &Value,
+        size: &Value,
+        digest: &Value,
+        group: &Value,
+    ) -> Result<Value, &'static str> {
+        let reason = import_candidate(name, size)?;
+        if !reason.is_null() {
+            return Ok(json!({"status": "invalid", "reason": reason}));
+        }
+        let name = name.as_str().ok_or("Invalid asset import name")?;
+        if import_extension(name) != Some(self.extension.as_str()) {
+            return Err("Invalid asset extension for dictionary");
+        }
+        let content_hash = digest
             .as_str()
-            .filter(|key| groups.get(key).is_some())
-            .ok_or("Invalid AssetDictionary candidate selection")?
-    };
-    Ok(json!({"status": "matched", "paths": groups[selection], "group": selection}))
+            .filter(|_| hash(digest))
+            .ok_or("Invalid imported asset hash")?;
+        let Some(entry) = self.entries.get(&name.to_ascii_lowercase()) else {
+            return Ok(json!({"status": "unmatched"}));
+        };
+        if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
+            return Ok(json!({"status": "matched", "paths": [path]}));
+        }
+        let groups = &entry["paths"];
+        let selection = if groups.get(content_hash).is_some() {
+            content_hash
+        } else if group.is_null() {
+            return Ok(json!({"status": "selection_required", "groups": groups}));
+        } else {
+            group
+                .as_str()
+                .filter(|key| groups.get(key).is_some())
+                .ok_or("Invalid AssetDictionary candidate selection")?
+        };
+        Ok(json!({"status": "matched", "paths": groups[selection], "group": selection}))
+    }
 }
 
 pub fn manifest(value: &Value) -> Result<Value, &'static str> {

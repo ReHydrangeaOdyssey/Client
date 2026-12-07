@@ -2,6 +2,7 @@ import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
 import {allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
+import {rustCore} from "../shared/rust-core.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -385,28 +386,51 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     await recoverUnderWriterLock();
     const generation = await sceneAssets.assetImportDictionaryGeneration();
     const allowOverwrite = (await assetPreferences()).allow_user_asset_override === true;
+    const indexes = new Map();
+    const readDictionary = async extension => {
+      const key = extension.toLowerCase();
+      if (!indexes.has(key)) {
+        const dictionary = await sceneAssets.importDictionary(key);
+        if ((dictionary?.generationId ?? null) !== generation)
+          throw Object.assign(new Error("Asset dictionary generation changed"),
+            {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+        indexes.set(key, dictionary && {
+          generationId: dictionary.generationId,
+          index: new (rustCore().AssetImportIndex)(dictionary.text, key),
+        });
+      }
+      return indexes.get(key);
+    };
     const importFile = options => {
       signal.throwIfAborted();
       const extension = options.file.name.split(".").at(-1);
-      return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite});
+      return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite, readDictionary});
     };
     const plan = async (file, group = null) => {
       signal.throwIfAborted();
-      const dictionary = await sceneAssets.importDictionary(file.name.split(".").at(-1));
-      if ((dictionary?.generationId ?? null) !== generation)
-        throw Object.assign(new Error("Asset dictionary generation changed"),
-          {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+      const dictionary = await readDictionary(file.name.split(".").at(-1));
       const hash = await hashAsset(file, signal);
-      const result = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
+      const result = dictionaryPlan(dictionary, file, hash, group);
       if (!result.ok) throw new Error(result.error);
       return {...result.value, generationId: generation, hash};
     };
-    return run(importFile, plan);
+    try {
+      return await run(importFile, plan);
+    } finally {
+      for (const dictionary of indexes.values()) dictionary?.index.free();
+    }
   });
 }
 
+function dictionaryPlan(dictionary, file, hash, group) {
+  return dictionary?.index
+    ? JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, hash, group])))
+    : assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
+}
+
 async function importUnderWriterLock({sceneAssets, file, extension, selection = null, pending = null,
-  confirmed = null, generation, signal, allowOverwrite, plannedHash, onSaving = () => {}}) {
+  confirmed = null, generation, signal, allowOverwrite, plannedHash, onSaving = () => {},
+  readDictionary = ext => sceneAssets.importDictionary(ext)}) {
   const root = await opfsDirectory(["cache", "temp", "user_import"], true);
   const name = `source-${await allocateLocalId("operation_id")}`;
   try {
@@ -417,15 +441,16 @@ async function importUnderWriterLock({sceneAssets, file, extension, selection = 
     const snapshot = await handle.getFile();
     if (snapshot.size !== file.size || await contentHash(snapshot, signal) !== hash)
       throw Object.assign(new Error("取り込み元のファイルが変更されました。"), {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
-    const dictionary = await sceneAssets.importDictionary(extension);
+    const dictionary = await readDictionary(extension);
     const generationId = dictionary?.generationId ?? null;
-    if (generation !== undefined && generation !== generationId)
+    if (generation !== undefined && (generation !== generationId ||
+        generation !== await sceneAssets.assetImportDictionaryGeneration()))
       throw Object.assign(new Error("Asset dictionary generation changed"), {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
     signal?.throwIfAborted();
     if (selection && (selection.generationId !== generationId || selection.hash !== hash))
       throw Object.assign(new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。"),
         {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
-    const match = assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, selection?.group ?? null);
+    const match = dictionaryPlan(dictionary, file, hash, selection?.group ?? null);
     if (!match.ok) throw new Error(match.error);
     if (pending) {
       if (pending.generationId !== generationId || pending.hash !== hash
