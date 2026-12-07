@@ -24,13 +24,13 @@ export async function assetHash(file, signal) {
   }
 }
 
-export async function writeAssetBlob(directory, name, file, signal) {
+export async function writeAssetBlob(directory, name, file, signal, expectedHash) {
   const handle = await directory.getFileHandle(name, {create: true});
-  return {handle, hash: await writeAssetHandle(handle, file, signal)};
+  return {handle, hash: await writeAssetHandle(handle, file, signal, expectedHash)};
 }
 
-export function writeAssetHandle(handle, file, signal) {
-  return writeAssetStream(handle, use => readChunks(file, signal, use), signal);
+export function writeAssetHandle(handle, file, signal, expectedHash) {
+  return writeAssetStream(handle, use => readChunks(file, signal, use), signal, expectedHash);
 }
 
 export function writeAssetSource(handle, source, signal) {
@@ -39,7 +39,7 @@ export function writeAssetSource(handle, source, signal) {
     : writeAssetHandle(handle, source, signal);
 }
 
-export async function writeAssetStream(handle, stream, signal) {
+export async function writeAssetStream(handle, stream, signal, expectedHash) {
   const writer = await handle.createWritable();
   const hash = new (rustCore().AssetSha256)();
   try {
@@ -48,8 +48,12 @@ export async function writeAssetStream(handle, stream, signal) {
       await writer.write(bytes);
     });
     signal?.throwIfAborted();
+    const writtenHash = hash.hex();
+    if (expectedHash !== undefined && writtenHash !== expectedHash) {
+      throw Object.assign(new Error("書込み中に素材の内容が変化しました。"), {supportCode:"ASSET_WRITE_HASH_MISMATCH"});
+    }
     await writer.close();
-    return hash.hex();
+    return writtenHash;
   } catch (error) {
     try {
       await writer.abort();

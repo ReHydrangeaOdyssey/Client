@@ -85,8 +85,12 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
       if (!staged || staged.size !== entry.size_bytes) return stageMismatch(entry.path);
       const parts = entry.path.slice(2).split("/");
       const directory = await opfsDirectory(parts.slice(0, -1), true);
-      const written = await writeAssetBlob(directory, parts.at(-1), staged);
-      if (written.hash !== entry.sha256) return stageMismatch(entry.path);
+      try {
+        await writeAssetBlob(directory, parts.at(-1), staged, undefined, entry.sha256);
+      } catch (error) {
+        if (error.supportCode === "ASSET_WRITE_HASH_MISMATCH") return stageMismatch(entry.path);
+        throw error;
+      }
       if (!await matches(entry, await destinationFile(entry.path))) return collision(entry.path);
     }
   }

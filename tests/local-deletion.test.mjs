@@ -117,7 +117,11 @@ function browser() {
     },
     async getFileHandle(name,{create=false}={}) {
       const path=prefix+name;if(!create&&!files.has(path))throw notFound();
-      return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([readbacks.get(path) ?? files.get(path)]);},
+      return {kind:"file",async getFile(){
+        if(!files.has(path))throw notFound();
+        const readback = readbacks.get(path);
+        return new Blob([(typeof readback === "function" ? readback() : readback) ?? files.get(path)]);
+      },
         ...(movePaths.has(path) ? {async move(target, filename) {
           if (refusedMoves.has(path)) throw new Error("synthetic unsupported move");
           if (!files.has(path)) throw notFound();
@@ -241,6 +245,14 @@ test("managed publication preflights user collisions and resumes a partial insta
   assert.equal(env.files.has("assets/data/first.txt"),false);
   assert.equal(env.files.has("cache/game_assets/materializing.json"),false);
   env.files.set(lastStagePath,lastBytes);
+  const firstStagePath = "cache/game_assets/fixture/" + sha256;
+  let reads = 0;
+  env.readbacks.set(firstStagePath,() => ++reads === 1 ? bytes : lastBytes);
+  const changedDuringCopy = await publishVerifiedAssets(control, stage, marker, entries);
+  assert.equal(changedDuringCopy.code,"MANAGED_ASSET_STAGE_MISMATCH");
+  assert.equal(changedDuringCopy.path,entries[0].path);
+  assert.equal(env.files.has("assets/data/first.txt"),false);
+  env.readbacks.delete(firstStagePath);
   env.failures.add("assets/misc/last.txt");
   await assert.rejects(publishVerifiedAssets(control, stage, marker, entries), /synthetic write failure/);
   assert.equal(env.files.has("cache/game_assets/candidate.json"), false);
