@@ -36,7 +36,7 @@ pub(super) struct ActiveNormal {
     pub(super) status_checked: std::collections::BTreeSet<u32>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct SkillReservation {
     pub instance_id: u32,
     pub skill_id: u32,
@@ -70,7 +70,13 @@ impl RestoredWave {
         let actor = &source.battle.actor;
         let gauge = source.battle.skill_gauge;
         let silenced = status_abnormality::contains(actor, StatusAbnormalityID::Silence);
-        if !can_act(actor) || silenced || self.reserved_skills.contains_key(&instance_id) {
+        if !can_act(actor)
+            || silenced
+            || self.reserved_skills.contains_key(&instance_id)
+            || self
+                .active_skill
+                .is_some_and(|skill| skill.instance_id == instance_id)
+        {
             return Ok(None);
         }
         let main = actor.skill_state.skill_id;

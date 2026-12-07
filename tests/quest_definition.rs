@@ -72,7 +72,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         rewards: [("23".to_owned(), serde_json::from_value(json!([{"item_id":2,"count":10}])).unwrap())].into(),
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
             "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
-            "1,,,SELF_BUFF_ATK,,1,0,0\n"
+            "1,,,SELF_BUFF_ATK,,1,0,0\n",
+            "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
@@ -633,15 +634,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     });
     ally.skill_gauge = 200;
     let reservation = restored
-        .reserve_ally_skill(1, |_, _, _| true)
+        .reserve_castable_support_skill(1, &sources)
         .unwrap()
         .unwrap();
     assert_eq!((reservation.skill_id, reservation.uf), (2, true));
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 200);
     restored.roster.allies[0].battle.skill_gauge = 150;
     assert_eq!(
-        restored.take_ally_skill(|_, _, id| id == 2).unwrap(),
-        Some(reservation)
+        restored.execute_queued_support_skill(&sources).unwrap(),
+        Some((reservation, vec![1]))
     );
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 0);
     assert_eq!(
@@ -653,19 +654,6 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .unwrap()
             .activation_count,
         1
-    );
-    assert_eq!(
-        restored
-            .execute_ally_support_skill(
-                reservation,
-                &recovery,
-                &[],
-                1.0,
-                |_, _, _| false,
-                |_| false
-            )
-            .unwrap(),
-        [1]
     );
     assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 90.0);
     assert!(

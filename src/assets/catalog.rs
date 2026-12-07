@@ -208,6 +208,40 @@ impl Catalog {
         serde_json::to_value(hit).map_err(|error| error.to_string())
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn reserve_quest_support_skill(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+        instance: u32,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let reservation = wave
+            .reserve_castable_support_skill(instance, sources)
+            .map_err(|error| error.to_string())?;
+        serde_json::to_value(reservation).map_err(|error| error.to_string())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn execute_quest_support_skill(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let cast = wave
+            .execute_queued_support_skill(sources)
+            .map_err(|error| error.to_string())?;
+        Ok(cast.map_or(
+            Value::Null,
+            |(reservation, targets)| json!({"reservation":reservation,"targets":targets}),
+        ))
+    }
+
     pub fn quest_checkpoint_inputs(
         &self,
         checkpoint: &str,
