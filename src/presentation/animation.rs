@@ -172,7 +172,8 @@ fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
                 rank(a).cmp(&rank(b))
             })
     });
-    Ok(json!({"draw":draw,"finished":!looping && logical>=duration}))
+    Ok(json!({"draw":draw,"finished":!looping && logical>=duration,
+        "loopCompleted":looping && logical>=duration}))
 }
 
 fn read_matrix(v: &Value) -> Result<Matrix, &'static str> {

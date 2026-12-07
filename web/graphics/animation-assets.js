@@ -87,7 +87,7 @@ async function armatureRuntime(model,key,deps,selected) {
   const armature=model.armatures.get(selected),movement=armature.movements.get(key);
   const evaluate=elapsed=>{
     const result=pose(armature,movement,elapsed);
-    return {finished:result.finished,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
+    return {finished:result.finished,loopCompleted:result.loopCompleted,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
   };
   evaluate.hitTiming=()=>hitTiming(armature);
   return evaluate;
