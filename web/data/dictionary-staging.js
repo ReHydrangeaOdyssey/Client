@@ -232,8 +232,8 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
           evidence};
         if (!evidence || !confirmRelocation) return {confirmation};
         const sources = evidence.source_paths.map(path => "./assets/" + path);
-        if (sources.some(source => !removedPaths.has(relativeAssetPath(source)) ||
-            isManagedAssetPath(managed, source) || isManagedAssetPath(incoming, source) || handled.has(source)))
+        if (sources.some(source => isManagedAssetPath(managed, source) ||
+            isManagedAssetPath(incoming, source) || handled.has(source)))
           return {confirmation};
         for (const source of sources) {
           if (source === destination) continue;
@@ -248,9 +248,14 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
         }
         if (evidence?.plan.status !== "matched") return {confirmation};
         const targets = evidence.plan.paths.map(path => "./assets/" + path);
+        const targetSet = new Set(targets);
+        const sourceSet = new Set(sources);
+        if (sources.some(source => !targetSet.has(source) && !removedPaths.has(relativeAssetPath(source))))
+          return {confirmation};
         const sourceKeys = new Set(evidence.source_paths.map(path => policy("assetPathKey", path)));
         for (const target of targets) {
-          if (reserved.has(target) || sourceKeys.has(policy("assetPathKey", relativeAssetPath(target))) ||
+          if (reserved.has(target) ||
+              (!sourceSet.has(target) && sourceKeys.has(policy("assetPathKey", relativeAssetPath(target)))) ||
               isManagedAssetPath(managed, target) || isManagedAssetPath(incoming, target)) return {confirmation};
         }
         const existing = await relocationTargetSnapshots(targets, extension);
@@ -262,6 +267,7 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
         for (const target of targets) reserved.add(target);
         for (const source of sources) {
           handled.add(source);
+          if (targetSet.has(source)) continue;
           const entry = {path:source, size_bytes:evidence.size_bytes, sha256:evidence.sha256};
           obsolete.push(source === destination ? {...entry,
             relocation:{sources, targets, existing, group:evidence.plan.group ?? null,
@@ -393,6 +399,7 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
           Object.entries(existing).some(([path, snapshot]) => !savedTargets.includes(path) ||
             !validRelocationTargetSnapshot(path, snapshot)))
         throw new Error("素材の上書き記録が不正です。");
+      const targetSet = new Set(savedTargets);
       for (const target of savedTargets) {
         const snapshot = existing[target];
         if (snapshot && snapshot.sha256 !== entry.sha256) backups.push(obsoleteBackupPath(id, target));
@@ -400,6 +407,13 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
       }
       for (const source of sources) {
         if (source === entry.path) continue;
+        if (targetSet.has(source)) {
+          const snapshot = existing[source];
+          if (!snapshot || snapshot.size_bytes !== entry.size_bytes || snapshot.sha256 !== entry.sha256 ||
+              !matchesRelocationSource(snapshot.receipt, source, evidence))
+            throw new Error("保持する複製先が旧辞書・取込記録と一致しません。");
+          continue;
+        }
         const member = byPath.get(source);
         if (member?.relocation_source !== entry.path || member.size_bytes !== entry.size_bytes ||
             member.sha256 !== entry.sha256 ||

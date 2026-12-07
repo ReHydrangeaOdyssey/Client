@@ -1750,14 +1750,14 @@ test("staged Client and selected dictionary group activate together or restore t
   const activeDictionaryPath = "assets/dict/active.json";
   const obsoletePath = "assets/portraits/old.png";
   const obsoleteReplica = "assets/scenes/old.png";
+  const retainedTarget = "assets/portraits/retained.png";
   const oldGroup = "c".repeat(64);
   const oldPng = JSON.stringify({"old.png":{path:"",paths:{
-    [oldGroup]:["portraits/old.png","scenes/old.png"],
+    [oldGroup]:["portraits/old.png","scenes/old.png","portraits/retained.png"],
   }}});
   const userBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const relocatedPath = "assets/portraits/new.png";
   const existingBytes = Buffer.concat([userBytes, Buffer.from([0])]);
-  const retainedTarget = "assets/portraits/retained.png";
   const replica = "assets/scenes/new.png";
   const group = "a".repeat(64);
   const otherGroup = "b".repeat(64);
@@ -1778,9 +1778,10 @@ test("staged Client and selected dictionary group activate together or restore t
   });
   env.files.set(obsoletePath,userBytes);
   env.files.set(obsoleteReplica,userBytes);
+  env.files.set(retainedTarget,userBytes);
   await recordAssetVerification({
     import_id:1, original_filename:"old.png", dictionary_generation_id:1, candidate_group_sha256:oldGroup, approved_at:1,
-  }, [obsoletePath,obsoleteReplica].map(path => ({
+  }, [obsoletePath,obsoleteReplica,retainedTarget].map(path => ({
     destination_path:"./" + path,new_sha256:hash(userBytes),new_size_bytes:userBytes.length,
   })));
   const activeDictionary = async () => JSON.parse(await new Blob([env.files.get(activeDictionaryPath)]).text());
@@ -1807,7 +1808,7 @@ test("staged Client and selected dictionary group activate together or restore t
     assert.deepEqual(Object.keys(groups),[group,otherGroup]);
     return group;
   }, confirmRelocation:({sources, targets, overwrites}) => {
-    assert.deepEqual(sources,["./" + obsoletePath,"./" + obsoleteReplica]);
+    assert.deepEqual(sources,["./" + obsoletePath,"./" + obsoleteReplica,"./" + retainedTarget]);
     assert.deepEqual(targets,["./" + relocatedPath,"./" + replica,"./" + retainedTarget]);
     assert.deepEqual(overwrites,["./" + relocatedPath]);
     return true;
@@ -1853,7 +1854,6 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).kind,"deferred");
   env.files.delete(".cache/quest.json");
   env.files.set(relocatedPath,existingBytes);
-  env.files.set(retainedTarget,userBytes);
   await recordAssetVerification({
     import_id:2, original_filename:"existing.png", dictionary_generation_id:1, candidate_group_sha256:null, approved_at:2,
   }, [{destination_path:"./" + relocatedPath,new_sha256:hash(existingBytes),new_size_bytes:existingBytes.length}]);
@@ -1888,6 +1888,7 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal(activationRequests,0);
   assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
   assert.deepEqual(await readAssetVerification("./" + relocatedPath),previousReceipt);
+  assert.equal((await readAssetVerification("./" + retainedTarget)).candidate_group_sha256,oldGroup);
   assert.deepEqual(Buffer.from(env.files.get(obsoletePath)),userBytes);
   assert.deepEqual(Buffer.from(env.files.get(obsoleteReplica)),userBytes);
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
@@ -1918,6 +1919,7 @@ test("staged Client and selected dictionary group activate together or restore t
   assert.equal((await readAssetVerification("./" + replica)).candidate_group_sha256,group);
   assert.deepEqual(Buffer.from(env.files.get(replica)),userBytes);
   assert.deepEqual(Buffer.from(env.files.get(retainedTarget)),userBytes);
+  assert.equal((await readAssetVerification("./" + retainedTarget)).candidate_group_sha256,group);
   assert.equal(env.writes.includes(retainedTarget),false);
   const displaced = [...env.files].filter(([path]) => /^cache\/obsolete_assets\/\d+\/portraits\/new\.png$/.test(path));
   assert.equal(displaced.length,1);
