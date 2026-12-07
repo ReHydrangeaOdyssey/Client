@@ -7,6 +7,7 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
 import {publishVerifiedAssets} from "./managed-asset-publication.js";
+import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 import {CHARACTER_FALLBACK, download, expectedManifest, clientDataUrl} from "./asset-source.js";
@@ -665,6 +666,7 @@ export class GameAssets {
       return {...rejected.failure, previousActive: this.#published !== null};
     await requireSettledAssetOperations();
     const stage = await opfsDirectory(stagePath(source, revision), true);
+    const previousStage = stageOnly ? await this.#publishedStage() : null;
     const journal = {
       operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "game_assets_candidate", source},
@@ -698,8 +700,9 @@ export class GameAssets {
           continue;
         }
       }
-      const common = await this.#reuseCommonEntry(stage, entry, files);
-      if (common?.ok) {
+      const reusable = await this.#reuseCommonEntry(stage, entry, files)
+        ?? (previousStage && await this.#reusePublishedEntry(previousStage, stage, entry, files));
+      if (reusable?.ok) {
         bytesTotal -= entry.size_bytes;
         onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
         continue;
@@ -768,6 +771,26 @@ export class GameAssets {
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
+  }
+  async #publishedStage() {
+    if (!this.#published) return null;
+    const {source, revision} = this.#published;
+    try {
+      return await opfsDirectory(stagePath(source, revision));
+    } catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+  }
+  async #reusePublishedEntry(previousStage, stage, entry, files) {
+    let file;
+    const verified = await this.#readVerifiedEntry(entry, files, async () => {
+      file = await (await previousStage.getFileHandle(entry.sha256)).getFile();
+      return file;
+    });
+    if (!verified.ok) return null;
+    await writeAssetBlob(stage, entry.sha256, file, undefined, entry.sha256);
+    return verified;
   }
   async #reuseCommonEntry(stage, entry, files) {
     let bytes;

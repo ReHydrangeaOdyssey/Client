@@ -1368,8 +1368,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       bodies.set(path,body);
     }
     const newerManifest = manifestFor([...entries,...additions].sort(([a],[b]) => a < b ? -1 : 1));
+    requestedPaths.length = 0;
     const staged = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(newerManifest)});
     assert.equal(staged.staged,true,JSON.stringify(staged));
+    assert.equal(requestedPaths.includes(skillPath),false);
+    assert.equal(requestedPaths.includes("./assets/quest/1.json"),true);
     assert.deepEqual(env.files.get(markerPath),activeMarker);
     const revision = createHash("sha256").update(newerManifest).digest("hex");
     assert.equal(JSON.parse(env.files.get(`cache/game_assets/${newerSource.commit_sha}/${revision}/update-journal.json`)).stage,"verified");
