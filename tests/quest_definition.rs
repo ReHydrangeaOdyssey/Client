@@ -2205,7 +2205,8 @@ fn unresolved_skill_blocks_only_its_quest() {
             .is_err()
     );
     let ready = catalog.quest_ready(&json!(2));
-    assert_eq!(ready["kind"], "unsupported");
+    assert_eq!(ready["kind"], "missing");
+    assert_eq!(ready["code"], "QUEST_DATA_MISSING");
     assert!(
         ready["blockers"]
             .as_array()

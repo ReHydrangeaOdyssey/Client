@@ -112,6 +112,13 @@ const sceneDataMessages = {
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
 };
 
+const questPartyMessages = {
+  QUEST_PARTY_NOT_CONFIGURED: "クエストの編成を保存してから開始してください。",
+  QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
+  QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
+  QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
+};
+
 const importErrorMessages = {
   ASSET_IMPORT_EMPTY_FILE: "空のファイルは取り込めません。",
   ASSET_IMPORT_FORMAT_UNSUPPORTED: "この種類のファイルは取り込めません。",
@@ -598,9 +605,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
       return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
     }), visit, scene);
-    if (started.code === "QUEST_START_REWARD_CAPACITY" && activeRuntime === runtime &&
-        runtime.active === scene && homeVisit === visit)
-      showError(started.capacity, started.error, started.code);
+    if (!started.ok && activeRuntime === runtime && runtime.active === scene && homeVisit === visit) {
+      const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
+        : ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE"].includes(started.code)
+          ? started.error : "クエストを開始できませんでした。";
+      showError(started.capacity ?? started.blockers ?? started.error,
+        message, started.code ?? "QUEST_START_FAILED");
+    }
     return started;
   };
   const verifyQuestResume = async () => {
@@ -655,12 +666,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) {
         const {error, code} = runtime.questPartyState;
-        const messages = {
-          QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
-          QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
-          QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
-        };
-        if (Object.hasOwn(messages, code)) showError(error, messages[code], code);
+        if (Object.hasOwn(questPartyMessages, code)) showError(error, questPartyMessages[code], code);
         else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
       }
     } catch (error) {

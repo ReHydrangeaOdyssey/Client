@@ -376,6 +376,17 @@ impl Catalog {
         if blockers.is_empty() {
             return json!({"ok":true});
         }
+        if blockers.iter().any(|reason| reason.starts_with("missing_")) {
+            return json!({"ok":false,"kind":"missing","code":"QUEST_DATA_MISSING","blockers":blockers,
+                "error":"クエストの開始に必要な配布データがそろっていません。"});
+        }
+        if blockers
+            .iter()
+            .any(|reason| reason.starts_with("unavailable_"))
+        {
+            return json!({"ok":false,"kind":"unavailable","code":"QUEST_DATA_UNAVAILABLE","blockers":blockers,
+                "error":"クエストの配布データを確認できませんでした。"});
+        }
         json!({"ok":false,"kind":"unsupported","blockers":blockers,
             "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
     }

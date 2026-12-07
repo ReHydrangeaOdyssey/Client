@@ -36,7 +36,8 @@ export class QuestPartyStorage {
   async snapshot() {
     const saved = await this.read();
     if (!saved.ok) return saved;
-    if (saved.value === null) return fail("Quest編成を選択してください。");
+    if (saved.value === null)
+      return {...fail("クエストの編成を保存してから開始してください。"), code:"QUEST_PARTY_NOT_CONFIGURED"};
     const {formation_id, members, revision} = saved.value;
     return ok({party_snapshot: structuredClone({formation_id, members}), party_revision: revision});
   }
