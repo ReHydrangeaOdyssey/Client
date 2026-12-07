@@ -11,6 +11,7 @@ export class QuestRewardView {
     this.onAcknowledged = onAcknowledged;
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
+    this.goldBreakdown = panel.querySelector("#offline-quest-gold-breakdown");
     this.button = panel.querySelector("#offline-quest-reward-action");
     this.destroyed = false;
   }
@@ -45,7 +46,7 @@ export class QuestRewardView {
             : storageError(outcome, "QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。");
         }
         if (outcome.ok) {
-          this.show(outcome.value);
+          this.show({...outcome.value, gold_breakdown: result.gold_breakdown});
           if (received) this.onAcknowledged();
         }
       } finally {
@@ -61,7 +62,15 @@ export class QuestRewardView {
     const label = reward => `${this.itemLabel(reward.item_id)} × ${reward.count}`;
     for (const reward of result.fixed_rewards ?? []) items.push(`固定報酬 ${label(reward)}`);
     for (const reward of result.drops ?? []) items.push(`ドロップ ${label(reward)}`);
-    if (result.gold_reward) items.push(label(result.gold_reward));
+    const gold = result.gold_breakdown;
+    const hasBreakdown = Boolean(result.gold_reward && gold);
+    this.goldBreakdown.hidden = !hasBreakdown;
+    if (hasBreakdown) {
+      this.goldBreakdown.textContent = `補正前のゴールド　敵 ${gold.enemy} ／ 固定報酬 ${gold.fixed} ／ ドロップ ${gold.drop}`;
+    }
+    if (result.gold_reward) items.push(hasBreakdown
+      ? `補正後の受取額　${label(result.gold_reward)}`
+      : label(result.gold_reward));
     for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
       items.push(`Character ID ${id} の Episode Pt ＋${points}`);
     this.items.replaceChildren(...items.map(text => {

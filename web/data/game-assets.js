@@ -403,6 +403,7 @@ export class GameAssets {
       if (saved.ok) {
         this.detachQuestClock(wave);
         await storage.release();
+        return ok({...saved.value, gold_breakdown: rewards.gold_breakdown});
       }
       return saved;
     } finally {
