@@ -1294,6 +1294,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(transition.prepare_next_wave(&sources).is_err());
     assert!(transition.retire_for_clear(true).is_err());
     transition.retire_for_clear(false).unwrap();
+    let ally = &mut transition.roster.allies[0].battle;
+    ally.actor.hp.current_hp = 37.0;
+    ally.actor
+        .status_abnormalities
+        .push(game_logic::model::StatusAbnormalityState {
+            status_id: game_logic::model::StatusAbnormalityID::Poison,
+            elapsed_turns: 7,
+            poison_cycle_turns: 5,
+        });
+    let individual_turn = ally.individual_turn_count;
     let rng = transition.controls.random.clone();
     transition.prepare_next_wave(&sources).unwrap();
     assert_eq!(transition.wave_index, 2);
@@ -1305,6 +1315,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         22
     );
     assert_eq!(transition.roster.allies[0].battle.timing.remaining, 1.0);
+    let ally = &transition.roster.allies[0].battle;
+    assert_eq!(ally.actor.hp.current_hp, 37.0);
+    assert_eq!(ally.individual_turn_count, individual_turn);
+    assert_eq!(
+        ally.actor
+            .status_abnormalities
+            .last()
+            .unwrap()
+            .poison_cycle_turns,
+        5
+    );
     let mut expected = rng;
     expected.next_bounded(4);
     assert_eq!(transition.controls.random.state(), expected.state());
