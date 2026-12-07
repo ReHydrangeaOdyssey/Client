@@ -1,10 +1,30 @@
 use super::browser_policy::local_path;
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 const MAX_ID: u64 = 9_007_199_254_740_991;
 
 fn id(value: &Value) -> Option<u64> {
     value.as_u64().filter(|value| (1..=MAX_ID).contains(value))
+}
+
+pub fn destination_paths(destinations: &Value) -> Result<Value, &'static str> {
+    let destinations = destinations
+        .as_array()
+        .ok_or("Invalid asset writer destinations")?;
+    let mut paths = BTreeSet::new();
+    for value in destinations {
+        let path = value.as_str().ok_or("Invalid asset writer destination")?;
+        let relative = path
+            .strip_prefix("./")
+            .filter(|path| local_path(path))
+            .ok_or("Invalid asset writer destination")?;
+        paths.insert(path);
+        for (index, _) in relative.match_indices('/') {
+            paths.insert(&path[..index + 2]);
+        }
+    }
+    Ok(serde_json::json!(paths))
 }
 
 pub fn validate(record: &Value) -> Result<Value, &'static str> {

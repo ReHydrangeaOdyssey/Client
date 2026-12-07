@@ -80,16 +80,13 @@ function drainDestinationWrite(identity) {
 }
 
 export async function trackDestinationWrites(operationId, destinations, write, job = null) {
-  const paths = new Set();
-  for (const destination of destinations) {
-    const parts = destination.slice(2).split("/");
-    for (let length = 1; length <= parts.length; length++)
-      paths.add("./" + parts.slice(0, length).join("/"));
-  }
-  const identity = await issueDestinationWrite(operationId, [...paths].sort(), job);
+  const paths = assetPolicy("assetWriterPaths", destinations);
+  if (!paths.ok) throw unconfirmed(paths.error);
+  const identity = await issueDestinationWrite(operationId, paths.value, job);
+  let result;
   let writeError;
   try {
-    await write();
+    result = await write();
   } catch (error) {
     if (error.ioStopUnconfirmed) throw unconfirmed(error);
     writeError = error;
@@ -100,4 +97,5 @@ export async function trackDestinationWrites(operationId, destinations, write, j
     throw unconfirmed(error);
   }
   if (writeError) throw writeError;
+  return result;
 }

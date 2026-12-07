@@ -664,6 +664,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
         "assetImportBatch" => super::import_batch::validate(&a[0]),
         "assetWriterState" => super::writer_state::validate(&a[0]),
+        "assetWriterPaths" => super::writer_state::destination_paths(&a[0]),
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?, &a[1]),
