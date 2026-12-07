@@ -585,13 +585,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display}) => {
     if (typeof scene !== "string" || !scene || !layout || typeof fallbackNode !== "function" ||
-        !["left", "right"].includes(allyOrientation) || !display || typeof display !== "object")
+        !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     return runtime.registerQuestBattleEntry(questBattleEntry({
       scene, display,
       enterScene: name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId),
       currentScene: () => activeRuntime === runtime ? runtime.active : null,
       mount: (id, wave) => runtime.prepareQuestFieldVisuals(id, wave, layout, fallbackNode, allyOrientation),
+      fieldReadiness: () => runtime.questPresentation.waveEndReadiness(),
     }));
   };
   const enterQuest = (acquire, visit, from = runtime.active) => enterQuestSession({

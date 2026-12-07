@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../shared/io.js";
 
-export function questBattleEntry({scene, enterScene, currentScene, mount, display}) {
+export function questBattleEntry({scene, enterScene, currentScene, mount, display, fieldReadiness}) {
   async function prepareField(wave) {
     if (currentScene()?.scene !== scene) return fail("クエストの画面が更新されました。");
     return mount(wave.quest_id(), wave);
@@ -18,6 +18,15 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, displa
     if (!prepared.ok) return prepared;
     return ok({
       ...display,
+      readiness() {
+        const readiness = display.readiness();
+        const field = fieldReadiness();
+        return {...readiness,
+          action_idle:readiness.action_idle && field.action_idle,
+          effects_idle:readiness.effects_idle && field.effects_idle,
+          living_units_idle:readiness.living_units_idle && field.living_units_idle,
+        };
+      },
       async restart(next) {
         const field = await prepareField(next);
         if (!field.ok) return field;

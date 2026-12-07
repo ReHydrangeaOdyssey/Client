@@ -292,12 +292,15 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
     enterScene: async name => { active = {scene:name}; calls.push(name); return ok(null); },
     currentScene: () => active,
     mount: async (quest, wave) => { calls.push([quest,wave.wave_index()]); return ok(null); },
-    display:{restart: wave => { calls.push(wave.wave_index()); return ok(null); }},
+    display:{restart: wave => { calls.push(wave.wave_index()); return ok(null); },
+      readiness:() => ({action_idle:true,effects_idle:true,living_units_idle:true})},
+    fieldReadiness: () => ({action_idle:true,effects_idle:false,living_units_idle:true}),
   });
   const first = {quest_id:() => 9, wave_index:() => 1};
   const next = {...first,wave_index:() => 2};
   const entered = await prepare({wave:first},() => true);
   assert.equal(entered.ok,true);
+  assert.equal(entered.value.readiness().effects_idle,false);
   assert.equal((await entered.value.restart(next)).ok,true);
   active = {scene:"home"};
   assert.equal((await entered.value.restart(next)).ok,false);
@@ -929,15 +932,22 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   assert.equal(view.scheduleNormalHit(2,4,timing,second).ok,true);
   assert.equal(view.scheduleNormalHit(1,3,timing,first).ok,true);
   assert.equal(view.scheduleDamage(1,3,timing).ok,true);
+  assert.equal(view.waveEndReadiness().effects_idle,false);
   assert.deepEqual(view.takeBattleDamage().value,[]);
   view.advance(0);
   const records = view.takeBattleDamage().value;
   assert.deepEqual(records,[{order:"0",options:0,request:4,hit:second},{order:"1",options:0,request:3,hit:first}]);
   assert.deepEqual(view.takeBattleDamage().value,[]);
   assert.equal(view.takeDamage(1,3,false).value,true);
+  assert.equal(view.waveEndReadiness().effects_idle,true);
   const motion = view.presentBattleDamage(records[1]).value;
   assert.equal(motion.name,"damage");
-  assert.equal(view.completeMovement(motion,1).value.name,"dead");
+  assert.equal(view.waveEndReadiness().living_units_idle,false);
+  const dead = view.completeMovement(motion,1).value;
+  assert.equal(dead.name,"dead");
+  assert.equal(view.waveEndReadiness().living_units_idle,false);
+  assert.equal(view.completeMovement({...motion,name:dead.name,serial:dead.serial},1).value.visible,false);
+  assert.equal(view.waveEndReadiness().living_units_idle,true);
   assert.equal(view.presentBattleDamage({...records[0],request:3}).value,null);
   const coverHit = {options:0,request:4,hit:{...second,damage:7,remaining_hp:0}};
   const coverMotion = view.presentBattleDamage(coverHit).value;

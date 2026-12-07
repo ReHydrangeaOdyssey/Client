@@ -16,6 +16,10 @@ pub struct Revival {
     events: Vec<Value>,
 }
 impl Revival {
+    pub(super) fn settled(&self) -> bool {
+        self.elapsed.is_none() && self.events.is_empty()
+    }
+
     pub fn new(input: &Value, hp: f32) -> Result<Self, &'static str> {
         let input: Input =
             serde_json::from_value(input.clone()).map_err(|_| "Invalid revival display input")?;

@@ -176,6 +176,9 @@ export class QuestPresentation {
   confirmStatusRelease(instance, released) {
     return JSON.parse(this.#core.call("confirmStatusRelease", JSON.stringify([instance, released])));
   }
+  waveEndReadiness() {
+    return JSON.parse(this.#core.call("waveEndReadiness", "[]")).value;
+  }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) {
     this.#initializedWave = null;

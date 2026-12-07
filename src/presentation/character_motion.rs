@@ -209,6 +209,9 @@ impl Motion {
     pub fn locked(&self) -> bool {
         self.locked
     }
+    pub(super) fn settled(&self) -> bool {
+        !self.visible || (self.idle && !self.locked)
+    }
     pub(super) fn visible(&self) -> bool {
         self.visible
     }

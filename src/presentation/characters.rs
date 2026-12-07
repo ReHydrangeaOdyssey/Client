@@ -100,6 +100,30 @@ pub struct Characters {
 }
 
 impl Characters {
+    pub fn wave_end_readiness(&self) -> Value {
+        let mut actors = self.values.values();
+        let action_idle = actors.clone().all(|actor| {
+            actor.movement.is_none()
+                && actor
+                    .attack
+                    .as_ref()
+                    .is_none_or(|attack| matches!(attack.phase, "complete" | "wait"))
+        });
+        let effects_idle = actors.clone().all(|actor| {
+            actor.damage.is_empty()
+                && actor
+                    .revival
+                    .as_ref()
+                    .is_none_or(super::revival::Revival::settled)
+        });
+        let living_units_idle = actors.all(|actor| actor.display.settled());
+        json!({
+            "action_idle":action_idle,
+            "effects_idle":effects_idle,
+            "living_units_idle":living_units_idle,
+        })
+    }
+
     pub fn field_models(&self, roster: &Value, layout: &Value, camera: &Value) -> Outcome {
         let error = "Invalid Quest field layout";
         let units: Vec<FieldActor> = serde::Deserialize::deserialize(roster).map_err(|_| error)?;

@@ -157,6 +157,7 @@ impl QuestPresentation {
             "confirmCoverKnockout" => self.characters.confirm_cover_knockout(&a[0]),
             "confirmHeal" => self.characters.confirm_heal(&a[0]),
             "confirmStatusRelease" => self.characters.confirm_status_release(&a[0], &a[1]),
+            "waveEndReadiness" => Ok(self.characters.wave_end_readiness()),
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();
