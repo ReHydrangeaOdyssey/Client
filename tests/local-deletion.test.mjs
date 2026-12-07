@@ -22,7 +22,7 @@ import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFile
 import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
 test("Quest visuals resolve ally and enemy models separately and share one verified fallback", async t => {
@@ -256,7 +256,8 @@ test("managed publication preflights user collisions and resumes a partial insta
   env.failures.add("assets/misc/last.txt");
   await assert.rejects(publishVerifiedAssets(control, stage, marker, entries), /synthetic write failure/);
   assert.equal(env.files.has("cache/game_assets/candidate.json"), false);
-  assert.ok(env.files.has("cache/game_assets/materializing.json"));
+  const interrupted = JSON.parse(env.files.get("cache/game_assets/materializing.json"));
+  await verifyAssetWriterStopped(null,interrupted.operation_id);
   env.failures.clear();
   assert.equal((await publishVerifiedAssets(control, stage, marker, entries)).ok, true);
   assert.equal(env.files.has("cache/game_assets/materializing.json"), false);

@@ -1,6 +1,8 @@
 import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
+import {allocateLocalId} from "./offline-store.js";
+import {trackDestinationWrites} from "./asset-writer-state.js";
 
 async function destinationFile(path) {
   const parts = path.slice(2).split("/");
@@ -103,22 +105,31 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
       if (!await matches(entry, await stagedFile(stage, entry.sha256))) return stageMismatch(entry.path);
       verifiedSizes.set(entry.sha256, entry.size_bytes);
     }
-    await writeFile(control, MATERIALIZING, JSON.stringify({...marker, created_paths:[...previouslyAbsent].sort()}));
-    for (const entry of write) {
-      const staged = await stagedFile(stage, entry.sha256);
-      if (!staged || staged.size !== entry.size_bytes) return stageMismatch(entry.path);
-      const parts = entry.path.slice(2).split("/");
-      const directory = await opfsDirectory(parts.slice(0, -1), true);
-      try {
-        await writeAssetBlob(directory, parts.at(-1), staged, undefined, entry.sha256);
-      } catch (error) {
-        if (error.supportCode === "ASSET_WRITE_HASH_MISMATCH") return stageMismatch(entry.path);
-        throw error;
-      }
-      if (!await matches(entry, await destinationFile(entry.path))) return collision(entry.path);
-    }
+    const operationId = await allocateLocalId("operation_id");
+    await writeFile(control, MATERIALIZING, JSON.stringify({...marker, operation_id:operationId,
+      created_paths:[...previouslyAbsent].sort()}));
+    const written = await trackDestinationWrites(operationId, write.map(entry => entry.path),
+      () => materialize(stage, write));
+    if (!written.ok) return written;
   }
   await writeFile(control, "candidate.json", JSON.stringify({...marker, materialized:true}));
   if (pending || write.length) await control.removeEntry(MATERIALIZING);
+  return ok(null);
+}
+
+async function materialize(stage, entries) {
+  for (const entry of entries) {
+    const staged = await stagedFile(stage, entry.sha256);
+    if (!staged || staged.size !== entry.size_bytes) return stageMismatch(entry.path);
+    const parts = entry.path.slice(2).split("/");
+    const directory = await opfsDirectory(parts.slice(0, -1), true);
+    try {
+      await writeAssetBlob(directory, parts.at(-1), staged, undefined, entry.sha256);
+    } catch (error) {
+      if (error.supportCode === "ASSET_WRITE_HASH_MISMATCH") return stageMismatch(entry.path);
+      throw error;
+    }
+    if (!await matches(entry, await destinationFile(entry.path))) return collision(entry.path);
+  }
   return ok(null);
 }
