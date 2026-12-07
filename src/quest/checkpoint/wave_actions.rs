@@ -9,7 +9,7 @@ use game_logic::{
     status_abnormality,
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NormalAction {
     pub instance_id: u32,
     pub side: Side,

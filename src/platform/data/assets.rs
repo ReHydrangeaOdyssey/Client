@@ -1,3 +1,5 @@
+use crate::quest::checkpoint::{NormalAction, PendingTurnReaction, RestoredWave};
+use crate::quest::runtime::queue::Side;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -85,59 +87,156 @@ pub fn asset_policy(method: &str, input: &str) -> String {
 pub struct GameAssetsCore(crate::assets::catalog::Catalog);
 
 #[wasm_bindgen]
-pub struct QuestWaveCore(crate::quest::checkpoint::RestoredWave);
+pub struct QuestWaveCore {
+    wave: RestoredWave,
+    normal_action: Option<NormalAction>,
+    reactions: Vec<PendingTurnReaction>,
+}
+
+impl QuestWaveCore {
+    fn new(wave: RestoredWave) -> Self {
+        Self {
+            wave,
+            normal_action: None,
+            reactions: Vec::new(),
+        }
+    }
+}
 
 #[wasm_bindgen]
 impl QuestWaveCore {
     pub fn battle_view(&self) -> String {
-        self.0.battle_view().to_string()
+        self.wave.battle_view().to_string()
     }
 
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
-        self.0
+        self.wave
             .advance_wait(foreground_seconds)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     pub fn set_battle_speed(&mut self, speed: u8) -> Result<(), JsValue> {
-        self.0
+        self.wave
             .set_battle_speed(speed)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     pub fn set_battle_auto(&mut self, enabled: bool) -> Result<(), JsValue> {
-        self.0
+        self.wave
             .set_battle_auto(enabled)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     pub fn register_normal_action(&mut self, manual: Option<u32>) -> Result<Option<u32>, JsValue> {
-        self.0
+        self.wave
             .register_normal_action(manual)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
+    pub fn take_normal_action(&mut self) -> String {
+        crate::platform::response(
+            self.wave
+                .take_normal_action()
+                .map(|action| {
+                    let Some(action) = action else {
+                        return serde_json::Value::Null;
+                    };
+                    let summary = serde_json::json!({
+                        "instance_id": action.instance_id,
+                        "ally": action.side == Side::Ally,
+                        "panel": action.panel.tray_type()
+                    });
+                    self.normal_action = Some(action);
+                    summary
+                })
+                .map_err(|error| error.to_string()),
+        )
+    }
+
+    pub fn complete_normal_action(&mut self) -> String {
+        crate::platform::response((|| {
+            let action = self
+                .normal_action
+                .as_ref()
+                .ok_or("No active Quest normal action")?;
+            self.reactions = self
+                .wave
+                .complete_normal_action(action.clone())
+                .map_err(|error| error.to_string())?;
+            self.normal_action = None;
+            Ok(serde_json::json!(
+                self.reactions
+                    .iter()
+                    .map(|reaction| serde_json::json!({
+                        "instance_id": reaction.instance_id,
+                        "wake": reaction.woke,
+                        "poison": reaction.poison_damage > 0.0
+                    }))
+                    .collect::<Vec<_>>()
+            ))
+        })())
+    }
+
+    pub fn resolve_turn_wake(&mut self, instance_id: u32) -> Result<bool, JsValue> {
+        let Some(reaction) = self.reactions.iter_mut().find(|reaction| reaction.woke) else {
+            return Ok(false);
+        };
+        if reaction.instance_id != instance_id {
+            return Err(JsValue::from_str("Quest wake reaction is out of order"));
+        }
+        self.wave
+            .resolve_turn_wake(reaction)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn resolve_turn_poison(&mut self, instance_id: u32) -> String {
+        crate::platform::response((|| {
+            let Some(reaction) = self
+                .reactions
+                .iter_mut()
+                .find(|reaction| reaction.poison_damage > 0.0)
+            else {
+                return Ok(serde_json::Value::Null);
+            };
+            if reaction.instance_id != instance_id {
+                return Err("Quest poison reaction is out of order".into());
+            }
+            let outcome = self
+                .wave
+                .resolve_turn_poison(reaction, false)
+                .map_err(|error| error.to_string())?;
+            Ok(outcome.map_or(serde_json::Value::Null, |outcome| {
+                serde_json::json!({
+                    "instance_id": outcome.instance_id,
+                    "ally": outcome.side == Side::Ally,
+                    "damage": outcome.damage,
+                    "knocked_out": outcome.knocked_out
+                })
+            }))
+        })())
+    }
+
     pub fn wave_index(&self) -> u32 {
-        self.0.wave_index
+        self.wave.wave_index
     }
     pub fn awaiting_checkpoint(&self) -> bool {
-        self.0.awaiting_checkpoint()
+        self.wave.awaiting_checkpoint()
     }
     pub fn matches_committed_checkpoint(&self, checkpoint: &str) -> String {
         crate::platform::response(
-            self.0
+            self.wave
                 .matches_committed_checkpoint(checkpoint)
                 .map(|()| serde_json::Value::Null),
         )
     }
     pub fn retry_identity(&self) -> String {
-        crate::serialization::value::response(self.0.retry_identity())
+        crate::serialization::value::response(self.wave.retry_identity())
     }
     pub fn evaluate_wave_end(&mut self, readiness: &str) -> String {
         crate::platform::response((|| {
             let readiness = crate::serialization::json::parse(readiness)?;
             let decision = self
-                .0
+                .wave
                 .evaluate_wave_end(readiness)
                 .map_err(|error| error.to_string())?;
             serde_json::to_value(decision).map_err(|error| error.to_string())
@@ -146,7 +245,7 @@ impl QuestWaveCore {
 
     pub fn retire_remaining_objects(&mut self) -> String {
         crate::platform::response(
-            self.0
+            self.wave
                 .retire_remaining_objects()
                 .map(|objects| serde_json::json!(objects))
                 .map_err(|error| error.to_string()),
@@ -154,7 +253,7 @@ impl QuestWaveCore {
     }
 
     pub fn encode_checkpoint(&self, wave_digest: &str) -> Result<String, JsValue> {
-        self.0
+        self.wave
             .encode_next_checkpoint(wave_digest)
             .map_err(|error| JsValue::from_str(&error))
     }
@@ -164,7 +263,7 @@ impl QuestWaveCore {
         wave_digest: &str,
         committed: &str,
     ) -> Result<(), JsValue> {
-        self.0
+        self.wave
             .confirm_next_checkpoint(wave_digest, committed)
             .map_err(|error| JsValue::from_str(&error))
     }
@@ -223,16 +322,16 @@ impl GameAssetsCore {
     ) -> Result<QuestWaveCore, JsValue> {
         self.0
             .prepare_initial_quest_wave(input, quest, metadata)
-            .map(QuestWaveCore)
+            .map(QuestWaveCore::new)
             .map_err(|error| JsValue::from_str(&error))
     }
     pub fn prepare_next_quest_wave(&self, wave: &mut QuestWaveCore) -> Result<(), JsValue> {
         self.0
-            .prepare_next_quest_wave(&mut wave.0)
+            .prepare_next_quest_wave(&mut wave.wave)
             .map_err(|error| JsValue::from_str(&error))
     }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
-        crate::platform::response(self.0.final_quest_rewards(&wave.0))
+        crate::platform::response(self.0.final_quest_rewards(&wave.wave))
     }
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
@@ -251,7 +350,7 @@ impl GameAssetsCore {
     ) -> Result<QuestWaveCore, JsValue> {
         self.0
             .restore_quest_wave(checkpoint, quest, metadata)
-            .map(QuestWaveCore)
+            .map(QuestWaveCore::new)
             .map_err(|error| JsValue::from_str(&error))
     }
     #[wasm_bindgen(constructor)]
