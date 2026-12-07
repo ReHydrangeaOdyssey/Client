@@ -19,6 +19,7 @@ mod normal_evasion;
 mod normal_hit;
 mod normal_modifiers;
 mod normal_priority;
+mod normal_pursuit;
 mod periodic_heal;
 mod placement;
 mod revival;
@@ -39,7 +40,7 @@ pub use combatant_state::{
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
-pub use normal_counter::NormalCounterResult;
+pub use normal_counter::{NormalCounterResult, SecondaryHitResult};
 pub use normal_cover::NormalTargets;
 pub use normal_hit::{NormalHitModifiers, NormalHitResult};
 pub use placement::{

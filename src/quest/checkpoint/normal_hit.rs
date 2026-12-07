@@ -26,6 +26,7 @@ pub struct NormalHitResult {
     pub missed: bool,
     pub evaded: bool,
     pub counter: Option<super::NormalCounterResult>,
+    pub pursuit: Option<super::SecondaryHitResult>,
 }
 
 pub struct NormalHitModifiers {
@@ -272,6 +273,7 @@ impl RestoredWave {
                 missed: true,
                 evaded: true,
                 counter,
+                pursuit: None,
             });
         }
         if status_abnormality::contains(&source.battle.actor, StatusAbnormalityID::Blindness)
@@ -293,6 +295,7 @@ impl RestoredWave {
                 missed: true,
                 evaded: false,
                 counter,
+                pursuit: None,
             });
         }
         // Fold C × attach × attack × M_next in f32 before the shared damage
@@ -367,10 +370,6 @@ impl RestoredWave {
             target.battle.timing.enabled = false;
         }
         self.controls.random = random;
-        if immediate_knockout {
-            self.record_ally_ko(target_instance, target_side);
-            self.evaluate_knockout_abilities(target_instance, target_side);
-        }
         self.combo = combo;
         let mut options = GAUGE_ON_DAMAGE | if shake_pending { CAMERA_SHAKE } else { 0 };
         if let Some(active) = self.active_normal.as_mut() {
@@ -378,6 +377,30 @@ impl RestoredWave {
             active.shake_pending = false;
             active.cover_knocked_out |= knocked_out && cover.is_some();
             options |= active.reactions.record(target_instance);
+        }
+        let pursuit = self.resolve_normal_pursuit(
+            action,
+            original_target_instance,
+            target_instance,
+            sources,
+        )?;
+        if pursuit.is_some()
+            && let Some(active) = &mut self.active_normal
+        {
+            active.pursuit_succeeded.insert(original_target_instance);
+        }
+        let pursued = self
+            .active_normal
+            .as_ref()
+            .is_some_and(|active| active.pursuit_succeeded.contains(&original_target_instance));
+        let counter = if !pursued {
+            self.resolve_normal_counter(action, original_target_instance, sources)?
+        } else {
+            None
+        };
+        if immediate_knockout {
+            self.record_ally_ko(target_instance, target_side);
+            self.evaluate_knockout_abilities(target_instance, target_side);
         }
         Ok(NormalHitResult {
             target_instance,
@@ -388,7 +411,8 @@ impl RestoredWave {
             options,
             missed: false,
             evaded: false,
-            counter: None,
+            counter,
+            pursuit,
         })
     }
 }

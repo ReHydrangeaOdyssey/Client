@@ -59,6 +59,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("ALL_FRIEND_BUFF_DEF") }),
             (28, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:5,
                 ..ability("SELF_COUNTER") }),
+            (29, AbilitySource { condition:"ON_ALLY_ATTACK".into(), effect_level:5,
+                ..ability("FOLLOW_UP_ATTACK") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -1104,23 +1106,46 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         cover_wave.controls.random.state(),
         expected_modifiers.state()
     );
-    let expected_hit = game_logic::damage::normal(
-        game_logic::damage::Normal {
-            attack: 1000.0,
-            defense: 0.0,
-            hp_bonus: 0.0,
-            multipliers: [1.2, 1.0, 1.0, 1.0, 1.0, 1.0],
-            tray: match cover_action.panel {
-                game_logic::quest::Panel::DamageOneAndHalf => 1.5,
-                game_logic::quest::Panel::DamageDouble => 2.0,
-                _ => 1.0,
-            },
-            reduction: 0.0,
+    let covered_input = game_logic::damage::Normal {
+        attack: 1000.0,
+        defense: 0.0,
+        hp_bonus: 0.0,
+        multipliers: [1.2, 1.0, 1.0, 1.0, 1.0, 1.0],
+        tray: match cover_action.panel {
+            game_logic::quest::Panel::DamageOneAndHalf => 1.5,
+            game_logic::quest::Panel::DamageDouble => 2.0,
+            _ => 1.0,
         },
-        &mut expected_modifiers,
-    )
-    .unwrap()
-    .trunc();
+        reduction: 0.0,
+    };
+    let mut follower =
+        reorsg_client::quest::checkpoint::restore_roster(&snapshot, &sources, 11, 22)
+            .unwrap()
+            .enemies
+            .pop()
+            .unwrap();
+    follower.instance_id = 91;
+    follower
+        .battle
+        .actor
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 29,
+            ..Default::default()
+        });
+    cover_wave.roster.enemies.push(follower);
+    let seed = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| {
+            let mut trial = seed.clone();
+            game_logic::damage::normal(covered_input, &mut trial).unwrap();
+            trial.probability(0.625)
+        })
+        .unwrap();
+    cover_wave.controls.random = seed.clone();
+    let expected_hit = game_logic::damage::normal(covered_input, &mut seed.clone())
+        .unwrap()
+        .trunc();
     assert!(
         cover_wave
             .complete_normal_action(cover_action.clone())
@@ -1145,6 +1170,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         (1, 90)
     );
     assert_eq!(first_cover_hit.damage, expected_hit);
+    let pursuit = first_cover_hit.pursuit.unwrap();
+    assert_eq!(
+        (
+            pursuit.attacker_instance,
+            pursuit.target_instance,
+            pursuit.hp_loss
+        ),
+        (91, 90, 0.0)
+    );
+    assert!(second_cover_hit.pursuit.is_none());
     assert!(!first_cover_hit.knocked_out);
     assert_eq!(second_cover_hit.hp_loss, 0.0);
     assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 25.0);

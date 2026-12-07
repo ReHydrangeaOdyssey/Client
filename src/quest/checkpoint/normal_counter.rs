@@ -3,13 +3,14 @@ use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
 use game_logic::{Error, damage};
 
 #[derive(Debug, PartialEq, serde::Serialize)]
-pub struct NormalCounterResult {
+pub struct SecondaryHitResult {
     pub attacker_instance: u32,
     pub target_instance: u32,
     pub damage: f32,
     pub hp_loss: f32,
     pub knocked_out: bool,
 }
+pub type NormalCounterResult = SecondaryHitResult;
 
 impl RestoredWave {
     /// Resolves the ordinary counter branch after a hit, evasion or blindness miss.
