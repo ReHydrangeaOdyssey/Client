@@ -121,6 +121,7 @@ impl QuestPresentation {
                 .characters
                 .schedule_normal_hit(&a[0], &a[1], &a[2], &a[3]),
             "scheduleSkillHit" => self.characters.schedule_skill_hit(&a[0], &a[1], &a[2]),
+            "scheduleSkillHits" => self.characters.schedule_skill_hits(&a[0], &a[1]),
             "validateNormalHitDisplay" => self
                 .characters
                 .validate_normal_hit_display(&a[0], &a[1], &a[2]),

@@ -1821,6 +1821,11 @@ function installLocalControllers(runtime,view,audio,showError) {
       ...callbacks, nextFrame:nextQuestFrame, signal:runtime.questBattle.signal,
     });
   };
+  runtime.scheduleQuestSkillHits = (skill, movements) => {
+    if (!questField || !runtime.questBattle || runtime.questBattle.signal.aborted)
+      return fail("Questの演出先が見つかりません。");
+    return runtime.questPresentation.scheduleSkillHits(skill.hits, movements);
+  };
   runtime.prepareQuestFieldVisuals = async (questId, wave, layout, fallbackNode, allyOrientation) => {
     const scene = view.current;
     if (!scene) return fail("Questの描画先が見つかりません。");

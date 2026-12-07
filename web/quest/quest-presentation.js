@@ -107,6 +107,9 @@ export class QuestPresentation {
   scheduleSkillHit(request, movements, hit) {
     return JSON.parse(this.#core.call("scheduleSkillHit", JSON.stringify([request, movements, hit])));
   }
+  scheduleSkillHits(hits, movements) {
+    return JSON.parse(this.#core.call("scheduleSkillHits", JSON.stringify([hits, movements])));
+  }
   applyNormalHit(gameAssets, wave, index, request, timing) {
     const plan = gameAssets.prepareQuestNormalTargets(wave);
     if (!plan.ok) return plan;

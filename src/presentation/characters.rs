@@ -512,12 +512,15 @@ impl Characters {
         Ok(request)
     }
     fn next_request(&self) -> Outcome {
+        self.check_request_capacity(1)?;
+        Ok(json!(self.last_request + 1.0))
+    }
+    fn check_request_capacity(&self, count: usize) -> Result<(), &'static str> {
         const MAX_SAFE_REQUEST: f64 = 9_007_199_254_740_991.0;
-        let request = self.last_request + 1.0;
-        if request > MAX_SAFE_REQUEST {
+        if count as f64 > MAX_SAFE_REQUEST - self.last_request {
             return Err("Motion request ID exhausted");
         }
-        Ok(json!(request))
+        Ok(())
     }
     pub fn damage_request(&mut self, id: &Value) -> Outcome {
         let actor = self
@@ -711,7 +714,65 @@ impl Characters {
         hit: &Value,
     ) -> Outcome {
         let target = &hit["target_instance"];
-        if target.as_u64().is_none() || !movements.is_array() {
+        let timing = Self::skill_damage_timing(movements, hit)?;
+        self.enqueue_damage(target, request, &timing, Some(hit.clone()))
+    }
+
+    pub fn schedule_skill_hits(&mut self, hits: &Value, movements: &Value) -> Outcome {
+        let hits = hits.as_array().ok_or("confirmed Skill HITs required")?;
+        if !movements.is_array() {
+            return Err("invalid attack Skill display input");
+        }
+        let mut planned = Vec::new();
+        let mut new_requests = std::collections::BTreeSet::new();
+        let mut deferred = 0;
+        for hit in hits {
+            let id = &hit["target_instance"];
+            let actor = self
+                .values
+                .get(&id.to_string())
+                .ok_or("unknown damage target")?;
+            let timing = &hit["timing"];
+            // The Battle leaves both group fields unset when the RND display grouping is unresolved.
+            if timing["timingGate"] == 1
+                && timing.get("hitGroupIndex").is_some_and(Value::is_null)
+                && timing.get("repeatCount").is_some_and(Value::is_null)
+            {
+                deferred += 1;
+                continue;
+            }
+            let (remaining, options) =
+                geometry::damage_timing(&Self::skill_damage_timing(movements, hit)?)?;
+            if actor.request == 0.0 {
+                new_requests.insert(id.as_u64().ok_or("invalid Skill target")?);
+            }
+            planned.push((id, hit, remaining, options));
+        }
+        self.check_request_capacity(new_requests.len())?;
+        self.next_damage
+            .checked_add(planned.len() as u64)
+            .ok_or("Damage record limit exceeded")?;
+        let scheduled = planned.len();
+        for (id, hit, remaining, options) in planned {
+            self.damage_request(id)?;
+            let actor = self
+                .values
+                .get_mut(&id.to_string())
+                .ok_or("unknown damage target")?;
+            actor.damage.push(Damage {
+                order: self.next_damage,
+                remaining,
+                options,
+                ready: false,
+                hit: Some(hit.clone()),
+            });
+            self.next_damage += 1;
+        }
+        Ok(json!({"scheduled":scheduled,"deferred":deferred}))
+    }
+
+    fn skill_damage_timing(movements: &Value, hit: &Value) -> Outcome {
+        if hit["target_instance"].as_u64().is_none() || !movements.is_array() {
             return Err("invalid attack Skill display input");
         }
         let mut skill = hit["timing"]
@@ -719,9 +780,7 @@ impl Characters {
             .ok_or("missing confirmed Skill timing")?
             .clone();
         skill.insert("movements".into(), movements.clone());
-        let timing =
-            json!({"options": hit["options"], "damage": hit["damage"], "skillTiming": skill});
-        self.enqueue_damage(target, request, &timing, Some(hit.clone()))
+        Ok(json!({"options": hit["options"], "damage": hit["damage"], "skillTiming": skill}))
     }
 
     fn enqueue_damage(

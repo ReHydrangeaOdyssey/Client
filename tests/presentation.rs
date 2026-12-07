@@ -105,6 +105,37 @@ fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
             );
         }
     }
+
+    let mut single = timing["skillTiming"].clone();
+    single.as_object_mut().unwrap().remove("movements");
+    single["timingGate"] = json!(0);
+    single["repeatCount"] = json!(1);
+    let hit = json!({"target_instance":1,"damage":7,"options":0,"timing":single});
+    let mut invalid = hit.clone();
+    invalid["target_instance"] = json!(99);
+    assert!(
+        view.call("scheduleSkillHits", &json!([[hit, invalid], []]))
+            .is_err()
+    );
+    view.call("advance", &json!([5])).unwrap();
+    assert_eq!(
+        view.call("takeBattleDamage", &json!([])).unwrap(),
+        json!([])
+    );
+
+    let mut deferred = hit.clone();
+    deferred["timing"]["timingGate"] = json!(1);
+    deferred["timing"]["repeatCount"] = json!(null);
+    deferred["timing"]["hitGroupIndex"] = json!(null);
+    assert_eq!(
+        view.call("scheduleSkillHits", &json!([[hit, deferred], []]))
+            .unwrap(),
+        json!({"scheduled":1,"deferred":1})
+    );
+    view.call("advance", &json!([6])).unwrap();
+    let records = view.call("takeBattleDamage", &json!([])).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 1);
+    assert_eq!(records[0]["hit"], hit);
 }
 
 #[test]
