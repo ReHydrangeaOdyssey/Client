@@ -447,6 +447,22 @@ test("Quest recovery preserves unacknowledged results and clears only the acknow
     env.files.set(path,'{"quest_run_id":1,"schema_version":4}');
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
     assert.equal(env.files.has(path),false);
+    const lease = (await acquireQuestLease()).value;
+    const finalize = checkpoint => lease.finalize(2, 1, [], [], {}, null, checkpoint);
+    try {
+      const before = structuredClone(env.records.get("state"));
+      assert.equal((await finalize(() => assert.fail("Missing snapshot reached validation"))).ok, false);
+      env.files.set(path, '{"quest_run_id":2,"resume_wave_index":1}');
+      assert.equal((await finalize(() => ({ok:false, error:"Old Wave"}))).ok, false);
+      assert.deepEqual(env.records.get("state"), before);
+      const finalized = await finalize(text => ({ok:JSON.parse(text).quest_run_id === 2}));
+      assert.equal(finalized.ok, true);
+      env.files.delete(path);
+      assert.deepEqual(await finalize(() => assert.fail("Finalized result should be replayed")), finalized);
+      assert.equal(env.records.get("state").balances[2], Number.MAX_SAFE_INTEGER);
+    } finally {
+      await lease.release();
+    }
   } finally { env.restore(); }
 });
 

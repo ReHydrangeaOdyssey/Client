@@ -139,8 +139,18 @@ class QuestStorage {
     return this.#exclusive(() => transaction(state => reduce(state, "checkRewardCapacity", capacity), "readonly"));
   }
   results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
-  finalize(runId, questId, fixedRewards, drops, episodePoints = {}, goldReward = null) {
-    return this.#exclusive(() => transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints, goldReward)));
+  finalize(runId, questId, fixedRewards, drops, episodePoints, goldReward, matchesCheckpoint) {
+    return this.#exclusive(async () => {
+      const existing = await transaction(state => ok(Object.hasOwn(state.results ?? {}, runId)), "readonly");
+      if (!existing.ok) return existing;
+      if (!existing.value) {
+        const directory = await opfsDirectory([".cache"]);
+        const file = await (await directory.getFileHandle("quest.json")).getFile();
+        const verified = matchesCheckpoint(await file.text());
+        if (!verified.ok) return verified;
+      }
+      return transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints, goldReward));
+    });
   }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
   rewardRecoveryPlan(runId) {

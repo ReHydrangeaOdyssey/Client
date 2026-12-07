@@ -273,7 +273,8 @@ export class GameAssets {
       if (!result.ok) return result;
       const {quest_id, quest_run_id, rewards} = result.value;
       return await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
-        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward);
+        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward,
+        checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
     } finally {
       this.#advancingQuestWaves.delete(wave);
     }

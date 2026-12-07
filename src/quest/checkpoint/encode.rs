@@ -51,6 +51,14 @@ fn combatant(placed: &PlacedCombatant, ally: bool) -> Result<Value, String> {
 }
 
 impl RestoredWave {
+    pub fn matches_committed_checkpoint(&self, checkpoint: &str) -> Result<(), String> {
+        let saved: Value = crate::serialization::json::parse(checkpoint)?;
+        if self.awaiting_wave_checkpoint || saved != self.checkpoint_basis {
+            return Err("保存済みのWaveが戦闘開始時のチェックポイントと一致しません。".into());
+        }
+        Ok(())
+    }
+
     /// Call with committed bytes read back from local storage.
     pub fn confirm_next_checkpoint(
         &mut self,

@@ -149,10 +149,27 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(first.drops.drop_results.len(), 2);
     assert!(first.awaiting_checkpoint());
     let first_checkpoint = first.encode_next_checkpoint(&hash).unwrap();
+    assert!(
+        first
+            .matches_committed_checkpoint(&first_checkpoint)
+            .is_err()
+    );
     first
         .confirm_next_checkpoint(&hash, &first_checkpoint)
         .unwrap();
     assert!(!first.awaiting_checkpoint());
+    assert!(
+        first
+            .matches_committed_checkpoint(&first_checkpoint)
+            .is_ok()
+    );
+    let mut changed: serde_json::Value = serde_json::from_str(&first_checkpoint).unwrap();
+    changed["resume_wave_index"] = json!(2);
+    assert!(
+        first
+            .matches_committed_checkpoint(&changed.to_string())
+            .is_err()
+    );
     {
         use reorsg_client::quest::checkpoint::{WaveEndDecision, WaveEndReadiness};
         let ready = || WaveEndReadiness {

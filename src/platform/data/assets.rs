@@ -116,6 +116,13 @@ impl QuestWaveCore {
     pub fn awaiting_checkpoint(&self) -> bool {
         self.0.awaiting_checkpoint()
     }
+    pub fn matches_committed_checkpoint(&self, checkpoint: &str) -> String {
+        crate::platform::response(
+            self.0
+                .matches_committed_checkpoint(checkpoint)
+                .map(|()| serde_json::Value::Null),
+        )
+    }
     pub fn retry_identity(&self) -> String {
         crate::serialization::value::response(self.0.retry_identity())
     }
