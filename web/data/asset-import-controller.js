@@ -173,16 +173,20 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
   }, hasIssues => hasReady ? "awaiting_placement" : completedStatus(hasIssues));
 }
 
-export async function placeReadyImports({id, attemptId, signal, readyPlan, place, onResult,
+export async function placeReadyImports({id, attemptId, selectedIds = null, signal, readyPlan, place, onResult,
   chooseGroup = () => null, approveOverwrite = () => false}) {
   const saved = await readReadyPlacement(id, attemptId);
+  const selected = selectedIds === null ? null : new Set(selectedIds);
+  const eligible = selected === null ? saved.items : saved.items.filter(item => selected.has(item.import_id));
+  if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
+    throw new Error("選択した配置待ち素材の状態が更新されました。");
   const names = new Map();
-  for (const item of saved.items) {
+  for (const item of eligible) {
     const key = item.original_filename.toLowerCase();
     names.set(key, (names.get(key) ?? 0) + 1);
   }
   const entries = [];
-  for (const item of saved.items) {
+  for (const item of eligible) {
     signal.throwIfAborted();
     if (names.get(item.original_filename.toLowerCase()) !== 1) continue;
     let result = await readyPlan(item);

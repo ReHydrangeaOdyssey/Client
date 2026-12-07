@@ -690,6 +690,25 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   assert.equal(waiting.attemptId, 2);
   assert.equal(waiting.status, "awaiting_placement");
   assert.equal(waiting.ready, 2);
+  const dictionary = {
+    assetImportDictionaryGeneration:async () => 3,
+    importDictionary:async () => ({generationId:3, text:JSON.stringify(Object.fromEntries(
+      sources.map(source => [source.name, {path:"images/" + source.name, paths:{}}])))}),
+  };
+  await withAssetImportJob(dictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+    const options = {id:waiting.id, attemptId:waiting.attemptId, signal, place, readyPlan,
+      onResult:(source, result) => {
+        assert.equal(source.name, sources[1].name);
+        assert.equal(result.importId, last.import_id);
+      }};
+    await assert.rejects(placeReadyImports({...options, selectedIds:[last.import_id, last.import_id + 1]}));
+    assert.equal(env.files.has("assets/images/last.png"), false);
+    assert.deepEqual(await placeReadyImports({...options, selectedIds:[last.import_id]}), {placed:1, waiting:1});
+  });
+  assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
+  assert.equal(env.files.has("assets/images/first.png"), false);
+  assert.equal(store.get(first.import_id).state, "ready");
+  assert.equal(env.files.has(`cache/temp/user_import/${first.import_id}/payload`), true);
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

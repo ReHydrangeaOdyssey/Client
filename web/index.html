@@ -118,6 +118,17 @@
 <button value="cancel_job" formnovalidate>取り込みを中止</button>
 </form>
 </dialog>
+<dialog id="recovery-ready-selection" aria-labelledby="recovery-ready-title">
+<form method="dialog">
+<h2 id="recovery-ready-title">配置待ちの素材を選択</h2>
+<p id="recovery-ready-status" role="status"></p>
+<div id="recovery-ready-items"></div>
+<button id="recovery-ready-prev" type="button">前の素材</button>
+<button id="recovery-ready-next" type="button">次の素材</button>
+<button id="recovery-ready-apply" value="apply">選択して配置</button>
+<button value="cancel" autofocus>取り消す</button>
+</form>
+</dialog>
 <div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
 <aside id="scene-notice">
 <p id="error" role="alert" hidden></p>

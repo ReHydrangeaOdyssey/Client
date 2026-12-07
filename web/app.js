@@ -20,7 +20,7 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-eco
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
-import {listWaitingImportJobs} from "./data/asset-import-records.js";
+import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
@@ -1252,9 +1252,13 @@ async function showPendingAssets() {
     if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
       const place = document.createElement("button");
       place.type = "button";
-      place.textContent = "辞書を照合して配置";
+      place.textContent = "配置待ちをすべて配置";
       place.onclick = () => void placeWaitingAssets(job);
-      row.append(" ", place);
+      const select = document.createElement("button");
+      select.type = "button";
+      select.textContent = "選択して配置";
+      select.onclick = () => void selectWaitingAssets(job);
+      row.append(" ", place, " ", select);
     }
     if ((!job.enumerated || job.unread > 0) &&
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
@@ -1294,7 +1298,56 @@ async function showPendingAssets() {
   if (rows.length === 0) output.textContent = "配置待ちや中断した取り込みはありません。";
 }
 
-async function placeWaitingAssets(job) {
+async function selectWaitingAssets(job) {
+  if (starting || importing) return;
+  const listed = await boundary(() => readReadyPlacement(job.id, job.attemptId));
+  if (!listed.ok || !listed.value.items.length) {
+    importResult.hidden = false;
+    importResult.textContent = "配置待ちの素材が更新されました。一覧を開き直してください。";
+    return;
+  }
+  const dialog = document.querySelector("#recovery-ready-selection");
+  if (dialog.open) return;
+  const list = document.querySelector("#recovery-ready-items");
+  const status = document.querySelector("#recovery-ready-status");
+  const previous = document.querySelector("#recovery-ready-prev");
+  const next = document.querySelector("#recovery-ready-next");
+  const apply = document.querySelector("#recovery-ready-apply");
+  const items = listed.value.items;
+  const selected = new Set();
+  const pageSize = 25;
+  let offset = 0;
+  const updateStatus = () => {
+    status.textContent = `${offset + 1}–${Math.min(offset + pageSize, items.length)} / ${items.length} 件、選択 ${selected.size} 件`;
+    apply.disabled = selected.size === 0;
+  };
+  const render = () => {
+    list.replaceChildren(...items.slice(offset, offset + pageSize).map(item => {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = selected.has(item.import_id);
+      checkbox.onchange = () => {
+        if (checkbox.checked) selected.add(item.import_id);
+        else selected.delete(item.import_id);
+        updateStatus();
+      };
+      label.append(checkbox, ` ${item.source_relative_path}（${item.size_bytes.toLocaleString("ja-JP")} バイト）`);
+      const row = document.createElement("p");
+      row.append(label);
+      return row;
+    }));
+    previous.disabled = offset === 0;
+    next.disabled = offset + pageSize >= items.length;
+    updateStatus();
+  };
+  previous.onclick = () => { offset -= pageSize; render(); };
+  next.onclick = () => { offset += pageSize; render(); };
+  render();
+  if (await importDialog(dialog) === "apply" && selected.size) await placeWaitingAssets(job, [...selected]);
+}
+
+async function placeWaitingAssets(job, selectedIds = null) {
   if (!recoveryAssets || starting || importing) return;
   importing = true;
   const controller = new AbortController();
@@ -1307,7 +1360,7 @@ async function placeWaitingAssets(job) {
     let failed = 0;
     const result = await withAssetImportJob(recoveryAssets, await deletionGeneration(), controller.signal,
       (_importFile, _plan, _preflight, place, readyPlan) => placeReadyImports({
-        id:job.id, attemptId:job.attemptId, signal:controller.signal, readyPlan, place,
+        id:job.id, attemptId:job.attemptId, selectedIds, signal:controller.signal, readyPlan, place,
         chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
         approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
         onResult(_source, outcome) { if (outcome.result === "failed") failed++; },
