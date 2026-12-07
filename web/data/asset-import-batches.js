@@ -111,3 +111,23 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
     });
   }, true);
 }
+
+export function pendingImportBatches() {
+  return assetImportTransaction(({batches, handle, complete}) => {
+    const request = batches.getAll();
+    request.onsuccess = handle(() => complete(request.result.map(checkedBatch)));
+  });
+}
+
+export function finishDirectImportBatch(committed) {
+  return assetImportTransaction(({batches, handle, complete}) => {
+    const request = batches.get(committed.operation_id);
+    request.onsuccess = handle(() => {
+      const current = checkedBatch(request.result);
+      if (current.phase !== "committed" || JSON.stringify(current) !== JSON.stringify(committed))
+        throw new Error("配置バッチの確定記録が更新されました。");
+      batches.delete(committed.operation_id);
+      complete(null);
+    });
+  }, true);
+}

@@ -16,6 +16,8 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
+import {placeDirectImportBatch} from "../web/data/asset-direct-placement.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
@@ -79,7 +81,9 @@ function browser() {
       const store = imports.get(name) ?? records;
       return {
         get: key => read(store.get(key)),
+        getAll: () => read([...store.values()]),
         put(value,key){assert.equal(mode,"readwrite");writes.push(() => store.set(key, structuredClone(value)));},
+        delete(key){assert.equal(mode,"readwrite");writes.push(() => store.delete(key));},
         add(value, key) {
           if (store.has(key) ||
               (name === "asset_import_items" && this.index().contains(value.job_id, value.source_index)) ||
@@ -317,6 +321,39 @@ test("import enumeration reserves IDs and remains incomplete until all source in
   assert.equal(items.get(first.import_id).content_sha256, outcomes[0].sha256);
   assert.deepEqual(items.get(last.import_id), last);
   await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
+});
+
+test("direct placement writes each new destination once and removes a format failure", async t => {
+  const env = browser();
+  const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
+  t.after(() => {
+    env.restore();
+    if (decoder) Object.defineProperty(globalThis, "createImageBitmap", decoder);
+    else delete globalThis.createImageBitmap;
+  });
+  const job = await createImportJob("folder", "fixture", "copy", "immediate");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const files = [
+    Object.assign(new Blob([png]), {name:"valid.png"}),
+    Object.assign(new Blob(["malformed"]), {name:"invalid.png"}),
+  ];
+  const items = await appendImportItems(job.job_id, 1, 0, files.map(file =>
+    ({name:file.name, path:file.name, size:file.size})));
+  await completeImportEnumeration(job.job_id, 1, 2, 0);
+  const targets = files.map((file, index) => ({file, item:items[index], approvedAt:42,
+    path:`./assets/images/${file.name}`}));
+  const result = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => placeDirectImportBatch({
+    job, generationId:3, targets, signal:new AbortController().signal,
+    requireDictionary: generationId => assert.equal(generationId, 3),
+  }));
+  assert.deepEqual(result.outcomes.map(outcome => outcome.result), ["new_saved", "failed"]);
+  assert.deepEqual(Buffer.from(env.files.get("assets/images/valid.png")), png);
+  assert.equal(env.files.has("assets/images/invalid.png"), false);
+  assert.deepEqual(env.writes, ["assets/images/valid.png", "assets/images/invalid.png"]);
+  assert.equal(env.imports.get("asset_import_batches").size, 0);
+  assert.equal(env.imports.get("asset_import_items").get(items[0].import_id).content_sha256,
+    createHash("sha256").update(png).digest("hex"));
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

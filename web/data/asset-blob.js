@@ -26,6 +26,10 @@ export async function assetHash(file, signal) {
 
 export async function writeAssetBlob(directory, name, file, signal) {
   const handle = await directory.getFileHandle(name, {create: true});
+  return {handle, hash: await writeAssetHandle(handle, file, signal)};
+}
+
+export async function writeAssetHandle(handle, file, signal) {
   const writer = await handle.createWritable();
   const hash = new (rustCore().AssetSha256)();
   try {
@@ -35,7 +39,7 @@ export async function writeAssetBlob(directory, name, file, signal) {
     });
     signal?.throwIfAborted();
     await writer.close();
-    return {handle, hash: hash.hex()};
+    return hash.hex();
   } catch (error) {
     try {
       await writer.abort();

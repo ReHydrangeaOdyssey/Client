@@ -43,7 +43,7 @@ export async function beginAssetWriterRecovery() {
 }
 
 // The caller holds both asset locks and has already checked for unresolved legacy operations.
-async function issueDestinationWrite(operationId, paths) {
+async function issueDestinationWrite(operationId, paths, job) {
   const epoch = await allocateLocalId("operation_id");
   const ticketId = await allocateLocalId("operation_id");
   const identity = {ticket_id: ticketId, writer_epoch: epoch, worker_slot: 0};
@@ -53,7 +53,7 @@ async function issueDestinationWrite(operationId, paths) {
       if (previous.tickets.some(ticket => ticket.state === "issued")) throw unconfirmed();
     }
     const ticket = {...identity, operation_id: operationId, paths, state: "issued",
-      job_id: null, attempt_id: null};
+      job_id: job?.job_id ?? null, attempt_id: job?.attempt_id ?? null};
     const active = validate({schema_version: 1, writer_epoch: epoch, state: "active", tickets: [ticket]});
     return {owner: active, answer: identity};
   }, true);
@@ -67,14 +67,14 @@ function drainDestinationWrite(identity) {
   }, true);
 }
 
-export async function trackDestinationWrites(operationId, destinations, write) {
+export async function trackDestinationWrites(operationId, destinations, write, job = null) {
   const paths = new Set();
   for (const destination of destinations) {
     const parts = destination.slice(2).split("/");
     for (let length = 1; length <= parts.length; length++)
       paths.add("./" + parts.slice(0, length).join("/"));
   }
-  const identity = await issueDestinationWrite(operationId, [...paths].sort());
+  const identity = await issueDestinationWrite(operationId, [...paths].sort(), job);
   let writeError;
   try {
     await write();

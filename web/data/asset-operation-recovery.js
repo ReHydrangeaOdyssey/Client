@@ -5,6 +5,7 @@ import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {pendingImportBatches} from "./asset-import-batches.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -118,6 +119,7 @@ async function recoverUnderWriterLock() {
   const root = await operationRoot();
   await beginAssetWriterRecovery();
   await verifyAssetWriterStopped();
+  await requireSettledImportBatches();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
     try {
@@ -130,9 +132,21 @@ async function recoverUnderWriterLock() {
   }
 }
 
+async function requireSettledImportBatches(path = null) {
+  try {
+    const batches = await pendingImportBatches();
+    if (batches.some(batch => path === null ||
+        batch.items.some(item => item.entries.some(entry => entry.destination_path === path))))
+      throw new Error("未処理の素材配置バッチがあります。");
+  } catch (error) {
+    throw recoveryRequired(error);
+  }
+}
+
 // The caller holds the shared or exclusive data writer lock.
 export async function requireSettledAssetOperations(path = null) {
   await verifyAssetWriterStopped(path);
+  await requireSettledImportBatches(path);
   const root = await operationRoot();
   if (!root) return;
   for await (const [name, directory] of root.entries()) {
