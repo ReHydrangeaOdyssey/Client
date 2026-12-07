@@ -3,6 +3,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {isManagedAssetPath, managedAssetInventory, managedAssetMarker, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {readAssetVerification} from "./asset-verification.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
@@ -209,23 +210,38 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
   const obsolete = [];
   const managed = await managedAssetPathKeys();
   const incoming = new Set(entries.map(entry => assetPolicy("assetPathKey", entry.path.slice("./assets/".length)).value));
-  for (const {recheck, removed, added, relocated, relocation_destinations} of Object.values(transitions)) {
+  for (const [extension, {recheck, removed, added, relocated, relocation_destinations}] of Object.entries(transitions)) {
     for (const path of removed) {
       const destination = "./assets/" + path;
       const file = await dictionaryAssetFile(destination);
       if (!file) continue;
+      if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
       if (Object.hasOwn(relocated, path)) {
         const original_name_key = relocated[path];
+        const evidence = await relocationEvidence(previous, next, extension, destination, file);
         return {confirmation: {path:destination, original_name_key,
-          candidates:relocation_destinations[original_name_key].map(candidate => "./assets/" + candidate)}};
+          candidates:relocation_destinations[original_name_key].map(candidate => "./assets/" + candidate),
+          evidence}};
       }
-      if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
       obsolete.push({path:destination, size_bytes:file.size, sha256:await assetHash(file)});
     }
     for (const path of [...recheck, ...added])
       if (await dictionaryAssetFile("./assets/" + path)) return null;
   }
   return {previous, next, obsolete};
+}
+
+async function relocationEvidence(previous, next, extension, path, file) {
+  const receipt = await readAssetVerification(path);
+  if (!receipt) return null;
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const text = async record => {
+    const directory = await opfsDirectory([...GENERATIONS_PATH, String(record.generation_id)]);
+    const {sha256, size_bytes} = record.files[extension];
+    return decoder.decode(await readVerifiedDictionary(directory, extension, {sha256, sizeBytes:size_bytes}));
+  };
+  return policy("dictionaryRelocationEvidence", await text(previous), await text(next), receipt,
+    path, file.size, await assetHash(file));
 }
 
 async function dictionaryAssetFile(path) {

@@ -23,6 +23,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob, listWaiti
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
 import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
+import {recordAssetVerification} from "../web/data/asset-verification.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
@@ -1256,10 +1257,24 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     env.files.set("assets/portrait/new.png","saved user asset");
     const moveEntries = JSON.parse(candidate).files.map(entry => entry.path.endsWith("/png/assets_dict.json")
       ? {...entry, sha256:movedPng.sha256, size_bytes:movedPng.sizeBytes} : entry);
-    const move = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => planStaticDictionaryReplacement(
+    const plan = () => withLocks(ASSET_STORAGE_WRITE_LOCKS, () => planStaticDictionaryReplacement(
       {...prepared, generationId:4, files:{...prepared.files,png:movedPng}}, source, moveEntries));
-    assert.deepEqual(move.confirmation, {path:"./assets/portrait/new.png", original_name_key:"new.png",
-      candidates:["./assets/new/portrait.png"]});
+    const unverified = await plan();
+    const assetPath = "./assets/portrait/new.png";
+    assert.deepEqual(unverified.confirmation, {path:assetPath, original_name_key:"new.png",
+      candidates:["./assets/new/portrait.png"], evidence:null});
+    const asset = "saved user asset";
+    const contentSha256 = createHash("sha256").update(asset).digest("hex");
+    await recordAssetVerification({
+      import_id:1, original_filename:"New.PNG", dictionary_generation_id:3, candidate_group_sha256:null, approved_at:1,
+    }, [{destination_path:assetPath,new_sha256:contentSha256,new_size_bytes:asset.length}]);
+    assert.deepEqual((await plan()).confirmation.evidence, {
+      original_filename:"New.PNG",sha256:contentSha256,size_bytes:asset.length,
+      plan:{status:"matched",paths:["new/portrait.png"]},
+    });
+    env.files.set("assets/portrait/new.png","modified asset!!");
+    assert.equal((await plan()).confirmation.evidence,null);
+    env.files.set("assets/portrait/new.png",asset);
     assert.equal(env.files.get("assets/portrait/new.png"),"saved user asset");
     assert.deepEqual(JSON.parse(env.files.get(path)),active);
   } finally {

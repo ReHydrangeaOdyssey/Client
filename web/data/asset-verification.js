@@ -1,11 +1,15 @@
 import {assetHash} from "./asset-blob.js";
 import {assetImportTransaction} from "./offline-store.js";
 
-export async function verifyStoredAsset(path, file) {
-  const record = await assetImportTransaction(({verification, handle, complete}) => {
+export function readAssetVerification(path) {
+  return assetImportTransaction(({verification, handle, complete}) => {
     const request = verification.get(path);
     request.onsuccess = handle(() => complete(request.result));
   }, false, true);
+}
+
+export async function verifyStoredAsset(path, file) {
+  const record = await readAssetVerification(path);
   if (record === undefined) return null;
   if (record.schema_version !== 1 || record.path !== path ||
       typeof record.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.sha256) ||

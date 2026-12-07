@@ -349,6 +349,50 @@ pub(super) fn import_extension(name: &str) -> Option<&'static str> {
         .find(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
+fn dictionary_relocation_evidence(a: &Value) -> Result<Value, &'static str> {
+    let receipt = &a[2];
+    let path = a[3]
+        .as_str()
+        .and_then(|path| path.strip_prefix("./assets/"))
+        .filter(|path| safe_asset(path))
+        .ok_or("Invalid dictionary relocation source")?;
+    let id = |key: &str| {
+        receipt[key]
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+    };
+    if receipt["schema_version"] != 1
+        || receipt["path"] != a[3]
+        || receipt["size_bytes"] != a[4]
+        || receipt["sha256"] != a[5]
+        || !hash(&receipt["sha256"])
+        || !id("import_id")
+        || !id("dictionary_generation_id")
+        || receipt["approved_at"]
+            .as_u64()
+            .is_none_or(|ms| ms > MAX_SAFE_INTEGER)
+    {
+        return Ok(Value::Null);
+    }
+    let group = &receipt["candidate_group_sha256"];
+    if receipt.get("candidate_group_sha256").is_none() || (!group.is_null() && !hash(group)) {
+        return Ok(Value::Null);
+    }
+    let name = &receipt["original_filename"];
+    let old = dictionary_import_plan(&json!([a[0], name, a[4], a[5], group]));
+    let Ok(old) = old else { return Ok(Value::Null) };
+    if old["status"] != "matched"
+        || &old["group"] != group
+        || !old["paths"]
+            .as_array()
+            .is_some_and(|paths| paths.iter().any(|saved| saved == path))
+    {
+        return Ok(Value::Null);
+    }
+    let plan = dictionary_import_plan(&json!([a[1], name, a[4], a[5], null]))?;
+    Ok(json!({"original_filename":name,"sha256":a[5],"size_bytes":a[4],"plan":plan}))
+}
+
 fn import_directory_entries(entries: &Value, eligible_only: bool) -> Result<Value, &'static str> {
     let entries = entries
         .as_array()
@@ -791,6 +835,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
+        "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),
         "assetImportWalkEntries" => import_directory_entries(&a[0], false),
         "assetImportCandidate" => import_candidate(&a[0], &a[1]),

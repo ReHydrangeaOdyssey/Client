@@ -158,12 +158,15 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
   if (failure.code === "ASSET_DICTIONARY_REVISION_MISMATCH")
     return userError(failure.code, "修正版には異なる素材辞書が含まれています。現在の配布データを保持しました。", detail);
   if (failure.code === "ASSET_DICTIONARY_RELOCATION_REQUIRED") {
-    const candidates = failure.diagnostic.candidate_paths;
+    const {validated_paths, candidate_paths, verified_original_name} = failure.diagnostic;
+    const candidates = validated_paths ?? candidate_paths;
     const visibleCandidates = candidates.slice(0, 5);
     if (candidates.length > visibleCandidates.length)
       visibleCandidates.push(`ほか ${candidates.length - visibleCandidates.length} 件`);
-    return userError(failure.code,
-      [failure.error, `現在の保存先 ${failure.path}`, "新しい辞書の候補", ...visibleCandidates].join("\n"), detail);
+    const source = verified_original_name ? `取込時のファイル名 ${verified_original_name}`
+      : "保存済み素材と取込記録の一致を確認できませんでした。";
+    return userError(failure.code, [failure.error, source, `現在の保存先 ${failure.path}`,
+      "新しい辞書の候補", ...visibleCandidates].join("\n"), detail);
   }
   if (failure.kind === "invalid_published_data")
     return userError(failure.code, failure.error, detail);
