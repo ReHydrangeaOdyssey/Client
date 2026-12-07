@@ -1,0 +1,87 @@
+use super::browser_policy::local_path;
+use serde_json::Value;
+
+const MAX_ID: u64 = 9_007_199_254_740_991;
+
+fn id(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|value| (1..=MAX_ID).contains(value))
+}
+
+pub fn validate(record: &Value) -> Result<Value, &'static str> {
+    validate_record(record)?;
+    Ok(record.clone())
+}
+
+fn validate_record(record: &Value) -> Result<(), &'static str> {
+    if record["schema_version"].as_u64() != Some(1)
+        || id(&record["writer_epoch"]).is_none()
+        || !matches!(
+            record["state"].as_str(),
+            Some("idle" | "active" | "draining" | "recovering")
+        )
+    {
+        return Err("Invalid asset writer state");
+    }
+    let tickets = record["tickets"]
+        .as_array()
+        .ok_or("Invalid asset writer tickets")?;
+    let mut previous_ticket = 0;
+    for ticket in tickets {
+        previous_ticket = validate_ticket(ticket, previous_ticket)?;
+    }
+    Ok(())
+}
+
+pub fn drain(record: &Value, identity: &Value) -> Result<Value, &'static str> {
+    validate_record(record)?;
+    let ticket_id = id(&identity["ticket_id"]).ok_or("Invalid asset writer ticket ID")?;
+    let mut updated = record.clone();
+    let tickets = updated["tickets"]
+        .as_array_mut()
+        .ok_or("Invalid asset writer tickets")?;
+    let index = tickets
+        .binary_search_by_key(&ticket_id, |ticket| {
+            ticket["ticket_id"].as_u64().unwrap_or(0)
+        })
+        .map_err(|_| "Asset writer ticket is missing")?;
+    let ticket = &mut tickets[index];
+    if ticket["writer_epoch"] != identity["writer_epoch"]
+        || ticket["worker_slot"] != identity["worker_slot"]
+        || ticket["state"] != "issued"
+    {
+        return Err("Asset writer ticket no longer matches its issuer");
+    }
+    ticket["state"] = Value::from("drained");
+    Ok(updated)
+}
+
+fn validate_ticket(ticket: &Value, previous_ticket: u64) -> Result<u64, &'static str> {
+    let ticket_id = id(&ticket["ticket_id"])
+        .filter(|ticket_id| *ticket_id > previous_ticket)
+        .ok_or("Invalid or unsorted asset writer ticket ID")?;
+    if id(&ticket["writer_epoch"]).is_none()
+        || id(&ticket["operation_id"]).is_none()
+        || ticket["worker_slot"].as_u64().is_none_or(|slot| slot > 8)
+        || !matches!(ticket["state"].as_str(), Some("issued" | "drained"))
+    {
+        return Err("Invalid asset writer ticket");
+    }
+    match (ticket.get("job_id"), ticket.get("attempt_id")) {
+        (Some(Value::Null), Some(Value::Null)) => {}
+        (Some(job), Some(attempt)) if id(job).is_some() && id(attempt).is_some() => {}
+        _ => return Err("Invalid asset writer Job or attempt ID"),
+    }
+    let paths = ticket["paths"]
+        .as_array()
+        .ok_or("Invalid asset writer ticket paths")?;
+    let mut previous_path = "";
+    for path in paths {
+        let path = path
+            .as_str()
+            .and_then(|path| path.strip_prefix("./"))
+            .filter(|path| local_path(path) && *path > previous_path)
+            .ok_or("Invalid or unsorted asset writer ticket path")?;
+        previous_path = path;
+    }
+    Ok(ticket_id)
+}

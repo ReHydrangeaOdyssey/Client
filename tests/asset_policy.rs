@@ -2,6 +2,46 @@ use reorsg_client::assets::browser_policy::{dictionary, local_path, manifest, re
 use serde_json::json;
 
 #[test]
+fn old_writer_can_only_drain_its_own_ticket_after_handover() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let record = json!({
+        "schema_version":1, "writer_epoch":7, "state":"recovering",
+        "tickets":[{
+            "ticket_id":6, "writer_epoch":4, "operation_id":5, "worker_slot":0,
+            "paths":["./assets/a.png", "./cache/temp/asset_ops/5/journal.json"],
+            "state":"issued", "job_id":null, "attempt_id":null
+        }]
+    });
+    let drain = |state: &serde_json::Value, epoch, slot| {
+        dispatch(
+            "drainAssetWriterTicket",
+            &json!([state, {"ticket_id":6,"writer_epoch":epoch,"worker_slot":slot}]),
+        )
+    };
+    assert!(drain(&record, 7, 0).is_err());
+    assert!(drain(&record, 4, 1).is_err());
+    let drained = drain(&record, 4, 0).unwrap();
+    let mut expected = record.clone();
+    expected["tickets"][0]["state"] = json!("drained");
+    assert_eq!(drained, expected);
+    assert!(drain(&drained, 4, 0).is_err());
+
+    let checked = |state: &serde_json::Value| dispatch("assetWriterState", &json!([state]));
+    let mut invalid = record.clone();
+    invalid["tickets"][0]["paths"] = json!(["./assets/../a.png"]);
+    assert!(checked(&invalid).is_err());
+    invalid = record.clone();
+    invalid["tickets"][0]["job_id"] = json!(9);
+    assert!(checked(&invalid).is_err());
+    invalid = record.clone();
+    invalid["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .push(record["tickets"][0].clone());
+    assert!(checked(&invalid).is_err());
+}
+
+#[test]
 fn asset_operation_journal_binds_backup_and_destinations_to_the_operation() {
     use reorsg_client::assets::browser_policy::dispatch;
     let hash = "a".repeat(64);
