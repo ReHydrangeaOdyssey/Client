@@ -259,12 +259,12 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
 
 test("Quest battle entry mounts the confirmed Quest on entry and each Wave restart", async () => {
   const calls = [];
-  let active = "home";
+  let active = {scene:"home"};
   const ok = value => ({ok:true,value});
   const prepare = questBattleEntry({
     scene:"fixture_battle",
-    enterScene: async name => { active = name; calls.push(name); return ok(null); },
-    sceneCurrent: name => active === name,
+    enterScene: async name => { active = {scene:name}; calls.push(name); return ok(null); },
+    currentScene: () => active,
     mount: async (quest, wave) => { calls.push([quest,wave.wave_index()]); return ok(null); },
     display:{restart: wave => { calls.push(wave.wave_index()); return ok(null); }},
   });
@@ -273,7 +273,7 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
   const entered = await prepare({wave:first},() => true);
   assert.equal(entered.ok,true);
   assert.equal((await entered.value.restart(next)).ok,true);
-  active = "home";
+  active = {scene:"home"};
   assert.equal((await entered.value.restart(next)).ok,false);
   assert.deepEqual(calls,["fixture_battle",[9,1],[9,2],2]);
 });
@@ -287,8 +287,9 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   };
   const entry = {
     acquire: async () => ok(session),
-    prepare: async (_session, current) => {
+    prepare: async (_session, current, onFailure) => {
       assert.equal(current(),true);
+      onFailure(async () => { calls.push("restore scene"); return ok(null); });
       return {ok:false,error:"Scene unavailable"};
     },
     canEnter: () => true,
@@ -301,7 +302,7 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
     acquire: () => assert.fail("Obsolete Quest entry must not acquire a run")});
   assert.equal(stale.ok,false);
   assert.equal((await enterQuestSession(entry)).ok,false);
-  assert.deepEqual(calls,["detach","free","release"]);
+  assert.deepEqual(calls,["detach","free","release","restore scene"]);
   calls.length = 0;
   entry.prepare = async () => ok({});
   assert.equal((await enterQuestSession(entry)).value,"controller");

@@ -1,14 +1,19 @@
 import {boundary, fail, ok} from "../shared/io.js";
 
-export function questBattleEntry({scene, enterScene, sceneCurrent, mount, display}) {
+export function questBattleEntry({scene, enterScene, currentScene, mount, display}) {
   async function prepareField(wave) {
-    if (!sceneCurrent(scene)) return fail("クエストの画面が更新されました。");
+    if (currentScene()?.scene !== scene) return fail("クエストの画面が更新されました。");
     return mount(wave.quest_id(), wave);
   }
-  return async ({wave}, canEnter) => {
+  return async ({wave}, canEnter, onFailure) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
+    const origin = currentScene();
     const entered = await enterScene(scene);
     if (!entered.ok) return entered;
+    const battle = currentScene();
+    if (origin && battle?.scene === scene && battle !== origin) {
+      onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
+    }
     const prepared = await prepareField(wave);
     if (!prepared.ok) return prepared;
     return ok({
@@ -29,10 +34,12 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
   if (!acquired.ok || !acquired.value.ok) return acquired.ok ? acquired.value : acquired;
   const session = acquired.value.value;
   let entered = false;
+  let restoreScene = null;
+  let result;
   try {
-    const result = await boundary(async () => {
+    result = await boundary(async () => {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-      const display = await prepare(session, canEnter);
+      const display = await prepare(session, canEnter, restore => { restoreScene = restore; });
       if (!display.ok) return display;
       if (!current()) return fail("クエストの画面が更新されました。");
       const clock = activateClock(session.wave);
@@ -41,7 +48,6 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       entered = true;
       return ok(controller);
     });
-    return result.ok ? result.value : result;
   } finally {
     if (!entered) {
       detachClock(session.wave);
@@ -49,4 +55,10 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       await session.storage.release();
     }
   }
+  const outcome = result.ok ? result.value : result;
+  if (entered || !restoreScene) return outcome;
+  const restored = await boundary(restoreScene);
+  const recovery = restored.ok ? restored.value : restored;
+  if (!recovery.ok) return {...outcome, sceneRecoveryError:recovery.error};
+  return recovery.value ? {...outcome, sceneRestored:true} : outcome;
 }
