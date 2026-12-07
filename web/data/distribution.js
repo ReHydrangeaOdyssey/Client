@@ -4,9 +4,13 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {writeAssetBlob} from "./asset-blob.js";
-import {trackDestinationWrites} from "./asset-writer-state.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
+const staticPrefix = "reorsg-static-";
+const stagingPrefix = "reorsg-staging-";
+const revisionPattern = /^[a-f0-9]{64}$/;
 let rejectedCandidate;
 
 export async function checkDistributionRevision(currentGameData) {
@@ -72,6 +76,192 @@ async function verifiedBytes(body, entry, kind) {
   return ok(bytes);
 }
 
+async function staticInventory(cache, version, baseUrl) {
+  const response = await cache.match(new URL("./static_manifest.json", baseUrl));
+  if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
+  const bytes = await response.arrayBuffer();
+  if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
+  const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+  const identity = assetPolicy("staticManifestV2", text);
+  if (!identity.ok) throw new Error(identity.error);
+  const files = JSON.parse(text).files.map(entry => ({...entry, path:entry.path.slice(2)}));
+  const plan = assetPolicy("manifest", JSON.stringify({version, files}));
+  if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
+  return {files:new Map(files.map((entry, index) => [entry.path, {...entry, ...plan.value.files[index]}])), bytes};
+}
+
+async function staticFile(parts) {
+  try {
+    const directory = await opfsDirectory(parts.slice(0, -1));
+    return await (await directory.getFileHandle(parts.at(-1))).getFile();
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+async function cacheFile(cache, entry, baseUrl) {
+  if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
+  const response = await cache.match(new URL("./" + entry.path, baseUrl));
+  if (!response) throw new Error("起動ファイルがありません: " + entry.path);
+  const result = await verifiedBytes(await response.blob(), entry, "static");
+  if (!result.ok) throw new Error("起動ファイルの照合に失敗しました: " + entry.path);
+  return result.value;
+}
+
+async function staticChanges(previous, current) {
+  const created = [];
+  const replaced = [];
+  for (const entry of current.values()) {
+    const file = await staticFile(entry.parts);
+    if (!file) {
+      created.push(entry.path);
+      continue;
+    }
+    const old = previous.get(entry.path);
+    if (!old || !(await verifiedBytes(file, old, "static")).ok)
+      throw new Error("起動ファイルの保存先を安全に更新できません: " + entry.path);
+    if (entry.sha256 !== old.sha256 || entry.size_bytes !== old.size_bytes) replaced.push(entry.path);
+  }
+  return {created, replaced};
+}
+
+async function restoreStaticFiles(journal, previous, current, previousCache, baseUrl) {
+  if (!Array.isArray(journal.created) || !Array.isArray(journal.replaced))
+    throw new Error("起動データの復元記録が不正です。");
+  const changed = [...journal.created, ...journal.replaced];
+  if (changed.length !== new Set(changed).size || changed.some(path => !current.has(path)) ||
+      journal.replaced.some(path => !previous.has(path))) throw new Error("起動データの復元対象が不正です。");
+  const restore = [];
+  const remove = [];
+  for (const path of changed) {
+    const entry = current.get(path);
+    const file = await staticFile(entry.parts);
+    if (journal.replaced.includes(path)) {
+      const old = previous.get(path);
+      if (file && (await verifiedBytes(file, old, "static")).ok) continue;
+      if (!file || !(await verifiedBytes(file, entry, "static")).ok) throw new Error("起動ファイルを復元できません: " + path);
+      await cacheFile(previousCache, old, baseUrl);
+      restore.push(old);
+    } else if (file) {
+      if (file.size !== 0 && !(await verifiedBytes(file, entry, "static")).ok)
+        throw new Error("起動ファイルを復元できません: " + path);
+      remove.push(entry);
+    }
+  }
+  if (!restore.length && !remove.length) return;
+  const id = await allocateLocalId("operation_id");
+  await trackDestinationWrites(id, [...restore, ...remove].map(entry => "./" + entry.parts.join("/")), async () => {
+    for (const entry of restore) {
+      const saved = await storeStaticFile(entry.parts, await cacheFile(previousCache, entry, baseUrl), entry, "static");
+      if (!saved.ok) throw new Error(saved.error);
+    }
+    for (const entry of remove) {
+      const directory = await opfsDirectory(entry.parts.slice(0, -1));
+      await directory.removeEntry(entry.parts.at(-1));
+    }
+  });
+}
+
+async function recoverStaticRevision(control, baseUrl) {
+  const journalUrl = new URL("./static-update-journal", baseUrl);
+  const record = await control.match(journalUrl);
+  const journal = record ? await record.json().catch(() => null) : null;
+  if (!journal?.replacement || journal.stage === "committed") return;
+  await verifyAssetWriterStopped();
+  const active = await control.match(new URL("./active", baseUrl));
+  const name = active ? await active.text() : null;
+  const version = journal.manifest_sha256;
+  if (!revisionPattern.test(version) || !journal.base_active_revision?.startsWith(staticPrefix))
+    throw new Error("起動データの復元記録が不正です。");
+  if (name !== staticPrefix + version) {
+    if (name !== journal.base_active_revision) throw new Error("使用中の起動データが変更されました。");
+    const previousCache = await caches.open(name);
+    const previous = await staticInventory(previousCache, name.slice(staticPrefix.length), baseUrl);
+    const next = await staticInventory(await caches.open(staticPrefix + version), version, baseUrl);
+    await restoreStaticFiles(journal.replacement, previous.files, next.files, previousCache, baseUrl);
+    await control.delete(journalUrl);
+    return;
+  }
+  await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
+}
+
+export async function activateStagedDistribution(version, clientBuildId) {
+  const result = await boundary(() => withLocks([...ASSET_STORAGE_WRITE_LOCKS, "reorsg-quest-run"], async () => {
+    if (await questBlocksDataSwitch()) return {...fail("クエストの再開データや未確認の報酬があるため、配布データの切り替えを保留しています。"), kind:"deferred"};
+    return publishStagedDistribution(version, clientBuildId);
+  }));
+  return result.ok ? result.value : result;
+}
+
+async function publishStagedDistribution(version, clientBuildId) {
+  if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
+  const baseUrl = location.href;
+  const control = await caches.open("reorsg-active");
+  await recoverStaticRevision(control, baseUrl);
+  const active = await control.match(new URL("./active", baseUrl));
+  const oldName = active ? await active.text() : null;
+  if (!oldName?.startsWith(staticPrefix)) return fail("使用中の起動データが見つかりません。");
+  if (oldName === staticPrefix + version) return ok(null);
+  const staging = await caches.open(stagingPrefix + version);
+  const next = await staticInventory(staging, version, baseUrl);
+  const html = await cacheFile(staging, next.files.get("index.html"), baseUrl);
+  const document = new DOMParser().parseFromString(new TextDecoder("utf-8", {fatal:true}).decode(html), "text/html");
+  if (document.querySelector('meta[name="client-build-id"]')?.content !== String(clientBuildId))
+    return corruptData("manifest", "index.html", "client_build_id_mismatch");
+  const oldCache = await caches.open(oldName);
+  const previous = await staticInventory(oldCache, oldName.slice(staticPrefix.length), baseUrl);
+  const replacement = await staticChanges(previous.files, next.files);
+  for (const path of replacement.replaced) await cacheFile(oldCache, previous.files.get(path), baseUrl);
+  const cache = await caches.open(staticPrefix + version);
+  for (const entry of next.files.values()) {
+    const bytes = await cacheFile(staging, entry, baseUrl);
+    await cache.put(new URL("./" + entry.path, baseUrl), new Response(bytes, {headers:{"Content-Type":entry.content_type}}));
+  }
+  await cache.put(new URL("./static_manifest.json", baseUrl), new Response(next.bytes, {
+    headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":version},
+  }));
+  const operationId = await allocateLocalId("operation_id");
+  const journalUrl = new URL("./static-update-journal", baseUrl);
+  const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
+    manifest_path:"static_manifest.json", manifest_sha256:version, replacement};
+  const entries = [...replacement.created, ...replacement.replaced].map(path => next.files.get(path));
+  await control.put(journalUrl, Response.json({...journal, stage:"staging"}));
+  try {
+    await trackDestinationWrites(operationId, entries.map(entry => "./" + entry.parts.join("/")), async () => {
+      for (const entry of entries) {
+        const saved = await storeStaticFile(entry.parts, await cacheFile(cache, entry, baseUrl), entry, "static");
+        if (!saved.ok) throw new Error(saved.error);
+      }
+    });
+    await control.put(journalUrl, Response.json({...journal, stage:"verified"}));
+    const worker = (await navigator.serviceWorker.ready).active;
+    if (!worker) throw new Error("オフライン起動の更新を確定できませんでした。");
+    const activated = await requestActivation(worker, version, operationId);
+    if (activated === null) return fail("起動データの切り替え結果を確認できません。再起動時に確認します。");
+    if (!activated) throw new Error("オフライン起動の更新を確定できませんでした。");
+  } catch (error) {
+    await recoverStaticRevision(control, baseUrl);
+    throw error;
+  }
+  await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
+  return ok(null);
+}
+
+async function requestActivation(worker, version, operationId) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const deadline = Date.now() + 10000;
+    const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 10000);
+    channel.port1.onmessage = event => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(event.data?.ok === true);
+    };
+    worker.postMessage({type:"activate", version, operationId, deadline, replacement:true}, [channel.port2]);
+  });
+}
+
 export async function readVerifiedScene(cache, files, baseUrl, name) {
   const path = "assets/scene/" + name + ".json";
   const entry = files.find(file => file.path === path);
@@ -100,6 +290,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
   const control = await caches.open("reorsg-active");
+  await recoverStaticRevision(control, baseUrl);
   const activeUrl = new URL("./active", baseUrl);
   const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;

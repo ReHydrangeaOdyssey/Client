@@ -314,6 +314,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   let cachedManifest = rawManifest;
   let cachedWasm;
   let replaceJournalDuringVerification = false;
+  let windows = [{id:"current"}];
   const journal = {
     stage: "verified", operation_id: 2,
     target_identity: {unit: "client", version: digest},
@@ -323,7 +324,8 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   };
   const network = [];
   runInNewContext(worker, {
-    self: {location, addEventListener: (type, handler) => handlers.set(type, handler)},
+    self: {location, clients:{matchAll:async () => windows},
+      addEventListener: (type, handler) => handlers.set(type, handler)},
     URL, Response, Uint8Array, crypto:webcrypto,
     caches: {open: async name => ({
       match: async url => {
@@ -374,11 +376,12 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
   assert.equal(network.length, 3);
   cachedManifest = rawManifest;
-  const activate = async operationId => {
+  const activate = async (operationId, options = {}) => {
     let reply;
     let pending;
     handlers.get("message")({
-      data: {type: "activate", version: digest, operationId},
+      data: {type: "activate", version: digest, operationId, ...options},
+      source:{id:"current"},
       ports: [{postMessage: result => { reply = result.ok; }}],
       waitUntil: task => { pending = task; },
     });
@@ -406,7 +409,14 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(activePointer, null);
   replaceJournalDuringVerification = false;
   journal.operation_id = 2;
-  assert.equal(await activate(2), true);
+  journal.replacement = {created:[],replaced:[]};
+  assert.equal(await activate(2), false);
+  const replacement = {replacement:true,deadline:Date.now() + 10000};
+  windows = [{id:"current"},{id:"other"}];
+  assert.equal(await activate(2,replacement), false);
+  assert.equal(activePointer, null);
+  windows = [{id:"current"}];
+  assert.equal(await activate(2,replacement), true);
   assert.equal(activePointer, activeName);
 });
 

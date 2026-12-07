@@ -34,10 +34,11 @@ async function activeCache() {
   const response = await control.match(new URL("./active", self.location).href);
   return response ? response.text() : null;
 }
-async function matchesActivation(control, {version, operationId}, active) {
+async function matchesActivation(control, {version, operationId, replacement}, active) {
   const journal = await control.match(new URL("./static-update-journal", self.location));
   const record = journal ? await journal.json().catch(() => null) : null;
   return record?.operation_id === operationId && record.stage === "verified" &&
+    Boolean(record.replacement) === (replacement === true) &&
     record.target_identity?.unit === "client" && record.target_identity.version === version &&
     record.base_active_revision === active && record.manifest_path === MANIFEST &&
     record.manifest_sha256 === version;
@@ -47,7 +48,7 @@ self.addEventListener("activate", event => event.waitUntil(self.clients.claim())
 self.addEventListener("message", event => {
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
   event.waitUntil((async () => {
-    const {version, operationId} = event.data;
+    const {version, operationId, deadline} = event.data;
     const name = PREFIX + version;
     const cache = await caches.open(name);
     const control = await caches.open("reorsg-active");
@@ -57,9 +58,18 @@ self.addEventListener("message", event => {
     if (!Number.isSafeInteger(operationId) || operationId < 1 ||
         !await matchesActivation(control, event.data, current) ||
         !await bootCacheVerified(cache, name).catch(() => false) ||
-        !await matchesActivation(control, event.data, current) || await activeCache() !== current) {
+        !await matchesActivation(control, event.data, current) || await activeCache() !== current ||
+        (deadline !== undefined && (!Number.isSafeInteger(deadline) || Date.now() >= deadline))) {
       event.ports[0]?.postMessage({ok: false});
       return;
+    }
+    if (event.data.replacement) {
+      const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
+      if (windows.some(client => client.id !== event.source?.id) ||
+          !await matchesActivation(control, event.data, current) || await activeCache() !== current || Date.now() >= deadline) {
+        event.ports[0]?.postMessage({ok:false});
+        return;
+      }
     }
     await control.put(activeUrl, new Response(name));
     event.ports[0]?.postMessage({ok: true});

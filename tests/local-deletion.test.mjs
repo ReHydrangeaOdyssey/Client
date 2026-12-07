@@ -11,6 +11,7 @@ import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, 
 import {GameAssets} from "../web/data/game-assets.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
+import {activateStagedDistribution} from "../web/data/distribution.js";
 import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
@@ -1561,6 +1562,65 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
   } finally {
     env.restore();
   }
+});
+
+test("staged Client activation restores the previous startup files when its worker declines", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const base = "https://client.invalid/";
+  const install = (build, files) => {
+    const manifest = JSON.stringify({schema_version:2,client_build_id:build,
+      files:[...files].map(([path,text]) => ({path:"./" + path,required_for:"client",
+        size_bytes:Buffer.byteLength(text),sha256:hash(text)}))});
+    return {version:hash(manifest), records:new Map([...files, ["static_manifest.json",manifest]]
+      .map(([path,text]) => [base + path,new Response(text)]))};
+  };
+  const oldHtml = '<meta name="client-build-id" content="7">';
+  const newHtml = '<meta name="client-build-id" content="8">';
+  const old = install(7,new Map([["index.html",oldHtml]]));
+  const next = install(8,new Map([["index.html",newHtml],["pkg/game.wasm","new boot module"]]));
+  const activeUrl = base + "active";
+  const oldName = "reorsg-static-" + old.version;
+  const control = new Map([[activeUrl,new Response(oldName)]]);
+  const stores = new Map([["reorsg-active",control],[oldName,old.records],
+    ["reorsg-staging-" + next.version,next.records]]);
+  let accepted = false;
+  navigator.serviceWorker = {ready:Promise.resolve({active:{postMessage(message,[port]) {
+    if (accepted) control.set(activeUrl,new Response("reorsg-static-" + message.version));
+    port.postMessage({ok:accepted});
+    port.close();
+  }}})};
+  const globals = {
+    location:new URL(base),
+    DOMParser:class {parseFromString(text) {
+      return {querySelector:() => ({content:/content="(\d+)"/.exec(text)?.[1]})};
+    }},
+    caches:{async open(name) {
+      if (!stores.has(name)) stores.set(name,new Map());
+      const records = stores.get(name);
+      return {match:async key => records.get(String(key))?.clone(),
+        put:async (key,value) => records.set(String(key),value.clone()),
+        delete:async key => records.delete(String(key))};
+    }},
+  };
+  for (const [name,value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis,name,previous) : delete globalThis[name]);
+  }
+  env.files.set("game/index.html",oldHtml);
+  env.files.set(".cache/quest.json","pending checkpoint");
+  assert.equal((await activateStagedDistribution(next.version,8)).kind,"deferred");
+  env.files.delete(".cache/quest.json");
+  assert.equal((await activateStagedDistribution(next.version,8)).ok,false);
+  assert.equal(await new Blob([env.files.get("game/index.html")]).text(),oldHtml);
+  assert.equal(env.files.has("game/pkg/game.wasm"),false);
+  assert.equal(await control.get(activeUrl).clone().text(),oldName);
+  accepted = true;
+  assert.equal((await activateStagedDistribution(next.version,8)).ok,true);
+  assert.equal(await new Blob([env.files.get("game/index.html")]).text(),newHtml);
+  assert.equal(await control.get(activeUrl).clone().text(),"reorsg-static-" + next.version);
 });
 
 test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
