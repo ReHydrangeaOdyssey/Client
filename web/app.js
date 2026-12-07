@@ -40,6 +40,7 @@ const assetRecoveryHelp = document.querySelector("#asset-recovery-help");
 const assetRecoveryControls = document.querySelector("#asset-recovery-controls");
 const recoveryDescription = document.querySelector("#recovery-description");
 const recoveryRetryActions = document.querySelector("#recovery-retry-actions");
+const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
 const assetImportBack = document.querySelector("#asset-import-back");
 const assetAddTitle = document.querySelector("#asset-add-title");
 const assetSettings = document.querySelector("#asset-settings");
@@ -116,6 +117,8 @@ const importErrorMessages = {
 };
 
 function importFailure(failure, fallbackCode, fallbackMessage) {
+  if (failure.reason === "writer_stop_unconfirmed")
+    return userError(failure.reason, writerStopMessage);
   if (Object.hasOwn(importErrorMessages, failure.code))
     return userError(failure.code, importErrorMessages[failure.code], failure.error);
   return gameDataError(failure, fallbackCode, fallbackMessage);
@@ -200,6 +203,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
   retry.textContent = "タイトルを再試行";
+  redownload.hidden = false;
   redownload.textContent = "配布データを再ダウンロード";
   document.querySelector("#startup-distribution-status").hidden = true;
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
@@ -263,6 +267,10 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
       startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}`;
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
     if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
+    if (outcome.reason === "writer_stop_unconfirmed") {
+      retry.textContent = "復旧を再試行";
+      redownload.hidden = true;
+    }
     showAssetImport(false);
   }
   starting = false;
@@ -321,6 +329,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const wasm = wasmAttempt.value;
   setRustCore(wasm);
   const localRecovery = await boundary(recoverAssetOperations);
+  if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
+    startupCode: localRecovery.reason, startupMessage: writerStopMessage};
   if (!localRecovery.ok) return {...localRecovery,
     startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
@@ -1115,7 +1125,7 @@ async function importRecoveryFiles(move = false) {
     } else if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
       stopped = userError(error.supportCode, "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
     } else {
-      stopped = importFailure({code: error?.supportCode, error,
+      stopped = importFailure({code: error?.supportCode, reason: error?.reason, error,
         kind: error?.name === "QuotaExceededError" ? "storage_full" : undefined},
       "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
     }
@@ -1134,6 +1144,8 @@ async function importRecoveryFiles(move = false) {
     if (blockedRecovery) {
       assetRecoveryControls.hidden = true;
       recoveryRetryActions.hidden = false;
+      retry.textContent = "復旧を再試行";
+      redownload.hidden = true;
     }
     assetImportBack.disabled = blockedRecovery;
     recoveryFiles.value = recoveryZipInput.value = recoveryFolderInput.value = "";

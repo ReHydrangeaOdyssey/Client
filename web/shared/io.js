@@ -8,7 +8,9 @@ export async function boundary(work) {
   } catch (error) {
     const failure = fail(error?.message ?? error);
     if (error?.name === "QuotaExceededError") return {...failure, kind: "storage_full"};
-    return typeof error?.supportCode === "string" ? {...failure, code: error.supportCode} : failure;
+    if (typeof error?.supportCode === "string") failure.code = error.supportCode;
+    if (typeof error?.reason === "string") failure.reason = error.reason;
+    return failure;
   }
 }
 export async function digest(bytes) {
