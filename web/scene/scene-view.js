@@ -80,6 +80,7 @@ export class SceneView {
     this.onCommit = onCommit;
     this.videos = new Set();
     this.dynamic = new Map();
+    this.questField = null;
     this.input = new SceneInput(this);
   }
 
@@ -183,6 +184,7 @@ export class SceneView {
       nodes.push(node);
     }
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
+    if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     this.renderer.setNodes(nodes);
     if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if(this.pointer&&!nodes.some(n=>n.ref===this.pointer.ref&&n.interactive))this.cancelPointer();
@@ -192,8 +194,9 @@ export class SceneView {
   }
   commit(state) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
-    const old=this.current,oldDynamic=this.dynamic;this.cancelPointer();this.current=state;this.dynamic=new Map();
-    try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;if(old)this.refresh();return fail(error.message);}
+    const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
+    this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=null;
+    try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;this.questField=oldField;if(old)this.refresh();return fail(error.message);}
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     this.audio?.transition();
     this.onCommit(state.scene.scene);
@@ -214,6 +217,20 @@ export class SceneView {
     const state=this.current;if(!state)return fail("No active Scene");
     const result=this.command(state,"events",events);if(!result.ok)return result;
     this.sync(state);this.refresh();return ok(null);
+  }
+  setQuestField(state, layer, nodes) {
+    if (!state || state !== this.current || state.disposed) return fail("Questの描画先が更新されました。");
+    if (!Number.isSafeInteger(layer) || layer < 0 || !Array.isArray(nodes)) return fail("Questの描画レイヤーが不正です。");
+    const previous = this.questField;
+    this.questField = {layer, nodes};
+    try {
+      this.refresh();
+      return ok(null);
+    } catch (error) {
+      this.questField = previous;
+      this.refresh();
+      return fail(error.message);
+    }
   }
   async toggle(ref) {
     const state=this.current,model=state?.models.get(ref);if(!model||this.loading||this.toggleBusy)return fail("Toggle unavailable");
@@ -273,6 +290,7 @@ export class SceneView {
     for (const video of [...this.videos]) video.stop();
     this.videos.clear();
     this.dynamic.clear();
+    this.questField = null;
     this.input.destroy();
     if (this.current) this.dispose(this.current);
     this.current = null;

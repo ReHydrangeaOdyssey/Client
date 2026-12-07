@@ -1750,6 +1750,8 @@ function installLocalControllers(runtime,view,audio,showError) {
     runtime.questBattle = controller;
     return controller;
   };
+  runtime.presentQuestField = (scene, actors, layout, localNodes) =>
+    runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   const disposeQuestBattle = () => {
     const battle = runtime.questBattle;
     runtime.questBattle = null;
