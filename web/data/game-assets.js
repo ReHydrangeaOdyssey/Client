@@ -2,7 +2,7 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from 
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
-import {saveOfflineDraw} from "./offline-economy.js";
+import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
 import {publishVerifiedAssets} from "./managed-asset-publication.js";
@@ -119,14 +119,26 @@ export class GameAssets {
   questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
-  async saveDraw(kind, id, draws) {
+  async quoteDraw(kind, id, draws) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");
+    const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
+    if (!input.ok) return input;
+    const quote = await boundary(() => checkOfflineDrawStorage(input.value.currency, draws));
+    if (!quote.ok) return quote;
+    if (marker !== this.#published) return fail("抽選データが更新されました。");
+    return ok({capacity: quote.value, revision: marker.revision});
+  }
+  async saveDraw(kind, id, draws, quote) {
+    const marker = this.#published;
+    if (!marker) return fail("検証済みの抽選データがありません。");
+    if (quote?.revision !== marker.revision) return fail("抽選データが更新されました。");
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
     if (!input.ok) return input;
     const saved = await boundary(() => saveOfflineDraw({
       currency: input.value.currency,
       draws,
+      quote: quote.capacity,
       playerId: this.#playerId() ?? "0",
       prepareDraw: admission => {
         if (this.#published !== marker) throw new Error("抽選データが更新されました。");

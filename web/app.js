@@ -840,7 +840,15 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
     let result;
     try {
       await refresh();
-      result = await runtime.gameAssets.saveDraw(button.dataset.kind, 0, Number(button.dataset.draws));
+      const kind = button.dataset.kind;
+      const draws = Number(button.dataset.draws);
+      const quoted = await runtime.gameAssets.quoteDraw(kind, 0, draws);
+      if (!current() || !panel.open) return;
+      if (!quoted.ok) { result = quoted; return; }
+      const {cost, balance, free_slots} = quoted.value.capacity;
+      const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
+      if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return;
+      result = await runtime.gameAssets.saveDraw(kind, 0, draws, quoted.value);
       if (!current()) return;
       await refreshEconomy();
       if (!current()) return;
@@ -856,6 +864,7 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
           GACHA_CURRENCY_INSUFFICIENT: "ガチャに必要なアイテムが足りません。",
           GACHA_INVENTORY_FULL: "キャラクターの所持枠に空きが足りません。",
           GACHA_QUEST_REWARD_PENDING: "先にクエストの報酬を確認してください。",
+          GACHA_QUOTE_CHANGED: "残高または所持枠が変わりました。もう一度内容を確認してください。",
         };
         status.textContent = messages[result.code]
           ? userError(result.code, messages[result.code], result.error)
