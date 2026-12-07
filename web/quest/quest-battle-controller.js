@@ -195,22 +195,33 @@ export class QuestBattleController {
   async #reactions(reactions) {
     if (reactions.length === 0) return;
     const pending = reactions.filter(reaction => reaction.wake || reaction.poison);
+    const hasWake = pending.some(reaction => reaction.wake);
+    const hasPoison = pending.some(reaction => reaction.poison);
+    if (hasWake && hasPoison && !this.#display.turnReactions)
+      throw new Error("昏睡解除と毒が同時に保留された場合の処理順を確認できません。");
     let current = true;
     const available = () => current && !this.signal.aborted && this.#assets.questForeground;
+    const resolve = {
+      wake: id => {
+        if (!available()) return fail("ターン反応を処理できません。");
+        return ok(this.#wave.resolve_turn_wake(id));
+      },
+      poison: id => {
+        if (!available()) return fail("ターン反応を処理できません。");
+        const resolved = JSON.parse(this.#wave.resolve_turn_poison(id));
+        if (resolved.ok && resolved.value !== null && this.#results?.poison)
+          value(this.#results.poison(resolved.value));
+        return resolved;
+      },
+    };
     try {
-      if (pending.length) await this.#display.turnReactions(pending, {
-        wake: id => {
-          if (!available()) return fail("ターン反応を処理できません。");
-          return ok(this.#wave.resolve_turn_wake(id));
-        },
-        poison: id => {
-          if (!available()) return fail("ターン反応を処理できません。");
-          const resolved = JSON.parse(this.#wave.resolve_turn_poison(id));
-          if (resolved.ok && resolved.value !== null && this.#results?.poison)
-            value(this.#results.poison(resolved.value));
-          return resolved;
-        },
-      });
+      if (pending.length && this.#display.turnReactions) {
+        const shown = await this.#display.turnReactions(pending, resolve);
+        if (shown?.ok === false) value(shown);
+      } else {
+        const process = hasWake ? resolve.wake : resolve.poison;
+        for (const reaction of pending) value(process(reaction.instance_id));
+      }
     } finally {
       current = false;
     }
