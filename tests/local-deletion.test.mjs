@@ -1366,7 +1366,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}},wave2:{mode:"fixed",slots:{1:{bosstype:null}}}},
       })],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
-        enemy_status:{9:{attribute:0,hp:0.25,attack:0,defense:0,speed:32,skill1:1,skill2:0,gold:3}},
+        enemy_status:{9:{attribute:0,hp:0.25,attack:10000,defense:0,speed:32,skill1:0,skill2:0,gold:3}},
         wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
         wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
       })],
@@ -1538,10 +1538,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(newBuild.questReady(1).ok,true);
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
-    const started = await newBuild.startQuestWave(1, async () => ({ok:true,value:{
+    const startQuest = () => newBuild.startQuestWave(1, async () => ({ok:true,value:{
       party_snapshot:{formation_id:1,members:[{character_id:1,position_no:1,ability_ids:[0,0]}]},
       party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},epochMicroseconds:1000000n,
     }}));
+    const started = await startQuest();
     assert.equal(started.ok,true,JSON.stringify(started));
     await started.value.storage.release();
     started.value.wave.free();
@@ -1592,6 +1593,45 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(env.records.get("state").balances[2],originalGold + 11);
     assert.equal((await updateQuestReward(receipt.quest_run_id,true)).value.reward_receipt_acknowledged,true);
     assert.equal((await readQuestRecovery()).value.kind,"home");
+    const losing = await startQuest();
+    assert.equal(losing.ok,true,JSON.stringify(losing));
+    const {storage} = losing.value;
+    const snapshot = JSON.parse((await storage.readCheckpoint()).value);
+    const beforeDefeat = structuredClone(env.records.get("state"));
+    let wave = losing.value.wave;
+    let defeatActions;
+    const defeatBattle = new QuestBattleController(newBuild,losing.value,{
+      readiness:() => ({turn_update_pending:false,reactions_pending:false,
+        action_idle:true,effects_idle:true,living_units_idle:true}),
+      waveState:async () => {},waitForForeground:async () => {},
+      restart:async restored => { wave = restored; },
+      normal:async (_action,_plan,hit) => hit(0),
+    },{defeat:actions => { defeatActions = actions; }});
+    const loseWave = async () => {
+      wave.advance_wait(60);
+      assert.equal((await defeatBattle.update()).value,"normal");
+      assert.equal((await defeatBattle.update()).ok,true);
+      const result = await defeatBattle.update();
+      assert.equal(result.value,"defeat",JSON.stringify(result));
+    };
+    try {
+      assert.equal(newBuild.activateQuestClock(wave).ok,true);
+      await loseWave();
+      assert.deepEqual(JSON.parse((await storage.readCheckpoint()).value),snapshot);
+      assert.equal((await defeatActions.retry()).ok,true);
+      const retried = JSON.parse((await storage.readCheckpoint()).value);
+      assert.ok(retried.quest_run_id > snapshot.quest_run_id);
+      assert.deepEqual(retried,{...snapshot,quest_run_id:retried.quest_run_id});
+      await loseWave();
+      assert.equal((await defeatActions.decline()).ok,true);
+      assert.equal(env.files.has(".cache/quest.json"),false);
+      const afterDefeat = env.records.get("state");
+      assert.deepEqual(afterDefeat.applied_runs,beforeDefeat.applied_runs);
+      assert.deepEqual(afterDefeat.balances,beforeDefeat.balances);
+      assert.deepEqual(afterDefeat.episode_pt_by_character_id,beforeDefeat.episode_pt_by_character_id);
+    } finally {
+      await defeatBattle.dispose();
+    }
   } finally {
     globalThis.fetch = originalFetch;
     if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);
