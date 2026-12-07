@@ -2,12 +2,20 @@ const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻�
 const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
 
+function renderWait(label, actor) {
+  const remaining = actor.remaining_wait_seconds.toFixed(2);
+  const maximum = actor.remaining_wait_max_seconds.toFixed(2);
+  label.textContent = `行動待ち ${remaining} / ${maximum} 秒`;
+}
+
 function allyControls(document, id, submit) {
   const row = document.createElement("li");
   const attack = document.createElement("button");
   const skill = document.createElement("button");
   const hp = document.createElement("progress");
   const gauge = document.createElement("progress");
+  const wait = document.createElement("span");
+  wait.className = "quest-ally-wait";
   const gestures = new Map();
   const finish = pointer => {
     const held = gestures.delete(pointer);
@@ -35,8 +43,8 @@ function allyControls(document, id, submit) {
     if (!skill.disabled) submit("skill", id);
   };
   skill.onpointerup = skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
-  row.append(skill, attack, hp, gauge);
-  return {row, attack, skill, hp, gauge, cancel};
+  row.append(skill, attack, hp, gauge, wait);
+  return {row, attack, skill, hp, gauge, wait, cancel};
 }
 
 export class QuestBattleHud {
@@ -104,9 +112,10 @@ export class QuestBattleHud {
         const label = document.createElement("span");
         const hp = document.createElement("progress");
         const status = document.createElement("span");
-        row.append(label, hp, status);
+        const wait = document.createElement("span");
+        row.append(label, hp, status, wait);
         this.enemies.append(row);
-        controls = {row, label, hp, status};
+        controls = {row, label, hp, status, wait};
         this.#enemies.set(enemy.instance_id, controls);
       }
       controls.label.textContent = `敵 ID ${enemy.id}`;
@@ -114,6 +123,7 @@ export class QuestBattleHud {
       controls.hp.max = enemy.max_hp || 1;
       controls.hp.value = enemy.hp;
       controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");
+      renderWait(controls.wait, enemy);
     }
   }
 
@@ -141,6 +151,7 @@ export class QuestBattleHud {
       controls.gauge.hidden = ally.skill_gauge_max === 0;
       controls.gauge.max = ally.skill_gauge_max || 1;
       controls.gauge.value = ally.skill_gauge;
+      renderWait(controls.wait, ally);
     }
   }
 

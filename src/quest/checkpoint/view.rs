@@ -84,6 +84,8 @@ impl RestoredWave {
             json!({
                 "instance_id": placed.instance_id, "id": battle.actor.id,
                 "hp":battle.actor.hp.current_hp, "max_hp":battle.actor.hp.max_hp,
+                "remaining_wait_seconds":battle.timing.remaining,
+                "remaining_wait_max_seconds":battle.timing.maximum,
                 "normal_ready":self.normal_ready(placed, occupied),
                 "skill_gauge":battle.skill_gauge, "skill_gauge_max":gauge_limit(&battle.actor),
                 "skill_ready":accepts_input && self.preview_ally_skill(placed, sources).is_some(),
@@ -98,6 +100,8 @@ impl RestoredWave {
                 json!({
                     "instance_id":placed.instance_id,"id":actor.id,
                     "hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
+                    "remaining_wait_seconds":placed.battle.timing.remaining,
+                    "remaining_wait_max_seconds":placed.battle.timing.maximum,
                     "statuses":actor.status_abnormalities.iter()
                         .map(|status| status.status_id as u8).collect::<Vec<_>>(),
                 })

@@ -34,7 +34,8 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
     return control;
   }};
   const hud = new QuestBattleHud(panel, () => {}, () => {});
-  const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0]};
+  const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
+    remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
   const second = {...first,instance_id:3,statuses:[]};
   const render = (wave_index, enemies) => hud.render(JSON.stringify({
     wave_index,wave_count:2,speed_multiplier:1,normal_sides:[],panels:[],allies:[],enemies,
@@ -44,10 +45,12 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   assert.equal(list.children.length,2);
   const [row] = list.children;
   assert.equal(row.children[2].textContent,"毒");
-  render(1,[{...first,hp:2,statuses:[]},second]);
+  assert.equal(row.children[3].textContent,"行動待ち 1.25 / 2.00 秒");
+  render(1,[{...first,hp:2,statuses:[],remaining_wait_seconds:0},second]);
   assert.equal(list.children[0],row);
   assert.equal(row.children[1].value,2);
   assert.equal(row.children[2].textContent,"");
+  assert.equal(row.children[3].textContent,"行動待ち 0.00 / 2.00 秒");
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
