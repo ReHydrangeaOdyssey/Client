@@ -130,6 +130,9 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code, "このバージョンではクエストの戦闘を開始できません。", detail);
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
+  if (failure.code === "MASTER_DUPLICATE_ID")
+    return userError(failure.code,
+      "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
@@ -148,9 +151,52 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
   }
 }
 
+function showMasterDiagnostics(container, failure) {
+  const groups = failure?.masterDiagnostics;
+  container.hidden = !groups?.length;
+  container.textContent = "";
+  if (container.hidden) return;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "マスターの重複IDの詳細";
+  const text = document.createElement("pre");
+  const lines = group => [
+    group.code + " " + group.master + " ID " + group.id + "（" + group.count + "件）",
+    group.path + " / SHA-256 " + group.sha256,
+    group.positions.map(({line}) => line + "行目").join("、"),
+  ].join("\n");
+  const heading = [
+    "GameAssets: " + failure.commitSha,
+    failure.previousActive ? "検証済みの旧データを利用できます。" : "このデータに依存する機能は利用できません。",
+  ].join("\n");
+  const previous = document.createElement("button");
+  const next = document.createElement("button");
+  const copy = document.createElement("button");
+  previous.textContent = "前の重複ID";
+  next.textContent = "次の重複ID";
+  copy.textContent = "診断情報をコピー";
+  let index = 0;
+  const show = () => {
+    text.textContent = heading + "\n" + (index + 1) + "/" + groups.length + "\n" + lines(groups[index]);
+    previous.disabled = index === 0;
+    next.disabled = index === groups.length - 1;
+  };
+  previous.onclick = () => { index--; show(); };
+  next.onclick = () => { index++; show(); };
+  copy.onclick = async () => {
+    const copied = await boundary(() => navigator.clipboard.writeText(heading + "\n\n" + groups.map(lines).join("\n\n")));
+    copy.textContent = copied.ok ? "診断情報をコピーしました" : "コピーできませんでした";
+  };
+  details.append(summary, text, previous, next, copy);
+  container.append(details);
+  show();
+}
+
 async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
+  retry.textContent = "タイトルを再試行";
+  showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
   const controller = new AbortController();
   startupDownload = controller;
   startupDownloadCancel.hidden = true;
@@ -179,6 +225,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (startupProgressCount) startupProgressCount.hidden = true;
   startupProgressBytes.hidden = true;
   const outcome = result.ok ? result.value : result;
+  showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), outcome);
   if (!outcome.ok) {
     activeRuntime?.server?.destroy();
     const dispose=pendingDispose??activeRuntime?.disposeLocalControllers;
@@ -186,7 +233,13 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
-    message.textContent = controller.signal.aborted
+    if (outcome.setup) retry.textContent = "タイトルへ進む";
+    recoveryDescription.textContent = outcome.setup
+      ? "ゲームに必要な画像や音声を追加し、準備ができたらタイトルへ進んでください。"
+      : "タイトルを準備できませんでした。";
+    message.textContent = outcome.setup && !outcome.error
+      ? "初回の準備"
+      : controller.signal.aborted
       ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
       : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
         outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
@@ -256,12 +309,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
   recoveryAssets = new SceneAssets();
+  let firstConnection = false;
   const distribution = await prepareDistribution({networkOnly,
     signal,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: (files, unavailable, scenePaths) =>
       validateStaticSources(wasm, files, unavailable, scenePaths),
-    onInitial() { startupDownloadCancel.hidden = false; },
+    onInitial() { firstConnection = true; startupDownloadCancel.hidden = false; },
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
@@ -285,6 +339,33 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     return {...fail("The startup scene is not title"),
       startupCode: "STARTUP_SCENE_INVALID",
       startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
+  const gameAssets = new GameAssets(wasm, source, distribution.value.version,
+    () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata);
+  const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
+  let initiallyPrepared = null;
+  if (!pendingDeletion) {
+    const fallback = await gameAssets.prepareCharacterFallback(
+      distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
+      {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
+    );
+    if (!fallback.ok) return {...fallback,
+      startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
+      startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
+    signal.throwIfAborted();
+    const firstGameData = source !== null &&
+      (!startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
+    if (firstGameData) startupDownloadCancel.hidden = false;
+    initiallyPrepared = firstGameData
+      ? await gameAssets.prepare({signal, onProgress: (task, completed, total, bytes) =>
+        startupTask(signal, task, completed, total, bytes)})
+      : null;
+    signal.throwIfAborted();
+    startupDownloadCancel.hidden = true;
+    if (firstConnection) {
+      if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
+      return {ok: false, setup: true};
+    }
+  }
   activeRuntime?.server.destroy();
   activeRuntime?.disposeLocalControllers();
   activeRuntime = null;
@@ -332,8 +413,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
   const {deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
-  runtime.gameAssets = new GameAssets(wasm, source, distribution.value.version,
-    () => runtime.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata);
+  runtime.gameAssets = gameAssets;
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const dataTask = document.querySelector("#game-data-task");
@@ -429,7 +509,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     status.textContent = result.ok ? "" : [...new Set(failures.map(failure =>
       gameDataError(failure, "GAME_DATA_LOAD_FAILED", "ゲームデータを読み込めませんでした。")))].join("\n");
     status.hidden = result.ok;
-    dataRetry.hidden = result.ok || source === null;
+    showMasterDiagnostics(document.querySelector("#game-data-master-diagnostics"), result);
+    dataRetry.hidden = result.ok || source === null || result.kind === "invalid_published_data";
   };
   const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
@@ -591,23 +672,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  const fallback = await runtime.gameAssets.prepareCharacterFallback(
-    distribution.value.files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
-    {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
-  );
-  if (!fallback.ok) return {...fallback,
-    startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
-    startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
-  signal.throwIfAborted();
-  const firstGameData = source !== null &&
-    (!startupDownloadCancel.hidden || await runtime.gameAssets.needsInitialGameData());
-  if (firstGameData) startupDownloadCancel.hidden = false;
-  const initiallyPrepared = firstGameData
-    ? await runtime.gameAssets.prepare({signal, onProgress: (task, completed, total, bytes) =>
-      startupTask(signal, task, completed, total, bytes)})
-    : null;
-  signal.throwIfAborted();
-  startupDownloadCancel.hidden = true;
   startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};

@@ -24,6 +24,7 @@
 <div id="recovery" hidden>
 <p id="recovery-description">タイトルを準備できませんでした。保存済みデータは削除していません。</p>
 <details id="startup-error-context" hidden><summary>起動エラーの詳細</summary><p></p></details>
+<div id="startup-master-diagnostics" hidden></div>
 <p id="asset-recovery-help" hidden>画像や音声を追加できます。ゲーム内で使えるか確認できない素材は保留に保存します。</p>
 <div id="asset-recovery-controls" class="recovery-actions" hidden>
 <input id="recovery-asset-files" type="file" accept=".png,.jpg,.hca,.usm,.plist,.ExportJson" hidden disabled>
@@ -172,6 +173,7 @@
 <button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
 </details>
 <button id="game-data-retry" hidden>ゲームデータを再ダウンロード</button>
+<div id="game-data-master-diagnostics" hidden></div>
 </aside>
 </main>
 <script type="module" src="./startup.js"></script>
