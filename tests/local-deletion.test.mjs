@@ -1064,7 +1064,9 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
     assert.equal(env.files.has(path),false);
     const lease = (await acquireQuestLease()).value;
-    const finalize = checkpoint => lease.finalize(2, 1, [], [], {}, null, checkpoint);
+    const rewards = {fixed_rewards:[],drops:[],episode_pt_by_character_id:{},gold_reward:null,
+      gold_breakdown:{enemy:0,fixed:0,drop:0}};
+    const finalize = checkpoint => lease.finalize(2, 1, rewards, checkpoint);
     try {
       const before = structuredClone(env.records.get("state"));
       assert.equal((await finalize(() => assert.fail("Missing snapshot reached validation"))).ok, false);
@@ -1073,6 +1075,7 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
       assert.deepEqual(env.records.get("state"), before);
       const finalized = await finalize(text => ({ok:JSON.parse(text).quest_run_id === 2}));
       assert.equal(finalized.ok, true);
+      assert.deepEqual(finalized.value.gold_breakdown,rewards.gold_breakdown);
       env.files.delete(path);
       assert.deepEqual(await finalize(() => assert.fail("Finalized result should be replayed")), finalized);
       assert.equal(env.records.get("state").balances[2], Number.MAX_SAFE_INTEGER);

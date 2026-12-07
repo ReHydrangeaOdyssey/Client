@@ -393,13 +393,12 @@ export class GameAssets {
       const result = JSON.parse(this.#core.final_quest_rewards(wave));
       if (!result.ok) return result;
       const {quest_id, quest_run_id, rewards} = result.value;
-      const saved = await storage.finalize(quest_run_id, quest_id, rewards.fixed_rewards,
-        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward,
+      const saved = await storage.finalize(quest_run_id, quest_id, rewards,
         checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
       if (saved.ok) {
         this.detachQuestClock(wave);
         await storage.release();
-        return ok({...saved.value, gold_breakdown: rewards.gold_breakdown});
+        return saved;
       }
       return saved;
     } finally {

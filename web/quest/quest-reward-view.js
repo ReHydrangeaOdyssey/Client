@@ -55,7 +55,7 @@ export class QuestRewardView {
             acknowledged = true;
             await this.#leaveAcknowledged(current);
           } else {
-            this.show({...outcome.value, gold_breakdown: result.gold_breakdown});
+            this.show(outcome.value);
           }
         }
       } finally {

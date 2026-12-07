@@ -179,7 +179,7 @@ class QuestStorage {
     return this.#exclusive(() => transaction(state => reduce(state, "checkRewardCapacity", capacity), "readonly"));
   }
   results() { return this.#exclusive(() => transaction(state => reduce(state, "results"), "readonly")); }
-  finalize(runId, questId, fixedRewards, drops, episodePoints, goldReward, matchesCheckpoint) {
+  finalize(runId, questId, rewards, matchesCheckpoint) {
     return this.#exclusive(async () => {
       const existing = await transaction(state => ok(Object.hasOwn(state.results ?? {}, runId)), "readonly");
       if (!existing.ok) return existing;
@@ -189,7 +189,8 @@ class QuestStorage {
         const verified = matchesCheckpoint(await file.text());
         if (!verified.ok) return verified;
       }
-      return transaction(state => reduce(state, "finalize", runId, questId, fixedRewards, drops, episodePoints, goldReward));
+      return transaction(state => reduce(state, "finalize", runId, questId, rewards.fixed_rewards,
+        rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward, rewards.gold_breakdown));
     });
   }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }

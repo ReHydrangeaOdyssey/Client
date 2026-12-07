@@ -198,6 +198,26 @@ fn reward_capacity_failure(state: &Value, bounds: &Value) -> Result<Option<Value
     Ok(None)
 }
 
+fn validate_gold_breakdown(value: Option<&Value>) -> Result<(), &'static str> {
+    let Some(value) = value else { return Ok(()) };
+    let invalid = "Invalid Quest Gold breakdown";
+    if value.as_object().is_none_or(|fields| fields.len() != 3) {
+        return Err(invalid);
+    }
+    // The unmodified amount is the sum of the three breakdown components.
+    let total = ["enemy", "fixed", "drop"]
+        .into_iter()
+        .try_fold(0, |total, key| {
+            integer(&value[key])
+                .map(|amount| total + amount)
+                .ok_or(invalid)
+        })?;
+    if total > MAX_SAFE {
+        return Err(invalid);
+    }
+    Ok(())
+}
+
 fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let run = count(&a[0]).ok_or("不正なQuest結果です")?;
     if run >= integer(&state["next_run_id"]).ok_or("不正なQuest結果です")?
@@ -209,6 +229,8 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     let empty = json!({});
     let episode = a.get(4).unwrap_or(&empty);
     let gold = &a[5];
+    let breakdown = a.get(6);
+    validate_gold_breakdown(breakdown)?;
     episode_points(episode)?;
     reward_totals(&a[2], &a[3], gold)?;
     let existing = &state["results"][&key];
@@ -218,6 +240,7 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
             || existing["drops"] != a[3]
             || existing["gold_reward"] != *gold
             || existing.get("episode_pt_by_character_id").unwrap_or(&empty) != episode
+            || existing.get("gold_breakdown") != breakdown
         {
             return Err("確定済み結果と一致しません");
         }
@@ -226,9 +249,12 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     if applied(state, run)? {
         return Err("Quest result was deleted; this Run is already applied");
     }
-    let result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
+    let mut result = json!({"quest_run_id":run,"quest_id":a[1],"result_finalized":true,"reward_applied":false,
         "reward_receipt_acknowledged":false,"fixed_rewards":a[2],"drops":a[3],
         "gold_reward":gold,"episode_pt_by_character_id":episode});
+    if let Some(breakdown) = breakdown {
+        result["gold_breakdown"] = breakdown.clone();
+    }
     state["results"][&key] = result.clone();
     Ok(result)
 }
@@ -383,13 +409,15 @@ fn receive_recovered(
 }
 
 fn pending_reward(state: &Value) -> Result<Value, &'static str> {
-    Ok(results(state)?
+    let pending = results(state)?
         .values()
         .filter(|r| r["result_finalized"] == true && r["reward_receipt_acknowledged"] != true)
-        .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE))
-        .cloned()
-        .map(|r| json!({"kind":"reward","result":r}))
-        .unwrap_or(Value::Null))
+        .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE));
+    if let Some(result) = pending {
+        validate_gold_breakdown(result.get("gold_breakdown"))?;
+        return Ok(json!({"kind":"reward","result":result}));
+    }
+    Ok(Value::Null)
 }
 pub(crate) const UNSUPPORTED_CHECKPOINT_SCHEMA: &str =
     "Unsupported checkpoint schema; saved data was preserved";

@@ -258,13 +258,23 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 rewards["fixed_rewards"],
                 rewards["drops"],
                 rewards["episode_pt_by_character_id"],
-                rewards["gold_reward"]
+                rewards["gold_reward"],
+                rewards["gold_breakdown"]
             ]),
         )
         .unwrap();
         assert_eq!(finalized["answer"]["reward_applied"], false);
+        let recovered = apply(finalized["state"].clone(), "pendingReward", &json!([])).unwrap();
+        assert_eq!(
+            recovered["answer"]["result"]["gold_breakdown"],
+            rewards["gold_breakdown"]
+        );
         assert_eq!(finalized["state"]["balances"]["2"], 0);
         let received = apply(finalized["state"].clone(), "receive", &json!([1])).unwrap();
+        assert_eq!(
+            received["answer"]["gold_breakdown"],
+            rewards["gold_breakdown"]
+        );
         assert_eq!(
             received["state"]["balances"],
             json!({"1":0,"2":10,"3":2,"4":0,"10":4294967296u64})
