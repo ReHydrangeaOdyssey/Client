@@ -12,6 +12,7 @@ export function viewOffset(...args) {
 export class QuestPresentation {
   #core = new (rustCore().QuestPresentationCore)();
   get camera() { return JSON.parse(this.#core.camera()); }
+  elapsedSeconds() { return JSON.parse(this.#core.call("elapsedSeconds", "[]")).value; }
   project(...args) { return JSON.parse(this.#core.call("project", JSON.stringify(args))); }
   unproject(...args) { return JSON.parse(this.#core.call("unproject", JSON.stringify(args))); }
   setForeground(...args) { JSON.parse(this.#core.call("setForeground", JSON.stringify(args))); }

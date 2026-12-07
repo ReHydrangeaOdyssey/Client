@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 pub struct QuestPresentation {
     camera: Camera,
     clock: ForegroundClock,
+    elapsed_seconds: f64,
     characters: Characters,
     visible: bool,
     voice: super::quest_voice::QuestVoice,
@@ -14,6 +15,7 @@ impl Default for QuestPresentation {
         Self {
             camera: Camera::default(),
             clock: ForegroundClock::default(),
+            elapsed_seconds: 0.0,
             characters: Characters::default(),
             visible: true,
             voice: super::quest_voice::QuestVoice::default(),
@@ -31,10 +33,13 @@ impl QuestPresentation {
         self.camera.advance(seconds);
         self.characters.advance(seconds)?;
         self.voice.advance(seconds, &mut self.characters);
+        // Shared presentation time = the sum of foreground intervals at their respective speeds.
+        self.elapsed_seconds += seconds;
         Ok(())
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         match method {
+            "elapsedSeconds" => Ok(json!(self.elapsed_seconds)),
             "project" | "unproject" => geometry::dispatch(
                 if method == "project" {
                     "fieldPosition"
@@ -138,6 +143,7 @@ impl QuestPresentation {
                 self.voice = super::quest_voice::QuestVoice::default();
                 self.clock = ForegroundClock::default();
                 self.clock.set_foreground(self.visible);
+                self.elapsed_seconds = 0.0;
                 Ok(Value::Null)
             }
             _ => self.voice.call(method, a, &mut self.characters),

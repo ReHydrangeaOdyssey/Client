@@ -635,13 +635,18 @@ test("speed scales presentation only and cancelled/cleared requests cannot resta
   view.addCharacter(1, origin); view.advance(0); view.changeSpeed(0, 2);
   view.beginRequest(1, 1); view.jump(1, 1, {x: 100, y: 0});
   view.advance(50);
+  near(view.elapsedSeconds(), 0.1);
   assert.deepEqual(view.character(1).value.current, {x: 50, y: 120});
   view.cancel(1, 1); view.advance(100);
+  near(view.elapsedSeconds(), 0.2);
   assert.deepEqual(view.character(1).value.current, {x: 50, y: 120});
   assert.equal(view.jump(1, 1, origin).ok, false);
   view.setForeground(false); view.clear(); view.addCharacter(1, origin);
   assert.equal(view.beginRequest(1, 1).ok, false);
   view.beginRequest(1, 2); view.jump(1, 2, {x: 100, y: 0});
   view.advance(200); view.advance(500);
+  near(view.elapsedSeconds(), 0);
   assert.deepEqual(view.character(1).value.current, origin);
+  view.setForeground(true); view.advance(1_450); view.advance(1_500);
+  near(view.elapsedSeconds(), 0.05);
 });
