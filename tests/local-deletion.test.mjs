@@ -11,6 +11,8 @@ import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, 
 import {GameAssets} from "../web/data/game-assets.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
+import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
+import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
 import {opfsDirectory} from "../web/shared/io.js";
@@ -1624,20 +1626,40 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       const checkpoint = JSON.parse(recovery.value.checkpoint);
       assert.equal(checkpoint.resume_wave_index,expectedWave);
       assert.equal(checkpoint.ally_states[0].state.act_time_enabled,true);
-      const continued = await newBuild.resumeQuestWave(recovery.checkpointDigest);
-      assert.equal(continued.ok,true,JSON.stringify(continued));
-      const {wave} = continued.value;
+      let active = {scene:"fixture_home"};
+      let wave;
       let presentedAttacks = 0;
-      const battle = new QuestBattleController(newBuild,continued.value,{
-        readiness:() => ({turn_update_pending:false,reactions_pending:false,
-          action_idle:true,effects_idle:true,living_units_idle:true}),
-        waveState:async () => {},clear:async () => {},retire:async () => {},waitForForeground:async () => {},
-        restart:async next => assert.equal(next.wave_index(),expectedWave + 1),
-        normal:async (_action,_plan,hit) => { presentedAttacks++; return hit(0); },
+      let resultDisplays = 0;
+      const idle = {action_idle:true,effects_idle:true,living_units_idle:true};
+      const mounted = [];
+      const prepare = questBattleEntry({
+        scene:"fixture_battle", currentScene:() => active,
+        enterScene: scene => { active = {scene}; return {ok:true}; },
+        mount: (id, fieldWave) => { mounted.push([id,fieldWave.wave_index()]); return {ok:true}; },
+        fieldReadiness:() => idle,
+        display:{
+          readiness:() => ({turn_update_pending:false,reactions_pending:false,...idle}),
+          waveState:async () => {},clear:async () => {},retire:async () => {},waitForForeground:async () => {},
+          normal:async (_action,_plan,hit) => { presentedAttacks++; return hit(0); },
+        },
       });
+      const continued = await enterQuestSession({
+        acquire:() => newBuild.resumeQuestWave(recovery.checkpointDigest), prepare,
+        attach: (session, display) => {
+          wave = session.wave;
+          return new QuestBattleController(newBuild,session,display,{clear:() => {
+            resultDisplays++;
+            return resultDisplays === 1 ? {ok:false,error:"synthetic reward display failure"} : {ok:true};
+          }});
+        },
+        current:() => active.scene === "fixture_battle", canEnter:() => active.scene === "fixture_home",
+        activateClock: current => newBuild.activateQuestClock(current),
+        detachClock: current => newBuild.detachQuestClock(current),
+      });
+      assert.equal(continued.ok,true,JSON.stringify(continued));
+      const battle = continued.value;
       try {
         assert.equal(wave.wave_index(),expectedWave);
-        assert.equal(newBuild.activateQuestClock(wave).ok,true);
         const ally = JSON.parse(wave.presentation_roster()).find(unit => unit.ally);
         wave.advance_wait(60);
         const queued = newBuild.selectQuestAction(wave,{kind:"normal",instance_id:ally.instance_id});
@@ -1646,8 +1668,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
           JSON.stringify({queued, battle:JSON.parse(wave.battle_view())}));
         assert.equal(presentedAttacks,1);
         assert.equal((await battle.update()).ok,true);
-        const outcome = await battle.update();
+        let outcome = await battle.update();
+        if (expectedWave === 2) {
+          assert.equal(outcome.ok,false);
+          assert.equal(battle.canRetryWaveEnd,true);
+          assert.equal(battle.completed,false);
+          const durable = await readQuestRecovery();
+          assert.equal(durable.value.kind,"reward");
+          assert.equal(durable.value.result.reward_applied,false);
+          outcome = await battle.update();
+          assert.equal(resultDisplays,2);
+          assert.deepEqual(outcome.value.reward,durable.value.result);
+        }
         assert.equal(outcome.ok,true,JSON.stringify(outcome));
+        assert.deepEqual(mounted, expectedWave === 1 ? [[1,1],[1,2]] : [[1,2]]);
         return outcome.value;
       } finally {
         await battle.dispose();
@@ -1660,10 +1694,33 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
     assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
     const originalGold = env.records.get("state").balances[2];
-    assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
+    const rewardControls = new Map();
+    const rewardPanel = {querySelector(selector) {
+      const control = {ownerDocument:{createElement:() => ({})},
+        replaceChildren(...children) { this.children = children; }};
+      rewardControls.set(selector, control);
+      return control;
+    }};
+    let homeVisits = 0;
+    const reopenedReward = new QuestRewardView(rewardPanel, id => newBuild.offlineItemLabel(id),
+      async () => { homeVisits++; return {ok:true}; });
+    const pendingReward = await readQuestRecovery();
+    assert.equal(pendingReward.value.kind,"reward");
+    assert.equal(pendingReward.value.result.quest_run_id,receipt.quest_run_id);
+    reopenedReward.show(pendingReward.value.result);
+    const rewardAction = rewardControls.get("#offline-quest-reward-action");
+    assert.equal(rewardAction.textContent,"受け取る");
+    assert.match(rewardControls.get("#offline-quest-reward-items").children[0].textContent,/11/);
+    await rewardAction.onclick();
+    assert.equal(rewardAction.textContent,"閉じる");
     assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
     assert.equal(env.records.get("state").balances[2],originalGold + 11);
-    assert.equal((await updateQuestReward(receipt.quest_run_id,true)).value.reward_receipt_acknowledged,true);
+    const receivedReward = await readQuestRecovery();
+    assert.equal(receivedReward.value.result.reward_applied,true);
+    reopenedReward.show(receivedReward.value.result);
+    await rewardAction.onclick();
+    assert.equal(homeVisits,1);
+    assert.equal(rewardPanel.hidden,true);
     assert.equal((await readQuestRecovery()).value.kind,"home");
     const losing = await startQuest();
     assert.equal(losing.ok,true,JSON.stringify(losing));

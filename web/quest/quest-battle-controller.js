@@ -22,6 +22,7 @@ export class QuestBattleController {
   #finished = false;
   #retryPrepared = false;
   #nextWaveSaved = false;
+  #finalReward = null;
   #lifecycle = new AbortController();
   #release = null;
 
@@ -302,12 +303,16 @@ export class QuestBattleController {
         this.#results?.waveTransition?.(false);
         return ok("next_wave");
       }
-      const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
-      if (!saved.ok) return saved;
+      if (this.#finalReward === null) {
+        const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
+        if (!saved.ok) return saved;
+        this.#finalReward = saved.value;
+      }
+      this.signal.throwIfAborted();
+      checkDisplay(await this.#results?.clear?.(this.#finalReward));
       this.signal.throwIfAborted();
       this.#finished = true;
-      this.#results?.clear(saved.value);
-      return ok({kind: "quest_clear", reward: saved.value});
+      return ok({kind: "quest_clear", reward: this.#finalReward});
     });
     return result.ok ? result.value : result;
   }
