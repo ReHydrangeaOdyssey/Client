@@ -9,6 +9,7 @@ import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
+import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {publishVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
@@ -23,6 +24,52 @@ import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
+
+test("Quest visuals resolve ally and enemy models separately and share one verified fallback", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const calls = [];
+  const scene = {};
+  const image = {close:() => calls.push("close")};
+  const animation = {images:[], evaluate:() => ({nodes:[{matrix:[1,0,0,1,0,0]}]}),
+    dispose:() => calls.push("dispose animation")};
+  const assets = {
+    characterMovementModel: (_saved,id,orientation) => {
+      calls.push(["ally",id,orientation]);
+      return {ok:true,value:{armatureName:"ally"}};
+    },
+    enemyMovementModel: (_saved,quest,id,orientation) => {
+      calls.push(["enemy",quest,id,orientation]);
+      return {ok:true,value:null};
+    },
+    readCharacterFallbackImage: async () => {
+      calls.push("fallback");
+      return {ok:true,value:image};
+    },
+  };
+  const view = {
+    current:scene,
+    assets:{animation:async model => { assert.equal(model.key,"wait"); return animation; }},
+    renderer:{release: asset => assert.equal(asset,image)},
+    setQuestField: (_scene,_layer,nodes) => { assert.deepEqual(nodes,[]); return {ok:true}; },
+  };
+  const presentation = {
+    character: () => ({ok:true,value:{display:{visible:true,name:"wait"}}}),
+    renderField: (_view,_scene,_actors,_layout,nodes) => {
+      assert.equal(nodes(1).length,1);
+      assert.equal(nodes(2)[0].image,image);
+      assert.equal(nodes(3)[0].image,image);
+      return {ok:true};
+    },
+  };
+  const visuals = new QuestFieldVisuals(view,scene,presentation,assets,{layer:1},asset => ({image:asset}),() => "right");
+  const roster = [{instance_id:1,id:9,ally:true},{instance_id:2,id:9,ally:false},{instance_id:3,id:10,ally:false}];
+  assert.equal((await visuals.prepare(4,{presentation_roster:() => JSON.stringify(roster)},() => true)).ok,true);
+  assert.equal(visuals.render(0).ok,true);
+  visuals.destroy();
+  assert.deepEqual(calls,[["ally",9,"right"],["enemy",4,9,"left"],"fallback",
+    ["enemy",4,10,"left"],"dispose animation","close"]);
+});
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {

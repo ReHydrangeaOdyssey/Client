@@ -28,6 +28,7 @@ import {enterQuestSession} from "./quest/quest-entry.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
+import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
 import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -1752,6 +1753,29 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
+  let questField = null;
+  let fieldRequest = 0;
+  const disposeQuestField = () => {
+    fieldRequest++;
+    questField?.destroy();
+    questField = null;
+  };
+  runtime.prepareQuestFieldVisuals = async (questId, wave, layout, fallbackNode, allyOrientation) => {
+    const scene = view.current;
+    if (!scene) return fail("Questの描画先が見つかりません。");
+    const request = ++fieldRequest;
+    const field = new QuestFieldVisuals(view, scene, runtime.questPresentation, runtime.gameAssets,
+      layout, fallbackNode, allyOrientation);
+    const prepared = await field.prepare(questId, wave, () => view.current === scene && request === fieldRequest);
+    if (!prepared.ok) return prepared;
+    if (view.current !== scene || request !== fieldRequest) {
+      field.destroy();
+      return fail("Questの描画先が更新されました。");
+    }
+    questField?.destroy();
+    questField = field;
+    return prepared;
+  };
   const disposeQuestBattle = () => {
     const battle = runtime.questBattle;
     runtime.questBattle = null;
@@ -1779,6 +1803,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     }
   });
   view.onCommit = name => {
+    disposeQuestField();
     questHud.cancelGestures();
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     presentationSpeed = 1;
@@ -1802,6 +1827,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    disposeQuestField();
     disposeQuestBattle();
     runtime.gameAssets.detachQuestClock();
     questHud.destroy();
