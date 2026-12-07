@@ -12,6 +12,30 @@ use crate::{
 };
 use game_logic::{Error, model::SkillEffectID};
 
+fn validate_ally_skill(
+    actor: &game_logic::model::CharacterBattle,
+    skill: u32,
+    sources: &Sources,
+) -> Result<(), Error> {
+    let has_fixed_damage_ability = actor.ability_states.iter().any(|state| {
+        sources
+            .abilities
+            .get(&state.ability_id)
+            .is_some_and(|source| source.effect == "SELF_BUFF_FLAT_SKILL_DAMAGE")
+    });
+    if has_fixed_damage_ability
+        && sources
+            .skills
+            .get(&skill)
+            .is_some_and(|source| source.main_effect.starts_with("FLAT_"))
+    {
+        return Err(Error::InvalidValue(
+            "Quest fixed Skill Ability mapping is unresolved",
+        ));
+    }
+    Ok(())
+}
+
 struct SkillPlan {
     main: Option<QuestMainComponent>,
     values: BattleValues,
@@ -147,26 +171,28 @@ impl RestoredWave {
         self.reserve_ally_skill_checked(
             instance,
             |wave, actor, skill| wave.eligible_skill(actor, Side::Ally, skill, sources),
-            |actor, skill| {
-                let has_fixed_damage_ability = actor.ability_states.iter().any(|state| {
-                    sources
-                        .abilities
-                        .get(&state.ability_id)
-                        .is_some_and(|source| source.effect == "SELF_BUFF_FLAT_SKILL_DAMAGE")
-                });
-                if has_fixed_damage_ability
-                    && sources
-                        .skills
-                        .get(&skill)
-                        .is_some_and(|source| source.main_effect.starts_with("FLAT_"))
-                {
-                    return Err(Error::InvalidValue(
-                        "Quest fixed Skill Ability mapping is unresolved",
-                    ));
-                }
-                Ok(())
-            },
+            |actor, skill| validate_ally_skill(actor, skill, sources),
         )
+    }
+
+    pub(super) fn preview_ally_skill(
+        &self,
+        placed: &super::PlacedCombatant,
+        sources: &Sources,
+    ) -> Option<SkillReservation> {
+        let id = placed.instance_id;
+        if self.reserved_skills.contains_key(&id)
+            || self
+                .active_skill
+                .is_some_and(|active| active.instance_id == id)
+        {
+            return None;
+        }
+        let battle = &placed.battle;
+        select_castable_skill(id, &battle.actor, battle.skill_gauge, |skill| {
+            self.eligible_skill(id, Side::Ally, skill, sources)
+        })
+        .filter(|choice| validate_ally_skill(&battle.actor, choice.skill_id, sources).is_ok())
     }
 
     pub fn execute_queued_ally_skill(

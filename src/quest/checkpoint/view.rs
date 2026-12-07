@@ -1,12 +1,19 @@
-use super::{AutoMode, PlacedCombatant, RestoredWave, wave_actions::can_act};
+use super::{
+    AutoMode, PlacedCombatant, RestoredWave, normal_hit::gauge_limit, wave_actions::can_act,
+};
+use crate::assets::game_assets::Sources;
 use crate::quest::runtime::queue::Side;
 use game_logic::Error;
 use serde_json::{Value, json};
 
 impl RestoredWave {
     pub fn battle_view(&self) -> Value {
-        let accepts_input = self.accepts_action_registration();
-        let combatant = |placed: &PlacedCombatant| {
+        self.battle_view_with_sources(None)
+    }
+
+    pub(crate) fn battle_view_with_sources(&self, sources: Option<&Sources>) -> Value {
+        let accepts_input = self.accepts_action_registration() && self.controls.play_time_enabled;
+        let combatant = |placed: &PlacedCombatant, side: Side| {
             let battle = &placed.battle;
             let actor = &battle.actor;
             let occupied = self
@@ -15,8 +22,8 @@ impl RestoredWave {
                 .iter()
                 .any(|&(id, _)| id == placed.instance_id);
             let ready = accepts_input
-                && self.controls.play_time_enabled
                 && !occupied
+                && self.queues.normal().len() < crate::quest::runtime::queue::NORMAL_CAPACITY
                 && battle.timing.enabled
                 && battle.timing.remaining == 0.0
                 && can_act(actor);
@@ -25,7 +32,15 @@ impl RestoredWave {
                 "occupied_slots":placed.occupied_slots,"hp":actor.hp.current_hp,"max_hp":actor.hp.max_hp,
                 "remaining_wait_seconds":battle.timing.remaining,"remaining_wait_max_seconds":battle.timing.maximum,
                 "skill_gauge":battle.skill_gauge,"normal_ready":ready,"normal_reserved":occupied,
+                "skill_gauge_max":gauge_limit(actor),
+                "skill_ready":if accepts_input && side == Side::Ally {
+                    sources.and_then(|sources| self.preview_ally_skill(placed, sources))
+                } else { None },
                 "skill_reserved":self.reserved_skills.contains_key(&placed.instance_id),
+                "status_mask":actor.status_abnormalities.iter()
+                    .filter_map(|status| crate::quest::runtime::status::reference_mask(status.status_id))
+                    .fold(0, |mask, flag| mask | flag),
+                "buff_debuff_state":actor.buff_debuff_state as u32,
             })
         };
         let actions: Vec<_> = self
@@ -37,14 +52,17 @@ impl RestoredWave {
         json!({
             "wave_index": self.wave_index, "wave_count":self.plans.len(),
             "current_turn":self.current_turn,
+            "ally_hit_combo":self.combo.value(),
             "turn_heals":self.turn_heals,
             "action_heals":self.action_heals,
             "auto_mode":self.controls.auto_mode,"speed_multiplier":self.controls.speed_multiplier,
             "accepts_input":accepts_input,"awaiting_checkpoint":self.awaiting_checkpoint(),
             "active_normal_instance_id":self.active_normal.as_ref().map(|active| active.instance_id),
             "turn_reactions_pending":!self.pending_turn_reactions.is_empty(),
-            "allies":self.roster.allies.iter().map(combatant).collect::<Vec<_>>(),
-            "enemies":self.roster.enemies.iter().map(combatant).collect::<Vec<_>>(),
+            "allies":self.roster.allies.iter().map(|actor| combatant(actor, Side::Ally)).collect::<Vec<_>>(),
+            "enemies":self.roster.enemies.iter().map(|actor| combatant(actor, Side::Enemy)).collect::<Vec<_>>(),
+            "skill_actions":self.queues.skills().iter().filter_map(|id|
+                self.reserved_skills.get(id)).collect::<Vec<_>>(),
             "normal_actions":actions,"panels":self.queues.panels().map(|panel| panel.tray_type()),
         })
     }

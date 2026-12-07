@@ -313,6 +313,11 @@ export class GameAssets {
     if (manual !== null) wave.tick_clock(performance.now());
     return JSON.parse(this.#core.select_quest_action(wave, JSON.stringify(manual)));
   }
+  questBattleView(wave) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    return JSON.parse(this.#core.quest_battle_view(wave));
+  }
   executeQuestAllySkill(wave) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");

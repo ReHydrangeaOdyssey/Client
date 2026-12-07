@@ -399,6 +399,9 @@ impl GameAssetsCore {
                 .and_then(|manual| self.0.select_quest_action(&mut wave.wave, manual)),
         )
     }
+    pub fn quest_battle_view(&self, wave: &QuestWaveCore) -> String {
+        crate::platform::response(self.0.quest_battle_view(&wave.wave))
+    }
     pub fn execute_quest_ally_skill(&self, wave: &mut QuestWaveCore) -> String {
         crate::platform::response(self.0.execute_quest_ally_skill(&mut wave.wave))
     }

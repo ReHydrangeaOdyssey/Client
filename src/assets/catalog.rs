@@ -209,6 +209,18 @@ impl Catalog {
     }
 
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn quest_battle_view(
+        &self,
+        wave: &crate::quest::checkpoint::RestoredWave,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        Ok(wave.battle_view_with_sources(Some(sources)))
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn select_quest_action(
         &self,
         wave: &mut crate::quest::checkpoint::RestoredWave,

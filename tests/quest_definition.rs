@@ -280,6 +280,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     ));
     assert_eq!(gauge_wave.controls.random.state(), before_selection);
     assert!(gauge_wave.queues.normal().is_empty());
+    let battle_view = gauge_wave.battle_view();
+    assert_eq!(battle_view["allies"][0]["skill_gauge_max"], 100);
+    assert_eq!(
+        battle_view["skill_actions"][0],
+        json!({"instance_id":1,"skill_id":6,"uf":false})
+    );
+    assert_eq!(battle_view["ally_hit_combo"], 0);
     assert_eq!(
         gauge_wave.select_action(None, &sources).unwrap(),
         Some(RegisteredAction::Normal(2))
