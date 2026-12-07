@@ -1759,6 +1759,15 @@ function installLocalControllers(runtime,view,audio,showError) {
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
   let fieldRequest = 0;
+  let questDamage = null;
+  runtime.bindQuestDamagePresentation = handler => {
+    if (!view.current || typeof handler !== "function") return fail("Questの被弾表示先が見つかりません。");
+    const binding = {scene:view.current, handler};
+    questDamage = binding;
+    return ok(() => {
+      if (questDamage === binding) questDamage = null;
+    });
+  };
   const disposeQuestField = () => {
     fieldRequest++;
     questField?.destroy();
@@ -1840,6 +1849,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     }
   });
   view.onCommit = name => {
+    questDamage = null;
     disposeQuestField();
     questHud.cancelGestures();
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
@@ -1860,6 +1870,11 @@ function installLocalControllers(runtime,view,audio,showError) {
         const drawn = questField.render(runtime.questPresentation.elapsedSeconds());
         if (!drawn.ok) throw new Error(drawn.error);
       }
+      if (questDamage && questDamage.scene === view.current && runtime.gameAssets.questForeground) {
+        const ready = runtime.questPresentation.takeBattleDamage();
+        if (!ready.ok) throw new Error(ready.error);
+        if (ready.value.length) questDamage.handler(ready.value);
+      }
     } catch (error) {
       disposeQuestBattle();
       disposeQuestField();
@@ -1871,6 +1886,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    questDamage = null;
     disposeQuestField();
     disposeQuestBattle();
     runtime.gameAssets.detachQuestClock();
