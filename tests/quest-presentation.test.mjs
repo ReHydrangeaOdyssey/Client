@@ -20,9 +20,14 @@ const origin = {x: 0, y: 0};
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
-test("Quest HUD tracks one enemy row per battle instance", () => {
+test("Quest HUD presents verified ally portraits and tracks one enemy row per instance", async () => {
+  const drawn = [];
+  let closed = 0;
+  let portraitReads = 0;
+  const bitmap = {width:64,height:128,close() { closed++; }};
   const document = {createElement: () => ({
     ownerDocument:document, children:[], setAttribute() {},
+    getContext: () => ({drawImage: (...args) => drawn.push(args)}),
     replaceChildren(...children) { this.children = children; },
     append(...children) {
       for (const child of children) {
@@ -38,7 +43,10 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
     return control;
   }};
   const inputs = [];
-  const hud = new QuestBattleHud(panel, option => inputs.push(option), kind => inputs.push(kind));
+  const hud = new QuestBattleHud(panel, option => inputs.push(option), kind => inputs.push(kind), async () => {
+    portraitReads++;
+    return {ok:true,value:bitmap};
+  });
   const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
     remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
   const second = {...first,instance_id:3,statuses:[]};
@@ -50,6 +58,11 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   }), inputAvailable);
   render(1,[first,second]);
   const [skill,attack] = controls.get("#quest-battle-allies").children[0].children;
+  assert.equal(attack.children[0].hidden,true);
+  assert.equal(attack.children[1].textContent,"Character #7");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(attack.children[0].hidden,false);
+  assert.deepEqual(drawn,[[bitmap,24,0,48,96]]);
   const auto = controls.get("#quest-battle-auto");
   attack.onclick();
   render(1,[first,second],false);
@@ -86,6 +99,9 @@ test("Quest HUD tracks one enemy row per battle instance", () => {
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
+  assert.equal(portraitReads,1);
+  hud.destroy();
+  assert.equal(closed,1);
 });
 
 test("Quest retirement retries the same confirmed objects after display failure", async () => {

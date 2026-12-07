@@ -73,6 +73,9 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #quest-battle-allies li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; padding-inline-start: 24px; }
 #quest-battle-allies progress, #quest-battle-allies button:not(.quest-skill-drag) { grid-column: 2; }
 #quest-battle-allies progress { width: 100%; }
+#quest-battle-allies .quest-ally-attack { display: grid; justify-items: center; gap: 4px; }
+#quest-battle-allies .quest-ally-portrait { width: 48px; height: 48px; object-fit: contain; }
+#quest-battle-allies .quest-ally-portrait[hidden] { display: none; }
 #quest-battle-allies .quest-skill-drag { touch-action: none; }
 #quest-battle-allies .quest-ally-wait { grid-column: 2; }
 #quest-battle-enemies { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }

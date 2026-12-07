@@ -2087,7 +2087,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     } catch (error) {
       showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
     }
-  });
+  }, () => runtime.gameAssets.readCharacterFallbackImage());
   runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
   view.onCommit = name => {
     questDamage = null;

@@ -1,6 +1,9 @@
+import {boundary} from "../shared/io.js";
+
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
 const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
+const portraitPixels = 96;
 
 function renderWait(label, actor) {
   const remaining = actor.remaining_wait_seconds.toFixed(2);
@@ -11,6 +14,8 @@ function renderWait(label, actor) {
 function allyControls(document, id, submit) {
   const row = document.createElement("li");
   const attack = document.createElement("button");
+  const portrait = document.createElement("canvas");
+  const attackLabel = document.createElement("span");
   const skill = document.createElement("button");
   const hp = document.createElement("progress");
   const gauge = document.createElement("progress");
@@ -25,6 +30,11 @@ function allyControls(document, id, submit) {
     for (const pointer of gestures.keys()) finish(pointer);
   };
   attack.type = skill.type = "button";
+  attack.className = "quest-ally-attack";
+  portrait.className = "quest-ally-portrait";
+  portrait.hidden = true;
+  portrait.setAttribute("aria-hidden", "true");
+  attack.append(portrait, attackLabel);
   skill.textContent = "Skill";
   skill.className = "quest-skill-drag";
   skill.setAttribute("aria-label", "Skill を左へドラッグして予約");
@@ -43,8 +53,8 @@ function allyControls(document, id, submit) {
     if (!skill.disabled) submit("skill", id);
   };
   skill.onpointerup = skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
-  row.append(skill, attack, hp, gauge, wait);
-  return {row, attack, skill, hp, gauge, wait, cancel};
+  row.append(skill, attack, gauge, hp, wait);
+  return {row, attack, attackLabel, portrait, skill, hp, gauge, wait, cancel};
 }
 
 export class QuestBattleHud {
@@ -56,8 +66,10 @@ export class QuestBattleHud {
   #enemies = new Map();
   #queueText = null;
   #deferredHp = new Map();
+  #portraitRequest = null;
+  #portrait = null;
 
-  constructor(panel, changeOption, submit) {
+  constructor(panel, changeOption, submit, readPortrait = null) {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
@@ -69,6 +81,7 @@ export class QuestBattleHud {
     this.party = panel.querySelector("#quest-battle-allies");
     this.enemies = panel.querySelector("#quest-battle-enemies");
     this.submit = submit;
+    this.readPortrait = readPortrait;
     this.auto.onclick = () => { if (!this.auto.disabled) changeOption("auto"); };
     this.speed.onclick = () => { if (!this.speed.disabled) changeOption("speed"); };
   }
@@ -85,6 +98,7 @@ export class QuestBattleHud {
       this.#waveIndex = null;
       this.#renderAllies([]);
       this.#renderEnemies([]);
+      this.#releasePortrait();
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
@@ -189,8 +203,9 @@ export class QuestBattleHud {
         controls = allyControls(this.party.ownerDocument, ally.instance_id, this.submit);
         this.#allies.set(ally.instance_id, controls);
         this.party.append(controls.row);
+        this.#drawPortrait(controls.portrait);
       }
-      controls.attack.textContent = `Character #${ally.id}`;
+      controls.attackLabel.textContent = `Character #${ally.id}`;
       controls.attack.disabled = !acceptsInput || !ally.normal_ready;
       controls.skill.hidden = !ally.skill_ready;
       controls.skill.disabled = !acceptsInput || !ally.skill_ready;
@@ -202,6 +217,44 @@ export class QuestBattleHud {
       controls.gauge.value = ally.skill_gauge;
       renderWait(controls.wait, ally);
     }
+    if (allies.length && this.readPortrait && this.#portraitRequest === null) this.#loadPortrait();
+  }
+
+  #loadPortrait() {
+    const request = boundary(this.readPortrait);
+    this.#portraitRequest = request;
+    void request.then(outcome => {
+      const result = outcome.ok ? outcome.value : outcome;
+      if (request !== this.#portraitRequest) {
+        if (result.ok) result.value.close();
+        return;
+      }
+      if (!result.ok) {
+        console.warn("Quest ally portrait unavailable", result.error);
+        return;
+      }
+      this.#portrait = result.value;
+      for (const {portrait} of this.#allies.values()) this.#drawPortrait(portrait);
+    }).catch(error => console.warn("Quest ally portrait could not be displayed", error));
+  }
+
+  #drawPortrait(canvas) {
+    if (!this.#portrait || !canvas.hidden) return;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    canvas.width = canvas.height = portraitPixels;
+    // Fit the longest source side to the square canvas, then center the scaled image.
+    const scale = portraitPixels / Math.max(this.#portrait.width, this.#portrait.height);
+    const width = this.#portrait.width * scale;
+    const height = this.#portrait.height * scale;
+    context.drawImage(this.#portrait, (portraitPixels - width) / 2, (portraitPixels - height) / 2, width, height);
+    canvas.hidden = false;
+  }
+
+  #releasePortrait() {
+    this.#portraitRequest = null;
+    this.#portrait?.close();
+    this.#portrait = null;
   }
 
   cancelGestures() {
