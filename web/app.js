@@ -760,6 +760,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       const motion = runtime.questPresentation.confirmHeal(event);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
     },
+    support: update => {
+      const motion = runtime.questPresentation.confirmSupport(update);
+      return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
+    },
     statusRelease: (instance, released) => {
       const motion = runtime.questPresentation.confirmStatusRelease(instance, released);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;

@@ -1058,4 +1058,9 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   const [postHealDamage] = view.takeBattleDamage().value;
   const postHealMotion = view.presentBattleDamage(postHealDamage).value;
   assert.equal(view.completeMovement(postHealMotion,1).value.name,"flatline");
+  const support = {instance_id:1,previous_hp:1,hp:9,statuses:[]};
+  assert.equal(view.confirmSupport({...support,statuses:[9]}).ok,false);
+  assert.equal(view.confirmSupport({...support,statuses:[2]}).ok,true);
+  assert.equal(view.character(1).value.display.name,"flatline");
+  assert.equal(view.confirmSupport(support).value.name,"wait");
 });

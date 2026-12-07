@@ -950,6 +950,30 @@ impl Characters {
         Ok(movement)
     }
 
+    pub fn confirm_support(&mut self, update: &Value) -> Outcome {
+        let id = &update["instance_id"];
+        let hp = update["hp"]
+            .as_f64()
+            .ok_or("Missing confirmed support HP")? as f32;
+        let statuses = update["statuses"]
+            .as_array()
+            .ok_or("Invalid support statuses")?
+            .iter()
+            .map(|status| status.as_u64().filter(|id| *id <= 4).map(|id| id as u8))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("Invalid support status ID")?;
+        let movement =
+            self.present_confirmed_motion(id, |motion| motion.confirm_support(hp, Some(statuses)))?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown support target")?;
+        // The support result supersedes earlier HIT records for both HP and status.
+        target.heal_order = self.next_damage;
+        target.status_release_order.fill(self.next_damage);
+        Ok(movement)
+    }
+
     pub fn confirm_status_release(&mut self, id: &Value, released: &Value) -> Outcome {
         let released = released.as_array().ok_or("Invalid released statuses")?;
         let statuses = released

@@ -171,15 +171,22 @@ impl Motion {
     }
 
     pub(super) fn confirm_heal(&mut self, hp: f32) -> Outcome {
+        self.confirm_support(hp, None)
+    }
+
+    pub(super) fn confirm_support(&mut self, hp: f32, statuses: Option<Vec<u8>>) -> Outcome {
         let mut next = self.clone();
         let conditions = next
             .conditions
             .as_mut()
             .ok_or("Battle display conditions required")?;
         if !hp.is_finite() || hp <= 0.0 || hp > conditions.max_hp || conditions.incapacitated {
-            return Err("Invalid confirmed heal HP");
+            return Err("Invalid confirmed support HP");
         }
         conditions.hp = hp;
+        if let Some(statuses) = statuses {
+            conditions.statuses = statuses;
+        }
         let serial = next.serial;
         if next.idle && next.visible {
             next.select_idle()?;

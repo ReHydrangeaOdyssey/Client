@@ -151,7 +151,7 @@ export class QuestBattleController {
     if (!step) return null;
     if (step.kind === "normal") await this.#normal(step);
     else if (step.kind === "ally_skill") {
-      checkDisplay(await this.#display.skill(step.skill));
+      await this.#skill(step.skill);
       this.signal.throwIfAborted();
       if (this.#results?.heal) await this.#presentHeals(this.#wave.take_action_heal_display());
     }
@@ -169,9 +169,20 @@ export class QuestBattleController {
     }
   }
 
+  async #skill(skill) {
+    checkDisplay(await this.#display.skill(skill));
+    this.signal.throwIfAborted();
+    if (!this.#results?.support) return;
+    for (const update of skill.support_updates ?? []) {
+      if (update.previous_hp <= 0 || update.hp <= 0) continue;
+      this.signal.throwIfAborted();
+      value(await this.#results.support(update));
+    }
+  }
+
   async #normal(step) {
     if (step.enemy_skill) {
-      checkDisplay(await this.#display.skill(step.enemy_skill));
+      await this.#skill(step.enemy_skill);
     } else {
       const plan = value(this.#assets.prepareQuestNormalTargets(this.#wave));
       let current = true;
