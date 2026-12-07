@@ -264,6 +264,7 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   let saved = 0;
   let restarted = 0;
   let freed = 0;
+  let defeatDisplays = 0;
   const wave = {
     evaluate_wave_end: () => JSON.stringify(ok("defeat")),
     free: () => { freed++; },
@@ -284,7 +285,10 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   };
   const display = {
     readiness:() => ({}),
-    defeat: actions => { choices = actions; },
+    defeat: actions => {
+      if (++defeatDisplays === 1) return {ok:false,error:"defeat display unavailable"};
+      choices = actions;
+    },
     waitForForeground: async () => {},
     restart: current => {
       assert.equal(current,restored);
@@ -292,7 +296,11 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
     },
   };
   const controller = new QuestBattleController(assets,{wave,storage},display);
+  assert.equal((await controller.update()).error,"defeat display unavailable");
+  assert.equal(controller.canRetryWaveEnd,true);
+  assert.equal(choices,undefined);
   assert.equal((await controller.update()).value,"defeat");
+  assert.equal(controller.canRetryWaveEnd,false);
   assert.equal((await choices.retry()).ok,false);
   assert.equal((await choices.decline()).ok,false);
   assert.equal((await choices.retry()).ok,true);

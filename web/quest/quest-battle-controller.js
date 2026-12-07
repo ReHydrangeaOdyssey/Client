@@ -109,7 +109,7 @@ export class QuestBattleController {
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
-      (this.#outcome === "next_wave" || this.#outcome === "quest_clear");
+      (this.#outcome === "next_wave" || this.#outcome === "quest_clear" || this.#outcome === "defeat");
   }
 
   dispose() {
@@ -260,10 +260,11 @@ export class QuestBattleController {
           retry: () => this.retry(),
           decline: () => this.declineRetry(),
         };
-        await this.#display.defeat?.(choices);
+        const shown = await this.#display.defeat?.(choices);
+        if (shown?.ok === false) return shown;
         this.signal.throwIfAborted();
-        this.#finished = true;
         this.#results?.defeat(choices);
+        this.#finished = true;
         return ok("defeat");
       }
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
