@@ -16,6 +16,7 @@ mod normal_cover;
 mod normal_evasion;
 mod normal_hit;
 mod normal_modifiers;
+mod normal_priority;
 mod periodic_heal;
 mod placement;
 mod revival;

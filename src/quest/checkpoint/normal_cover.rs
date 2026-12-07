@@ -37,6 +37,10 @@ impl RestoredWave {
         if let Some(targets) = &active.targets {
             return Ok(targets.clone());
         }
+        let origin = match origin {
+            Some(origin) => Some(origin),
+            None => self.normal_priority_origin(action, sources)?,
+        };
         let cells = self.normal_target_cells(action, origin)?;
         let cover_instance_id = self.resolve_normal_cover(action, &cells, sources)?;
         let modifiers = self.resolve_normal_action_modifiers(action, sources)?;
