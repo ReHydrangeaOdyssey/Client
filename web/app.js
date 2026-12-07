@@ -26,6 +26,7 @@ import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
+import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion-ui.js";
@@ -1694,6 +1695,11 @@ function installLocalControllers(runtime,view,audio,showError) {
     if (!changed.ok) throw new Error(changed.error);
     presentationSpeed = speed;
   };
+  runtime.attachQuestBattle = (session, display) => {
+    const controller = new QuestBattleController(runtime.gameAssets, session, display);
+    runtime.questBattle = controller;
+    return controller;
+  };
   const questHud = new QuestBattleHud(document.querySelector("#quest-battle-hud"), option => {
     try {
       const now = performance.now();
@@ -1702,11 +1708,15 @@ function installLocalControllers(runtime,view,audio,showError) {
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
-  }, (kind, instance_id) => {
+  }, async (kind, instance_id) => {
     try {
       const acquired = runtime.gameAssets.selectActiveQuestAction({kind, instance_id});
       if (!acquired.ok) throw new Error(acquired.error);
       renderQuestHud(performance.now());
+      if (acquired.value && runtime.questBattle) {
+        const updated = await runtime.questBattle.update({select: false});
+        if (!updated.ok) throw new Error(updated.error);
+      }
     } catch (error) {
       showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
     }
