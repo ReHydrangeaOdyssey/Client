@@ -209,6 +209,22 @@ impl Catalog {
     }
 
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn select_quest_action(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+        manual: Option<crate::quest::checkpoint::ManualAction>,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let selected = wave
+            .select_action(manual, sources)
+            .map_err(|error| error.to_string())?;
+        serde_json::to_value(selected).map_err(|error| error.to_string())
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn reserve_quest_ally_skill(
         &self,
         wave: &mut crate::quest::checkpoint::RestoredWave,

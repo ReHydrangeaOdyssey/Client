@@ -1666,7 +1666,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   let frame;
   const tick = now => {
     try {
-      runtime.gameAssets.tickQuestClock(now);
+      runtime.gameAssets.tickQuestClock(performance.now());
       runtime.questVoice.tick(now);
     } catch (error) {
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");

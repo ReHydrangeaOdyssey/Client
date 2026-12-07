@@ -393,6 +393,12 @@ impl GameAssetsCore {
     pub fn reserve_quest_ally_skill(&self, wave: &mut QuestWaveCore, instance: u32) -> String {
         crate::platform::response(self.0.reserve_quest_ally_skill(&mut wave.wave, instance))
     }
+    pub fn select_quest_action(&self, wave: &mut QuestWaveCore, manual: &str) -> String {
+        crate::platform::response(
+            crate::serialization::json::parse(manual)
+                .and_then(|manual| self.0.select_quest_action(&mut wave.wave, manual)),
+        )
+    }
     pub fn execute_quest_ally_skill(&self, wave: &mut QuestWaveCore) -> String {
         crate::platform::response(self.0.execute_quest_ally_skill(&mut wave.wave))
     }
