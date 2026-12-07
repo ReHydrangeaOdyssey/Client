@@ -52,14 +52,22 @@ export class QuestPresentation {
   cancel(...args) { return JSON.parse(this.#core.call("cancel", JSON.stringify(args))); }
   movementEvent(...args) { return JSON.parse(this.#core.call("movementEvent", JSON.stringify(args))); }
   missingAttackMovement(...args) { return JSON.parse(this.#core.call("missingAttackMovement", JSON.stringify(args))); }
-  #movementCurrent({id, request, name, serial = null}) {
+  movementCurrent({id, request, name, serial = null}) {
     return JSON.parse(this.#core.call("movementCurrent",
       JSON.stringify([id, request, name, serial]))).value === true;
+  }
+  markMissingMovement({id, request, name, serial = null}) {
+    return serial === null ? this.missingAttackMovement(id, request, name)
+      : this.motionCommand(id, request, "missingMovement", {serial, name});
+  }
+  completeMovement({id, request, name, serial = null}, event) {
+    return serial === null ? this.movementEvent(id, request, name, event)
+      : this.motionCommand(id, request, "complete", {serial, name, event});
   }
   async loadCharacterVisual(assets, gameAssets, movement) {
     const animation = await this.loadMovement(assets, movement);
     if (animation) return {kind:"animation", resource:animation};
-    if (!this.#movementCurrent(movement)) return null;
+    if (!this.movementCurrent(movement)) return null;
     const fallback = await gameAssets.readCharacterFallbackImage();
     // The missing movement can advance while the fallback image is loading.
     const current = JSON.parse(this.#core.call("requestCurrent",
@@ -72,7 +80,7 @@ export class QuestPresentation {
     return {kind:"image", resource:fallback.value};
   }
   async loadMovement(assets, {id, request, name, serial = null, model}) {
-    const current = () => this.#movementCurrent({id, request, name, serial});
+    const current = () => this.movementCurrent({id, request, name, serial});
     if (!current()) return null;
     if (model) {
       try {
@@ -86,8 +94,7 @@ export class QuestPresentation {
             error.cause?.name !== "NotFoundError") throw error;
       }
     }
-    if (serial === null) this.missingAttackMovement(id, request, name);
-    else this.motionCommand(id, request, "missingMovement", {serial, name});
+    this.markMissingMovement({id, request, name, serial});
     return null;
   }
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }

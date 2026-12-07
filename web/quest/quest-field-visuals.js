@@ -5,6 +5,10 @@ import {readEnemyMovementModel} from "./enemy-display-settings.js";
 export class QuestFieldVisuals {
   #actors = [];
   #visuals = new Map();
+  #models = new Map();
+  #pending = new Map();
+  #retired = new Set();
+  #questId;
   #fallback = null;
   #closed = false;
   #mounted = false;
@@ -30,13 +34,15 @@ export class QuestFieldVisuals {
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
       this.#actors = actors;
+      this.#questId = questId;
       return null;
     });
     if (!prepared.ok) this.destroy();
     return prepared.ok ? ok(this) : prepared;
   }
 
-  async #load(questId, actor, name, current) {
+  async #resolve(questId, actor, current) {
+    if (this.#models.has(actor.instance_id)) return this.#models.get(actor.instance_id);
     const resolved = await boundary(() => {
       if (!actor.ally) return readEnemyMovementModel(this.gameAssets, questId, actor.id, "left");
       const orientation = this.allyOrientation?.(actor);
@@ -46,13 +52,20 @@ export class QuestFieldVisuals {
     });
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
     const model = resolved.ok && resolved.value.ok ? resolved.value.value : null;
+    this.#models.set(actor.instance_id, model);
+    return model;
+  }
+
+  async #load(questId, actor, name, current, movement = null) {
+    const model = await this.#resolve(questId, actor, current);
+    if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
     const animation = model ? await boundary(() => this.view.assets.animation({...model,key:name})) : null;
     if (animation?.ok) {
       if (!current() || this.#closed) {
         animation.value.dispose();
         throw new Error("Questの描画先が更新されました。");
       }
-      this.#visuals.set(actor.instance_id, animation.value);
+      this.#replace(actor.instance_id, {resource:animation.value, movement, start:null, completed:false});
       return;
     }
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
@@ -63,31 +76,80 @@ export class QuestFieldVisuals {
         image.value.close();
         throw new Error("Questの描画先が更新されました。");
       }
-      this.#fallback = image.value;
+      if (this.#fallback) image.value.close();
+      else this.#fallback = image.value;
     }
-    this.#visuals.set(actor.instance_id, this.fallbackNode(this.#fallback, actor));
+    const fallback = this.fallbackNode(this.#fallback, actor);
+    if (movement) {
+      const skipped = this.presentation.markMissingMovement(movement);
+      if (!skipped.ok) throw new Error(skipped.error);
+    }
+    this.#replace(actor.instance_id, {resource:fallback, movement:null});
+  }
+
+  #replace(id, next) {
+    const previous = this.#visuals.get(id)?.resource;
+    if (previous?.dispose) this.#retired.add(previous);
+    this.#visuals.set(id, next);
+  }
+
+  async playMovement(movement) {
+    const actor = this.#actors.find(actor => actor.instance_id === movement.id);
+    if (!actor || this.#closed) return fail("Questの描画先が更新されました。");
+    if (!this.presentation.movementCurrent(movement)) return ok(false);
+    const token = Symbol();
+    this.#pending.set(movement.id, token);
+    const current = () => !this.#closed && this.view.current === this.scene
+      && this.#pending.get(movement.id) === token && this.presentation.movementCurrent(movement);
+    try {
+      const loaded = await boundary(() => this.#load(this.#questId, actor, movement.name, current, movement));
+      return current() ? loaded.ok ? ok(true) : loaded : ok(false);
+    } finally {
+      if (this.#pending.get(movement.id) === token) this.#pending.delete(movement.id);
+    }
   }
 
   render(seconds) {
     if (this.#closed) return fail("Questの描画先が更新されました。");
+    const completed = [];
     const rendered = this.presentation.renderField(this.view, this.scene, this.#actors, this.layout, id => {
-      const resource = this.#visuals.get(id);
-      if (!resource) return [];
-      return resource.evaluate ? resource.evaluate(seconds).nodes : [resource];
+      const visual = this.#visuals.get(id);
+      if (!visual) return [];
+      if (!visual.resource.evaluate) return [visual.resource];
+      visual.start ??= seconds;
+      const frame = visual.resource.evaluate(seconds - visual.start);
+      if (visual.movement && !visual.completed && (frame.finished || frame.loopCompleted))
+        completed.push({visual,event:frame.finished ? 1 : 2});
+      return frame.nodes;
     });
-    if (rendered.ok) this.#mounted = true;
+    if (!rendered.ok) return rendered;
+    this.#mounted = true;
+    this.#releaseRetired();
+    for (const {visual,event} of completed) {
+      if (!this.presentation.movementCurrent(visual.movement)) continue;
+      const delivered = this.presentation.completeMovement(visual.movement, event);
+      if (!delivered.ok) return delivered;
+      visual.completed = true;
+    }
     return rendered;
+  }
+
+  #releaseRetired() {
+    for (const resource of this.#retired) {
+      for (const image of resource.images) this.view.renderer.release(image);
+      resource.dispose();
+    }
+    this.#retired.clear();
   }
 
   destroy() {
     if (this.#closed) return;
     this.#closed = true;
     if (this.#mounted && this.view.current === this.scene) this.view.setQuestField(this.scene, this.layout.layer, []);
-    for (const resource of this.#visuals.values()) {
-      if (!resource.dispose) continue;
-      for (const image of resource.images) this.view.renderer.release(image);
-      resource.dispose();
+    for (const {resource} of this.#visuals.values()) {
+      if (resource.dispose) this.#retired.add(resource);
     }
+    this.#releaseRetired();
     if (this.#fallback) {
       this.view.renderer.release(this.#fallback);
       this.#fallback.close();

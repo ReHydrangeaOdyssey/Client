@@ -33,6 +33,12 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
   const image = {close:() => calls.push("close")};
   const animation = {images:[], evaluate:() => ({nodes:[{matrix:[1,0,0,1,0,0]}]}),
     dispose:() => calls.push("dispose animation")};
+  const attack = {images:[], evaluate:seconds => ({nodes:[{}],loopCompleted:seconds >= 1}),
+    dispose:() => calls.push("dispose attack")};
+  let activeRequest = 2;
+  let resolveStale;
+  let staleStarted;
+  const loadingStale = new Promise(resolve => { staleStarted = resolve; });
   const assets = {
     characterMovementModel: (_saved,id,orientation) => {
       calls.push(["ally",id,orientation]);
@@ -49,12 +55,19 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
   };
   const view = {
     current:scene,
-    assets:{animation:async model => { assert.equal(model.key,"wait"); return animation; }},
+    assets:{animation:async model => {
+      if (model.key === "wait") return animation;
+      if (model.key === "attack") return attack;
+      assert.equal(model.key,"attack_in");
+      return new Promise(resolve => { resolveStale = resolve; staleStarted(); });
+    }},
     renderer:{release: asset => assert.equal(asset,image)},
     setQuestField: (_scene,_layer,nodes) => { assert.deepEqual(nodes,[]); return {ok:true}; },
   };
   const presentation = {
     character: () => ({ok:true,value:{display:{visible:true,name:"wait"}}}),
+    movementCurrent: ({request}) => request === activeRequest,
+    completeMovement: (movement,event) => { calls.push([movement.name,event]); return {ok:true}; },
     renderField: (_view,_scene,_actors,_layout,nodes) => {
       assert.equal(nodes(1).length,1);
       assert.equal(nodes(2)[0].image,image);
@@ -66,9 +79,18 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
   const roster = [{instance_id:1,id:9,ally:true},{instance_id:2,id:9,ally:false},{instance_id:3,id:10,ally:false}];
   assert.equal((await visuals.prepare(4,{presentation_roster:() => JSON.stringify(roster)},() => true)).ok,true);
   assert.equal(visuals.render(0).ok,true);
+  const stale = visuals.playMovement({id:1,request:2,name:"attack_in"});
+  await loadingStale;
+  activeRequest = 3;
+  assert.equal((await visuals.playMovement({id:1,request:3,name:"attack"})).value,true);
+  resolveStale({dispose:() => calls.push("dispose stale")});
+  assert.deepEqual(await stale,{ok:true,value:false});
+  visuals.render(3);
+  visuals.render(4);
+  visuals.render(6);
   visuals.destroy();
   assert.deepEqual(calls,[["ally",9,"right"],["enemy",4,9,"left"],"fallback",
-    ["enemy",4,10,"left"],"dispose animation","close"]);
+    ["enemy",4,10,"left"],"dispose stale","dispose animation",["attack",2],"dispose attack","close"]);
 });
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
