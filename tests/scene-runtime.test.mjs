@@ -522,7 +522,11 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const loading = [];
     let ready;
     const reads = [];
-    const runtime = new SceneRuntime(core,{setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})},
+    let allowed = false;
+    const denied = {ok:false,error:"Quest in progress"};
+    const runtime = new SceneRuntime(core,{
+      canTransition:() => allowed ? {ok:true} : denied,
+      setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})},
       async name => {
         reads.push(name);
         const source = {version:2,scene:name,assets:{bgm:{},se:{},background:{},animation:{},
@@ -530,6 +534,9 @@ test("Rust Scene state releases failed transitions and validates binding identit
         return {ok:true,value:new TextEncoder().encode(JSON.stringify(source))};
       });
     assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",scene_id:id}]})).ok,true);
+    assert.equal(await runtime.transition("title","version",0),denied);
+    assert.deepEqual(loading,[]);
+    allowed = true;
     const pending = runtime.transition("title","version",0);
     assert.equal(runtime.loading,true);
     assert.equal((await runtime.transition("title","version",0)).ok,false);

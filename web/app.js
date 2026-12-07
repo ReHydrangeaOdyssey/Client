@@ -486,6 +486,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
+  view.canTransition = () => runtime.questBattle && !runtime.questBattle.completed
+    ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
   const {deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = gameAssets;
@@ -1978,6 +1980,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   view.onCommit = name => {
     questDamage = null;
     disposeQuestField();
+    if (runtime.questBattle?.completed) disposeQuestBattle();
     questHud.cancelGestures();
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     presentationSpeed = 1;
