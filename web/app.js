@@ -590,7 +590,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     current: () => activeRuntime === runtime,
     canEnter: () => activeRuntime === runtime && runtime.active === from && homeVisit === visit,
     activateClock: wave => {
-      const layout = runtime.questPresentation.initializeWave(wave);
+      const layout = runtime.questPresentation.ensureWave(wave);
       return layout.ok ? runtime.gameAssets.activateQuestClock(wave) : layout;
     },
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
@@ -725,7 +725,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     },
     wave: wave => {
       runtime.clearQuestFieldVisuals();
-      return runtime.questPresentation.initializeWave(wave);
+      return runtime.questPresentation.ensureWave(wave);
     },
   };
   const disposeLocal = runtime.disposeLocalControllers;

@@ -295,8 +295,20 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
     {instance_id:2, formation_slot:5, occupied_slots:[4,5], ally:false,
       conditions:{hp:0,maxHp:10,statuses:[],incapacitated:true,defenseWait:false}},
   ];
-  const wave = {presentation_roster: () => JSON.stringify(roster)};
-  assert.equal(view.initializeWave(wave).ok,true);
+  let index = 1;
+  let reads = 0;
+  const wave = {wave_index: () => index, presentation_roster: () => {
+    reads++;
+    return JSON.stringify(roster);
+  }};
+  assert.equal(view.ensureWave(wave).ok,true);
+  assert.equal(view.ensureWave(wave).ok,true);
+  assert.equal(reads,1);
+  index++;
+  assert.equal(view.ensureWave(wave).ok,true);
+  view.clear();
+  assert.equal(view.ensureWave(wave).ok,true);
+  assert.equal(reads,3);
   assert.deepEqual(view.character(1).value.current,{x:100,y:-190});
   assert.equal(view.character(1).value.display.name,"flatline");
   assert.deepEqual(view.character(2).value.current,{x:-288,y:4});

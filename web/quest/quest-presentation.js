@@ -11,6 +11,7 @@ export function viewOffset(...args) {
 
 export class QuestPresentation {
   #core = new (rustCore().QuestPresentationCore)();
+  #initializedWave = null;
   get camera() { return JSON.parse(this.#core.camera()); }
   elapsedSeconds() { return JSON.parse(this.#core.call("elapsedSeconds", "[]")).value; }
   project(...args) { return JSON.parse(this.#core.call("project", JSON.stringify(args))); }
@@ -26,7 +27,17 @@ export class QuestPresentation {
   shake(...args) { return JSON.parse(this.#core.call("shake", JSON.stringify(args))); }
   addCharacter(...args) { return JSON.parse(this.#core.call("addCharacter", JSON.stringify(args))); }
   initializeWave(wave) {
-    return JSON.parse(this.#core.call("initializeWave", `[${wave.presentation_roster()}]`));
+    const initialized = JSON.parse(this.#core.call("initializeWave", `[${wave.presentation_roster()}]`));
+    if (initialized.ok) this.#initializedWave = null;
+    return initialized;
+  }
+  ensureWave(wave) {
+    const index = wave.wave_index();
+    if (this.#initializedWave?.wave === wave && this.#initializedWave.index === index)
+      return ok(null);
+    const initialized = this.initializeWave(wave);
+    if (initialized.ok) this.#initializedWave = {wave,index};
+    return initialized;
   }
   beginRequest(...args) { return JSON.parse(this.#core.call("beginRequest", JSON.stringify(args))); }
   jump(...args) { return JSON.parse(this.#core.call("jump", JSON.stringify(args))); }
@@ -166,5 +177,8 @@ export class QuestPresentation {
     return JSON.parse(this.#core.call("confirmStatusRelease", JSON.stringify([instance, released])));
   }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
-  clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }
+  clear(...args) {
+    this.#initializedWave = null;
+    JSON.parse(this.#core.call("clear", JSON.stringify(args)));
+  }
 }
