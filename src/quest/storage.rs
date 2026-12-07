@@ -564,13 +564,21 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         }
         "canDelete" => {
             let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
+            if a[1] == true && pending(&state)? {
+                return Err("先にQuestの報酬を確認してください".into());
+            }
             if a[1] != true && state["results"][key]["reward_applied"] != true {
                 return Err("報酬の保存が完了していません".into());
             }
             Value::Null
         }
         "matchesCheckpoint" => {
-            if checkpoint(&a[0])?["quest_run_id"] != a[1] {
+            let snapshot = checkpoint(&a[0])?;
+            if snapshot["quest_run_id"] != a[1]
+                || (!a[2].is_null()
+                    && (snapshot["quest_id"] != a[2]["quest_id"]
+                        || snapshot["resume_wave_index"] != a[2]["wave_index"]))
+            {
                 return Err("別のQuestの保存データです".into());
             }
             Value::Null

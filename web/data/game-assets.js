@@ -302,6 +302,22 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
+  async abandonDefeatedQuest(wave, storage) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published)
+      return fail("Questの検証済みデータが更新されました。");
+    if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
+    const identity = JSON.parse(wave.retry_identity());
+    if (!identity.ok) return identity;
+    this.#advancingQuestWaves.add(wave);
+    try {
+      const removed = await storage.deleteCheckpoint(identity.value.quest_run_id, true, identity.value);
+      if (removed.ok) this.#questWaves.delete(wave);
+      return removed;
+    } finally {
+      this.#advancingQuestWaves.delete(wave);
+    }
+  }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }

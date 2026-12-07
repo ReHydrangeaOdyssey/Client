@@ -245,7 +245,7 @@ class QuestStorage {
     confirm?.(committed);
     return ok(null);
   }
-  deleteCheckpoint(expectedRunId, explicitlyDeclined = false) {
+  deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null) {
     return this.#exclusive(async () => {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
@@ -254,7 +254,8 @@ class QuestStorage {
       const removed = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
         const handle = await directory.getFileHandle("quest.json");
-        const matches = reduce(state.value, "matchesCheckpoint", await (await handle.getFile()).text(), expectedRunId);
+        const matches = reduce(state.value, "matchesCheckpoint",
+          await (await handle.getFile()).text(), expectedRunId, wave);
         if (!matches.ok) return matches;
         await directory.removeEntry("quest.json");
         return ok(null);

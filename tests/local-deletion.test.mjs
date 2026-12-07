@@ -399,6 +399,13 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(retried.ok, true, JSON.stringify(retried));
   assert.deepEqual(JSON.parse(retried.value), {...JSON.parse(next), quest_run_id:4});
   assert.equal(env.files.get(path), retried.value);
+  assert.equal((await storage.deleteCheckpoint(1, true, identity)).ok, false);
+  const retriedIdentity = {...identity, quest_run_id:4};
+  assert.equal((await storage.deleteCheckpoint(4, true, {...retriedIdentity, wave_index:1})).ok, false);
+  assert.equal(env.files.get(path), retried.value);
+  assert.equal((await storage.deleteCheckpoint(4, false, retriedIdentity)).ok, false);
+  assert.equal((await storage.deleteCheckpoint(4, true, retriedIdentity)).ok, true);
+  assert.equal(env.files.has(path), false);
 });
 
 test("Quest recovery preserves unacknowledged results and clears only the acknowledged Run checkpoint", async () => {
