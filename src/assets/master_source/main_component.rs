@@ -21,7 +21,7 @@ impl QuestMainComponent {
     }
 }
 
-fn attribute(weapon: Weapon) -> CharacterAttribute {
+pub(crate) fn attribute(weapon: Weapon) -> CharacterAttribute {
     match weapon {
         Weapon::Slash => CharacterAttribute::Slash,
         Weapon::Pierce => CharacterAttribute::Pierce,

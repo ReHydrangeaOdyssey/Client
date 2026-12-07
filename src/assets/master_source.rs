@@ -3,6 +3,7 @@ mod battle_values;
 mod main_component;
 pub use battle_values::{AdditionalEffect, BattleValues};
 pub use main_component::QuestMainComponent;
+pub(crate) use main_component::attribute;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

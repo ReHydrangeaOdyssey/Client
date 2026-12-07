@@ -1,0 +1,231 @@
+use super::{RestoredWave, SkillReservation, SkillTargetCell};
+use crate::{
+    assets::{
+        game_assets::Sources,
+        master_source::{AdditionalEffect, SkillSource, attribute},
+        skill_code::{AttackModifier, MainEffect},
+    },
+    quest::runtime::queue::Side,
+};
+use game_logic::{Error, damage, model::CharacterAttribute, pseudorandom::Random};
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct AttackSkillHit {
+    pub target_instance: u32,
+    pub formation_slot: u8,
+    pub damage: f32,
+    pub hp_loss: f32,
+    pub knocked_out: bool,
+    pub options: u32,
+}
+
+struct AttackDamage {
+    value: f32,
+    modifier: AttackModifier,
+    fixed: bool,
+    fixed_increase: f32,
+    double_probability: Option<f32>,
+}
+
+impl AttackDamage {
+    fn amount(
+        &self,
+        stats: (f32, f32),
+        weapon: CharacterAttribute,
+        index: usize,
+        random: &mut Random,
+    ) -> Result<f32, Error> {
+        let base = if self.fixed {
+            // Fixed base = Formation-adjusted value × fixed Skill Ability multiplier.
+            damage::fixed(self.value, self.fixed_increase, 0, 0.0)?
+        } else {
+            let (attack, defense) = stats;
+            // RATE base = MinimumAdjust((ATK − DEF/3) × R) × Skill × affinity × ramp.
+            let adjusted = damage::minimum_adjust(
+                (attack - defense / 3.0) * damage::multiplier(random)?,
+                random,
+            )?;
+            let (affinity, ramp) = match self.modifier {
+                AttackModifier::IncreasingDamage => (1.0, 1.0 + 0.1 * index as f32),
+                AttackModifier::WeaponAffinity { advantage, .. }
+                    if attribute(advantage) == weapon =>
+                {
+                    (1.5, 1.0)
+                }
+                AttackModifier::WeaponAffinity { disadvantage, .. }
+                    if attribute(disadvantage) == weapon =>
+                {
+                    (0.5, 1.0)
+                }
+                _ => (1.0, 1.0),
+            };
+            adjusted * self.value * affinity * ramp
+        };
+        // Final damage = base × the per-hit DAMAGE_X2 result, capped for RATE only.
+        let amount = if self
+            .double_probability
+            .is_some_and(|rate| random.probability(rate))
+        {
+            base * 2.0
+        } else {
+            base
+        };
+        if self.fixed {
+            Ok(amount)
+        } else {
+            Ok(amount.min(damage::MAX_DAMAGE))
+        }
+    }
+}
+
+impl RestoredWave {
+    pub fn execute_ally_attack_skill(
+        &mut self,
+        reservation: SkillReservation,
+        skill: &SkillSource,
+        skill_power: f32,
+        fixed_increase: f32,
+        sources: &Sources,
+    ) -> Result<Vec<AttackSkillHit>, Error> {
+        if self.active_skill != Some(reservation) || skill.id != reservation.skill_id {
+            return Err(Error::InvalidValue("Quest active attack Skill mismatch"));
+        }
+        if !skill_power.is_finite()
+            || skill_power < 0.0
+            || !fixed_increase.is_finite()
+            || fixed_increase < 0.0
+        {
+            return Err(Error::InvalidValue("Quest attack Skill modifiers"));
+        }
+        let values = skill
+            .battle_values()
+            .map_err(|_| Error::InvalidValue("Quest attack Skill values"))?;
+        let MainEffect::Attack(code) = values.main else {
+            return Err(Error::InvalidValue("Quest attack Skill"));
+        };
+        let component = skill
+            .quest_attack_component(0.0)
+            .map_err(|_| Error::InvalidValue("Quest attack Skill component"))?;
+        // Formation scales the authored Skill value by (1 + signed SkillPower correction).
+        let plan = AttackDamage {
+            value: component.effect.correction_value * skill_power,
+            modifier: code.modifier,
+            fixed: code.fixed_damage,
+            fixed_increase,
+            double_probability: values.sub_effects.iter().find_map(|effect| match effect {
+                AdditionalEffect::DoubleDamagePerHit { probability } => Some(*probability),
+                _ => None,
+            }),
+        };
+        let caster = reservation.instance_id;
+        let (attack, _) = self
+            .effective_stats(caster, Side::Ally, sources)
+            .map_err(|_| Error::InvalidValue("Quest Skill attacker stats"))?;
+        let mut targets = self.prepare_attack_skill_targets(caster, Side::Ally, &component)?;
+        let mut hits = Vec::new();
+        while let Some(target) = targets.next_target(&mut self.controls.random) {
+            let (_, defense) = self
+                .effective_stats(target.instance_id, Side::Enemy, sources)
+                .map_err(|_| Error::InvalidValue("Quest Skill defender stats"))?;
+            let weapon = self
+                .roster
+                .enemies
+                .iter()
+                .find(|placed| placed.instance_id == target.instance_id)
+                .ok_or(Error::InvalidFormation)?
+                .battle
+                .actor
+                .attribute;
+            let amount = plan.amount(
+                (attack, defense),
+                weapon,
+                hits.len(),
+                &mut self.controls.random,
+            )?;
+            hits.push(self.apply_attack_skill_damage(
+                target,
+                amount,
+                component.random_hit_range.is_some(),
+                sources,
+            )?);
+        }
+        for effect in values
+            .sub_effects
+            .iter()
+            .filter(|effect| !matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
+        {
+            self.apply_post_skill_effect(caster, Side::Ally, effect, skill_power)?;
+        }
+        self.active_skill = None;
+        self.queues.finish_skill();
+        Ok(hits)
+    }
+
+    fn apply_attack_skill_damage(
+        &mut self,
+        cell: SkillTargetCell,
+        amount: f32,
+        random_attack: bool,
+        sources: &Sources,
+    ) -> Result<AttackSkillHit, Error> {
+        let target = self
+            .roster
+            .enemies
+            .iter_mut()
+            .find(|placed| placed.instance_id == cell.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let mut actor = target.battle.actor.clone();
+        let before = actor.hp.current_hp;
+        let survived = before > 0.0
+            && amount >= before
+            && super::normal_hit::resolves_lethal_survival(
+                &mut actor,
+                sources,
+                &mut self.controls.random,
+            )?;
+        // A lethal-survival hit sets HP to min(previous HP, 1); other hits subtract at most current HP.
+        if survived {
+            actor.hp.current_hp = before.min(1.0);
+        } else {
+            actor.hp.damage(amount);
+        }
+        let hp_loss = before - actor.hp.current_hp;
+        let knocked_out = before > 0.0 && actor.hp.current_hp == 0.0;
+        if knocked_out {
+            super::drop_runtime::evaluate_enemy(
+                &mut self.drops,
+                &self.plans,
+                &self.metadata,
+                self.wave_index,
+                cell.instance_id,
+                &mut self.controls.random,
+            )?;
+            self.queues
+                .remove_incapacitated(cell.instance_id, &mut self.controls.random)?;
+            self.reserved_skills.remove(&cell.instance_id);
+            self.controls.panels = *self.queues.panels();
+            target.battle.timing.enabled = false;
+        }
+        target.battle.actor = actor;
+        if knocked_out {
+            self.record_ally_ko(cell.instance_id, Side::Enemy);
+            self.evaluate_knockout_abilities(cell.instance_id, Side::Enemy);
+        }
+        Ok(AttackSkillHit {
+            target_instance: cell.instance_id,
+            formation_slot: cell.position.value(),
+            damage: if survived {
+                hp_loss.trunc()
+            } else {
+                amount.trunc()
+            },
+            hp_loss,
+            knocked_out,
+            options: if random_attack {
+                0
+            } else {
+                crate::quest::hit_options::BYPASS_DAMAGE_LOCK
+            },
+        })
+    }
+}

@@ -76,7 +76,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
             "1,,,SELF_BUFF_ATK,,1,0,0\n",
             "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n",
-            "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"
+            "4,,,ENEMY_STATUS_BLIND,,0,0,5\n",
+            "6,,,FLAT_RND_3,,1,0,0\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
@@ -1114,6 +1115,53 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         22,
     )
     .unwrap();
+    let mut attack_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &saved,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    attack_wave.roster.allies[0]
+        .battle
+        .actor
+        .skill_state
+        .skill_id = 6;
+    attack_wave.roster.allies[0].battle.skill_gauge = 100;
+    let attack_reservation = attack_wave
+        .reserve_ally_skill(1, |_, _, id| id == 6)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attack_wave.take_ally_skill(|_, _, id| id == 6).unwrap(),
+        Some(attack_reservation)
+    );
+    let hits = attack_wave
+        .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, 1.0, &sources)
+        .unwrap();
+    assert_eq!(
+        hits.iter()
+            .map(|hit| (
+                hit.target_instance,
+                hit.damage,
+                hit.hp_loss,
+                hit.knocked_out,
+                hit.options
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (3, 1500.0, 0.5, true, 0),
+            (3, 1500.0, 0.0, false, 0),
+            (3, 1500.0, 0.0, false, 0)
+        ]
+    );
+    assert!(
+        attack_wave
+            .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, 1.0, &sources)
+            .is_err()
+    );
     let mut evasion_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),
