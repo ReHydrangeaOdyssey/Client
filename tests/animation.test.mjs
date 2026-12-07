@@ -6,7 +6,7 @@ import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-a
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
-import {AnimationDependencies, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
+import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
 
 test("plist startup preflight checks the canonical external texture before decoding", async () => {
@@ -53,14 +53,23 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
   const bytes = new TextEncoder().encode(JSON.stringify(source));
   const decoded = [];
   const closed = [];
+  const checked = [];
   const modelAssets = {
     bytes: async () => ({bytes, hash:"a".repeat(64)}),
     paths: async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    file: async path => { checked.push(path); },
     image: async ({file}) => {
       decoded.push(file);
       return {width:100,height:40,close(){closed.push(file);}};
     },
   };
+  const animation = {file:"./assets/models/test.ExportJson", key:"walk"};
+  await confirmAnimationFiles(animation, modelAssets);
+  assert.deepEqual(checked.sort(), ["./assets/models/child.png","./assets/models/root.png"]);
+  assert.deepEqual(decoded, []);
+  await assert.rejects(confirmAnimationFiles(animation, {...modelAssets,
+    file: async path => { if (path.endsWith("/root.png")) throw new Error("texture not installed"); },
+  }), {assetPath:"./assets/models/root.png"});
   const length = bytes => {
     const encoded = Buffer.alloc(8);
     encoded.writeBigUInt64BE(BigInt(bytes.length));

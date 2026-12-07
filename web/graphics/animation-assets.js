@@ -1,6 +1,6 @@
 import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
-import {loadPlistAtlas} from "./plist-sprite.js";
+import {inspectPlistAtlas, loadPlistAtlas} from "./plist-sprite.js";
 import {assetPolicy, digest} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
@@ -10,7 +10,7 @@ function plan(method,...args) {
   return result.value;
 }
 export class AnimationDependencies {
-  constructor(file,assets){this.file=file;this.assets=assets;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];}
+  constructor(file,assets,inspect=false){this.file=file;this.assets=assets;this.inspect=inspect;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
     for(const ext of ["plist","png","jpg"])for(const path of await this.assets.paths(ext,true))this.paths.add("./assets/"+path);
   }
@@ -21,7 +21,11 @@ export class AnimationDependencies {
   }
   async atlas(path) {
     if(this.atlases.has(path))return;
-    const atlas=await loadPlistAtlas({plist:path},this.assets);this.atlases.set(path,atlas);
+    const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
+    let atlas;
+    try { atlas = await loader({plist:path},this.assets); }
+    catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
+    this.atlases.set(path,atlas);
     this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
   }
   async sprite(name,plist=null) {
@@ -29,12 +33,29 @@ export class AnimationDependencies {
     const scope=plist?this.resolve(plist):null;if(plist&&!scope)throw new Error("Unresolved display atlas");
     if(scope)await this.atlas(scope);
     const selected=plan("sprite",name,scope,[...this.atlases].map(([path,atlas])=>({path,frames:[...atlas.frames.keys()]})));
-    if(selected.atlas){const {path,frame}=selected.atlas,key=path+"#"+frame;if(!this.images.has(key))this.images.set(key,await this.atlases.get(path).sprite(frame));return this.images.get(key);}
-    const candidates=selected.candidates;
-    for(const candidate of candidates){const file=this.resolve(candidate);if(file){if(!this.images.has(file))this.images.set(file,await this.assets.image({file}));return this.images.get(file);}}
+    if (selected.atlas) {
+      if (this.inspect) return;
+      const {path, frame} = selected.atlas;
+      const key = path + "#" + frame;
+      if (!this.images.has(key)) this.images.set(key, await this.atlases.get(path).sprite(frame));
+      return this.images.get(key);
+    }
+    for (const candidate of selected.candidates) {
+      const file = this.resolve(candidate);
+      if (!file) continue;
+      if (this.inspect) return this.confirmFile(file);
+      if (!this.images.has(file)) this.images.set(file, await this.assets.image({file}));
+      return this.images.get(file);
+    }
     throw new Error("Unresolved animation image");
   }
-  dispose(){for(const atlas of this.atlases.values())atlas.dispose();for(const image of this.images.values())image.close();this.atlases.clear();this.images.clear();}
+  async confirmFile(file) {
+    if (this.checked.has(file)) return;
+    try { await this.assets.file(file); }
+    catch (error) { throw Object.assign(error, {assetPath:file}); }
+    this.checked.add(file);
+  }
+  dispose(){for(const atlas of this.atlases.values())atlas.dispose?.();for(const image of this.images.values())image.close();this.atlases.clear();this.images.clear();}
 }
 function geometry(matrix,image,px,py,fraction=1) {
   return plan("geometry",matrix,image.width,image.height,px,py,fraction);
@@ -43,15 +64,23 @@ async function loadArmatureImages(model,deps) {
   // Validate all images in the set before publishing any part of it.
   for(const armature of model.armatures.values())for(const bone of armature.bones.values())for(const d of bone.displays) {
     if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
-    const t=plan("texture",d.name,[...model.textures.values()]);d.image=await deps.sprite(d.name,d.plist??t?.plist);
-    Object.assign(d,plan("dimensions",t,d.image.width,d.image.height));
+    const t=plan("texture",d.name,[...model.textures.values()]);
+    const image=await deps.sprite(d.name,d.plist??t?.plist);
+    if (!deps.inspect) {
+      d.image = image;
+      Object.assign(d,plan("dimensions",t,image.width,image.height));
+    }
   }
 }
 async function loadDependencies(model,file,deps) {
   await deps.initialize();
   const dependencies=plan("dependencies",model.kind,model.raw,file);
   for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
-  for(const ref of dependencies.images)if(!deps.resolve(ref))throw new Error("Unresolved animation texture dependency");
+  for(const ref of dependencies.images) {
+    const path = deps.resolve(ref);
+    if (!path) throw new Error("Unresolved animation texture dependency");
+    if (deps.inspect) await deps.confirmFile(path);
+  }
 }
 async function armatureRuntime(model,key,deps,selected) {
   await loadArmatureImages(model,deps);
@@ -74,7 +103,7 @@ async function widgetRuntime(root,key,deps) {
     })};
   };
 }
-export async function decodeAnimation(data,assets) {
+async function readAnimation(data, assets) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
   const loaded=await assets.bytes(data.file);
   if (data.fingerprint !== undefined && loaded.hash !== data.fingerprint) {
@@ -82,7 +111,7 @@ export async function decodeAnimation(data,assets) {
     error.name = "StaleDisplayModelError";
     throw error;
   }
-  const model=parseExportJson(loaded.bytes),deps=new AnimationDependencies(data.file,assets);
+  const model=parseExportJson(loaded.bytes);
   let selected;
   if (data.armatureName !== undefined) {
     const armature = model.kind === "armature" ? model.armatures.get(data.armatureName) : null;
@@ -95,6 +124,24 @@ export async function decodeAnimation(data,assets) {
   } else if (model.kind === "armature") {
     selected = plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),data.key);
   }
+  return {model, selected, loaded};
+}
+export async function confirmAnimationFiles(data, assets) {
+  const {model} = await readAnimation(data, assets);
+  const deps = new AnimationDependencies(data.file, assets, true);
+  try {
+    await loadDependencies(model, data.file, deps);
+    if (model.kind === "armature") await loadArmatureImages(model, deps);
+    else {
+      const widgets = parseWidgets(model.raw);
+      if (!widgets.actions.has(data.key)) throw new Error("Unknown widget action key");
+      for (const node of widgets.nodes) if (node.image) await deps.sprite(node.image);
+    }
+  } finally { deps.dispose(); }
+}
+export async function decodeAnimation(data,assets) {
+  const {model, selected, loaded} = await readAnimation(data, assets);
+  const deps = new AnimationDependencies(data.file,assets);
   try {
     await loadDependencies(model,data.file,deps);
     const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);

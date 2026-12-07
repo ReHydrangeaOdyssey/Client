@@ -5,6 +5,7 @@ import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {transform, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 import {confirmPlistSpriteFiles} from "../graphics/plist-sprite.js";
+import {confirmAnimationFiles} from "../graphics/animation-assets.js";
 
 function imageStates(model) {
   if (model.kind === "button") return ["idle", "on push"];
@@ -33,7 +34,7 @@ export async function confirmCriticalSceneFiles(scene, assets) {
     let sources;
     const model = models.get(ref);
     try {
-      if (model?.kind === "animation") sources = [{file:model.data.file}];
+      if (model?.kind === "animation") sources = [model.data];
       else if (model) sources = imageStates(model).map(state => imageSource(model, state));
       else {
         const dot = ref.indexOf(".");
@@ -43,7 +44,8 @@ export async function confirmCriticalSceneFiles(scene, assets) {
         const path = source?.source?.plist ?? source?.file;
         if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         try {
-          if (source.source) await confirmPlistSpriteFiles(source.source, assets);
+          if (model?.kind === "animation") await confirmAnimationFiles(source, assets);
+          else if (source.source) await confirmPlistSpriteFiles(source.source, assets);
           else await assets.file(path);
         } catch (error) {
           return {...fail(error.message), path:error.assetPath ?? path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
