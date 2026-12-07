@@ -7,6 +7,7 @@ const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const CURRENCY_SHORTAGE: &str = "Insufficient Gacha currency";
 const INVENTORY_SHORTAGE: &str = "Insufficient Gacha inventory slots";
 const PENDING_REWARD: &str = "先にQuestの報酬を確認してください";
+const QUOTE_CHANGED: &str = "ガチャの消費条件が変わりました。";
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn error_code(error: &str) -> Option<&'static str> {
@@ -14,6 +15,7 @@ pub(crate) fn error_code(error: &str) -> Option<&'static str> {
         CURRENCY_SHORTAGE => Some("GACHA_CURRENCY_INSUFFICIENT"),
         INVENTORY_SHORTAGE => Some("GACHA_INVENTORY_FULL"),
         PENDING_REWARD => Some("GACHA_QUEST_REWARD_PENDING"),
+        QUOTE_CHANGED => Some("GACHA_QUOTE_CHANGED"),
         _ => None,
     }
 }
@@ -34,7 +36,10 @@ struct DrawCommit {
 
 struct DrawCapacity {
     item: String,
+    cost: u32,
+    available: u64,
     balance: u64,
+    free_slots: usize,
     free: Vec<usize>,
 }
 
@@ -45,24 +50,28 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
         .map_err(|_| "Invalid Gacha draw count")?;
     let item = item.to_string();
     // The post-draw balance is the committed balance minus the full operation cost.
-    let balance = state["balances"][&item]
-        .as_u64()
-        .and_then(|value| value.checked_sub(u64::from(cost)))
+    let available = state["balances"][&item].as_u64().ok_or(CURRENCY_SHORTAGE)?;
+    let balance = available
+        .checked_sub(u64::from(cost))
         .ok_or(CURRENCY_SHORTAGE)?;
-    let free: Vec<_> = inventory
+    let mut free: Vec<_> = inventory
         .as_array()
         .ok_or("Invalid Gacha inventory")?
         .iter()
         .enumerate()
         .filter_map(|(index, item)| item.is_null().then_some(index))
-        .take(draws as usize)
         .collect();
-    if free.len() != draws as usize {
+    let free_slots = free.len();
+    if free_slots < draws as usize {
         return Err(INVENTORY_SHORTAGE);
     }
+    free.truncate(draws as usize);
     Ok(DrawCapacity {
         item,
+        cost,
+        available,
         balance,
+        free_slots,
         free,
     })
 }
@@ -76,8 +85,13 @@ pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static s
         .as_u64()
         .and_then(|draws| u32::try_from(draws).ok())
         .ok_or("Invalid Gacha draw count")?;
-    capacity(state, currency, draws)?;
-    Ok(Value::Null)
+    let capacity = capacity(state, currency, draws)?;
+    let quote = json!({"currency_item":capacity.item,"cost":capacity.cost,
+        "balance":capacity.available,"free_slots":capacity.free_slots});
+    if !args[2].is_null() && args[2] != quote {
+        return Err(QUOTE_CHANGED);
+    }
+    Ok(quote)
 }
 
 pub(super) fn stored_time(value: &Value) -> Result<u64, &'static str> {
@@ -240,6 +254,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         item,
         balance,
         free,
+        ..
     } = capacity(state, draw.currency, draws)?;
     let balance_revision = advance(&state["offline_balance_revision"])?;
     let inventory_revision = advance(&state["inventory_revision"])?;

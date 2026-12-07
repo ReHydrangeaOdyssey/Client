@@ -73,19 +73,23 @@ export async function prepareOfflineEconomy(initialState) {
   });
 }
 
-export async function checkOfflineDrawStorage() {
+export async function checkOfflineDrawStorage(currency = null, draws = null) {
   return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-    const inventory = await offlineTransaction((state, control) => {
+    const {inventory, quote} = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
-      return {answer: economyOperation(state, "gachaInventory").answer};
+      return {answer: {
+        inventory: economyOperation(state, "gachaInventory").answer,
+        quote: currency === null ? null : economyOperation(state, "gachaPreflight", currency, draws).answer,
+      }};
     });
     const copy = await inventoryCopy();
     if (!copy || await (await copy.getFile()).text() !== JSON.stringify(inventory))
       throw new Error("所持データの同期が必要です。");
+    return quote;
   });
 }
 
-export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null}) {
+export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null, quote = null}) {
   const locks = ["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS];
   if (operationId === null) locks.unshift("reorsg-quest-run");
   return withLocks(locks, async () => {
@@ -102,7 +106,7 @@ export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = 
     }
 
     const admitted = await offlineTransaction(state => {
-      economyOperation(state, "gachaPreflight", currency, draws);
+      economyOperation(state, "gachaPreflight", currency, draws, quote);
       const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
       const seed = economyOperation(state, "gachaSeed", timeUs, playerId).answer;
       const issued = economyOperation(state, "allocateGacha");

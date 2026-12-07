@@ -756,6 +756,15 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal((await prepareOfflineEconomy(noReinitialization)).inventory.ok,true);
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
     await checkOfflineDrawStorage();
+    const quote = await checkOfflineDrawStorage("HolyStone", 1);
+    assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:999});
+    const changed = structuredClone(initial);
+    changed.balances[1] = 10;
+    env.records.set("state", changed);
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone", draws:1, quote,
+      prepareDraw:noReinitialization}), {supportCode:"GACHA_QUOTE_CHANGED"});
+    assert.deepEqual(env.records.get("state"), changed);
+    env.records.set("state", initial);
     env.held.add("reorsg-quest-run");
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
     env.held.delete("reorsg-quest-run");
@@ -788,7 +797,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       },
     }));
     assert.deepEqual(env.records.get("state"), {...initial, next_gacha_operation_id: 2});
-    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw({id,timeUs}) {
+    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,quote,prepareDraw({id,timeUs}) {
       assert.equal(id,2);
       assert.match(timeUs,/^[1-9][0-9]+$/);
       env.failures.add(copy);
