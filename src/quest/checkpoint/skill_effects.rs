@@ -111,6 +111,32 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("Quest active Skill mismatch"));
         }
+        let result = self.execute_support_skill(
+            (reservation.instance_id, Side::Ally),
+            main,
+            additional,
+            skill_power,
+            resists,
+            can_revive,
+        );
+        self.active_skill = None;
+        self.queues.finish_skill();
+        result
+    }
+
+    pub(super) fn execute_support_skill(
+        &mut self,
+        (caster, side): (u32, Side),
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        resists: impl FnMut(
+            &mut PlacedCombatant,
+            StatusAbnormalityID,
+            &mut game_logic::pseudorandom::Random,
+        ) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
+    ) -> Result<Vec<u32>, Error> {
         if !skill_power.is_finite()
             || skill_power < 0.0
             || additional
@@ -119,8 +145,6 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("Quest support Skill configuration"));
         }
-        let caster = reservation.instance_id;
-        let side = Side::Ally;
         let targets = match &main.component.effect.effect_data {
             Some(Data::StatCorrection(_)) => {
                 self.apply_primary_stat(caster, side, main, skill_power)
@@ -140,8 +164,6 @@ impl RestoredWave {
                 ));
             }
         };
-        self.active_skill = None;
-        self.queues.finish_skill();
         let targets = targets?;
         for effect in additional {
             self.apply_post_skill_effect(caster, side, effect, skill_power)?;

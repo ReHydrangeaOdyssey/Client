@@ -20,6 +20,8 @@ pub struct NormalAction {
 
 pub(super) struct ActiveNormal {
     pub(super) instance_id: u32,
+    pub(super) replaced_by_skill: bool,
+    pub(super) hit_started: bool,
     pub(super) shake_pending: bool,
     pub(super) reactions: crate::quest::hit_options::NormalHitReactions,
     pub(super) cover: super::normal_cover::Cover,
@@ -312,6 +314,8 @@ impl RestoredWave {
             }
             self.active_normal = action.as_ref().map(|action| ActiveNormal {
                 instance_id: action.instance_id,
+                replaced_by_skill: false,
+                hit_started: false,
                 shake_pending: action.panel.tray_type() > 4,
                 reactions: Default::default(),
                 cover: Default::default(),
@@ -358,6 +362,7 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("unresolved Quest normal targets"));
         }
+        let replaced_by_skill = active.replaced_by_skill;
         self.finalize_cover_knockout(action.side)?;
         let (ally_alive, enemy_alive) = self.living_wave_sides()?;
         let reactions = if ally_alive && enemy_alive {
@@ -373,10 +378,12 @@ impl RestoredWave {
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)
             .ok_or(Error::InvalidFormation)?;
-        actor
-            .battle
-            .next_normal_attack
-            .retain(|effect| !action.next_attack_sources.contains(&effect.source_skill_id));
+        if !replaced_by_skill {
+            actor
+                .battle
+                .next_normal_attack
+                .retain(|effect| !action.next_attack_sources.contains(&effect.source_skill_id));
+        }
         self.active_normal = None;
         Ok(reactions)
     }

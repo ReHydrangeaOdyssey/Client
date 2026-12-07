@@ -90,6 +90,26 @@ impl RestoredWave {
         if self.active_skill != Some(reservation) || skill.id != reservation.skill_id {
             return Err(Error::InvalidValue("Quest active attack Skill mismatch"));
         }
+        let hits = self.execute_attack_skill(
+            (reservation.instance_id, Side::Ally),
+            skill,
+            skill_power,
+            fixed_increase,
+            sources,
+        )?;
+        self.active_skill = None;
+        self.queues.finish_skill();
+        Ok(hits)
+    }
+
+    pub(super) fn execute_attack_skill(
+        &mut self,
+        (caster, side): (u32, Side),
+        skill: &SkillSource,
+        skill_power: f32,
+        fixed_increase: f32,
+        sources: &Sources,
+    ) -> Result<Vec<AttackSkillHit>, Error> {
         if !skill_power.is_finite()
             || skill_power < 0.0
             || !fixed_increase.is_finite()
@@ -117,19 +137,24 @@ impl RestoredWave {
                 _ => None,
             }),
         };
-        let caster = reservation.instance_id;
+        let target_side = match side {
+            Side::Ally => Side::Enemy,
+            Side::Enemy => Side::Ally,
+        };
         let (attack, _) = self
-            .effective_stats(caster, Side::Ally, sources)
+            .effective_stats(caster, side, sources)
             .map_err(|_| Error::InvalidValue("Quest Skill attacker stats"))?;
-        let mut targets = self.prepare_attack_skill_targets(caster, Side::Ally, &component)?;
+        let mut targets = self.prepare_attack_skill_targets(caster, side, &component)?;
         let mut hits = Vec::new();
         while let Some(target) = targets.next_target(&mut self.controls.random) {
             let (_, defense) = self
-                .effective_stats(target.instance_id, Side::Enemy, sources)
+                .effective_stats(target.instance_id, target_side, sources)
                 .map_err(|_| Error::InvalidValue("Quest Skill defender stats"))?;
-            let weapon = self
-                .roster
-                .enemies
+            let defenders = match target_side {
+                Side::Ally => &self.roster.allies,
+                Side::Enemy => &self.roster.enemies,
+            };
+            let weapon = defenders
                 .iter()
                 .find(|placed| placed.instance_id == target.instance_id)
                 .ok_or(Error::InvalidFormation)?
@@ -144,6 +169,7 @@ impl RestoredWave {
             )?;
             hits.push(self.apply_attack_skill_damage(
                 target,
+                target_side,
                 amount,
                 component.random_hit_range.is_some(),
                 sources,
@@ -154,23 +180,24 @@ impl RestoredWave {
             .iter()
             .filter(|effect| !matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
         {
-            self.apply_post_skill_effect(caster, Side::Ally, effect, skill_power)?;
+            self.apply_post_skill_effect(caster, side, effect, skill_power)?;
         }
-        self.active_skill = None;
-        self.queues.finish_skill();
         Ok(hits)
     }
 
     fn apply_attack_skill_damage(
         &mut self,
         cell: SkillTargetCell,
+        side: Side,
         amount: f32,
         random_attack: bool,
         sources: &Sources,
     ) -> Result<AttackSkillHit, Error> {
-        let target = self
-            .roster
-            .enemies
+        let defenders = match side {
+            Side::Ally => &mut self.roster.allies,
+            Side::Enemy => &mut self.roster.enemies,
+        };
+        let target = defenders
             .iter_mut()
             .find(|placed| placed.instance_id == cell.instance_id)
             .ok_or(Error::InvalidFormation)?;
@@ -191,7 +218,7 @@ impl RestoredWave {
         }
         let hp_loss = before - actor.hp.current_hp;
         let knocked_out = before > 0.0 && actor.hp.current_hp == 0.0;
-        if knocked_out {
+        if knocked_out && side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,
                 &self.plans,
@@ -200,6 +227,8 @@ impl RestoredWave {
                 cell.instance_id,
                 &mut self.controls.random,
             )?;
+        }
+        if knocked_out {
             self.queues
                 .remove_incapacitated(cell.instance_id, &mut self.controls.random)?;
             self.reserved_skills.remove(&cell.instance_id);
@@ -208,8 +237,8 @@ impl RestoredWave {
         }
         target.battle.actor = actor;
         if knocked_out {
-            self.record_ally_ko(cell.instance_id, Side::Enemy);
-            self.evaluate_knockout_abilities(cell.instance_id, Side::Enemy);
+            self.record_ally_ko(cell.instance_id, side);
+            self.evaluate_knockout_abilities(cell.instance_id, side);
         }
         Ok(AttackSkillHit {
             target_instance: cell.instance_id,

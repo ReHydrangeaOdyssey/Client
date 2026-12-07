@@ -120,6 +120,8 @@ impl RestoredWave {
         if action.side != Side::Enemy
             || action.panel != Panel::SkillGaugeUp
             || active.targets.is_some()
+            || active.hit_started
+            || active.replaced_by_skill
         {
             return Ok(None);
         }
@@ -177,67 +179,107 @@ impl RestoredWave {
         else {
             return Ok(None);
         };
+        let result = self.execute_action_skill(reservation, Side::Ally, sources)?;
+        self.active_skill = None;
+        self.queues.finish_skill();
+        Ok(Some(result))
+    }
+
+    pub fn execute_enemy_action_skill(
+        &mut self,
+        action: &NormalAction,
+        sources: &Sources,
+    ) -> Result<Option<AllySkillResult>, Error> {
+        let Some(reservation) = self.select_enemy_action_skill(action, sources)? else {
+            return Ok(None);
+        };
+        let active = self
+            .active_normal
+            .as_mut()
+            .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        let battle = &mut self
+            .roster
+            .enemies
+            .iter_mut()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?
+            .battle;
+        let slot = if reservation.uf {
+            battle
+                .actor
+                .uf_skill_state
+                .as_mut()
+                .ok_or(Error::InvalidValue("Quest UF slot"))?
+        } else {
+            &mut battle.actor.skill_state
+        };
+        slot.activation_count = slot
+            .activation_count
+            .checked_add(1)
+            .ok_or(Error::ArithmeticOverflow)?;
+        battle.skill_gauge =
+            crate::quest::runtime::gauge::consume(battle.skill_gauge, reservation.uf);
+        active.replaced_by_skill = true;
+        self.execute_action_skill(reservation, Side::Enemy, sources)
+            .map(Some)
+    }
+
+    fn execute_action_skill(
+        &mut self,
+        reservation: SkillReservation,
+        side: Side,
+        sources: &Sources,
+    ) -> Result<AllySkillResult, Error> {
+        let caster = (reservation.instance_id, side);
         let plan = self
-            .skill_plan(
-                reservation.instance_id,
-                Side::Ally,
-                reservation.skill_id,
-                sources,
-            )
-            .ok_or(Error::InvalidValue("Quest ally Skill definition"))?;
+            .skill_plan(reservation.instance_id, side, reservation.skill_id, sources)
+            .ok_or(Error::InvalidValue("Quest Skill definition"))?;
         let Some(main) = &plan.main else {
             let affected = self.apply_primary_special(
                 reservation.instance_id,
-                Side::Ally,
+                side,
                 &sources.skills[&reservation.skill_id],
                 plan.power,
             )?;
             for effect in &plan.values.sub_effects {
-                self.apply_post_skill_effect(
-                    reservation.instance_id,
-                    Side::Ally,
-                    effect,
-                    plan.power,
-                )?;
+                self.apply_post_skill_effect(reservation.instance_id, side, effect, plan.power)?;
             }
-            self.active_skill = None;
-            self.queues.finish_skill();
-            return Ok(Some(AllySkillResult {
+            return Ok(AllySkillResult {
                 reservation,
                 targets: affected
                     .then_some(reservation.instance_id)
                     .into_iter()
                     .collect(),
                 hits: Vec::new(),
-            }));
+            });
         };
         if main.component.effect.effect_id == SkillEffectID::Attack {
-            let hits = self.execute_ally_attack_skill(
-                reservation,
+            let hits = self.execute_attack_skill(
+                caster,
                 &sources.skills[&reservation.skill_id],
                 plan.power,
                 1.0,
                 sources,
             )?;
             let targets = hits.iter().map(|hit| hit.target_instance).collect();
-            return Ok(Some(AllySkillResult {
+            return Ok(AllySkillResult {
                 reservation,
                 targets,
                 hits,
-            }));
+            });
         }
-        let targets = self.execute_ally_support_skill(
-            reservation,
+        let targets = self.execute_support_skill(
+            caster,
             main,
             &plan.values.sub_effects,
             plan.power,
             |_, _, _| false,
             |_| true,
         )?;
-        Ok(Some(AllySkillResult {
+        Ok(AllySkillResult {
             reservation,
             targets,
             hits: Vec::new(),
-        }))
+        })
     }
 }

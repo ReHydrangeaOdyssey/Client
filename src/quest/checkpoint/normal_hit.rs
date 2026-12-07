@@ -121,8 +121,9 @@ impl RestoredWave {
         action: &NormalAction,
         origin: Option<Position>,
     ) -> Result<Vec<(u8, u32)>, Error> {
-        if self.active_normal.as_ref().map(|active| active.instance_id) != Some(action.instance_id)
-        {
+        if !self.active_normal.as_ref().is_some_and(|active| {
+            active.instance_id == action.instance_id && !active.replaced_by_skill
+        }) {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
         let (attackers, defenders) = match action.side {
@@ -169,8 +170,8 @@ impl RestoredWave {
     ) -> Result<NormalHitResult, Error> {
         let active = self
             .active_normal
-            .as_ref()
-            .filter(|active| active.instance_id == action.instance_id)
+            .as_mut()
+            .filter(|active| active.instance_id == action.instance_id && !active.replaced_by_skill)
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
         if let Some(targets) = &active.targets
             && targets
@@ -181,6 +182,7 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("Quest normal hit is out of order"));
         }
+        active.hit_started = true;
         let shake_pending = active.shake_pending;
         let check_status = !active.status_checked.contains(&original_target_instance);
         let continue_after_counter = active.counter_knocked_out_attacker;

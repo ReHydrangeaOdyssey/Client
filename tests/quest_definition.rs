@@ -300,6 +300,34 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!((choice.skill_id, choice.uf), (6, false));
     assert_eq!(enemy_wave.controls.random.state(), seed);
     assert!(enemy_wave.queues.skills().is_empty());
+    let replacement = enemy_wave
+        .execute_enemy_action_skill(&enemy_action, &sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!(replacement.reservation, choice);
+    assert_eq!(replacement.hits.len(), 3);
+    assert!(replacement.hits[0].knocked_out);
+    assert!(
+        replacement.hits[1..]
+            .iter()
+            .all(|hit| hit.hp_loss == 0.0 && !hit.knocked_out)
+    );
+    let enemy = &enemy_wave.roster.enemies[0].battle;
+    assert_eq!(enemy.skill_gauge, 50);
+    assert_eq!(enemy.actor.skill_state.activation_count, 1);
+    assert!(
+        enemy_wave
+            .execute_enemy_action_skill(&enemy_action, &sources)
+            .unwrap()
+            .is_none()
+    );
+    assert!(enemy_wave.normal_target_cells(&enemy_action, None).is_err());
+    assert!(
+        enemy_wave
+            .complete_normal_action(enemy_action)
+            .unwrap()
+            .is_empty()
+    );
     assert!(gauge_wave.take_normal_action().unwrap().is_none());
     assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
     let mut restored = reorsg_client::quest::checkpoint::restore_wave(
