@@ -1,4 +1,4 @@
-use reorsg_client::assets::{game_assets, master_diagnostics, release_source};
+use reorsg_client::assets::{gacha_source, game_assets, master_diagnostics, release_source};
 use reorsg_client::serialization;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -37,14 +37,24 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             .iter()
             .filter(|(_, blockers)| !blockers.is_empty())
             .collect();
-        if catalog.blockers.is_empty() && quest.is_empty() {
+        let mut gacha = BTreeMap::new();
+        for entry in &manifest.files {
+            if entry.kind == "gacha_json"
+                && gacha_source::identity(&entry.path)?.1 == 0
+                && let Some(blockers) = catalog.gacha_blockers.get(&entry.path)
+                && !blockers.is_empty()
+            {
+                gacha.insert(&entry.path, blockers);
+            }
+        }
+        if catalog.blockers.is_empty() && quest.is_empty() && gacha.is_empty() {
             return Ok(true);
         }
-        eprintln!("ビルドに含めるオフラインQuestの依存データを検証できませんでした。");
+        eprintln!("ビルドに含めるオフライン機能の配布データを検証できませんでした。");
         eprintln!(
             "{}",
-            json!({"code":"offline_quest_sources_invalid","commit_sha":source["commit_sha"],
-            "shared":catalog.blockers,"quests":quest})
+            json!({"code":"offline_sources_invalid","commit_sha":source["commit_sha"],
+            "shared":catalog.blockers,"quests":quest,"gacha":gacha})
         );
         return Ok(false);
     }
