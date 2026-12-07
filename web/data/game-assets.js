@@ -505,6 +505,9 @@ export class GameAssets {
       const saved = await this.#local(onProgress);
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.code !== "GAME_ASSET_CANDIDATE_NOT_STORED") return saved;
+    } else if (!this.#published) {
+      await this.#local(onProgress);
+      signal?.throwIfAborted();
     }
     onProgress("ゲームデータの目録を確認中", 0, null);
     const received = await this.#distributionManifest(signal);
@@ -514,7 +517,9 @@ export class GameAssets {
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const revision = await digest(received.value);
     const rejected = GameAssets.#rejectedRevision;
-    if (rejected?.revision === revision && rejected.build === this.#build)
+    if (rejected?.revision === revision && rejected.build === this.#build
+        && rejected.source.commit_sha === this.#source.commit_sha
+        && rejected.source.release_tag === this.#source.release_tag)
       return {...rejected.failure, previousActive: this.#published !== null};
     await requireSettledAssetOperations();
     const stage = await opfsDirectory(stagePath(this.#source, revision), true);
@@ -580,10 +585,7 @@ export class GameAssets {
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
       if (result.kind === "corrupt") {
-        const failure = this.#catalogFailure(result, this.#source, failures);
-        if (failure.kind === "invalid_published_data" && !failures.length)
-          GameAssets.#rejectedRevision = {revision, build: this.#build, failure};
-        return failure;
+        return this.#catalogFailure(result, {revision, build: this.#build, source: this.#source}, failures);
       }
       if (failures.length) result.failures = failures;
       await writeFile(stage, MANIFEST, received.value);
@@ -705,7 +707,7 @@ export class GameAssets {
   }
   #validate(manifest, files, failures, marker, total) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
-    if (result.kind === "corrupt") return this.#catalogFailure(result, marker.source, failures);
+    if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
       if (marker.materialized) result.publication = {stored:total - failures.length, total};
@@ -714,11 +716,13 @@ export class GameAssets {
     }
     return result;
   }
-  #catalogFailure(result, source, failures) {
+  #catalogFailure(result, {source, revision, build}, failures) {
     const duplicate = result.diagnostic === "duplicate_id";
     if (failures.length && !duplicate) return {...failures[0], failures};
     const failure = invalidPublishedData(result.dataType, result.path, result.diagnostic);
-    return {...result, ...failure, code: duplicate ? "MASTER_DUPLICATE_ID" : "PUBLISHED_DATA_INVALID",
+    const outcome = {...result, ...failure, code: duplicate ? "MASTER_DUPLICATE_ID" : "PUBLISHED_DATA_INVALID",
       commitSha: source.commit_sha, previousActive: this.#published !== null};
+    if (!failures.length) GameAssets.#rejectedRevision = {revision, build, source, failure: outcome};
+    return outcome;
   }
 }
