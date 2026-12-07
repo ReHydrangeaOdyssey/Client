@@ -140,6 +140,23 @@ test("Quest Skill schedules confirmed hits after its effect is prepared", async 
   assert.equal((await presentQuestSkill(cast,callbacks)).ok,true);
   assert.deepEqual(seen,[[cast,movements],"finish"]);
   seen.length = 0;
+  let resume;
+  const hiddenSkill = presentQuestSkill(cast,{...callbacks,waitForForeground:() =>
+    new Promise(resolve => { resume = resolve; })});
+  await Promise.resolve();
+  assert.deepEqual(seen,[]);
+  resume();
+  assert.equal((await hiddenSkill).ok,true);
+  assert.deepEqual(seen,[[cast,movements],"finish"]);
+  seen.length = 0;
+  const replacedWhileHidden = presentQuestSkill(cast,{...callbacks,waitForForeground:() =>
+    new Promise(resolve => { resume = resolve; })});
+  await Promise.resolve();
+  current = false;
+  resume();
+  assert.equal((await replacedWhileHidden).ok,false);
+  assert.deepEqual(seen,[]);
+  current = true;
   assert.equal((await presentQuestSkill(cast,{...callbacks,prepareEffect:async () => {
     current = false;
     return {ok:true,value:movements};

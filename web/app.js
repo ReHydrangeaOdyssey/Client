@@ -656,6 +656,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     const adapter = {...display};
+    if (typeof adapter.waitForForeground !== "function")
+      adapter.waitForForeground = runtime.waitForQuestForeground;
     if (!adapter.poorBoxes) {
       adapter.poorBoxes = async ids => {
         const battle = runtime.questBattle;
@@ -694,6 +696,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           finish: skill.finish,
           scheduleHits: runtime.scheduleQuestSkillHits,
           current: () => battle && battle === runtime.questBattle && !battle.signal.aborted,
+          waitForForeground: () => runtime.waitForQuestForeground(battle.signal),
         });
       };
     }
@@ -2028,6 +2031,10 @@ function installLocalControllers(runtime,view,audio,showError) {
     signal.addEventListener("abort", cancel, {once:true});
     pending = requestAnimationFrame(check);
   });
+  runtime.waitForQuestForeground = async signal => {
+    signal.throwIfAborted();
+    while (!runtime.gameAssets.questForeground) await nextQuestFrame(signal);
+  };
   runtime.presentQuestNormalMotion = (actor, options, callbacks) => {
     if (!questField || !runtime.questBattle) return Promise.resolve(fail("Questの描画先が見つかりません。"));
     return presentNormalMotion(runtime.questPresentation, questField, actor, options, {

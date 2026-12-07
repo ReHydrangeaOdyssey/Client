@@ -176,6 +176,7 @@ export class QuestBattleController {
       if (update.previous_hp === 0 && update.hp > 0) this.#results?.revivePending?.(update);
     }
     checkDisplay(await this.#display.skill(skill));
+    if (!this.#assets.questForeground) await this.#display.waitForForeground(this.signal);
     this.signal.throwIfAborted();
     for (const update of updates) {
       if (update.hp <= 0) continue;
