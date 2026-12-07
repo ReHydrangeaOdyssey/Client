@@ -97,6 +97,7 @@ impl QuestPresentation {
             }
             "hitCharacter" => self.characters.hit(&a[0], &a[1]),
             "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
+            "fieldModels" => self.characters.field_models(&a[0], &a[1], &self.camera()),
             "setHome" => self.characters.set_home(&a[0], &a[1]),
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
             "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),

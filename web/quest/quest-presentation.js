@@ -1,5 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {fail} from "../shared/io.js";
+import {multiply} from "../graphics/sprite-animation.js";
 
 export function formationPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("formationPosition", JSON.stringify(args)));
@@ -33,6 +34,17 @@ export class QuestPresentation {
   motionCommand(...args) { return JSON.parse(this.#core.call("motionCommand", JSON.stringify(args))); }
   hitCharacter(...args) { return JSON.parse(this.#core.call("hitCharacter", JSON.stringify(args))); }
   drawOrder(...args) { return JSON.parse(this.#core.call("drawOrder", JSON.stringify(args))); }
+  fieldModels(actors, layout) { return JSON.parse(this.#core.call("fieldModels", JSON.stringify([actors, layout]))); }
+  renderField(view, scene, actors, layout, localNodes) {
+    const result = this.fieldModels(actors, layout);
+    if (!result.ok) return result;
+    const nodes = result.value.flatMap(({instance_id, matrix}) =>
+      localNodes(instance_id).map((node, index) => ({
+        ...node, ref: `quest.${instance_id}.${index}`,
+        matrix: multiply(matrix, node.matrix), interactive: false,
+      })));
+    return view.setQuestField(scene, layout.layer, nodes);
+  }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }
   beginAttack(...args) { return JSON.parse(this.#core.call("beginAttack", JSON.stringify(args))); }
   normalAttackVoice(...args) { return JSON.parse(this.#core.call("normalAttackVoice", JSON.stringify(args))); }

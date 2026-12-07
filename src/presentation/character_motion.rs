@@ -103,6 +103,9 @@ impl Motion {
     pub fn locked(&self) -> bool {
         self.locked
     }
+    pub(super) fn visible(&self) -> bool {
+        self.visible
+    }
     pub fn revived_hp(&self) -> Result<f32, &'static str> {
         if self.dead()? {
             return Err("Battle has not revived this character");

@@ -169,6 +169,20 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
   assert.equal(view.character(1).value.display.name,"flatline");
   assert.deepEqual(view.character(2).value.current,{x:-288,y:4});
   assert.equal(view.character(2).value.display.visible,false);
+  const scene = {};
+  const layout = {parent_matrix:[1,0,0,-1,0,720], origin:{x:0,y:0}, size, layer:1};
+  const actors = roster.map(actor => ({...actor,state:0}));
+  const image = {};
+  const renderer = {setQuestField(active, layer, nodes) {
+    assert.equal(active,scene);
+    assert.equal(layer,1);
+    assert.deepEqual(nodes,[{image,ref:"quest.1.0",matrix:[0.8,0,0,-0.8,748,534],interactive:false}]);
+    return {ok:true};
+  }};
+  assert.equal(view.renderField(renderer,scene,actors,layout,id => {
+    assert.equal(id,1);
+    return [{image,matrix:[1,0,0,1,10,20]}];
+  }).ok,true);
   assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify([roster[0],roster[0]])}).ok,false);
   assert.equal(view.character(2).ok,true);
 });

@@ -11,6 +11,21 @@ struct FormationActor {
     conditions: Value,
 }
 
+#[derive(serde::Deserialize)]
+struct FieldActor {
+    instance_id: u32,
+    ally: bool,
+    boss_type: Option<u8>,
+    state: u8,
+}
+
+#[derive(serde::Deserialize)]
+struct FieldLayout {
+    parent_matrix: super::animation::Matrix,
+    origin: Value,
+    size: Value,
+}
+
 const JUMP_SECONDS: f64 = 0.20;
 const JUMP_HEIGHT: f64 = 120.0;
 const FINISH_SECONDS: f64 = 0.25;
@@ -81,6 +96,42 @@ pub struct Characters {
 }
 
 impl Characters {
+    pub fn field_models(&self, roster: &Value, layout: &Value, camera: &Value) -> Outcome {
+        let error = "Invalid Quest field layout";
+        let units: Vec<FieldActor> = serde::Deserialize::deserialize(roster).map_err(|_| error)?;
+        let layout: FieldLayout = serde::Deserialize::deserialize(layout).map_err(|_| error)?;
+        let scale = number(&camera["scale"]).ok_or(error)?;
+        let mut models = Vec::new();
+        for unit in units {
+            let actor = self
+                .values
+                .get(&unit.instance_id.to_string())
+                .ok_or(error)?;
+            if !actor.display.visible() {
+                continue;
+            }
+            let world = json!(actor.current);
+            let flags = json!({"sideFlag":unit.ally,"state":unit.state,"bossType":unit.boss_type.unwrap_or(0)});
+            let Some(z) = number(&geometry::draw_order(&world, &flags)?) else {
+                continue;
+            };
+            let projected = geometry::dispatch(
+                "fieldPosition",
+                &json!([world, layout.origin, layout.size, camera]),
+            )?;
+            let p = point(&projected).ok_or(error)?;
+            // Model root = parent × translate(projected) × scale(field scale × character scale).
+            let s = scale * actor.scale;
+            let matrix =
+                super::animation::multiply(layout.parent_matrix, [s, 0.0, 0.0, s, p.x, p.y]);
+            models.push((z, json!({"instance_id":unit.instance_id,"matrix":matrix})));
+        }
+        models.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        Ok(json!(
+            models.into_iter().map(|(_, item)| item).collect::<Vec<_>>()
+        ))
+    }
+
     pub fn initialize_wave(&mut self, roster: &Value) -> Outcome {
         let units: Vec<FormationActor> = serde::Deserialize::deserialize(roster)
             .map_err(|_| "Invalid Quest presentation roster")?;
