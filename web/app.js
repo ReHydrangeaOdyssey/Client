@@ -562,6 +562,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     questRecoveryTitle.textContent = result?.kind === "resume_verified"
       ? "Quest の保存データ" : "Quest の再開データを利用できません";
     questRecoveryRetry.hidden = result?.kind === "resume_verified";
+    questRecoveryRetry.textContent = result?.kind === "invalid_published_data" ? "修正版を確認" : "再試行";
     questResume.hidden = result?.kind !== "resume_verified";
     questResume.disabled = prepareQuestBattle === null || questRecoveryBusy;
     questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
@@ -585,16 +586,18 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     questRecoveryDelete.hidden = !canDiscardQuestData(result);
   };
+  const checkGameDataRevision = async () => {
+    const attempt = await boundary(() => checkDistributionRevision(distribution.value.version));
+    const revision = attempt.ok ? attempt.value : attempt;
+    if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "GAME_DATA_REVISION_CHECK_FAILED",
+      "修正版を確認できませんでした。")};
+    if (!revision.value.changed) return ok(null);
+    return {...fail("配布目録が更新されています。"),
+      userMessage:"新しい配布目録があります。この画面からの切り替えには対応していません。"};
+  };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
-    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), async () => {
-      const revision = await checkDistributionRevision(distribution.value.version);
-      if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "QUEST_REVISION_CHECK_FAILED",
-        "修正版を確認できませんでした。")};
-      if (!revision.value.changed) return ok(null);
-      return {...fail("配布目録が更新されています。"),
-        userMessage:"新しい配布目録があります。この画面からの切り替えには対応していません。"};
-    });
+    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), checkGameDataRevision);
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
@@ -733,7 +736,20 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const checkRevision = result.kind === "invalid_published_data";
     dataRetry.textContent = checkRevision ? "修正版を確認" : "ゲームデータを再ダウンロード";
     dataRetry.hidden = failures.length === 0 || source === null;
-    dataRetry.onclick = checkRevision ? () => initialize(true) : () => prepareGameData(true);
+    if (checkRevision) {
+      const diagnostics = status.textContent;
+      const check = async () => {
+        if (dataRetry.disabled) return;
+        dataRetry.disabled = true;
+        const revision = await checkGameDataRevision();
+        if (activeRuntime !== runtime || dataRetry.onclick !== check) return;
+        status.textContent = revision.ok ? diagnostics : diagnostics + "\n" + revision.userMessage;
+        dataRetry.disabled = false;
+      };
+      dataRetry.onclick = check;
+    } else {
+      dataRetry.onclick = () => prepareGameData(true);
+    }
   };
   const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
@@ -873,6 +889,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
   };
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
+    const recovery = runtime.questRecovery;
+    if (recovery?.kind === "invalid_published_data") {
+      const revision = await checkGameDataRevision();
+      if (activeRuntime !== runtime || runtime.questRecovery !== recovery) return;
+      showQuestRecovery(recovery);
+      if (!revision.ok) questRecoveryStatus.textContent += "\n" + revision.userMessage;
+      return;
+    }
     if (await restoreQuest()) await prepareGameData(false);
   });
   questResume.onclick = () => runQuestRecovery(async () => {
