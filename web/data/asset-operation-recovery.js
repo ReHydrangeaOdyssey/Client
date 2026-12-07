@@ -228,16 +228,14 @@ async function replaceImportedAsset(paths, file, approvedHashes, signal) {
       if (await contentHash(await readFile(entries[index].backup_path), signal) !== entries[index].previous_sha256)
         throw new Error(`旧素材の退避検証に失敗しました: ${entries[index].destination_path}`);
     }
-    await writeAssetBlob(directory, "staged", file, signal);
-    const staged = await (await directory.getFileHandle("staged")).getFile();
-    if (staged.size !== file.size || await contentHash(staged, signal) !== entries[0].new_sha256)
-      throw new Error("新素材の一時保存を検証できませんでした。");
+    // Both callers provide an OPFS snapshot held under the writer lock.
+    // Recovery restores from Backup or removes a new destination without reading this snapshot.
     await persist("staged");
     signal?.throwIfAborted();
     // After the first destination write, complete installation or rollback as a unit.
     for (const path of paths) {
       const parts = path.slice(2).split("/");
-      await writeAssetBlob(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), staged);
+      await writeAssetBlob(await opfsDirectory(parts.slice(0, -1), true), parts.at(-1), file);
     }
     await persist("installed");
     await verifyDestinations(journal, true);

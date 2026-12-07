@@ -18,6 +18,7 @@ import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "..
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
 function browser() {
   const records=new Map(),files=new Map(),held=new Set(),failures=new Set(),removed=[];
+  const writes = [];
   const notFound=()=>Object.assign(new Error("missing"),{name:"NotFoundError"});
   const directory=(prefix="")=>({kind:"directory",
     async getDirectoryHandle(name,{create=false}={}) {
@@ -33,9 +34,16 @@ function browser() {
     async getFileHandle(name,{create=false}={}) {
       const path=prefix+name;if(!create&&!files.has(path))throw notFound();
       return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
-        async createWritable(){let staged;return {async write(value){staged=value;},async close(){if(failures.has(path))throw new Error("synthetic write failure");files.set(path,staged);},async abort(){}};}};
+        async createWritable(){let staged;return {async write(value){staged=value;},async close(){if(failures.has(path))throw new Error("synthetic write failure");files.set(path,staged);writes.push(path);},async abort(){}};}};
     },
-    async removeEntry(name){const path=prefix+name;if(failures.has(path))throw new Error("synthetic delete failure");if(!files.delete(path))throw notFound();removed.push(path);}
+    async removeEntry(name, {recursive = false} = {}) {
+      const path = prefix + name;
+      if (failures.has(path)) throw new Error("synthetic delete failure");
+      const matches = [...files.keys()].filter(key => key === path || (recursive && key.startsWith(path + "/")));
+      if (!matches.length) throw notFound();
+      for (const key of matches) files.delete(key);
+      removed.push(path);
+    }
   });
   const db={close(){},transaction(_name,mode){
     const pending=new Map();let aborted=false;
@@ -50,7 +58,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,files,held,failures,removed,restore(){
+  return {records,files,held,failures,removed,writes,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -153,6 +161,15 @@ test("asset overwrite approval expires when a destination changes", async t => {
   env.files.set(destination, "changed by another operation");
   await assert.rejects(importSelectedAsset({...options, confirmed: proposed.receipt}), /変更/);
   assert.equal(env.files.get(destination), "changed by another operation");
+
+  env.files.delete(destination);
+  env.writes.length = 0;
+  const saved = await importSelectedAsset(options);
+  assert.equal(saved.status, "dictionary_matched");
+  assert.deepEqual(Buffer.from(env.files.get(destination)), png);
+  assert.equal(env.writes.filter(path => path.startsWith("cache/temp/user_import/source-")).length, 1);
+  assert.equal(env.writes.filter(path => path.endsWith("/staged")).length, 0);
+  assert.equal(env.writes.filter(path => path === destination).length, 1);
 });
 
 test("asset import uses one validated dictionary per extension and rejects a stale generation", async t => {
