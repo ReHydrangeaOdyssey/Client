@@ -7,6 +7,7 @@ pub mod gacha_source;
 pub mod game_assets;
 pub mod image_source;
 mod import_assignments;
+mod import_batch;
 mod import_journal;
 pub mod master_diagnostics;
 pub mod master_source;

@@ -2,6 +2,37 @@ use reorsg_client::assets::browser_policy::{dictionary, local_path, manifest, re
 use serde_json::json;
 
 #[test]
+fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut batch = json!({
+        "schema_version":1, "operation_id":9, "job_id":8, "attempt_id":1,
+        "dictionary_generation_id":3, "phase":"prepared",
+        "items":[{
+            "import_id":1, "mode":"direct", "candidate_group_sha256":null, "approved_at":42,
+            "result_on_commit":null, "reason":null, "entries":[{
+                "destination_path":"./assets/a.png", "new_sha256":null, "new_size_bytes":12,
+                "previous_existed":false, "previous_sha256":null, "backup_path":null,
+                "write_required":true
+            }]
+        }]
+    });
+    let validate = |batch: &serde_json::Value| dispatch("assetImportBatch", &json!([batch]));
+    assert!(validate(&batch).is_ok());
+    let mut competing = batch["items"][0].clone();
+    competing["import_id"] = json!(2);
+    batch["items"].as_array_mut().unwrap().push(competing);
+    assert!(validate(&batch).is_err());
+    batch["items"].as_array_mut().unwrap().pop();
+    batch["phase"] = json!("committed");
+    batch["items"][0]["result_on_commit"] = json!("new_saved");
+    assert!(validate(&batch).is_err());
+    batch["items"][0]["entries"][0]["new_sha256"] = json!("a".repeat(64));
+    assert!(validate(&batch).is_ok());
+    batch["items"][0]["native_move"] = json!(true);
+    assert!(validate(&batch).is_err());
+}
+
+#[test]
 fn old_writer_can_only_drain_its_own_ticket_after_handover() {
     use reorsg_client::assets::browser_policy::dispatch;
     let record = json!({

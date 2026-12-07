@@ -649,6 +649,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[1].as_u64().ok_or("Invalid asset operation ID")?,
         ),
         "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
+        "assetImportBatch" => super::import_batch::validate(&a[0]),
         "assetWriterState" => super::writer_state::validate(&a[0]),
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
