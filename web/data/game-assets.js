@@ -806,7 +806,7 @@ export class GameAssets {
       }
       await writeFile(stage, MANIFEST, manifest);
       if (!failures.length) await recordStage("verified");
-      if (stageOnly) return {...result, staged:true};
+      if (stageOnly) return {...result, staged:true, stagedRevision:{source,revision}};
       return await withLocks(["reorsg-quest-run"], async () => {
         signal?.throwIfAborted();
         if (await questBlocksDataSwitch())

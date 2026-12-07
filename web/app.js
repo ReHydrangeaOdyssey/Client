@@ -10,7 +10,7 @@ import {storageError, userError} from "./shared/user-error.js";
 import {activateStagedDistribution, checkDistributionRevision, prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
-import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
+import {activateDictionaryGeneration, prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
 import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
@@ -601,6 +601,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const staged = await runtime.gameAssets.stageRevision({...revision.value, sharedAssets:startup.value.sharedAssets});
     if (!staged.ok) return {...staged, userMessage:gameDataError(staged, "GAME_DATA_REVISION_STAGE_FAILED",
       "修正版の配布データを準備できませんでした。")};
+    const dictionaries = await boundary(() => prepareDictionaryFromRevision(staged.stagedRevision));
+    if (!dictionaries.ok) return {...dictionaries, userMessage:gameDataError(dictionaries, "DICTIONARY_REVISION_STAGE_FAILED",
+      "修正版の素材辞書を準備できませんでした。")};
     if (activeRuntime !== runtime) return fail("配布データの確認画面が更新されました。");
     const activated = await activateStagedDistribution(startup.value.version, startup.value.clientBuildId);
     if (!activated.ok) return {...activated, userMessage:gameDataError(activated, "STATIC_REVISION_ACTIVATION_FAILED",

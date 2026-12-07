@@ -17,7 +17,7 @@ import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
-import {activateDictionaryGeneration, activeDictionaryMatchesManifest, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
+import {activateDictionaryGeneration, activeDictionaryMatchesManifest, prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
@@ -1210,6 +1210,24 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
         assert.deepEqual(transitions.hca,{retained:[],recheck:[],removed:[],added:[]});
         throw new Error("candidate Scene refused");
       }}), /candidate Scene refused/);
+    assert.deepEqual(JSON.parse(env.files.get(path)),first);
+    const candidate = JSON.stringify({schema_version:1,files:[...keys].sort().map(key => ({
+      kind:"asset_dictionary",path:`./assets/dict/${key}/assets_dict.json`,
+      sha256:replacementFiles[key].sha256,size_bytes:replacementFiles[key].sizeBytes,
+    }))});
+    const source = {schema_version:2,commit_sha:"b".repeat(40),release_tag:null};
+    const revision = createHash("sha256").update(candidate).digest("hex");
+    const stage = `cache/game_assets/${source.commit_sha}/${revision}`;
+    env.files.set(`${stage}/game_assets_manifest.json`,candidate);
+    for (const key of keys) env.files.set(`${stage}/${replacementFiles[key].sha256}`,
+      key === "png" ? newPngDictionary : body);
+    env.records.set("local-id:generation_id",2);
+    globalThis.fetch = () => assert.fail("Staged dictionary must not be fetched again");
+    const prepared = await prepareDictionaryFromRevision({source,revision});
+    assert.equal(prepared.generationId,3);
+    const stagedPng = env.files.get("assets/dict/generations/3/png/assets_dict.json");
+    assert.equal(await new Blob([stagedPng]).text(),newPngDictionary);
+    assert.deepEqual(await prepareDictionaryFromRevision({source,revision}),prepared);
     assert.deepEqual(JSON.parse(env.files.get(path)),first);
     const png = "assets/dict/generations/1/png/assets_dict.json";
     env.files.delete(png);

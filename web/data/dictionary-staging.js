@@ -1,6 +1,7 @@
 import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
@@ -26,8 +27,8 @@ async function downloadDictionary(path, limit, signal) {
   return response.value;
 }
 
-export async function stageDictionaryGeneration({validationLevel, digestListText, signal, onProgress = () => {}}) {
-  if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
+export async function stageDictionaryGeneration({validationLevel, digestListText, signal, onProgress = () => {},
+  readSource = downloadDictionary}) {
 
   let expected;
   switch (validationLevel) {
@@ -51,7 +52,7 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
       const key = extension.toLowerCase();
       const path = `assets/dict/${key}/${FILENAME}`;
       signal?.throwIfAborted();
-      const bytes = await downloadDictionary(path, limit, signal);
+      const bytes = await readSource(path, limit, signal);
       const sha256 = await digest(bytes);
       if (expected && sha256 !== expected[key]) throw new Error(`Dictionary SHA-256 mismatch: ${path}`);
       policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
@@ -121,6 +122,52 @@ export async function prepareDictionaryGeneration(options) {
     await placeDictionaryGeneration(generation);
     return generation;
   });
+}
+
+export async function prepareDictionaryFromRevision(marker) {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
+    const inventory = await managedAssetInventory(marker);
+    if (await activeDictionaryMatchesManifest(inventory.entries)) return null;
+    const entries = new Map(inventory.entries.filter(entry => entry.kind === "asset_dictionary")
+      .map(entry => [entry.path.slice(2), entry]));
+    const markerName = "staged-dictionary.json";
+    const existing = await managedAssetMarker(inventory.directory, markerName);
+    if (existing && await dictionaryRevisionIntact(existing, entries)) return existing;
+    const digestListText = JSON.stringify({files:[...entries.values()].map(entry => ({
+      path:entry.path.slice("./assets/dict/".length), sha256:entry.sha256,
+    }))});
+    const generation = await stageDictionaryGeneration({validationLevel:"digest_verified", digestListText,
+      async readSource(path, limit) {
+        const entry = entries.get(path);
+        if (!entry || entry.size_bytes > limit) throw new Error("辞書目録を確認できません: " + path);
+        const file = await (await inventory.directory.getFileHandle(entry.sha256)).getFile();
+        if (file.size !== entry.size_bytes) throw new Error("一時保存した辞書のサイズが一致しません: " + path);
+        return file.arrayBuffer();
+      }});
+    await placeDictionaryGeneration(generation);
+    await writeFile(inventory.directory, markerName, JSON.stringify(generation));
+    return generation;
+  });
+}
+
+async function dictionaryRevisionIntact(generation, entries) {
+  if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1 ||
+      generation.validationLevel !== "digest_verified") return false;
+  try {
+    const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
+    for (const extension of EXTENSIONS) {
+      const key = extension.toLowerCase();
+      const entry = entries.get(`assets/dict/${key}/${FILENAME}`);
+      const file = generation.files?.[key];
+      if (!entry || file?.sha256 !== entry.sha256 || file?.sizeBytes !== entry.size_bytes) return false;
+      await readVerifiedDictionary(directory, key, file);
+    }
+    return true;
+  } catch (error) {
+    if (error.name === "NotFoundError" || error.name === "DictionaryIntegrityError") return false;
+    throw error;
+  }
 }
 
 async function readActiveRecord(directory) {
