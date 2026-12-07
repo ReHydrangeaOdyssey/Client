@@ -368,11 +368,11 @@ impl GameAssetsCore {
                 .apply_quest_normal_hit(&mut wave.wave, action, index as usize)
         })())
     }
-    pub fn reserve_quest_support_skill(&self, wave: &mut QuestWaveCore, instance: u32) -> String {
-        crate::platform::response(self.0.reserve_quest_support_skill(&mut wave.wave, instance))
+    pub fn reserve_quest_ally_skill(&self, wave: &mut QuestWaveCore, instance: u32) -> String {
+        crate::platform::response(self.0.reserve_quest_ally_skill(&mut wave.wave, instance))
     }
-    pub fn execute_quest_support_skill(&self, wave: &mut QuestWaveCore) -> String {
-        crate::platform::response(self.0.execute_quest_support_skill(&mut wave.wave))
+    pub fn execute_quest_ally_skill(&self, wave: &mut QuestWaveCore) -> String {
+        crate::platform::response(self.0.execute_quest_ally_skill(&mut wave.wave))
     }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.final_quest_rewards(&wave.wave))

@@ -55,7 +55,16 @@ impl RestoredWave {
     pub fn reserve_ally_skill(
         &mut self,
         instance_id: u32,
+        eligible: impl FnMut(&Self, u32, u32) -> bool,
+    ) -> Result<Option<SkillReservation>, Error> {
+        self.reserve_ally_skill_checked(instance_id, eligible, |_, _| Ok(()))
+    }
+
+    pub(super) fn reserve_ally_skill_checked(
+        &mut self,
+        instance_id: u32,
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
+        validate: impl FnOnce(&CharacterBattle, u32) -> Result<(), Error>,
     ) -> Result<Option<SkillReservation>, Error> {
         use crate::quest::runtime::queue::{SKILL_ONE_GAUGE, SKILL_TWO_GAUGE};
         if !self.accepts_action_registration() {
@@ -96,6 +105,7 @@ impl RestoredWave {
         } else {
             return Ok(None);
         };
+        validate(actor, skill_id)?;
         self.queues
             .request_skill(instance_id, true, true, false, gauge)?;
         let reservation = SkillReservation {

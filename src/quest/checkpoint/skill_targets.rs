@@ -60,6 +60,36 @@ impl RestoredWave {
         side: Side,
         component: &SkillEffectComponent,
     ) -> Result<AttackSkillTargets, Error> {
+        let mut targets = self.attack_skill_target_pool(caster, side, component)?;
+        if !targets.cells.is_empty() && component.effect.target_range == SkillTargetRange::Random {
+            let (_, max) = component
+                .random_hit_range
+                .ok_or(Error::InvalidValue("Quest random Skill hit count"))?;
+            let width = max - targets.remaining_random + 1;
+            // Hit count = minimum + Uniform(0, maximum − minimum), with no draw for a fixed count.
+            if width > 1 {
+                targets.remaining_random += self.controls.random.next_bounded(width);
+            }
+        }
+        Ok(targets)
+    }
+
+    pub(super) fn has_attack_skill_target(
+        &self,
+        caster: u32,
+        side: Side,
+        component: &SkillEffectComponent,
+    ) -> bool {
+        self.attack_skill_target_pool(caster, side, component)
+            .is_ok_and(|targets| !targets.cells.is_empty())
+    }
+
+    fn attack_skill_target_pool(
+        &self,
+        caster: u32,
+        side: Side,
+        component: &SkillEffectComponent,
+    ) -> Result<AttackSkillTargets, Error> {
         use SkillTargetRange as Range;
         if component.effect.effect_id != SkillEffectID::Attack {
             return Err(Error::InvalidValue("Quest attack Skill target plan"));
@@ -112,17 +142,11 @@ impl RestoredWave {
                 let (min, max) = component
                     .random_hit_range
                     .ok_or(Error::InvalidValue("Quest random Skill hit count"))?;
-                let width = max
-                    .checked_sub(min)
+                max.checked_sub(min)
                     .and_then(|value| value.checked_add(1))
                     .filter(|_| min > 0)
                     .ok_or(Error::InvalidValue("Quest random Skill hit count"))?;
-                // Hit count = minimum + Uniform(0, maximum − minimum), with no draw for fixed count.
-                targets.remaining_random = if width == 1 {
-                    min
-                } else {
-                    min + self.controls.random.next_bounded(width)
-                };
+                targets.remaining_random = min;
                 targets.next_fixed = targets.cells.len();
             }
             Range::Single => {

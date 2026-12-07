@@ -55,6 +55,7 @@ pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
 pub use skill_attack::AttackSkillHit;
 pub use skill_targets::{AttackSkillTargets, SkillTargetCell};
+pub use support_skill::AllySkillResult;
 pub use turn_update::{PendingTurnReaction, PoisonOutcome};
 pub use wave_actions::{NormalAction, SkillReservation};
 pub use wave_end::{WaveEndDecision, WaveEndReadiness};

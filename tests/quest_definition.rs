@@ -67,6 +67,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("ENEMY_INFLICT_POISON") }),
             (32, AbilitySource { condition:"ON_STATUS_INFLICT_ATTEMPT".into(), effect_level:5,
                 ..ability("SELF_RESIST_BLIND") }),
+            (33, ability("SELF_BUFF_FLAT_SKILL_DAMAGE")),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -666,14 +667,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     });
     ally.skill_gauge = 200;
     let reservation = restored
-        .reserve_castable_support_skill(1, &sources)
+        .reserve_castable_ally_skill(1, &sources)
         .unwrap()
         .unwrap();
     assert_eq!((reservation.skill_id, reservation.uf), (2, true));
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 200);
     restored.roster.allies[0].battle.skill_gauge = 150;
     assert_eq!(
-        restored.execute_queued_support_skill(&sources).unwrap(),
+        restored
+            .execute_queued_ally_skill(&sources)
+            .unwrap()
+            .map(|cast| (cast.reservation, cast.targets)),
         Some((reservation, vec![1]))
     );
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 0);
@@ -715,12 +719,15 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut expected = seed;
     assert!(expected.probability(0.99));
     let status_reservation = restored
-        .reserve_castable_support_skill(1, &sources)
+        .reserve_castable_ally_skill(1, &sources)
         .unwrap()
         .unwrap();
     assert_eq!(status_reservation.skill_id, 4);
     assert_eq!(
-        restored.execute_queued_support_skill(&sources).unwrap(),
+        restored
+            .execute_queued_ally_skill(&sources)
+            .unwrap()
+            .map(|cast| (cast.reservation, cast.targets)),
         Some((status_reservation, vec![2]))
     );
     assert_eq!(restored.controls.random.state(), expected.state());
@@ -1130,17 +1137,35 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .skill_state
         .skill_id = 6;
     attack_wave.roster.allies[0].battle.skill_gauge = 100;
+    attack_wave.roster.allies[0]
+        .battle
+        .actor
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 33,
+            ..Default::default()
+        });
+    assert!(
+        attack_wave
+            .reserve_castable_ally_skill(1, &sources)
+            .is_err()
+    );
+    assert_eq!(attack_wave.roster.allies[0].battle.skill_gauge, 100);
+    attack_wave.roster.allies[0]
+        .battle
+        .actor
+        .ability_states
+        .pop();
     let attack_reservation = attack_wave
-        .reserve_ally_skill(1, |_, _, id| id == 6)
+        .reserve_castable_ally_skill(1, &sources)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        attack_wave.take_ally_skill(|_, _, id| id == 6).unwrap(),
-        Some(attack_reservation)
-    );
-    let hits = attack_wave
-        .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, 1.0, &sources)
+    let cast = attack_wave
+        .execute_queued_ally_skill(&sources)
+        .unwrap()
         .unwrap();
+    assert_eq!(cast.reservation, attack_reservation);
+    let hits = cast.hits;
     assert_eq!(
         hits.iter()
             .map(|hit| (

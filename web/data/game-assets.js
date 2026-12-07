@@ -255,15 +255,15 @@ export class GameAssets {
     if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) return fail("通常攻撃のヒット番号が不正です。");
     return JSON.parse(this.#core.apply_quest_normal_hit(wave, index));
   }
-  reserveQuestSupportSkill(wave, instanceId) {
+  reserveQuestAllySkill(wave, instanceId) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-    return JSON.parse(this.#core.reserve_quest_support_skill(wave, instanceId));
+    return JSON.parse(this.#core.reserve_quest_ally_skill(wave, instanceId));
   }
-  executeQuestSupportSkill(wave) {
+  executeQuestAllySkill(wave) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-    return JSON.parse(this.#core.execute_quest_support_skill(wave));
+    return JSON.parse(this.#core.execute_quest_ally_skill(wave));
   }
   async advanceQuestWave(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
