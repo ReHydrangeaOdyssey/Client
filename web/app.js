@@ -170,17 +170,18 @@ function showMasterDiagnostics(container, failure) {
   const summary = document.createElement("summary");
   summary.textContent = "マスターデータの診断詳細";
   const text = document.createElement("pre");
-  const lines = group => group.code === "invalid_csv" ? [
+  const lines = (group, positions = group.positions) => group.code === "invalid_csv" ? [
     group.code + " " + group.master,
     group.path + " / SHA-256 " + group.sha256,
     group.reason,
   ].join("\n") : [
     group.code + " " + group.master + " ID " + group.id + "（" + group.count + "件）",
     group.path + " / SHA-256 " + group.sha256,
-    group.positions.map(({line}) => line + "行目").join("、"),
+    positions.map(({line}) => line + "行目").join("、"),
   ].join("\n");
   const heading = [
     "GameAssets: " + failure.commitSha,
+    "影響範囲：この配布集合の有効化と、対象マスターを必要とする機能",
     failure.previousActive ? "検証済みの旧データを利用できます。" : "このデータに依存する機能は利用できません。",
   ].join("\n");
   const previous = document.createElement("button");
@@ -190,15 +191,29 @@ function showMasterDiagnostics(container, failure) {
   next.textContent = "次の診断";
   copy.textContent = "診断情報をコピー";
   let index = 0;
+  let offset = 0;
+  const pageSize = 100;
   const show = () => {
-    text.textContent = heading + "\n" + (index + 1) + "/" + groups.length + "\n" + lines(groups[index]);
-    previous.disabled = index === 0;
-    next.disabled = index === groups.length - 1;
+    const group = groups[index];
+    const positions = group.positions?.slice(offset, offset + pageSize);
+    const range = group.count > pageSize ? `（出現位置 ${offset + 1}～${offset + positions.length}）` : "";
+    text.textContent = heading + "\n" + (index + 1) + "/" + groups.length + range + "\n" + lines(group, positions);
+    previous.disabled = index === 0 && offset === 0;
+    next.disabled = index === groups.length - 1 && offset + pageSize >= (group.count ?? 0);
   };
-  previous.onclick = () => { index--; show(); };
-  next.onclick = () => { index++; show(); };
+  previous.onclick = () => {
+    if (offset > 0) offset -= pageSize;
+    else offset = Math.floor(Math.max(0, (groups[--index].count ?? 0) - 1) / pageSize) * pageSize;
+    show();
+  };
+  next.onclick = () => {
+    if (offset + pageSize < (groups[index].count ?? 0)) offset += pageSize;
+    else { index++; offset = 0; }
+    show();
+  };
   copy.onclick = async () => {
-    const copied = await boundary(() => navigator.clipboard.writeText(heading + "\n\n" + groups.map(lines).join("\n\n")));
+    const copied = await boundary(() => navigator.clipboard.writeText(
+      heading + "\n\n" + groups.map(group => lines(group)).join("\n\n")));
     copy.textContent = copied.ok ? "診断情報をコピーしました" : "コピーできませんでした";
   };
   details.append(summary, text, previous, next, copy);
