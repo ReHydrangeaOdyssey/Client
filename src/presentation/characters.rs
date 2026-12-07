@@ -505,13 +505,28 @@ impl Characters {
         Ok(Value::Null)
     }
     pub fn start_normal_attack(&mut self, id: &Value, options: &Value) -> Outcome {
+        let request = self.next_request()?;
+        self.begin_attack(id, &request, options)?;
+        Ok(request)
+    }
+    fn next_request(&self) -> Outcome {
         const MAX_SAFE_REQUEST: f64 = 9_007_199_254_740_991.0;
         let request = self.last_request + 1.0;
         if request > MAX_SAFE_REQUEST {
             return Err("Motion request ID exhausted");
         }
-        let request = json!(request);
-        self.begin_attack(id, &request, options)?;
+        Ok(json!(request))
+    }
+    pub fn damage_request(&mut self, id: &Value) -> Outcome {
+        let actor = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown damage target")?;
+        if actor.request > 0.0 {
+            return Ok(json!(actor.request));
+        }
+        let request = self.next_request()?;
+        self.begin_request(id, &request)?;
         Ok(request)
     }
     pub fn cancel(&mut self, id: &Value, request: &Value) -> Outcome {

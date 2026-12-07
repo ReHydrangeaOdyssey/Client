@@ -2,7 +2,7 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
-import {presentNormalMotion} from "../web/quest/quest-normal-motion.js";
+import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
@@ -552,6 +552,7 @@ test("jump attack waits for MovementEvent, queue progression and landing", () =>
 test("Quest normal motion loads stages once and waits for the action gate", async () => {
   const view = new QuestPresentation();
   view.addCharacter(1, origin);
+  view.addCharacter(2, origin);
   let time = 0;
   view.advance(time);
   const phases = [];
@@ -560,7 +561,14 @@ test("Quest normal motion loads stages once and waits for the action gate", asyn
     return view.completeMovement(request,1);
   }};
   let outboundReady = false;
-  const presented = await presentNormalMotion(view,visuals,{instance_id:1},
+  let confirmed;
+  const targets = [{target_instance:2,gx:0,gy:0,side_flag:false},
+    {target_instance:2,gx:1,gy:0,side_flag:false}];
+  const applied = [];
+  const presented = await presentNormalAction(view,visuals,{instance_id:1},{targets}, index => {
+    applied.push(index);
+    return {ok:true,value:{target_instance:2,damage:index+1,options:8}};
+  },
     {bossType:1,type:2,trayType:5,targetless:true,hasTarget:true,gridAxis:1}, {
       signal:new AbortController().signal,
       async nextFrame() {
@@ -574,10 +582,17 @@ test("Quest normal motion loads stages once and waits for the action gate", asyn
         phases.push("waiting");
         return false;
       },
-      secondStage: () => { phases.push("second stage"); },
+      prepareEffect: () => {
+        phases.push("second stage");
+        return {ok:true,value:{type:2,attackEffect:{effect:null}}};
+      },
+      onConfirmedHits: hits => { confirmed = hits; },
     });
   assert.equal(presented.ok,true,JSON.stringify(presented));
   assert.deepEqual(phases,["attack_in","waiting","second stage","attack","attack_out","landing"]);
+  assert.deepEqual(applied,[0,1]);
+  assert.equal(confirmed[0].request,confirmed[1].request);
+  assert.deepEqual(confirmed.map(({request}) => view.takeDamageRecord(2,request,true).value.hit.damage),[1,2]);
   assert.equal(view.character(1).value.motion,"wait");
 });
 

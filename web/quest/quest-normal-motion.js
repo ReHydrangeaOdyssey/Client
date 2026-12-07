@@ -38,3 +38,18 @@ export async function presentNormalMotion(presentation, visuals, actor, options,
   });
   return presented.ok ? ok(null) : presented;
 }
+
+export function presentNormalAction(presentation, visuals, actor, plan, applyHit, options, {
+  nextFrame, canContinue, prepareEffect, onConfirmedHits, signal,
+}) {
+  return presentNormalMotion(presentation, visuals, actor, options, {
+    nextFrame, canContinue, signal,
+    async secondStage(movement) {
+      const timing = value(await prepareEffect(movement, plan));
+      await nextFrame(signal);
+      signal.throwIfAborted();
+      const hits = value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
+      onConfirmedHits?.(hits);
+    },
+  });
+}

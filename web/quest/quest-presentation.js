@@ -1,5 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
-import {fail} from "../shared/io.js";
+import {fail, ok} from "../shared/io.js";
 import {multiply} from "../graphics/sprite-animation.js";
 
 export function formationPosition(...args) {
@@ -112,13 +112,37 @@ export class QuestPresentation {
     if (!plan.ok) return plan;
     const target = plan.value.targets[index];
     if (!target) return fail("通常攻撃のヒット番号が不正です。");
+    const planned = this.#normalHitDisplay(target, request, timing);
+    if (!planned.ok) return planned;
+    return this.#applyDisplayedNormalHit(planned.value, () => gameAssets.applyQuestNormalHit(wave, index));
+  }
+  applyPreparedNormalHits(plan, applyHit, timingFor) {
+    const displays = [];
+    for (const [index, target] of plan.targets.entries()) {
+      const request = JSON.parse(this.#core.call("damageRequest", JSON.stringify([target.target_instance])));
+      if (!request.ok) return request;
+      const display = this.#normalHitDisplay(target, request.value, timingFor(target, index));
+      if (!display.ok) return display;
+      displays.push(display.value);
+    }
+    const records = [];
+    for (const [index, display] of displays.entries()) {
+      const hit = this.#applyDisplayedNormalHit(display, () => applyHit(index));
+      if (!hit.ok) return hit;
+      records.push({request:display.request, hit:hit.value});
+    }
+    return ok(records);
+  }
+  #normalHitDisplay(target, request, timing) {
     const id = target.target_instance;
     const confirmedTiming = {...timing, gx:target.gx, gy:target.gy, sideFlag:target.side_flag};
     const checked = JSON.parse(this.#core.call("validateNormalHitDisplay", JSON.stringify([id, request, confirmedTiming])));
-    if (!checked.ok) return checked;
-    const hit = gameAssets.applyQuestNormalHit(wave, index);
+    return checked.ok ? ok({id, request, timing:confirmedTiming}) : checked;
+  }
+  #applyDisplayedNormalHit({id, request, timing}, apply) {
+    const hit = apply();
     if (!hit.ok || (hit.value.missed && !hit.value.evaded)) return hit;
-    const scheduled = this.scheduleNormalHit(id, request, confirmedTiming, hit.value);
+    const scheduled = this.scheduleNormalHit(id, request, timing, hit.value);
     return scheduled.ok ? hit : scheduled;
   }
   takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
