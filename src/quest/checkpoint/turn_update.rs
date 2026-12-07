@@ -23,6 +23,19 @@ pub struct PoisonOutcome {
 }
 
 impl RestoredWave {
+    pub(super) fn reset_turn_ability_flags(&mut self) {
+        for placed in self
+            .roster
+            .allies
+            .iter_mut()
+            .chain(&mut self.roster.enemies)
+        {
+            for state in &mut placed.battle.actor.ability_states {
+                state.activated_this_turn = false;
+            }
+        }
+    }
+
     pub fn begin_forced_turn(&mut self) -> Result<Option<Vec<PendingTurnReaction>>, Error> {
         if !self.controls.play_time_enabled
             || !self.accepts_action_registration()
@@ -46,7 +59,9 @@ impl RestoredWave {
         if awake {
             return Ok(None);
         }
-        self.begin_turn_update(None).map(Some)
+        let reactions = self.begin_turn_update(None)?;
+        self.reset_turn_ability_flags();
+        Ok(Some(reactions))
     }
 
     pub fn resolve_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {

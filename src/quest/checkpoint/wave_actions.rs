@@ -254,6 +254,9 @@ impl RestoredWave {
                 shake_pending: action.panel.tray_type() > 4,
                 reactions: Default::default(),
             });
+            if action.is_some() {
+                self.reset_turn_ability_flags();
+            }
             if action
                 .as_ref()
                 .is_some_and(|action| action.side == Side::Enemy)

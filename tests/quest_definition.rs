@@ -375,12 +375,20 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .collect::<Vec<_>>(),
         [1, 2]
     );
+    let state = &mut restored.roster.allies[0].battle.actor.ability_states[0];
+    state.activated_this_turn = true;
+    let previous_count = state.activation_count;
     let action = restored.take_normal_action().unwrap().unwrap();
+    let state = &mut restored.roster.allies[0].battle.actor.ability_states[0];
+    assert!(!state.activated_this_turn);
+    assert_eq!(state.activation_count, previous_count);
+    state.activated_this_turn = true;
     assert_eq!(action.instance_id, 1);
     assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
     assert_eq!(restored.battle_view()["active_normal_instance_id"], 1);
     let pending_random = restored.controls.random.state();
     assert!(restored.take_normal_action().unwrap().is_none());
+    assert!(restored.roster.allies[0].battle.actor.ability_states[0].activated_this_turn);
     assert_eq!(restored.controls.random.state(), pending_random);
     assert_eq!(restored.queues.normal().len(), 1);
     assert_ne!(restored.controls.random.state(), 42);
