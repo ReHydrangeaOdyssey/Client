@@ -7,7 +7,7 @@ import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {assetPolicy, boundary, fail, ok} from "./shared/io.js";
 import {storageError, userError} from "./shared/user-error.js";
-import {prepareDistribution} from "./data/distribution.js";
+import {checkDistributionRevision, prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
@@ -587,7 +587,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
-    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId));
+    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), async () => {
+      const revision = await checkDistributionRevision(distribution.value.version);
+      if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "QUEST_REVISION_CHECK_FAILED",
+        "修正版を確認できませんでした。")};
+      if (!revision.value.changed) return ok(null);
+      return {...fail("配布目録が更新されています。"),
+        userMessage:"新しい配布目録があります。この画面からの切り替えには対応していません。"};
+    });
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;

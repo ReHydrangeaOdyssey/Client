@@ -6,6 +6,19 @@ import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, read
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 let rejectedCandidate;
 
+export async function checkDistributionRevision(currentVersion) {
+  const path = "static_manifest.json";
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const received = await fetchBytes(path, {networkOnly:true, limit:limit.value});
+  if (!received.ok) return received;
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
+  const identity = assetPolicy("staticManifestV2", decoded.value);
+  if (!identity.ok) return corruptData("manifest", path, identity.error);
+  return ok({changed:await digest(received.value) !== currentVersion});
+}
+
 async function waitForWorker(signal) {
   if (!signal) return navigator.serviceWorker.ready;
   signal.throwIfAborted();

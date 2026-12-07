@@ -3,12 +3,13 @@ import {boundary} from "../shared/io.js";
 export class QuestSelectionView {
   #visit = null;
 
-  constructor(panel, start, leave) {
+  constructor(panel, start, leave, checkRevision) {
     this.panel = panel;
     this.list = panel.querySelector("select");
     this.status = panel.querySelector("[role=status]");
     this.start = panel.querySelector("#offline-quest-start");
     this.back = panel.querySelector("#offline-quest-selection-back");
+    this.revision = panel.querySelector("#offline-quest-check-revision");
     this.list.onchange = () => this.#renderSelection();
     this.start.onclick = () => {
       const entry = this.#selected();
@@ -16,6 +17,9 @@ export class QuestSelectionView {
       return this.#run(() => start(entry.quest_id));
     };
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
+    this.revision.onclick = () => {
+      if (!this.revision.hidden) return this.#run(checkRevision, "修正版を確認できませんでした。", false);
+    };
   }
 
   show(entries, canStart) {
@@ -51,23 +55,28 @@ export class QuestSelectionView {
     this.list.disabled = visit.busy || !visit.entries.length;
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
+    this.revision.hidden = entry?.readiness.kind !== "invalid_published_data";
+    this.revision.disabled = visit.busy;
     this.status.textContent = !entry ? "利用できるクエストデータがありません。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
         : !visit.canStart ? "戦闘画面を準備できません。" : "";
   }
 
-  async #run(action, error = "クエストを開始できませんでした。") {
+  async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true) {
     const visit = this.#visit;
     if (!visit || visit.busy) return;
     visit.busy = true;
     this.#renderSelection();
     const outcome = await boundary(action);
     if (this.#visit !== visit) return;
-    if (outcome.ok && outcome.value.ok) this.close();
+    if (outcome.ok && outcome.value.ok && closeOnSuccess) this.close();
     else {
       visit.busy = false;
       this.#renderSelection();
-      this.status.textContent = outcome.ok ? outcome.value.userMessage ?? error : error;
+      if (!outcome.ok || !outcome.value.ok) {
+        const message = outcome.ok ? outcome.value.userMessage ?? error : error;
+        this.status.textContent = closeOnSuccess ? message : [this.status.textContent, message].filter(Boolean).join("\n");
+      }
     }
   }
 
