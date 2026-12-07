@@ -29,6 +29,7 @@ mod roster;
 mod saved_party;
 mod saved_stats;
 mod skill_effects;
+mod skill_targets;
 mod special_skill;
 mod stats;
 mod support_skill;
@@ -51,6 +52,7 @@ pub use placement::{
 pub use roster::{PlacedCombatant, RestoredRoster, restore_roster};
 pub use saved_party::validate_saved_party;
 pub use saved_stats::validate_saved_stats;
+pub use skill_targets::{AttackSkillTargets, SkillTargetCell};
 pub use turn_update::{PendingTurnReaction, PoisonOutcome};
 pub use wave_actions::{NormalAction, SkillReservation};
 pub use wave_end::{WaveEndDecision, WaveEndReadiness};

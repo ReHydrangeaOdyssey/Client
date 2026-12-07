@@ -417,6 +417,34 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     state.activated_this_turn = true;
     assert_eq!(action.instance_id, 1);
     assert_eq!(action.panel, game_logic::quest::Panel::DamageDouble);
+    let attack = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "6,,,RND_2_5,,1,0,0\n"
+    )).unwrap()[0].quest_attack_component(0.0).unwrap();
+    let mut expected_skill_random = restored.controls.random.clone();
+    let original_random = expected_skill_random.clone();
+    let hit_count = 2 + expected_skill_random.next_bounded(4);
+    let mut targets = restored
+        .prepare_attack_skill_targets(1, side, &attack)
+        .unwrap();
+    for _ in 0..hit_count {
+        let expected_slot = 4 + expected_skill_random.next_bounded(2) as u8;
+        let target = targets.next_target(&mut restored.controls.random).unwrap();
+        assert_eq!(
+            (target.position.value(), target.instance_id),
+            (expected_slot, 2)
+        );
+        assert_eq!(
+            restored.controls.random.next_bounded(10000),
+            expected_skill_random.next_bounded(10000)
+        );
+    }
+    assert!(targets.next_target(&mut restored.controls.random).is_none());
+    assert_eq!(
+        restored.controls.random.state(),
+        expected_skill_random.state()
+    );
+    restored.controls.random = original_random;
     assert_eq!(restored.battle_view()["active_normal_instance_id"], 1);
     let pending_random = restored.controls.random.state();
     assert!(restored.take_normal_action().unwrap().is_none());
