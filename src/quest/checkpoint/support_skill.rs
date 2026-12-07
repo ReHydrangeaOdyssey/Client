@@ -3,13 +3,14 @@ use crate::{
     assets::{
         game_assets::Sources,
         master_source::{BattleValues, QuestMainComponent},
+        skill_code::MainEffect,
     },
     quest::runtime::queue::Side,
 };
 use game_logic::{Error, model::SkillEffectID};
 
 struct AllySkill {
-    main: QuestMainComponent,
+    main: Option<QuestMainComponent>,
     values: BattleValues,
     power: f32,
 }
@@ -24,7 +25,12 @@ pub struct AllySkillResult {
 impl RestoredWave {
     fn ally_skill(&self, instance: u32, skill_id: u32, sources: &Sources) -> Option<AllySkill> {
         let skill = sources.skills.get(&skill_id)?;
-        let main = skill.quest_main_component(0.0).ok()?;
+        let values = skill.battle_values().ok()?;
+        let main = if values.main == MainEffect::NextNormalAttackDamage {
+            None
+        } else {
+            Some(skill.quest_main_component(0.0).ok()?)
+        };
         let actor = self
             .roster
             .allies
@@ -40,7 +46,7 @@ impl RestoredWave {
             .ok()?;
         Some(AllySkill {
             main,
-            values: skill.battle_values().ok()?,
+            values,
             power: correction.skill_effect_value(1.0).ok()?,
         })
     }
@@ -48,12 +54,36 @@ impl RestoredWave {
     fn eligible_ally_skill(&self, instance: u32, skill: u32, sources: &Sources) -> bool {
         self.ally_skill(instance, skill, sources)
             .is_some_and(|plan| {
-                let primary_target = plan.main.component.effect.effect_id != SkillEffectID::Attack
-                    || self.has_attack_skill_target(instance, Side::Ally, &plan.main.component);
+                let Some(main) = &plan.main else {
+                    let Some(actor) = self
+                        .roster
+                        .allies
+                        .iter()
+                        .find(|placed| placed.instance_id == instance)
+                    else {
+                        return false;
+                    };
+                    let battle = &actor.battle;
+                    let first_cast = std::iter::once(&battle.actor.skill_state)
+                        .chain(battle.actor.uf_skill_state.iter())
+                        .any(|slot| slot.skill_id == skill && slot.activation_count == 0);
+                    return first_cast
+                        && (!battle
+                            .next_normal_attack
+                            .iter()
+                            .any(|effect| effect.source_skill_id == skill)
+                            || self.has_additional_skill_target(
+                                instance,
+                                Side::Ally,
+                                &plan.values.sub_effects,
+                            ));
+                };
+                let primary_target = main.component.effect.effect_id != SkillEffectID::Attack
+                    || self.has_attack_skill_target(instance, Side::Ally, &main.component);
                 self.can_activate_skill(
                     instance,
                     Side::Ally,
-                    &plan.main,
+                    main,
                     |_| primary_target,
                     &plan.values.sub_effects,
                 )
@@ -103,7 +133,33 @@ impl RestoredWave {
         let plan = self
             .ally_skill(reservation.instance_id, reservation.skill_id, sources)
             .ok_or(Error::InvalidValue("Quest ally Skill definition"))?;
-        if plan.main.component.effect.effect_id == SkillEffectID::Attack {
+        let Some(main) = &plan.main else {
+            let affected = self.apply_primary_special(
+                reservation.instance_id,
+                Side::Ally,
+                &sources.skills[&reservation.skill_id],
+                plan.power,
+            )?;
+            for effect in &plan.values.sub_effects {
+                self.apply_post_skill_effect(
+                    reservation.instance_id,
+                    Side::Ally,
+                    effect,
+                    plan.power,
+                )?;
+            }
+            self.active_skill = None;
+            self.queues.finish_skill();
+            return Ok(Some(AllySkillResult {
+                reservation,
+                targets: affected
+                    .then_some(reservation.instance_id)
+                    .into_iter()
+                    .collect(),
+                hits: Vec::new(),
+            }));
+        };
+        if main.component.effect.effect_id == SkillEffectID::Attack {
             let hits = self.execute_ally_attack_skill(
                 reservation,
                 &sources.skills[&reservation.skill_id],
@@ -120,7 +176,7 @@ impl RestoredWave {
         }
         let targets = self.execute_ally_support_skill(
             reservation,
-            &plan.main,
+            main,
             &plan.values.sub_effects,
             plan.power,
             |_, _, _| false,

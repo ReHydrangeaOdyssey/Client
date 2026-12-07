@@ -78,7 +78,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "1,,,SELF_BUFF_ATK,,1,0,0\n",
             "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n",
             "4,,,ENEMY_STATUS_BLIND,,0,0,5\n",
-            "6,,,FLAT_RND_3,,1,0,0\n"
+            "6,,,FLAT_RND_3,,1,0,0\n",
+            "7,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
@@ -1166,6 +1167,33 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .unwrap();
     assert_eq!(cast.reservation, attack_reservation);
     let hits = cast.hits;
+    let battle = &mut attack_wave.roster.allies[0].battle;
+    battle.actor.skill_state = game_logic::model::SkillBattleState {
+        skill_id: 7,
+        activation_count: 0,
+    };
+    battle.skill_gauge = 100;
+    let before_charge = attack_wave.controls.random.state();
+    let charge = attack_wave
+        .reserve_castable_ally_skill(1, &sources)
+        .unwrap()
+        .unwrap();
+    let charged = attack_wave
+        .execute_queued_ally_skill(&sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!((charged.reservation, charged.targets), (charge, vec![1]));
+    let battle = &mut attack_wave.roster.allies[0].battle;
+    assert_eq!(battle.next_normal_attack[0].damage_multiplier.value(), 1.7);
+    assert_eq!(battle.skill_gauge, 0);
+    battle.skill_gauge = 100;
+    assert!(
+        attack_wave
+            .reserve_castable_ally_skill(1, &sources)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(attack_wave.controls.random.state(), before_charge);
     assert_eq!(
         hits.iter()
             .map(|hit| (

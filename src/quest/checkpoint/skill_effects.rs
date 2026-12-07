@@ -406,10 +406,9 @@ impl RestoredWave {
         allowed: impl FnMut(u32) -> bool,
         additional: &[AdditionalEffect],
     ) -> bool {
-        use AdditionalEffect::*;
-        let (friends, enemies) = match side {
-            Side::Ally => (&self.roster.allies, &self.roster.enemies),
-            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
+        let friends = match side {
+            Side::Ally => &self.roster.allies,
+            Side::Enemy => &self.roster.enemies,
         };
         let Some(source) = friends.iter().find(|placed| placed.instance_id == caster) else {
             return false;
@@ -428,27 +427,48 @@ impl RestoredWave {
             return false;
         }
         self.has_primary_skill_target(caster, side, main, allowed)
-            || additional.iter().any(|effect| match effect {
-                DoubleDamagePerHit { .. } => false,
-                SelfBuff { magnitude, .. } => *magnitude > 0.0,
-                HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
-                CancelEnemyBuff => enemies.iter().any(|target| {
-                    let actor = &target.battle.actor;
-                    actor.hp.current_hp > 0.0
-                        && (actor.buff_debuff_effect.attack_buff > 0.0
-                            || actor.buff_debuff_effect.defense_buff > 0.0)
-                }),
-                CancelFriendDebuff => friends.iter().any(|target| {
-                    let actor = &target.battle.actor;
-                    actor.hp.current_hp > 0.0
-                        && (actor.buff_debuff_effect.attack_debuff > 0.0
-                            || actor.buff_debuff_effect.defense_debuff > 0.0)
-                }),
-                CancelFriendAbnormality => friends.iter().any(|target| {
-                    let actor = &target.battle.actor;
-                    actor.hp.current_hp > 0.0 && !actor.status_abnormalities.is_empty()
-                }),
-            })
+            || self.has_additional_skill_target(caster, side, additional)
+    }
+
+    pub(super) fn has_additional_skill_target(
+        &self,
+        caster: u32,
+        side: Side,
+        additional: &[AdditionalEffect],
+    ) -> bool {
+        use AdditionalEffect::*;
+        let (friends, enemies) = match side {
+            Side::Ally => (&self.roster.allies, &self.roster.enemies),
+            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
+        };
+        let Some(actor) = friends
+            .iter()
+            .find(|placed| placed.instance_id == caster)
+            .map(|placed| &placed.battle.actor)
+        else {
+            return false;
+        };
+        additional.iter().any(|effect| match effect {
+            DoubleDamagePerHit { .. } => false,
+            SelfBuff { magnitude, .. } => *magnitude > 0.0,
+            HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
+            CancelEnemyBuff => enemies.iter().any(|target| {
+                let actor = &target.battle.actor;
+                actor.hp.current_hp > 0.0
+                    && (actor.buff_debuff_effect.attack_buff > 0.0
+                        || actor.buff_debuff_effect.defense_buff > 0.0)
+            }),
+            CancelFriendDebuff => friends.iter().any(|target| {
+                let actor = &target.battle.actor;
+                actor.hp.current_hp > 0.0
+                    && (actor.buff_debuff_effect.attack_debuff > 0.0
+                        || actor.buff_debuff_effect.defense_debuff > 0.0)
+            }),
+            CancelFriendAbnormality => friends.iter().any(|target| {
+                let actor = &target.battle.actor;
+                actor.hp.current_hp > 0.0 && !actor.status_abnormalities.is_empty()
+            }),
+        })
     }
 
     /// Applies one effect in CSV order after the main effect finishes.
