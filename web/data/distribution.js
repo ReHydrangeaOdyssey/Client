@@ -6,6 +6,7 @@ import {rustCore} from "../shared/rust-core.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
+import {activeDictionaryMatchesManifest} from "./dictionary-staging.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 const staticPrefix = "reorsg-static-";
@@ -209,6 +210,15 @@ async function publishStagedDistribution(version, clientBuildId) {
   const document = new DOMParser().parseFromString(new TextDecoder("utf-8", {fatal:true}).decode(html), "text/html");
   if (document.querySelector('meta[name="client-build-id"]')?.content !== String(clientBuildId))
     return corruptData("manifest", "index.html", "client_build_id_mismatch");
+  const gameManifest = next.files.get("game_assets_manifest.json");
+  if (gameManifest) {
+    const bytes = await cacheFile(staging, gameManifest, baseUrl);
+    const metadata = JSON.parse(rustCore().validate_game_assets_manifest(new TextDecoder("utf-8", {fatal:true}).decode(bytes)));
+    if (!metadata.ok) return invalidPublishedData("game_assets", gameManifest.path, metadata.error);
+    if (!await activeDictionaryMatchesManifest(metadata.value.files))
+      return {...fail("修正版には現在の辞書と異なる素材辞書が含まれています。"),
+        kind:"deferred", code:"ASSET_DICTIONARY_REVISION_MISMATCH"};
+  }
   const oldCache = await caches.open(oldName);
   const previous = await staticInventory(oldCache, oldName.slice(staticPrefix.length), baseUrl);
   const replacement = await staticChanges(previous.files, next.files);

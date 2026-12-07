@@ -155,6 +155,8 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
   if (failure.code === "MASTER_DUPLICATE_ID")
     return userError(failure.code,
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
+  if (failure.code === "ASSET_DICTIONARY_REVISION_MISMATCH")
+    return userError(failure.code, "修正版には異なる素材辞書が含まれています。現在の配布データを保持しました。", detail);
   if (failure.kind === "invalid_published_data")
     return userError(failure.code, failure.error, detail);
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {

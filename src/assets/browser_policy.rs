@@ -79,6 +79,22 @@ fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
     Ok(json!(digests))
 }
 
+fn dictionary_matches_manifest(active: &Value, manifest: &Value) -> Result<Value, &'static str> {
+    let entries = manifest
+        .as_array()
+        .ok_or("Invalid GameAssets manifest entries")?;
+    let matches = DICTIONARY_EXTENSIONS.iter().all(|extension| {
+        let path = format!("./assets/dict/{extension}/assets_dict.json");
+        entries.iter().any(|entry| {
+            entry["kind"] == "asset_dictionary"
+                && entry["path"] == path
+                && entry["sha256"] == active["files"][*extension]["sha256"]
+                && entry["size_bytes"] == active["files"][*extension]["size_bytes"]
+        })
+    });
+    Ok(json!(matches))
+}
+
 pub fn local_path(path: &str) -> bool {
     !path.is_empty()
         && !path.chars().any(char::is_control)
@@ -669,6 +685,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryDigests" => {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
+        "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
         "dictionaryGeneration" => {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }

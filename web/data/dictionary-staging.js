@@ -136,6 +136,18 @@ async function readActiveRecord(directory) {
   return policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
 }
 
+export async function activeDictionaryMatchesManifest(entries) {
+  let directory;
+  try {
+    directory = await opfsDirectory(["assets", "dict"]);
+  } catch (error) {
+    if (error.name === "NotFoundError") return true;
+    throw error;
+  }
+  const active = await readActiveRecord(directory);
+  return active === null || policy("dictionaryMatchesManifest", active, entries);
+}
+
 export async function repairActiveDictionaryGeneration() {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
