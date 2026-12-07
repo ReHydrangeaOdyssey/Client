@@ -1300,7 +1300,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
     const local = await resumed.prepare();
     assert.equal(local.failures.length, 2);
+    assert.ok(local.failures.every(({kind}) => kind === "missing"));
     assert.deepEqual(local.publication, initial.publication);
+    const installedTable = paths[0].slice(2);
+    const savedTable = env.files.get(installedTable);
+    assert.notEqual(savedTable,undefined);
+    env.files.delete(installedTable);
+    const missingLocal = await new GameAssets(core, source, "fixture-build").prepare();
+    assert.equal(missingLocal.failures.find(({path}) => path === paths[0])?.kind,"missing");
+    env.files.set(installedTable,savedTable);
     assert.equal((await resumed.prepareCharacterFallback(staticEntry)).ok, true);
     const fallback = await resumed.readCharacterFallbackImage();
     assert.equal(fallback.ok,true,JSON.stringify(fallback));

@@ -756,9 +756,18 @@ export class GameAssets {
     return this.#readEntry(stage, entry, files);
   }
   async #readEntry(stage, entry, files) {
+    return this.#readVerifiedEntry(entry, files, async () =>
+      (await stage.getFileHandle(entry.sha256)).getFile());
+  }
+  async #readVerifiedEntry(entry, files, openFile) {
     const saved = await boundary(async () => {
-      const handle = await stage.getFileHandle(entry.sha256);
-      const file = await handle.getFile();
+      let file;
+      try {
+        file = await openFile();
+      } catch (error) {
+        if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "missing_saved_file");
+        throw error;
+      }
       if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
       const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
       if (!checked.ok) return checked;
@@ -802,7 +811,7 @@ export class GameAssets {
     let completed = 0;
     for (const entry of parsed.value.files) {
       if (skipped.has(entry.path)) {
-        failures.push({...fail("ゲームデータを取得できませんでした。再ダウンロードしてください。"), path: entry.path});
+        failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
         continue;
       }
       const checked = materialized
@@ -818,15 +827,11 @@ export class GameAssets {
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total);
   }
   async #readInstalledEntry(entry, files) {
-    const saved = await boundary(async () => {
+    return this.#readVerifiedEntry(entry, files, async () => {
       const parts = entry.path.slice(2).split("/");
       const directory = await opfsDirectory(parts.slice(0, -1));
-      const checked = await checkedBytes(entry, await readFile(directory, parts.at(-1)));
-      if (!checked.ok) return checked;
-      await decodeFile(this.#wasm, entry, checked.value, files);
-      return ok(null);
+      return (await directory.getFileHandle(parts.at(-1))).getFile();
     });
-    return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
   #validate(manifest, files, failures, marker, total) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
