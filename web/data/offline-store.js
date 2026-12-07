@@ -17,7 +17,7 @@ const ASSET_VERIFICATION = "asset_verification";
 
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",6);
+    const request=indexedDB.open("reorsg-offline",7);
     request.onupgradeneeded=event=>{
       const db=request.result;
       if (event.oldVersion === 0) db.createObjectStore("quest");
@@ -37,6 +37,8 @@ function openDatabase() {
         request.transaction.objectStore(IMPORT_JOBS).createIndex("status", "status");
         request.transaction.objectStore(IMPORT_ITEMS).createIndex("job_state", ["job_id", "state"]);
       }
+      if (event.oldVersion < 7)
+        request.transaction.objectStore(IMPORT_ITEMS).createIndex("job", "job_id");
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));

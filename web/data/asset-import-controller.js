@@ -1,10 +1,14 @@
 import {appendImportItems, completeImportEnumeration, createImportJob,
-  finishImportJob, MAX_BATCH_ITEMS} from "./asset-import-records.js";
+  finishImportJob, MAX_BATCH_ITEMS, readResumableImport, startImportAttempt} from "./asset-import-records.js";
+
+function sourceChanged() {
+  return Object.assign(new Error("元データまたは辞書の保存先が取込記録と一致しません。"),
+    {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
+}
 
 export async function importDirectFiles({sourceKind, label, move, entries, excludedCount, signal, place, onResult}) {
   const job = await createImportJob(sourceKind, label, move ? "move" : "copy", "immediate");
-  let hasIssues = false;
-  try {
+  return runAttempt(job, signal, async () => {
     const items = [];
     for (let index = 0; index < entries.length; index += MAX_BATCH_ITEMS) {
       signal.throwIfAborted();
@@ -12,31 +16,39 @@ export async function importDirectFiles({sourceKind, label, move, entries, exclu
       items.push(...await appendImportItems(job.job_id, job.attempt_id, index, sources));
     }
     await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
-    for (let index = 0; index < items.length; index += MAX_BATCH_ITEMS) {
-      const targets = [];
-      for (const item of items.slice(index, index + MAX_BATCH_ITEMS)) {
-        signal.throwIfAborted();
-        const {source, result} = entries[item.source_index];
-        const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
-        if (file.name !== item.original_filename || file.size !== item.size_bytes)
-          throw Object.assign(new Error("取込計画後に入力ファイルが変更されました。"),
-            {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
-        targets.push({item, file, path: "./assets/" + result.paths[0], approvedAt: Date.now()});
-      }
-      const {outcomes, stopped} = await place(job, targets);
-      for (const outcome of outcomes) {
-        if (outcome.result === null) continue;
-        const target = targets.find(target => target.item.import_id === outcome.importId);
-        const {source} = entries[target.item.source_index];
-        hasIssues ||= outcome.result !== "new_saved";
-        onResult(source, outcome);
-      }
-      if (stopped) throw stopped;
+    return placeRegistered(job, items.map(item => ({item, ...entries[item.source_index]})), signal, place, onResult);
+  });
+}
+
+async function placeRegistered(job, entries, signal, place, onResult) {
+  let hasIssues = false;
+  for (let index = 0; index < entries.length; index += MAX_BATCH_ITEMS) {
+    const segment = entries.slice(index, index + MAX_BATCH_ITEMS);
+    const targets = [];
+    const sources = new Map();
+    for (const {item, source, result} of segment) {
       signal.throwIfAborted();
-      if (outcomes.some(outcome => outcome.result === null))
-        throw Object.assign(new Error("直接配置先が計画後に変更されました。"),
-          {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
+      const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
+      if (file.name !== item.original_filename || file.size !== item.size_bytes) throw sourceChanged();
+      sources.set(item.import_id, source);
+      targets.push({item, file, path: "./assets/" + result.paths[0], approvedAt: Date.now()});
     }
+    const {outcomes, stopped} = await place(job, targets);
+    for (const outcome of outcomes) {
+      if (outcome.result === null) continue;
+      hasIssues ||= outcome.result !== "new_saved";
+      onResult(sources.get(outcome.importId), outcome);
+    }
+    if (stopped) throw stopped;
+    signal.throwIfAborted();
+    if (outcomes.some(outcome => outcome.result === null)) throw sourceChanged();
+  }
+  return hasIssues;
+}
+
+async function runAttempt(job, signal, work) {
+  try {
+    const hasIssues = await work();
     await finishImportJob(job, hasIssues ? "completed_with_issues" : "completed");
   } catch (error) {
     if (error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
@@ -46,4 +58,39 @@ export async function importDirectFiles({sourceKind, label, move, entries, exclu
     }
     throw error;
   }
+}
+
+export async function resumeDirectFiles({id, attemptId, sourceKind, move, sources,
+  signal, plan, preflight, place, onResult}) {
+  const saved = await readResumableImport(id, attemptId);
+  if (saved.job.source_kind !== sourceKind || (saved.job.external_mode === "move") !== move)
+    throw sourceChanged();
+  const byPath = new Map();
+  const names = new Map();
+  for (const source of sources) {
+    if (byPath.has(source.path)) throw sourceChanged();
+    byPath.set(source.path, source);
+    const key = source.name.toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  const entries = [];
+  for (const item of saved.items) {
+    signal.throwIfAborted();
+    const source = byPath.get(item.source_relative_path);
+    if (!source || source.name !== item.original_filename || source.size !== item.size_bytes ||
+        names.get(source.name.toLowerCase()) !== 1) throw sourceChanged();
+    const match = await preflight(source.name, source.size);
+    if (!match) throw sourceChanged();
+    if (item.content_sha256 !== null) {
+      const hashed = await source.useFile(file => plan(file));
+      if (hashed.hash !== item.content_sha256) throw sourceChanged();
+    }
+    entries.push({item, source, result: match});
+  }
+  signal.throwIfAborted();
+  const job = await startImportAttempt(saved.job);
+  return runAttempt(job, signal, async () => {
+    const issues = await placeRegistered(job, entries, signal, place, onResult);
+    return issues || saved.hasIssues;
+  });
 }

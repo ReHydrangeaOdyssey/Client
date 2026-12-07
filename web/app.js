@@ -19,7 +19,7 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
-import {importDirectFiles} from "./data/asset-import-controller.js";
+import {importDirectFiles, resumeDirectFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -1033,7 +1033,7 @@ async function deleteMovedSources(completed, reader, signal) {
   return `元ファイルを削除 ${removed}件 ／ 元ファイルを保持 ${retained}件`;
 }
 
-async function importRecoveryFiles(move = false) {
+async function importRecoveryFiles(move = false, resume = null) {
   if (!recoveryAssets || importing || starting || !importChoice) return;
   const choice = importChoice;
   stageAssetSelection(null);
@@ -1080,6 +1080,30 @@ async function importRecoveryFiles(move = false) {
         progress(`件数集計中… ${count}件`);
       }, reader);
       signal.throwIfAborted();
+      const onDirectResult = (source, outcome) => {
+        if (outcome.result === "new_saved") {
+          const [kind, description] = importOutcomes.dictionary_matched;
+          importEntries.push({source, path: source.path, kind, description});
+          if (move && source.removeFile) completed.push({source, receipt: {hash: outcome.sha256}});
+        } else {
+          importEntries.push({path: source.path, kind: "失敗",
+            description: importFailure({code: outcome.reason, error: outcome.error},
+              "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
+        }
+        importProgress.value = ++processed;
+      };
+      if (resume) {
+        total = resume.unread;
+        importProgress.max = total;
+        importProgress.value = 0;
+        progress("未読込みの素材を照合中…", true);
+        await resumeDirectFiles({
+          id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", move,
+          sources: found, signal, plan, preflight, place, onResult: onDirectResult,
+        });
+        if (move) moveResult = await deleteMovedSources(completed, reader, signal);
+        return;
+      }
       const candidates = [];
       for (const source of found) {
         const check = assetPolicy("assetImportCandidate", source.name, source.size);
@@ -1111,18 +1135,7 @@ async function importRecoveryFiles(move = false) {
         await importDirectFiles({
           sourceKind: choice.kind ?? "file", label: choice.name, move, entries: [...direct],
           excludedCount: found.length - total, signal, place,
-          onResult(source, outcome) {
-            if (outcome.result === "new_saved") {
-              const [kind, description] = importOutcomes.dictionary_matched;
-              importEntries.push({source, path: source.path, kind, description});
-              if (move && source.removeFile) completed.push({source, receipt: {hash: outcome.sha256}});
-            } else {
-              importEntries.push({path: source.path, kind: "失敗",
-                description: importFailure({code: outcome.reason, error: outcome.error},
-                  "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
-            }
-            importProgress.value = ++processed;
-          },
+          onResult: onDirectResult,
         });
       }
       for (const item of planned) {
@@ -1214,6 +1227,21 @@ async function showPendingAssets() {
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
     row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
+    if (job.enumerated && job.unread > 0 && ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
+      const resume = document.createElement("button");
+      resume.type = "button";
+      resume.textContent = "選択した元データで再開";
+      resume.onclick = () => {
+        if (!importChoice || (importChoice.kind ?? "file") !== job.sourceKind) {
+          importResult.hidden = false;
+          importResult.textContent = "先に取り込み元と同じ種類のファイル・フォルダー・ZIPを選択してください。";
+          return;
+        }
+        if (window.confirm("選択した元データで未読込みの素材を再開しますか？ ハッシュが未記録の素材は、今回選択した内容を検証して使用します。"))
+          void importRecoveryFiles(job.move, job);
+      };
+      row.append(" ", resume);
+    }
     return row;
   });
   for (const {id, name, category, targetId, status, issue} of assets) {

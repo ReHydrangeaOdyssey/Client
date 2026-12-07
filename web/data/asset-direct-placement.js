@@ -50,6 +50,9 @@ async function placeOne(target, signal) {
     const sha256 = file.streamChunks
       ? await writeAssetStream(handle, use => file.streamChunks(signal, use), signal)
       : await writeAssetHandle(handle, file, signal);
+    if (target.item.content_sha256 !== null && target.item.content_sha256 !== sha256)
+      throw Object.assign(new Error("再選択した素材の内容が記録と一致しません。"),
+        {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
     const saved = await handle.getFile();
     if (saved.size !== file.size || await assetHash(saved, signal) !== sha256)
       throw new Error("直接配置した素材の読戻し検証に失敗しました。");

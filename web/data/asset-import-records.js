@@ -4,6 +4,7 @@ import {assetImportTransaction} from "./offline-store.js";
 export const MAX_BATCH_ITEMS = 256;
 const ACTIVE = ["scanning", "planning", "importing"];
 const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required"];
+const RESUMABLE = ["paused", "source_unavailable", "storage_failed"];
 
 function reserveIds(counters, kind, count, handle, reserved) {
   const key = "local-id:" + kind;
@@ -156,6 +157,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
   if (!remaining) return complete([]);
   const summary = jobs.map(job => ({
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
+    attemptId: job.attempt_id, sourceKind: job.source_kind, move: job.external_mode === "move",
   }));
   for (const job of summary) {
     for (const state of ["unread", "ready", "finished"]) {
@@ -166,4 +168,46 @@ function finishWaitingSummary(jobs, items, handle, complete) {
       });
     }
   }
+}
+
+function checkResumable(job, id, attemptId) {
+  if (job?.schema_version !== 1 || job.job_id !== id || job.attempt_id !== attemptId ||
+      !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
+      !RESUMABLE.includes(job.status) || job.enumeration_complete !== true ||
+      job.placement_mode !== "immediate")
+    throw new Error("この素材取込は現在の状態から再開できません。");
+}
+
+export function readResumableImport(id, attemptId) {
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
+    const request = jobs.get(id);
+    request.onsuccess = handle(() => {
+      const job = request.result;
+      checkResumable(job, id, attemptId);
+      const all = items.index("job").getAll(id);
+      all.onsuccess = handle(() => {
+        const records = all.result.sort((left, right) => left.source_index - right.source_index);
+        for (const [index, item] of records.entries()) {
+          if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
+              !["unread", "finished"].includes(item.state))
+            throw new Error("再開する素材の記録を確認できません。");
+        }
+        complete({job, items: records.filter(item => item.state === "unread"),
+          hasIssues: records.some(item => item.result === "failed")});
+      });
+    });
+  });
+}
+
+export function startImportAttempt(job) {
+  return assetImportTransaction(({jobs, handle, complete}) => {
+    const request = jobs.get(job.job_id);
+    request.onsuccess = handle(() => {
+      const current = request.result;
+      checkResumable(current, job.job_id, job.attempt_id);
+      const next = {...current, attempt_id: current.attempt_id + 1, status: "planning"};
+      jobs.put(next, next.job_id);
+      complete(next);
+    });
+  }, true);
 }

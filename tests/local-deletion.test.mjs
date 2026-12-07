@@ -17,7 +17,7 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {importDirectFiles} from "../web/data/asset-import-controller.js";
+import {importDirectFiles, resumeDirectFiles} from "../web/data/asset-import-controller.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
@@ -106,6 +106,8 @@ function browser() {
             return {getAll: status => read([...store.values()].filter(job => job.status === status))};
           if (indexName === "job_state")
             return {count: ([job, state]) => read([...store.values()].filter(item => item.job_id === job && item.state === state).length)};
+          if (indexName === "job")
+            return {getAll: job => read([...store.values()].filter(item => item.job_id === job))};
           const find = (job, source) => [...store.values()].find(item => item.job_id === job && item.source_index === source);
           return {contains:find, getKey:([job, source]) => read(find(job, source)?.import_id)};
         },
@@ -484,8 +486,23 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.deepEqual(env.imports.get("asset_import_items").get(item.import_id), item);
   assert.deepEqual(await listWaitingImportJobs(), [{
     id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
+    attemptId:1, sourceKind:"file", move:false,
   }]);
   await recoverAssetOperations(dictionaries);
+  const input = Object.assign(new Blob(["invalid data"]), {name:source.name});
+  const signal = new AbortController().signal;
+  const assets = {...dictionaries, assetImportDictionaryGeneration:async () => 3};
+  await withAssetImportJob(assets, await generation(), signal, async (_importFile, plan, preflight, place) => {
+    const options = {id:job.job_id, attemptId:1, sourceKind:"file", move:false, signal, plan, preflight, place,
+      onResult:(_source, outcome) => assert.equal(outcome.result, "failed")};
+    const selected = {...source, useFile: use => use(input)};
+    await assert.rejects(resumeDirectFiles({...options, sources:[{...selected, size:13}]}));
+    assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 1);
+    await resumeDirectFiles({...options, sources:[selected]});
+    assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 2);
+    assert.equal(env.imports.get("asset_import_items").get(item.import_id).result, "failed");
+    await assert.rejects(resumeDirectFiles({...options, sources:[selected]}));
+  });
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
