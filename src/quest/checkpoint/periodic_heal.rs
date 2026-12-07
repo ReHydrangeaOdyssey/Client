@@ -12,6 +12,15 @@ pub(super) struct Heal {
 
 pub(super) type PeriodicHeals = BTreeMap<u32, Heal>;
 
+#[derive(serde::Serialize)]
+pub(super) struct HealEvent {
+    source_instance_id: u32,
+    target_instance_id: u32,
+    ability_id: u32,
+    hp_gain: f32,
+    hp: f32,
+}
+
 pub(super) fn from_sources(sources: &Sources) -> PeriodicHeals {
     sources
         .abilities
@@ -43,6 +52,7 @@ pub(super) fn from_sources(sources: &Sources) -> PeriodicHeals {
 
 impl RestoredWave {
     pub(super) fn evaluate_periodic_heals(&mut self) {
+        self.turn_heals.clear();
         let allies = &mut self.roster.allies;
         let mut candidates: Vec<_> = allies
             .iter()
@@ -75,6 +85,7 @@ impl RestoredWave {
                 }
                 state.activation_count = state.activation_count.saturating_add(1);
                 state.activated_this_turn = true;
+                let ability_id = state.ability_id;
                 let target = if heal.friend {
                     allies
                         .iter()
@@ -92,9 +103,20 @@ impl RestoredWave {
                 } else {
                     holder
                 };
-                let hp = &mut allies[target].battle.actor.hp;
+                let source_instance_id = allies[holder].instance_id;
+                let recipient = &mut allies[target];
+                let hp = &mut recipient.battle.actor.hp;
+                let before = hp.current_hp;
                 // Recovery = min(max HP × recovery rate, max HP).
                 hp.heal((hp.max_hp * heal.rate).min(hp.max_hp));
+                self.turn_heals.push(HealEvent {
+                    source_instance_id,
+                    target_instance_id: recipient.instance_id,
+                    ability_id,
+                    // Actual HP gain = clamped HP after recovery − HP before recovery.
+                    hp_gain: hp.current_hp - before,
+                    hp: hp.current_hp,
+                });
             }
         }
     }

@@ -669,6 +669,12 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(ally.ability_states[0].activation_count, 1);
     ally.hp.current_hp = previous_hp;
     ally.ability_states[0] = previous_ability;
+    assert_eq!(
+        restored.battle_view()["turn_heals"],
+        json!([{
+            "source_instance_id":1, "target_instance_id":1, "ability_id":18, "hp_gain":20.0, "hp":80.0
+        }])
+    );
     assert_eq!(restored.battle_view()["turn_reactions_pending"], false);
     assert_eq!(
         restored.battle_view()["current_turn"],
@@ -880,6 +886,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition.prepare_next_wave(&sources).unwrap();
     assert_eq!(transition.wave_index, 2);
     assert_eq!(transition.battle_view()["current_turn"], 0);
+    assert_eq!(transition.battle_view()["turn_heals"], json!([]));
     assert_eq!(transition.roster.enemies[0].instance_id, 3);
     assert_eq!(
         transition.roster.enemies[0].battle.actor.owner_player_id,

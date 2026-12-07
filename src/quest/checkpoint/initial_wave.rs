@@ -121,6 +121,7 @@ pub fn prepare_initial_wave(
         metadata,
         ko_abilities: super::ko_ability::from_sources(sources),
         periodic_heals: super::periodic_heal::from_sources(sources),
+        turn_heals: Vec::new(),
         quest_id: input.quest_id,
         awaiting_wave_checkpoint: true,
         checkpoint_basis: basis,
