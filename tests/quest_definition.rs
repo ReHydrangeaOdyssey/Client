@@ -1095,6 +1095,50 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         &resumable, definition, metadata, &sources, 11, 22,
     )
     .unwrap();
+    for target in defeated
+        .roster
+        .allies
+        .iter_mut()
+        .chain(&mut defeated.roster.enemies)
+    {
+        target
+            .battle
+            .actor
+            .status_abnormalities
+            .push(game_logic::model::StatusAbnormalityState {
+                status_id: game_logic::model::StatusAbnormalityID::Poison,
+                elapsed_turns: 3,
+                poison_cycle_turns: 2,
+            });
+    }
+    let turn_before = defeated.battle_view()["current_turn"].as_u64().unwrap();
+    let mut pending = defeated.begin_turn_update(None).unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|reaction| reaction.instance_id)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(
+        defeated
+            .resolve_turn_poison(&mut pending[1], false)
+            .is_err()
+    );
+    assert_eq!(
+        defeated.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::Wait
+    );
+    defeated
+        .resolve_turn_poison(&mut pending[0], false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(defeated.battle_view()["current_turn"], turn_before);
+    defeated
+        .resolve_turn_poison(&mut pending[1], false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(defeated.battle_view()["current_turn"], turn_before + 1);
     defeated.roster.allies[0].battle.actor.hp.current_hp = 0.0;
     assert_eq!(
         defeated.evaluate_wave_end(readiness(false)).unwrap(),
