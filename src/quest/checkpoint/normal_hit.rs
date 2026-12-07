@@ -138,12 +138,13 @@ impl RestoredWave {
         modifiers: NormalHitModifiers,
         sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
-        let shake_pending = self
+        let active = self
             .active_normal
             .as_ref()
             .filter(|active| active.instance_id == action.instance_id)
-            .ok_or(Error::InvalidValue("active Quest normal action"))?
-            .shake_pending;
+            .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        let shake_pending = active.shake_pending;
+        let already_hit = active.reactions.contains(target_instance);
         let target_side = match action.side {
             Side::Ally => Side::Enemy,
             Side::Enemy => Side::Ally,
@@ -169,7 +170,8 @@ impl RestoredWave {
         let before_hp = target.battle.actor.hp.current_hp;
         if !super::wave_actions::can_act(&source.battle.actor)
             || !before_hp.is_finite()
-            || before_hp <= 0.0
+            || before_hp < 0.0
+            || (before_hp == 0.0 && !already_hit)
             || before_hp > target.battle.actor.hp.max_hp
         {
             return Err(Error::InvalidValue("Quest normal hit actor or target"));
@@ -222,8 +224,9 @@ impl RestoredWave {
             &mut random,
         )?;
         let mut defender = target.battle.actor.clone();
-        let survived =
-            damage >= before_hp && resolves_lethal_survival(&mut defender, sources, &mut random)?;
+        let survived = before_hp > 0.0
+            && damage >= before_hp
+            && resolves_lethal_survival(&mut defender, sources, &mut random)?;
         // Survival fixes HP at min(before, 1); otherwise HP drops by at most its current value.
         let next_hp = if survived {
             before_hp.min(1.0)
@@ -232,7 +235,7 @@ impl RestoredWave {
         };
         let hp_loss = before_hp - next_hp;
         let damage = if survived { hp_loss } else { damage };
-        let knocked_out = next_hp == 0.0;
+        let knocked_out = before_hp > 0.0 && next_hp == 0.0;
         if knocked_out && target_side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,

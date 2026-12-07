@@ -948,6 +948,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(hit.damage, expected);
     assert_eq!(hit.hp_loss, 0.5);
     assert_eq!(transition.drops.drop_results.len(), 2);
+    let mut repeated_random = transition.controls.random.clone();
+    // Second ally hit: combo multiplier 1.1, followed by the same ×2 next-attack effect.
+    let repeated_damage = (1400.0
+        * game_logic::damage::multiplier(&mut repeated_random).unwrap()
+        * (1.1 * 2.0)
+        * tray)
+        .trunc();
+    let repeated = transition
+        .apply_normal_hit(&action, 3, NormalHitModifiers::default(), &sources)
+        .unwrap();
+    assert_eq!(repeated.damage, repeated_damage);
+    assert_eq!(repeated.hp_loss, 0.0);
+    assert!(!repeated.knocked_out);
+    assert_eq!(transition.controls.random.state(), repeated_random.state());
+    assert_eq!(transition.drops.drop_results.len(), 2);
     assert_eq!(
         transition.roster.allies[0].battle.next_normal_attack.len(),
         1
