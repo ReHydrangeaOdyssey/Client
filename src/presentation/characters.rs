@@ -897,8 +897,8 @@ impl Characters {
         self.present_confirmed_motion(id, Motion::confirm_cover_knockout)
     }
 
-    pub fn confirm_wake(&mut self, id: &Value) -> Outcome {
-        self.present_confirmed_motion(id, Motion::confirm_wake)
+    pub fn confirm_status_release(&mut self, id: &Value, released: &Value) -> Outcome {
+        self.present_confirmed_motion(id, |motion| motion.confirm_status_release(released))
     }
 
     fn present_confirmed_motion(

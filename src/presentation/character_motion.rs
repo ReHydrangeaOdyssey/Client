@@ -153,14 +153,24 @@ impl Motion {
         Ok(json!(movement))
     }
 
-    pub(super) fn confirm_wake(&mut self) -> Outcome {
+    pub(super) fn confirm_status_release(&mut self, released: &Value) -> Outcome {
+        let released = released.as_array().ok_or("Invalid released statuses")?;
+        if released
+            .iter()
+            .any(|id| !id.as_u64().is_some_and(|id| id <= 4))
+        {
+            return Err("Invalid released status ID");
+        }
         let mut next = self.clone();
-        let coma = game_logic::model::StatusAbnormalityID::Coma as u8;
         next.conditions
             .as_mut()
             .ok_or("Battle display conditions required")?
             .statuses
-            .retain(|&status| status != coma);
+            .retain(|&status| {
+                !released
+                    .iter()
+                    .any(|id| id.as_u64() == Some(u64::from(status)))
+            });
         let serial = next.serial;
         if next.idle && next.visible {
             next.select_idle()?;

@@ -1091,7 +1091,12 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             elapsed_turns: 12,
             poison_cycle_turns: 11,
         });
-    assert!(restored.begin_turn_update(None).unwrap().is_empty());
+    let released = restored.begin_turn_update(None).unwrap();
+    assert_eq!(released.len(), 1);
+    assert_eq!(released[0].released_statuses, vec![0]);
+    assert!(!released[0].woke);
+    assert_eq!(released[0].poison_damage, 0.0);
+    assert_eq!(restored.battle_view()["turn_reactions_pending"], false);
     assert_eq!(
         restored.roster.allies[0].battle.temporary_skills[0].remaining_turns,
         10

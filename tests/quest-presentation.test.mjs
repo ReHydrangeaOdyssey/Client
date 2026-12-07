@@ -724,9 +724,10 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
       incapacitated:false,defenseWait:false}}));
   assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify(actors)}).ok,true);
   assert.equal(view.character(2).value.display.name,"flatline");
-  assert.equal(view.confirmWake(2).value.name,"wait");
-  assert.equal(view.confirmWake(3).value,null);
+  assert.equal(view.confirmStatusRelease(2,[4]).value.name,"wait");
+  assert.equal(view.confirmStatusRelease(3,[4]).value,null);
   assert.equal(view.character(3).value.display.name,"flatline");
+  assert.equal(view.confirmStatusRelease(3,[0]).value.name,"wait");
   view.clear();
   assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify(actors)}).ok,true);
   view.beginRequest(1,3);

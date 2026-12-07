@@ -174,16 +174,14 @@ export class QuestBattleController {
 
   async #reactions(reactions) {
     if (reactions.length === 0) return;
+    const pending = reactions.filter(reaction => reaction.wake || reaction.poison);
     let current = true;
-    const woken = [];
     const available = () => current && !this.signal.aborted && this.#assets.questForeground;
     try {
-      await this.#display.turnReactions(reactions, {
+      if (pending.length) await this.#display.turnReactions(pending, {
         wake: id => {
           if (!available()) return fail("ターン反応を処理できません。");
-          const woke = this.#wave.resolve_turn_wake(id);
-          if (woke) woken.push(id);
-          return ok(woke);
+          return ok(this.#wave.resolve_turn_wake(id));
         },
         poison: id => {
           if (!available()) return fail("ターン反応を処理できません。");
@@ -198,9 +196,10 @@ export class QuestBattleController {
     }
     if (!this.signal.aborted && JSON.parse(this.#wave.battle_view()).turn_reactions_pending)
       throw new Error("未処理のターン反応があります。");
-    for (const id of woken) {
+    for (const {instance_id, released_statuses} of reactions) {
       this.signal.throwIfAborted();
-      if (this.#results?.wake) value(await this.#results.wake(id));
+      if (released_statuses?.length && this.#results?.statusRelease)
+        value(await this.#results.statusRelease(instance_id, released_statuses));
     }
   }
 

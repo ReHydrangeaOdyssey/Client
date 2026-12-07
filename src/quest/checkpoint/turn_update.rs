@@ -12,6 +12,7 @@ pub struct PendingTurnReaction {
     pub instance_id: u32,
     pub woke: bool,
     pub poison_damage: f32,
+    pub released_statuses: Vec<u8>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -302,12 +303,26 @@ impl RestoredWave {
         if let Some((index, timing)) = rewait {
             roster[index].battle.timing = timing;
         }
-        for (placed, actor) in roster.iter_mut().zip(actors) {
-            placed.battle.actor = actor;
-        }
+        let mut released_statuses: Vec<Vec<_>> = roster
+            .iter_mut()
+            .zip(actors)
+            .map(|(placed, actor)| {
+                let released = placed
+                    .battle
+                    .actor
+                    .status_abnormalities
+                    .iter()
+                    .filter(|before| !status_abnormality::contains(&actor, before.status_id))
+                    .map(|before| before.status_id as u8)
+                    .collect();
+                placed.battle.actor = actor;
+                released
+            })
+            .collect();
         let mut reactions = Vec::new();
         for (update, count) in updates.into_iter().zip(counts) {
             let placed = &mut roster[update.actor];
+            let released = std::mem::take(&mut released_statuses[update.actor]);
             placed.battle.individual_turn_count = count;
             if !update.released {
                 // Only completed regular updates without a natural release consume one turn.
@@ -316,7 +331,7 @@ impl RestoredWave {
                     effect.remaining_turns != 0
                 });
             }
-            if update.woke || update.poison_damage > 0.0 {
+            if update.woke || update.poison_damage > 0.0 || !released.is_empty() {
                 if update.woke {
                     self.pending_turn_reactions
                         .push((placed.instance_id, ReactionKind::Wake));
@@ -329,6 +344,7 @@ impl RestoredWave {
                     instance_id: placed.instance_id,
                     woke: update.woke,
                     poison_damage: update.poison_damage,
+                    released_statuses: released,
                 });
             }
         }

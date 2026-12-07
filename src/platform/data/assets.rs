@@ -103,7 +103,8 @@ impl QuestWaveCore {
                     serde_json::json!({
                         "instance_id": reaction.instance_id,
                         "wake": reaction.woke,
-                        "poison": reaction.poison_damage > 0.0
+                        "poison": reaction.poison_damage > 0.0,
+                        "released_statuses": reaction.released_statuses
                     })
                 })
                 .collect(),
