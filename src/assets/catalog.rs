@@ -160,6 +160,36 @@ impl Catalog {
             .map_err(|error| error.to_string())
     }
 
+    pub fn prepare_quest_normal_targets(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+        action: &crate::quest::checkpoint::NormalAction,
+        origin: Option<u8>,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let origin = origin
+            .map(game_logic::formation::Position::new)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let cells = wave
+            .normal_target_cells(action, origin)
+            .map_err(|error| error.to_string())?;
+        let cover = wave
+            .resolve_normal_cover(action, &cells, sources)
+            .map_err(|error| error.to_string())?;
+        Ok(json!({
+            "cover_instance_id": cover,
+            "targets": cells.into_iter().map(|(cell, instance)| json!({
+                "formation_slot": cell,
+                "original_target_instance": instance,
+                "target_instance": cover.unwrap_or(instance),
+            })).collect::<Vec<_>>()
+        }))
+    }
+
     pub fn final_quest_rewards(
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
