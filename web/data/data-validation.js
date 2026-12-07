@@ -1,7 +1,13 @@
 import {validateSceneIndex} from "../scene/scene-runtime.js";
 import {fail, ok} from "../shared/io.js";
 
+const transferMismatches = new Set(["size_mismatch", "hash_mismatch", "size_or_hash_mismatch", "raw_manifest_hash_mismatch"]);
+
 export function corruptData(type, path, diagnostic) {
+  if (transferMismatches.has(diagnostic)) {
+    return {...fail("取得・保存したデータが配布時の検証情報と一致しません。対象データを再ダウンロードしてください。"),
+      kind: "corrupt", dataType: type, path, diagnostic};
+  }
   const error = type === "quest"
     ? "クエストデータが破損しています。データを再ダウンロードしてください。"
     : "ゲームデータが破損しています。データを再ダウンロードしてください。";
