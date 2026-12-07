@@ -41,6 +41,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_HEAL_HP") }),
             (19, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:8,
                 ..ability("SELF_EVADE") }),
+            (20, AbilitySource { condition:"ON_FRIEND_PINCH".into(), effect_level:8,
+                ..ability("COVER_FRIEND") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -960,6 +962,48 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition.advance_wait(0.5).unwrap();
     assert_eq!(transition.register_normal_action(None).unwrap(), Some(3));
     let enemy_action = transition.take_normal_action().unwrap().unwrap();
+    let mut protector =
+        reorsg_client::quest::checkpoint::restore_roster(&snapshot, &sources, 11, 22)
+            .unwrap()
+            .allies
+            .pop()
+            .unwrap();
+    protector.instance_id = 90;
+    protector.formation_slot = 9;
+    protector.occupied_slots = vec![9];
+    protector.battle.actor.ability_states[0] = game_logic::model::AbilityBattleState {
+        ability_id: 20,
+        ..Default::default()
+    };
+    transition.roster.allies.push(protector);
+    let previous_hp = std::mem::replace(
+        &mut transition.roster.allies[0].battle.actor.hp.current_hp,
+        25.0,
+    );
+    let mut expected_cover = transition.controls.random.clone();
+    assert!(expected_cover.probability(1.0));
+    for _ in 0..2 {
+        assert_eq!(
+            transition
+                .resolve_normal_cover(&enemy_action, &[(3, 1)], &sources)
+                .unwrap(),
+            Some(90)
+        );
+        assert_eq!(transition.controls.random.state(), expected_cover.state());
+    }
+    assert_eq!(
+        transition
+            .roster
+            .allies
+            .pop()
+            .unwrap()
+            .battle
+            .actor
+            .ability_states[0]
+            .activation_count,
+        1
+    );
+    transition.roster.allies[0].battle.actor.hp.current_hp = previous_hp;
     transition.roster.enemies[0].battle.actor.attack = 1000.0;
     transition.roster.allies[0].battle.actor.defense = 1.0;
     let input = game_logic::damage::Normal {

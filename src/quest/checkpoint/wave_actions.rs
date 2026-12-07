@@ -22,6 +22,7 @@ pub(super) struct ActiveNormal {
     pub(super) instance_id: u32,
     pub(super) shake_pending: bool,
     pub(super) reactions: crate::quest::hit_options::NormalHitReactions,
+    pub(super) cover: super::normal_cover::Cover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,6 +254,7 @@ impl RestoredWave {
                 instance_id: action.instance_id,
                 shake_pending: action.panel.tray_type() > 4,
                 reactions: Default::default(),
+                cover: Default::default(),
             });
             if action.is_some() {
                 self.reset_turn_ability_flags();
