@@ -25,6 +25,7 @@ export class SceneRuntime {
   #readScene;
   #active = null;
   #bindings = new Map();
+  #bindingLoad = null;
   #conditions = new Map();
   constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json")) {
     this.#wasm = wasm;
@@ -38,6 +39,7 @@ export class SceneRuntime {
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
   async setIndex(index) {
+    this.#bindingLoad = null;
     return setIndex(this.#core,index);
   }
   registerBinding(scene, reference, handler) {
@@ -47,11 +49,36 @@ export class SceneRuntime {
     return ok(null);
   }
   setBindings(registry, scenes, handlers) {
+    this.#bindingLoad = null;
     if (this.loading || this.#flag("activating")) return fail("Scene処理中です");
     const resolved = resolveBindings(registry, scenes, this.#index, handlers);
     if (!resolved.ok) return resolved;
     this.#bindings = resolved.value;
     return ok(null);
+  }
+  async loadBindings(registry, handlers) {
+    const token = Symbol();
+    this.#bindingLoad = token;
+    const loaded = await boundary(async () => {
+      const snapshot = structuredClone(registry);
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot))
+        return fail("不正なAction対応表です");
+      const names = new Map([...this.#index].map(([name, id]) => [String(id), name]));
+      const scenes = new Map();
+      for (const id of Object.keys(snapshot)) {
+        const name = names.get(id);
+        if (!name) return fail("Action対応表のScene IDを確認できません。");
+        const bytes = await this.#readScene(name);
+        if (this.#bindingLoad !== token) return fail("Action対応表の登録が更新されました。");
+        if (!bytes.ok) return bytes;
+        const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes.value);
+        const scene = JSON.parse(this.#wasm.validate_scene(text, name));
+        if (!scene.ok) return scene;
+        scenes.set(name, scene.value);
+      }
+      return this.setBindings(snapshot, scenes, handlers);
+    });
+    return loaded.ok ? loaded.value : loaded;
   }
   setButtonEnabled(scene, reference, enabled) {
     if (this.loading || !scene || this.#active !== scene) {

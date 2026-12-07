@@ -625,6 +625,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
     return ok(null);
   };
+  runtime.registerOfflineQuestSelectionAction = (registry, action, handlers = new Map()) => {
+    if (typeof action !== "string" || !action || !(handlers instanceof Map) || handlers.has(action))
+      return Promise.resolve(fail("クエスト選択のActionを登録できません。"));
+    const actions = new Map(handlers);
+    actions.set(action, {kind:"button", execute:runtime.openOfflineQuestSelection});
+    return runtime.loadBindings(registry, actions);
+  };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
     if (!homeVisit || !candidate) return;

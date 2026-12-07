@@ -521,7 +521,14 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
     const loading = [];
     let ready;
-    const runtime = new SceneRuntime(core,{setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})});
+    const reads = [];
+    const runtime = new SceneRuntime(core,{setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})},
+      async name => {
+        reads.push(name);
+        const source = {version:2,scene:name,assets:{bgm:{},se:{},background:{},animation:{},
+          ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
+        return {ok:true,value:new TextEncoder().encode(JSON.stringify(source))};
+      });
     assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",scene_id:id}]})).ok,true);
     const pending = runtime.transition("title","version",0);
     assert.equal(runtime.loading,true);
@@ -536,6 +543,12 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const bindings=resolveBindings({[id]:{start:{action:"start"}}},new Map([["title",scene]]),new Map([["title",id]]),new Map([["start",{kind:"button",execute}]]));
     assert.equal(bindings.ok,true);
     assert.equal(bindings.value.get(id+"/ui.button.start"),execute);
+    const handlers = new Map([["start",{kind:"button",execute}]]);
+    assert.equal((await runtime.loadBindings({1:{}},handlers)).ok,false);
+    assert.deepEqual(reads,[]);
+    assert.equal((await runtime.loadBindings({[id]:{start:{action:"start"}}},handlers)).ok,false);
+    assert.equal((await runtime.loadBindings({[id]:{}},handlers)).ok,true);
+    assert.deepEqual(reads,["title","title"]);
     assert.equal(runtime.registerCondition("condition1",execute).ok,false);
   } finally {
     if (needsCrypto) {
