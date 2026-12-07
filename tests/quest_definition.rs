@@ -809,13 +809,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!((reservation.skill_id, reservation.uf), (2, true));
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 200);
     restored.roster.allies[0].battle.skill_gauge = 150;
+    let previous_hp = restored.roster.allies[0].battle.actor.hp.current_hp;
+    let cast = restored
+        .execute_queued_ally_skill(&sources)
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        restored
-            .execute_queued_ally_skill(&sources)
-            .unwrap()
-            .map(|cast| (cast.reservation, cast.targets)),
-        Some((reservation, vec![1]))
+        serde_json::to_value(&cast.support_updates).unwrap(),
+        json!([{"instance_id":1,"previous_hp":previous_hp,"hp":90.0,"statuses":[]}])
     );
+    assert_eq!((cast.reservation, cast.targets), (reservation, vec![1]));
     assert_eq!(restored.roster.allies[0].battle.skill_gauge, 0);
     assert_eq!(
         restored.roster.allies[0]

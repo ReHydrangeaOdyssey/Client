@@ -47,9 +47,62 @@ pub struct AllySkillResult {
     pub reservation: SkillReservation,
     pub targets: Vec<u32>,
     pub hits: Vec<AttackSkillHit>,
+    pub support_updates: Vec<SupportSkillUpdate>,
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct SupportSkillUpdate {
+    pub instance_id: u32,
+    pub previous_hp: f32,
+    pub hp: f32,
+    pub statuses: Vec<u8>,
+}
+
+#[derive(PartialEq)]
+struct SupportDisplayState {
+    instance_id: u32,
+    hp: f32,
+    statuses: Vec<u8>,
 }
 
 impl RestoredWave {
+    fn support_display_state(&self) -> Vec<SupportDisplayState> {
+        self.roster
+            .allies
+            .iter()
+            .chain(&self.roster.enemies)
+            .map(|placed| {
+                let actor = &placed.battle.actor;
+                SupportDisplayState {
+                    instance_id: placed.instance_id,
+                    hp: actor.hp.current_hp,
+                    statuses: actor
+                        .status_abnormalities
+                        .iter()
+                        .map(|status| status.status_id as u8)
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    fn support_display_changes(
+        &self,
+        previous: Vec<SupportDisplayState>,
+    ) -> Vec<SupportSkillUpdate> {
+        previous
+            .into_iter()
+            .zip(self.support_display_state())
+            .filter_map(|(before, after)| {
+                (before != after).then_some(SupportSkillUpdate {
+                    instance_id: after.instance_id,
+                    previous_hp: before.hp,
+                    hp: after.hp,
+                    statuses: after.statuses,
+                })
+            })
+            .collect()
+    }
     fn skill_plan(
         &self,
         instance: u32,
@@ -261,6 +314,7 @@ impl RestoredWave {
             .skill_plan(reservation.instance_id, side, reservation.skill_id, sources)
             .ok_or(Error::InvalidValue("Quest Skill definition"))?;
         let Some(main) = &plan.main else {
+            let previous = self.support_display_state();
             let affected = self.apply_primary_special(
                 reservation.instance_id,
                 side,
@@ -277,6 +331,7 @@ impl RestoredWave {
                     .into_iter()
                     .collect(),
                 hits: Vec::new(),
+                support_updates: self.support_display_changes(previous),
             });
         };
         if main.component.effect.effect_id == SkillEffectID::Attack {
@@ -292,8 +347,10 @@ impl RestoredWave {
                 reservation,
                 targets,
                 hits,
+                support_updates: Vec::new(),
             });
         }
+        let previous = self.support_display_state();
         let targets = self.execute_support_skill(
             caster,
             main,
@@ -306,6 +363,7 @@ impl RestoredWave {
             reservation,
             targets,
             hits: Vec::new(),
+            support_updates: self.support_display_changes(previous),
         })
     }
 }
