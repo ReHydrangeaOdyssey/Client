@@ -1,16 +1,33 @@
 const PREFIX = "reorsg-static-";
 const VERSION = /^[a-f0-9]{64}$/;
 const MANIFEST = "static_manifest.json";
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
 async function cachedManifest(cache, name) {
   if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return null;
   const marker = await cache.match(new URL("./" + MANIFEST, self.location).href);
   if (!marker) return null;
   const bytes = await marker.clone().arrayBuffer();
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  const hash = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
-  if (hash !== name.slice(PREFIX.length)) return null;
+  if (await sha256(bytes) !== name.slice(PREFIX.length)) return null;
   const manifest = await marker.json().catch(() => null);
   return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
+}
+async function bootCacheVerified(cache, name) {
+  const manifest = await cachedManifest(cache, name);
+  if (!manifest) return false;
+  const required = manifest.files.filter(entry => entry.required_for === "client");
+  if (!required.some(entry => entry.path === "./index.html")) return false;
+  for (const entry of required) {
+    const url = new URL(entry.path, self.location);
+    if (url.origin !== self.location.origin) return false;
+    const response = await cache.match(url.href);
+    if (!response) return false;
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return false;
+  }
+  return true;
 }
 async function activeCache() {
   const control = await caches.open("reorsg-active");
@@ -35,7 +52,7 @@ self.addEventListener("message", event => {
         record.stage !== "verified" || record.target_identity?.unit !== "client" ||
         record.target_identity.version !== version || record.base_active_revision !== current ||
         record.manifest_path !== MANIFEST || record.manifest_sha256 !== version ||
-        !await cachedManifest(cache, name)) {
+        !await bootCacheVerified(cache, name).catch(() => false) || await activeCache() !== current) {
       event.ports[0]?.postMessage({ok: false});
       return;
     }

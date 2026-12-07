@@ -259,11 +259,17 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const location = new URL("https://client.invalid/sw.js");
   const handlers = new Map();
-  const rawManifest = JSON.stringify({schema_version:2, client_build_id:7, files:[{path:"./pkg/game.wasm"}]});
+  const html = "<main>Recovery fixture</main>";
+  const wasm = "boot module";
+  const rawManifest = JSON.stringify({schema_version:2, client_build_id:7, files:[
+    ["./index.html",html],["./pkg/game.wasm",wasm],
+  ].map(([path,body]) => ({path, required_for:"client", size_bytes:Buffer.byteLength(body),
+    sha256:createHash("sha256").update(body).digest("hex")}))});
   const digest = createHash("sha256").update(rawManifest).digest("hex");
   const activeName = "reorsg-static-" + digest;
   let activePointer = activeName;
   let cachedManifest = rawManifest;
+  let cachedWasm;
   const journal = {
     stage: "verified", operation_id: 2,
     target_identity: {unit: "client", version: digest},
@@ -285,7 +291,9 @@ test("Service Worker refuses a missing Active file without disabling explicit re
         if (name === activeName && path.endsWith("/static_manifest.json"))
           return new Response(cachedManifest);
         if (name === activeName && url.endsWith("/index.html"))
-          return new Response("<main>Recovery fixture</main>");
+          return new Response(html);
+        if (name === activeName && cachedWasm !== undefined && url.endsWith("/pkg/game.wasm"))
+          return new Response(cachedWasm);
       },
       put: async (url, response) => {
         assert.equal(String(url), "https://client.invalid/active");
@@ -341,6 +349,12 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
   journal.manifest_sha256 = digest;
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  cachedWasm = "BOOT MODULE";
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  cachedWasm = wasm;
   assert.equal(await activate(2), true);
   assert.equal(activePointer, activeName);
 });
