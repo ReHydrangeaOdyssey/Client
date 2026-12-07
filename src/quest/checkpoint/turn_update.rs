@@ -25,6 +25,7 @@ pub struct PoisonOutcome {
 impl RestoredWave {
     fn finish_turn_update_if_ready(&mut self) {
         if self.pending_turn_reactions.is_empty() {
+            self.evaluate_periodic_heals();
             // begin_turn_update checks the increment before making any state changes.
             self.current_turn += 1;
         }
@@ -66,9 +67,7 @@ impl RestoredWave {
         if awake {
             return Ok(None);
         }
-        let reactions = self.begin_turn_update(None)?;
-        self.reset_turn_ability_flags();
-        Ok(Some(reactions))
+        self.update_turn(None, true).map(Some)
     }
 
     pub fn resolve_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {
@@ -213,6 +212,14 @@ impl RestoredWave {
         &mut self,
         acted: Option<u32>,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
+        self.update_turn(acted, false)
+    }
+
+    fn update_turn(
+        &mut self,
+        acted: Option<u32>,
+        forced: bool,
+    ) -> Result<Vec<PendingTurnReaction>, Error> {
         if !self.pending_turn_reactions.is_empty() {
             return Err(Error::InvalidValue("unresolved Quest turn reactions"));
         }
@@ -300,6 +307,9 @@ impl RestoredWave {
             }
         }
         self.controls.random = random;
+        if forced {
+            self.reset_turn_ability_flags();
+        }
         self.finish_turn_update_if_ready();
         Ok(reactions)
     }

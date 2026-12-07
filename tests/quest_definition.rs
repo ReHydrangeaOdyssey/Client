@@ -37,6 +37,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_SURVIVE_HP1") }),
             (17, AbilitySource { condition:"SCALE_WITH_ALLY_KO_COUNT".into(), effect_level:4,
                 ..ability("SELF_BUFF_ATK") }),
+            (18, AbilitySource { condition:"PERIODIC".into(), effect_level:8,
+                ..ability("SELF_HEAL_HP") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -574,6 +576,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 poison_cycle_turns: 0,
             });
     }
+    let ally = &mut restored.roster.allies[0].battle.actor;
+    let previous_hp = std::mem::replace(&mut ally.hp.current_hp, 60.0);
+    let previous_ability = std::mem::replace(
+        &mut ally.ability_states[0],
+        game_logic::model::AbilityBattleState {
+            ability_id: 18,
+            activated_this_turn: true,
+            ..Default::default()
+        },
+    );
     let turn_before_reactions = restored.battle_view()["current_turn"].as_u64().unwrap();
     let mut reactions = restored.begin_forced_turn().unwrap().unwrap();
     assert_eq!(
@@ -581,6 +593,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         turn_before_reactions
     );
     assert_eq!(restored.controls.random.state(), before_forced);
+    assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 60.0);
     let before_pending = restored.controls.random.state();
     assert_eq!(restored.battle_view()["turn_reactions_pending"], true);
     assert!(restored.take_normal_action().unwrap().is_none());
@@ -651,6 +664,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(restored.drops.final_wave_guaranteed_drop_claimed);
     assert!(restored.resolve_turn_poison(tick, false).unwrap().is_none());
+    let ally = &mut restored.roster.allies[0].battle.actor;
+    assert_eq!(ally.hp.current_hp, 80.0);
+    assert_eq!(ally.ability_states[0].activation_count, 1);
+    ally.hp.current_hp = previous_hp;
+    ally.ability_states[0] = previous_ability;
     assert_eq!(restored.battle_view()["turn_reactions_pending"], false);
     assert_eq!(
         restored.battle_view()["current_turn"],
