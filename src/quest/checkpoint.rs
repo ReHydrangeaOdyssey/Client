@@ -20,6 +20,7 @@ mod saved_party;
 mod saved_stats;
 mod skill_effects;
 mod special_skill;
+mod stats;
 mod turn_update;
 mod view;
 mod wave_actions;

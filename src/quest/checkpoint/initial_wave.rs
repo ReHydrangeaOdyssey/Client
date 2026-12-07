@@ -188,27 +188,16 @@ fn initialize_order(
         .map(|placed| (true, placed))
         .chain(roster.enemies.iter_mut().map(|placed| (false, placed)))
     {
+        let (correction, attack, defense) =
+            super::stats::formation_and_buff_stats(placed, ally.then_some(formation))?;
         let battle = &mut placed.battle;
         let actor = &battle.actor;
-        let correction = if ally {
-            formation
-                .quest_correction(placed.formation_slot, actor.attribute as u8)?
-                .formation
-        } else {
-            Default::default()
-        };
         battle.timing.speed_current = corrected_speed(battle.timing.speed_base, &correction)?;
         if actor.hp.current_hp > 0.0 {
-            let buff = &actor.buff_debuff_effect;
-            // Effective stat = base × (1 + Formation) × (1 + clamp(buff − debuff, −1, 3)).
             timing.push(order::InitialActor {
                 timing: &mut battle.timing,
-                attack: actor.attack
-                    * (1.0 + correction.attack)
-                    * (1.0 + (buff.attack_buff - buff.attack_debuff).clamp(-1.0, 3.0)),
-                defense: actor.defense
-                    * (1.0 + correction.defense)
-                    * (1.0 + (buff.defense_buff - buff.defense_debuff).clamp(-1.0, 3.0)),
+                attack,
+                defense,
                 base_attack: actor.attack,
             });
         }

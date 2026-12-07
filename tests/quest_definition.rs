@@ -317,6 +317,26 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         0.0
     );
     restored.controls.play_time_enabled = false;
+    assert_eq!(
+        restored
+            .formation_and_buff_stats(
+                1,
+                reorsg_client::quest::runtime::queue::Side::Ally,
+                &sources
+            )
+            .unwrap(),
+        (1.3, 1.0)
+    );
+    assert_eq!(
+        restored
+            .formation_and_buff_stats(
+                2,
+                reorsg_client::quest::runtime::queue::Side::Enemy,
+                &sources
+            )
+            .unwrap(),
+        (1.0, 1.0)
+    );
     restored.advance_wait(0.25).unwrap();
     assert_eq!(restored.queues.enemy_registration_remaining(), 1.5);
     assert_eq!(restored.roster.allies[0].battle.timing.remaining, 1.0);
