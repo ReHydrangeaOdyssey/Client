@@ -605,7 +605,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (!dictionaries.ok) return {...dictionaries, userMessage:gameDataError(dictionaries, "DICTIONARY_REVISION_STAGE_FAILED",
       "修正版の素材辞書を準備できませんでした。")};
     if (activeRuntime !== runtime) return fail("配布データの確認画面が更新されました。");
-    const activated = await activateStagedDistribution(startup.value.version, startup.value.clientBuildId);
+    const dictionaryCandidate = dictionaries.value && {generation:dictionaries.value, async validateTitle(bytes, record) {
+      const schema = JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal:true}).decode(bytes), "title"));
+      if (!schema.ok) return schema;
+      const assets = await sceneAssets.forDictionaryGeneration(record);
+      return confirmCriticalSceneFiles(schema.value, assets);
+    }};
+    const activated = await activateStagedDistribution(startup.value.version, startup.value.clientBuildId, dictionaryCandidate);
     if (!activated.ok) return {...activated, userMessage:gameDataError(activated, "STATIC_REVISION_ACTIVATION_FAILED",
       "修正版を適用できませんでした。別のタブで Client を開いている場合は閉じてから再試行してください。")};
     location.reload();

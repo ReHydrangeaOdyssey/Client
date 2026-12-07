@@ -1698,28 +1698,59 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
   }
 });
 
-test("staged Client activation restores the previous startup files when its worker declines", async t => {
+test("staged Client and dictionary activate together or restore the previous revision", async t => {
   const env = browser();
   t.after(() => env.restore());
   const hash = text => createHash("sha256").update(text).digest("hex");
   const base = "https://client.invalid/";
   const install = (build, files) => {
     const manifest = JSON.stringify({schema_version:2,client_build_id:build,
-      files:[...files].map(([path,text]) => ({path:"./" + path,required_for:"client",
+      files:[...files].sort(([left],[right]) => left < right ? -1 : 1).map(([path,text]) => ({path:"./" + path,required_for:"client",
         size_bytes:Buffer.byteLength(text),sha256:hash(text)}))});
     return {version:hash(manifest), records:new Map([...files, ["static_manifest.json",manifest]]
       .map(([path,text]) => [base + path,new Response(text)]))};
   };
   const oldHtml = '<meta name="client-build-id" content="7">';
   const newHtml = '<meta name="client-build-id" content="8">';
+  const keys = ["exportjson", "hca", "jpg", "plist", "png", "usm"];
+  const activeDictionaryPath = "assets/dict/active.json";
+  const oldFiles = Object.fromEntries(keys.map(key => [key, {sha256:hash("{}"), sizeBytes:2}]));
+  const oldDictionary = {generationId:1, validationLevel:"digest_verified", files:oldFiles};
+  const nextPng = '{"new.png":{"path":"portraits/new.png","paths":{}}}';
+  const nextFiles = {...oldFiles, png:{sha256:hash(nextPng), sizeBytes:Buffer.byteLength(nextPng)}};
+  const nextDictionary = {generationId:2, validationLevel:"digest_verified", files:nextFiles};
+  for (const key of keys) {
+    env.files.set(`assets/dict/generations/1/${key}/assets_dict.json`, "{}");
+    env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`, key === "png" ? nextPng : "{}");
+  }
+  const first = await activateDictionaryGeneration(oldDictionary, {
+    commitSha:"a".repeat(40), releaseTag:null, baseActiveRevision:null,
+  });
+  const activeDictionary = async () => JSON.parse(await new Blob([env.files.get(activeDictionaryPath)]).text());
+  const source = {schema_version:2, commit_sha:"b".repeat(40), release_tag:null};
+  const metadata = {schema_version:1, files:keys.map(key => ({
+    path:`./assets/dict/${key}/assets_dict.json`, kind:"asset_dictionary",
+    sha256:nextFiles[key].sha256, size_bytes:nextFiles[key].sizeBytes,
+  }))};
+  const title = "{}";
   const old = install(7,new Map([["index.html",oldHtml]]));
-  const next = install(8,new Map([["index.html",newHtml],["pkg/game.wasm","new boot module"]]));
+  const next = install(8,new Map([["index.html",newHtml],["pkg/game.wasm","new boot module"],
+    ["game_assets_manifest.json", JSON.stringify(metadata)], ["game_assets_source.json", JSON.stringify(source)],
+    ["assets/scene/title.json", title]]));
   const activeUrl = base + "active";
   const oldName = "reorsg-static-" + old.version;
   const control = new Map([[activeUrl,new Response(oldName)]]);
   const stores = new Map([["reorsg-active",control],[oldName,old.records],
     ["reorsg-staging-" + next.version,next.records]]);
   let accepted = false;
+  let titleChecks = 0;
+  const candidate = {generation:nextDictionary, async validateTitle(bytes, record) {
+    assert.equal(new TextDecoder().decode(bytes), title);
+    assert.equal(record.generation_id, 2);
+    assert.deepEqual(await activeDictionary(), first);
+    titleChecks++;
+    return {ok:true};
+  }};
   navigator.serviceWorker = {ready:Promise.resolve({active:{postMessage(message,[port]) {
     if (accepted) control.set(activeUrl,new Response("reorsg-static-" + message.version));
     port.postMessage({ok:accepted});
@@ -1745,14 +1776,32 @@ test("staged Client activation restores the previous startup files when its work
   }
   env.files.set("game/index.html",oldHtml);
   env.files.set(".cache/quest.json","pending checkpoint");
-  assert.equal((await activateStagedDistribution(next.version,8)).kind,"deferred");
+  assert.equal((await activateStagedDistribution(next.version,8,candidate)).kind,"deferred");
   env.files.delete(".cache/quest.json");
-  assert.equal((await activateStagedDistribution(next.version,8)).ok,false);
+  env.files.set("assets/portraits/new.png","existing user asset");
+  const collision = await activateStagedDistribution(next.version,8,candidate);
+  assert.equal(collision.code,"ASSET_DICTIONARY_REVISION_MISMATCH",JSON.stringify(collision));
+  assert.equal(env.files.get("assets/portraits/new.png"),"existing user asset");
+  assert.equal(titleChecks,0);
+  env.files.delete("assets/portraits/new.png");
+  const invalidTitle = await activateStagedDistribution(next.version,8,{
+    ...candidate, validateTitle:async () => ({ok:false, code:"SCENE_DATA_INVALID"}),
+  });
+  assert.equal(invalidTitle.code,"SCENE_DATA_INVALID");
+  assert.deepEqual(await activeDictionary(),first);
+  assert.equal(await control.get(activeUrl).clone().text(),oldName);
+  assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
+  assert.equal(titleChecks,1);
+  assert.deepEqual(await activeDictionary(),first);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),oldHtml);
   assert.equal(env.files.has("game/pkg/game.wasm"),false);
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   accepted = true;
-  assert.equal((await activateStagedDistribution(next.version,8)).ok,true);
+  assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,true);
+  assert.equal(titleChecks,2);
+  const publishedDictionary = await activeDictionary();
+  assert.equal(publishedDictionary.generation_id,2);
+  assert.equal(publishedDictionary.commit_sha,source.commit_sha);
   assert.equal(await new Blob([env.files.get("game/index.html")]).text(),newHtml);
   assert.equal(await control.get(activeUrl).clone().text(),"reorsg-static-" + next.version);
 });

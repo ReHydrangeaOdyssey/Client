@@ -6,7 +6,9 @@ import {rustCore} from "../shared/rust-core.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {activeDictionaryMatchesManifest} from "./dictionary-staging.js";
+import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest,
+  planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 const staticPrefix = "reorsg-static-";
@@ -181,25 +183,54 @@ async function recoverStaticRevision(control, baseUrl) {
     const previous = await staticInventory(previousCache, name.slice(staticPrefix.length), baseUrl);
     const next = await staticInventory(await caches.open(staticPrefix + version), version, baseUrl);
     await restoreStaticFiles(journal.replacement, previous.files, next.files, previousCache, baseUrl);
+    if (journal.dictionary)
+      await trackDestinationWrites(await allocateLocalId("operation_id"), [ACTIVE_DICTIONARY_PATH],
+        () => switchStaticDictionary(journal.dictionary, false));
     await control.delete(journalUrl);
     return;
   }
+  if (journal.dictionary) await switchStaticDictionary(journal.dictionary, true, true);
   await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
 }
 
-export async function activateStagedDistribution(version, clientBuildId) {
+export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
   const result = await boundary(() => withLocks([...ASSET_STORAGE_WRITE_LOCKS, "reorsg-quest-run"], async () => {
     if (await questBlocksDataSwitch()) return {...fail("クエストの再開データや未確認の報酬があるため、配布データの切り替えを保留しています。"), kind:"deferred"};
-    return publishStagedDistribution(version, clientBuildId);
+    return publishStagedDistribution(version, clientBuildId, dictionaryCandidate);
   }));
   return result.ok ? result.value : result;
 }
 
-async function publishStagedDistribution(version, clientBuildId) {
+async function planDistributionDictionary(staging, files, baseUrl, candidate) {
+  const manifest = files.get("game_assets_manifest.json");
+  if (!manifest) return ok(null);
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const bytes = await cacheFile(staging, manifest, baseUrl);
+  const metadata = JSON.parse(rustCore().validate_game_assets_manifest(decoder.decode(bytes)));
+  if (!metadata.ok) return invalidPublishedData("game_assets", manifest.path, metadata.error);
+  if (await activeDictionaryMatchesManifest(metadata.value.files)) return ok(null);
+  if (candidate) {
+    const sourceBytes = await cacheFile(staging, files.get("game_assets_source.json"), baseUrl);
+    const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
+    if (!source.ok) return invalidPublishedData("game_assets", "game_assets_source.json", source.error);
+    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files);
+    if (replacement) {
+      const scene = await readVerifiedScene(staging, [...files.values()], baseUrl, "title");
+      if (!scene.ok) return scene;
+      const validated = await candidate.validateTitle(scene.value, replacement.next);
+      return validated.ok ? ok(replacement) : validated;
+    }
+  }
+  return {...fail("修正版の素材辞書で保存済み素材の確認が必要です。"),
+    kind:"deferred", code:"ASSET_DICTIONARY_REVISION_MISMATCH"};
+}
+
+async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate) {
   if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
   const baseUrl = location.href;
   const control = await caches.open("reorsg-active");
   await recoverStaticRevision(control, baseUrl);
+  await requireSettledAssetOperations();
   const active = await control.match(new URL("./active", baseUrl));
   const oldName = active ? await active.text() : null;
   if (!oldName?.startsWith(staticPrefix)) return fail("使用中の起動データが見つかりません。");
@@ -210,15 +241,8 @@ async function publishStagedDistribution(version, clientBuildId) {
   const document = new DOMParser().parseFromString(new TextDecoder("utf-8", {fatal:true}).decode(html), "text/html");
   if (document.querySelector('meta[name="client-build-id"]')?.content !== String(clientBuildId))
     return corruptData("manifest", "index.html", "client_build_id_mismatch");
-  const gameManifest = next.files.get("game_assets_manifest.json");
-  if (gameManifest) {
-    const bytes = await cacheFile(staging, gameManifest, baseUrl);
-    const metadata = JSON.parse(rustCore().validate_game_assets_manifest(new TextDecoder("utf-8", {fatal:true}).decode(bytes)));
-    if (!metadata.ok) return invalidPublishedData("game_assets", gameManifest.path, metadata.error);
-    if (!await activeDictionaryMatchesManifest(metadata.value.files))
-      return {...fail("修正版には現在の辞書と異なる素材辞書が含まれています。"),
-        kind:"deferred", code:"ASSET_DICTIONARY_REVISION_MISMATCH"};
-  }
+  const dictionary = await planDistributionDictionary(staging, next.files, baseUrl, dictionaryCandidate);
+  if (!dictionary.ok) return dictionary;
   const oldCache = await caches.open(oldName);
   const previous = await staticInventory(oldCache, oldName.slice(staticPrefix.length), baseUrl);
   const replacement = await staticChanges(previous.files, next.files);
@@ -234,15 +258,19 @@ async function publishStagedDistribution(version, clientBuildId) {
   const operationId = await allocateLocalId("operation_id");
   const journalUrl = new URL("./static-update-journal", baseUrl);
   const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
-    manifest_path:"static_manifest.json", manifest_sha256:version, replacement};
+    manifest_path:"static_manifest.json", manifest_sha256:version, replacement,
+    ...(dictionary.value && {dictionary:dictionary.value})};
   const entries = [...replacement.created, ...replacement.replaced].map(path => next.files.get(path));
+  const destinations = entries.map(entry => "./" + entry.parts.join("/"));
+  if (journal.dictionary) destinations.push(ACTIVE_DICTIONARY_PATH);
   await control.put(journalUrl, Response.json({...journal, stage:"staging"}));
   try {
-    await trackDestinationWrites(operationId, entries.map(entry => "./" + entry.parts.join("/")), async () => {
+    await trackDestinationWrites(operationId, destinations, async () => {
       for (const entry of entries) {
         const saved = await storeStaticFile(entry.parts, await cacheFile(cache, entry, baseUrl), entry, "static");
         if (!saved.ok) throw new Error(saved.error);
       }
+      if (journal.dictionary) await switchStaticDictionary(journal.dictionary, true);
     });
     await control.put(journalUrl, Response.json({...journal, stage:"verified"}));
     const worker = (await navigator.serviceWorker.ready).active;

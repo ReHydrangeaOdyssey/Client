@@ -2,11 +2,13 @@ import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shar
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
+import {writeAssetBlob} from "./asset-blob.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
 const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
 const GENERATIONS_PATH = ["assets", "dict", "generations"];
+export const ACTIVE_DICTIONARY_PATH = "./assets/dict/active.json";
 
 function policy(method, ...args) {
   const result = assetPolicy(method, ...args);
@@ -195,6 +197,48 @@ export async function activeDictionaryMatchesManifest(entries) {
   return active === null || policy("dictionaryMatchesManifest", active, entries);
 }
 
+// The static publisher holds both asset locks while checking and using this plan.
+export async function planStaticDictionaryReplacement(generation, source, entries) {
+  const directory = await opfsDirectory(["assets", "dict"]);
+  const previous = await readActiveRecord(directory);
+  if (!previous) throw new Error("使用中の素材辞書が見つかりません。");
+  const {record:next, transitions} = await checkedDictionaryReplacement(generation, {
+    commitSha:source.commit_sha, releaseTag:source.release_tag,
+  }, previous);
+  if (!policy("dictionaryMatchesManifest", next, entries)) throw new Error("修正版の素材辞書が目録と一致しません。");
+  for (const {recheck, removed, added} of Object.values(transitions)) {
+    for (const path of [...recheck, ...removed, ...added]) {
+      const parts = path.split("/");
+      const name = parts.pop();
+      try {
+        const parent = await opfsDirectory(["assets", ...parts]);
+        await parent.getFileHandle(name);
+        return null;
+      } catch (error) {
+        if (error.name !== "NotFoundError") throw error;
+      }
+    }
+  }
+  return {previous, next};
+}
+
+// The static update journal and writer ticket protect this compare-and-set.
+export async function switchStaticDictionary(replacement, useNext, verifyOnly = false) {
+  const previous = policy("dictionaryGeneration", JSON.stringify(replacement.previous));
+  const next = policy("dictionaryGeneration", JSON.stringify(replacement.next));
+  if (next.active_revision !== previous.active_revision + 1 || next.generation_id === previous.generation_id)
+    throw new Error("素材辞書の切り替え記録が不正です。");
+  const directory = await opfsDirectory(["assets", "dict"]);
+  const active = JSON.stringify(await readActiveRecord(directory));
+  const target = JSON.stringify(useNext ? next : previous);
+  if (active === target) return;
+  if (verifyOnly || active !== JSON.stringify(useNext ? previous : next))
+    throw new Error("使用中の素材辞書が切り替え記録と一致しません。");
+  await writeAssetBlob(directory, "active.json", new Blob([target]));
+  if (JSON.stringify(await readActiveRecord(directory)) !== target)
+    throw new Error("切り替えた素材辞書の読戻しに失敗しました。");
+}
+
 export async function repairActiveDictionaryGeneration() {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
@@ -231,54 +275,57 @@ export async function repairActiveDictionaryGeneration() {
   });
 }
 
-export async function activateDictionaryGeneration(generation, {
-  commitSha, releaseTag, baseActiveRevision, prepareActivation,
-}) {
+async function checkedDictionaryReplacement(generation, {commitSha, releaseTag}, active) {
   if (!assetPolicy("source", {schema_version: 2, commit_sha: commitSha, release_tag: releaseTag}).ok)
     throw new Error("Invalid dictionary release identity");
   if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
       || !["schema_only", "digest_verified"].includes(generation.validationLevel))
     throw new Error("Invalid dictionary generation");
+  const currentRevision = active?.active_revision ?? null;
+  // Active revision advances once per successful publication.
+  const revision = (currentRevision ?? 0) + 1;
+  if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
+  const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
+  const previous = active && await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)]);
+  const files = {};
+  const transitions = {};
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  for (const extension of EXTENSIONS) {
+    const key = extension.toLowerCase();
+    const metadata = generation.files[key];
+    const bytes = await readVerifiedDictionary(directory, key, metadata);
+    const text = decoder.decode(bytes);
+    if (previous) {
+      const old = active.files[key];
+      const previousBytes = await readVerifiedDictionary(previous, key, {sha256:old.sha256,sizeBytes:old.size_bytes});
+      transitions[key] = policy("dictionaryTransition", decoder.decode(previousBytes), text, extension);
+    } else {
+      policy("dictionaryText", text, extension);
+    }
+    files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
+  }
+  const record = {
+    generation_id: generation.generationId, active_revision: revision,
+    commit_sha: commitSha, release_tag: releaseTag,
+    validation_level: generation.validationLevel, files,
+  };
+  return {record:policy("dictionaryGeneration", JSON.stringify(record)), transitions};
+}
+
+export async function activateDictionaryGeneration(generation, {
+  commitSha, releaseTag, baseActiveRevision, prepareActivation,
+}) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
     const dictionary = await opfsDirectory(["assets", "dict"]);
     const active = await readActiveRecord(dictionary);
-    const currentRevision = active?.active_revision ?? null;
-    if (currentRevision !== baseActiveRevision) throw new Error("Dictionary active revision changed");
-    if (currentRevision !== null && typeof prepareActivation !== "function")
+    if ((active?.active_revision ?? null) !== baseActiveRevision) throw new Error("Dictionary active revision changed");
+    if (active && typeof prepareActivation !== "function")
       throw new Error("Dictionary replacement requires Scene validation");
-    // Active revision advances once per successful publication.
-    const revision = (currentRevision ?? 0) + 1;
-    if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
-    const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
-    const previous = active && await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)]);
-    const files = {};
-    const transitions = {};
-    const decoder = new TextDecoder("utf-8", {fatal:true});
-    for (const extension of EXTENSIONS) {
-      const key = extension.toLowerCase();
-      const metadata = generation.files[key];
-      const bytes = await readVerifiedDictionary(directory, key, metadata);
-      const text = decoder.decode(bytes);
-      if (previous) {
-        const old = active.files[key];
-        const previousBytes = await readVerifiedDictionary(previous, key, {sha256:old.sha256,sizeBytes:old.size_bytes});
-        transitions[key] = policy("dictionaryTransition", decoder.decode(previousBytes), text, extension);
-      } else {
-        policy("dictionaryText", text, extension);
-      }
-      files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
-    }
-    const record = {
-      generation_id: generation.generationId, active_revision: revision,
-      commit_sha: commitSha, release_tag: releaseTag,
-      validation_level: generation.validationLevel, files,
-    };
-    const text = JSON.stringify(record);
-    const checked = policy("dictionaryGeneration", text);
+    const {record, transitions} = await checkedDictionaryReplacement(generation, {commitSha, releaseTag}, active);
     // On first installation there is no displayed Scene or existing generation to replace.
-    if (prepareActivation) await prepareActivation(checked, transitions);
-    await writeFile(dictionary, "active.json", text);
+    if (prepareActivation) await prepareActivation(record, transitions);
+    await writeFile(dictionary, "active.json", JSON.stringify(record));
     return record;
   });
 }
