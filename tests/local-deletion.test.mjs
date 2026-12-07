@@ -1358,6 +1358,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/formation/formation.csv", "formation_csv",
         "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,NONE,,,,,,,,\n"],
       ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[]}}'],
+      ["./assets/data/quest_metadata/1.json", "quest_metadata_json", JSON.stringify({
+        schema_version:1,quest_id:1,enemy_metadata:{9:{objecttype:0,animationeffect:null}},
+        waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}}},
+      })],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
         enemy_status:{9:{attribute:0,hp:1,attack:0,defense:2.5,speed:32,skill1:1,skill2:0,gold:0}},
         wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
@@ -1367,7 +1371,19 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       available.add(path);
       bodies.set(path,body);
     }
-    const newerManifest = manifestFor([...entries,...additions].sort(([a],[b]) => a < b ? -1 : 1));
+    const newerEntries = [...entries,...additions].sort(([a],[b]) => a < b ? -1 : 1);
+    const questPath = "./assets/quest/1.json";
+    const validQuest = bodies.get(questPath);
+    const invalidQuest = validQuest.replace('"wave1"','"wave2"');
+    bodies.set(questPath,invalidQuest);
+    const badManifest = manifestFor(newerEntries.map(row => row[0] === questPath
+      ? [questPath, "quest_json", invalidQuest] : row));
+    const invalidRevision = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(badManifest)});
+    assert.equal(invalidRevision.kind,"invalid_published_data");
+    assert.equal(invalidRevision.path,questPath);
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
+    bodies.set(questPath,validQuest);
+    const newerManifest = manifestFor(newerEntries);
     requestedPaths.length = 0;
     const staged = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(newerManifest)});
     assert.equal(staged.staged,true,JSON.stringify(staged));

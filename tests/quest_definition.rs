@@ -2360,6 +2360,10 @@ fn unresolved_skill_blocks_only_its_quest() {
             .contains("wave2")
     );
     assert_eq!(invalid_catalog.quest_ready(&json!(2))["ok"], true);
+    let revision = invalid_catalog.revision_quest_status();
+    assert_eq!(revision["quest_id"], 1);
+    assert_eq!(revision["path"], path);
+    assert_eq!(revision["diagnostic"], invalid_quest["diagnostic"]);
     let invalid_manifest = json!({"schema_version":1,"files":invalid_entries}).to_string();
     let checkpoint = json!({"quest_id":1}).to_string();
     assert_eq!(

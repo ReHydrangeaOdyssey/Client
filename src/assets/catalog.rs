@@ -396,6 +396,7 @@ impl Catalog {
             .filter(|reason| {
                 reason.starts_with("invalid_quest_definition:")
                     || reason.starts_with("invalid_quest_metadata:")
+                    || reason.starts_with("unresolved_enemy_skill:")
                     || matches!(
                         reason.as_str(),
                         "invalid_offline_reward" | "quest_metadata_definition_mismatch"
@@ -424,6 +425,21 @@ impl Catalog {
                 })
                 .collect(),
         )
+    }
+
+    pub fn revision_quest_status(&self) -> Value {
+        let Some(candidate) = &self.candidate else {
+            return self.status();
+        };
+        for (&id, path) in &candidate.quest_paths {
+            let mut readiness = self.quest_ready(&json!(id));
+            if readiness["ok"] != true {
+                readiness["quest_id"] = json!(id);
+                readiness["path"] = json!(path);
+                return readiness;
+            }
+        }
+        json!({"ok":true})
     }
 
     pub fn quest_attack_effect(

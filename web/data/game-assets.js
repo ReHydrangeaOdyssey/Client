@@ -746,7 +746,11 @@ export class GameAssets {
         return this.#catalogFailure(result, {revision, build: this.#build, source}, failures);
       }
       if (failures.length) result.failures = failures;
-      if (stageOnly && !result.ok) return result;
+      if (stageOnly) {
+        if (!result.ok) return result;
+        const ready = JSON.parse(candidate.revision_quest_status());
+        if (!ready.ok) return ready;
+      }
       await writeFile(stage, MANIFEST, manifest);
       if (!failures.length) await recordStage("verified");
       if (stageOnly) return {...result, staged:true};
