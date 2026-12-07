@@ -90,6 +90,7 @@ impl Motion {
         hit: &Value,
         options: &Value,
         status: Option<u8>,
+        apply_hp: bool,
     ) -> Outcome {
         let remaining = hit["remaining_hp"]
             .as_f64()
@@ -110,7 +111,7 @@ impl Motion {
         }
         // A delayed HIT can arrive after the Battle confirms the coverer's knockout.
         // Keep that confirmation until revival, even if the earlier HIT recorded positive HP.
-        if !next.cover_knockout && (remaining > 0.0 || knockout) {
+        if apply_hp && !next.cover_knockout && (remaining > 0.0 || knockout) {
             state.hp = remaining;
             state.incapacitated = knockout;
         }
@@ -159,6 +160,26 @@ impl Motion {
             .ok_or("Battle display conditions required")?
             .statuses
             .retain(|status| !released.contains(status));
+        let serial = next.serial;
+        if next.idle && next.visible {
+            next.select_idle()?;
+        }
+        let movement = (serial != next.serial)
+            .then(|| json!({"name":next.name,"serial":next.serial,"complete":false}));
+        *self = next;
+        Ok(json!(movement))
+    }
+
+    pub(super) fn confirm_heal(&mut self, hp: f32) -> Outcome {
+        let mut next = self.clone();
+        let conditions = next
+            .conditions
+            .as_mut()
+            .ok_or("Battle display conditions required")?;
+        if !hp.is_finite() || hp <= 0.0 || hp > conditions.max_hp || conditions.incapacitated {
+            return Err("Invalid confirmed heal HP");
+        }
+        conditions.hp = hp;
         let serial = next.serial;
         if next.idle && next.visible {
             next.select_idle()?;

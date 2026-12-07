@@ -684,6 +684,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   runtime.questResults = {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
+    heal: event => {
+      const motion = runtime.questPresentation.confirmHeal(event);
+      return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
+    },
     statusRelease: (instance, released) => {
       const motion = runtime.questPresentation.confirmStatusRelease(instance, released);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;

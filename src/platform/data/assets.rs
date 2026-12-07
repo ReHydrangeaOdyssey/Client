@@ -159,6 +159,10 @@ impl QuestWaveCore {
         self.wave.presentation_roster().to_string()
     }
 
+    pub fn take_turn_heals(&mut self) -> String {
+        self.wave.take_turn_heals().to_string()
+    }
+
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
         self.wave
             .advance_wait(foreground_seconds)

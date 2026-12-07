@@ -86,6 +86,7 @@ struct Character {
     attack: Option<Attack>,
     damage: Vec<Damage>,
     status_release_order: [u64; 5],
+    heal_order: u64,
     previous_voice: i64,
     display: Motion,
     revival: Option<super::revival::Revival>,
@@ -222,6 +223,7 @@ impl Characters {
                 previous_voice: -1,
                 display: Motion::default(),
                 status_release_order: [0; 5],
+                heal_order: 0,
                 revival: None,
             },
         );
@@ -882,22 +884,25 @@ impl Characters {
         if target.request != request {
             return Ok(Value::Null);
         }
+        let order = record["order"]
+            .as_str()
+            .and_then(|order| order.parse::<u64>().ok());
+        let apply_hp =
+            target.heal_order == 0 || order.is_some_and(|order| order >= target.heal_order);
         let status = if let Some(status) = hit["status_applied"].as_u64() {
             let release_order = target
                 .status_release_order
                 .get(usize::try_from(status).map_err(|_| "Invalid confirmed target status")?)
                 .ok_or("Invalid confirmed target status")?;
-            let order = record["order"]
-                .as_str()
-                .and_then(|order| order.parse::<u64>().ok())
-                .ok_or("Invalid damage order")?;
+            let order = order.ok_or("Invalid damage order")?;
             (order >= *release_order).then_some(status as u8)
         } else {
             None
         };
-        let mut motion = target
-            .display
-            .apply_battle_damage(hit, &record["options"], status)?;
+        let mut motion =
+            target
+                .display
+                .apply_battle_damage(hit, &record["options"], status, apply_hp)?;
         if let Some(fields) = motion.as_object_mut() {
             fields.insert("id".into(), json!(id));
             fields.insert("request".into(), json!(request));
@@ -907,6 +912,18 @@ impl Characters {
 
     pub fn confirm_cover_knockout(&mut self, id: &Value) -> Outcome {
         self.present_confirmed_motion(id, Motion::confirm_cover_knockout)
+    }
+
+    pub fn confirm_heal(&mut self, heal: &Value) -> Outcome {
+        let id = &heal["target_instance_id"];
+        let hp = heal["hp"].as_f64().ok_or("Missing confirmed heal HP")? as f32;
+        let movement = self.present_confirmed_motion(id, |motion| motion.confirm_heal(hp))?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown heal target")?;
+        target.heal_order = self.next_damage;
+        Ok(movement)
     }
 
     pub fn confirm_status_release(&mut self, id: &Value, released: &Value) -> Outcome {

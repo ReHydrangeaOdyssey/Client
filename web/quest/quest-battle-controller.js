@@ -144,6 +144,13 @@ export class QuestBattleController {
     else if (step.kind === "ally_skill") await this.#display.skill(step.skill);
     else if (step.kind === "forced_turn") await this.#reactions(step.reactions);
     else throw new Error("Questの行動種別が不正です。");
+    if ((step.kind === "normal" || step.kind === "forced_turn") && this.#results?.heal) {
+      this.signal.throwIfAborted();
+      for (const heal of JSON.parse(this.#wave.take_turn_heals())) {
+        this.signal.throwIfAborted();
+        value(await this.#results.heal(heal));
+      }
+    }
     return step.kind;
   }
 

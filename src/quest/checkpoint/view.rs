@@ -8,6 +8,11 @@ use serde_json::{Value, json};
 
 impl RestoredWave {
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn take_turn_heals(&mut self) -> Value {
+        json!(std::mem::take(&mut self.turn_heals))
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn presentation_roster(&self) -> Value {
         let wave = self
             .plans

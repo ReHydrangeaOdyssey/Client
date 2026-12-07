@@ -20,6 +20,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   const decisions = ["continue", "begin_preparation", {broke_poor_boxes:[8]}, "next_wave"];
   const wave = {
     evaluate_wave_end: () => JSON.stringify(success(decisions.shift())),
+    take_turn_heals: () => JSON.stringify([{target_instance_id:2,hp:8}]),
     complete_normal_action: () => {
       calls.push("complete");
       return JSON.stringify(success({reactions:[],cover_knockout:2}));
@@ -64,6 +65,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   };
   const battle = new QuestBattleController(assets,{wave,storage},display,{
     coverKnockout: id => { calls.push(`cover KO ${id}`); return success(null); },
+    heal: event => { calls.push(`heal ${event.target_instance_id} to ${event.hp}`); return success(null); },
   });
   assert.equal((await battle.update()).value,"normal");
   assert.equal(lateHit(0).ok,false);
@@ -72,7 +74,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).ok,false);
   assert.equal((await battle.update()).value,"next_wave");
-  assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","begin_preparation","boxes 8",
+  assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 8","begin_preparation","boxes 8",
     "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
 });
 
@@ -782,4 +784,17 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   const [newPoison] = view.takeBattleDamage().value;
   const newMotion = view.presentBattleDamage(newPoison).value;
   assert.equal(view.completeMovement(newMotion,1).value.name,"flatline");
+  assert.equal(view.confirmStatusRelease(1,[0]).value.name,"wait");
+  const preHealHit = {...applyPoison,remaining_hp:1,status_applied:null};
+  assert.equal(view.scheduleNormalHit(1,6,timing,preHealHit).ok,true);
+  assert.equal(view.confirmHeal({target_instance_id:1,hp:8}).ok,true);
+  view.advance(4);
+  const [preHealDamage] = view.takeBattleDamage().value;
+  const preHealMotion = view.presentBattleDamage(preHealDamage).value;
+  assert.equal(view.completeMovement(preHealMotion,1).value.name,"wait");
+  assert.equal(view.scheduleNormalHit(1,6,timing,preHealHit).ok,true);
+  view.advance(5);
+  const [postHealDamage] = view.takeBattleDamage().value;
+  const postHealMotion = view.presentBattleDamage(postHealDamage).value;
+  assert.equal(view.completeMovement(postHealMotion,1).value.name,"flatline");
 });
