@@ -33,10 +33,15 @@ export class QuestRewardView {
         "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError);
     }
     this.refreshItems();
+    let acknowledged = false;
     this.button.onclick = async () => {
       const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
       try {
+        if (acknowledged) {
+          await this.#leaveAcknowledged(current);
+          return;
+        }
         const saved = await boundary(() => this.apply(result.quest_run_id, received, current));
         if (!current()) return;
         const outcome = saved.ok ? saved.value : saved;
@@ -46,13 +51,29 @@ export class QuestRewardView {
             : storageError(outcome, "QUEST_REWARD_RECEIVE_FAILED", "クエストの報酬を受け取れませんでした。");
         }
         if (outcome.ok) {
-          this.show({...outcome.value, gold_breakdown: result.gold_breakdown});
-          if (received) this.onAcknowledged();
+          if (received) {
+            acknowledged = true;
+            await this.#leaveAcknowledged(current);
+          } else {
+            this.show({...outcome.value, gold_breakdown: result.gold_breakdown});
+          }
         }
       } finally {
         if (current()) this.button.disabled = false;
       }
     };
+  }
+
+  async #leaveAcknowledged(current) {
+    const left = await boundary(this.onAcknowledged);
+    if (!current()) return;
+    const outcome = left.ok ? left.value : left;
+    if (outcome.ok) this.show(null);
+    else {
+      this.status.textContent = storageError(outcome, "QUEST_REWARD_RETURN_FAILED",
+        "報酬の確認は保存済みです。ホームに戻れませんでした。");
+      this.button.textContent = "ホームに戻る";
+    }
   }
 
   refreshItems() {

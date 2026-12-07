@@ -691,10 +691,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
   };
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
-    id => runtime.gameAssets.offlineItemLabel(id), () => {
-      void restoreQuest().then(restored => {
-        if (restored && activeRuntime === runtime) return prepareGameData(false);
-      });
+    id => runtime.gameAssets.offlineItemLabel(id), async () => {
+      if (!homeVisit)
+        return runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+      const restored = await restoreQuest();
+      if (restored && activeRuntime === runtime) await prepareGameData(false);
+      return ok(null);
     });
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), () =>
     runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId));

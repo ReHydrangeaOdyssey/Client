@@ -5,6 +5,7 @@ import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
+import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
@@ -175,6 +176,33 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
   await decline.onclick();
   assert.equal(panel.hidden,true);
   assert.deepEqual([deletes,transitions],[1,2]);
+});
+
+test("Quest reward receipt retries navigation without acknowledging twice", async () => {
+  const controls = new Map();
+  const panel = {querySelector(selector) {
+    const control = {replaceChildren() {}};
+    controls.set(selector, control);
+    return control;
+  }};
+  let acknowledged = 0;
+  let visits = 0;
+  const view = new QuestRewardView(panel, id => String(id), async () => ++visits === 1
+    ? {ok:false,error:"home unavailable"} : {ok:true});
+  view.apply = async (run, received) => {
+    assert.equal(run,5);
+    assert.equal(received,true);
+    acknowledged++;
+    return {ok:true,value:{reward_receipt_acknowledged:true}};
+  };
+  view.show({quest_run_id:5,reward_applied:true});
+  const button = controls.get("#offline-quest-reward-action");
+  await button.onclick();
+  assert.equal(panel.hidden,false);
+  assert.equal(button.textContent,"ホームに戻る");
+  await button.onclick();
+  assert.equal(panel.hidden,true);
+  assert.deepEqual([acknowledged,visits],[1,2]);
 });
 
 test("Quest entry releases its lease if scene preparation fails", async () => {
