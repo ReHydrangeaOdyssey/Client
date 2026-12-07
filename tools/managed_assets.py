@@ -8,6 +8,23 @@ import subprocess
 MAX_SAFE = 9007199254740991
 DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
+CHARACTER_FALLBACK = "./assets/fallback_assets/character.png"
+
+
+def add_character_fallback(source, files, manifest):
+    raw = source.read_bytes()
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("キャラクター代替画像に PNG ファイルを指定してください。")
+    path = CHARACTER_FALLBACK[2:]
+    for existing, contents in files:
+        if existing == path:
+            if contents != raw:
+                raise ValueError("指定した代替画像が GameAssets の固定パスにある画像と一致しません。")
+            return
+    files.append((path, raw))
+    manifest["files"].append({"path": CHARACTER_FALLBACK, "kind": "fallback_asset",
+                              "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+    manifest["files"].sort(key=lambda entry: entry["path"])
 
 
 def repository_kind(path, classifications):

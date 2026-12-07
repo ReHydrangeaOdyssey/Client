@@ -21,6 +21,21 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = pathlib.Path(temporary) / "fixture.png"
+            raw = b"\x89PNG\r\n\x1a\nfixture"
+            source.write_bytes(raw)
+            files, manifest = [], {"files": []}
+            managed.add_character_fallback(source, files, manifest)
+            managed.add_character_fallback(source, files, manifest)
+            self.assertEqual(files, [(managed.CHARACTER_FALLBACK[2:], raw)])
+            self.assertEqual(manifest["files"], [{"path": managed.CHARACTER_FALLBACK, "kind": "fallback_asset",
+                                                 "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}])
+            source.write_bytes(raw + b"collision")
+            with self.assertRaises(ValueError):
+                managed.add_character_fallback(source, files, manifest)
+
     def test_server_requires_the_manifest_selected_by_the_served_index(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

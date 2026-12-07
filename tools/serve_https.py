@@ -189,6 +189,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
+    parser.add_argument("--character-fallback", type=pathlib.Path,
+                        help="Explicit redistributable character PNG forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")
     parser.add_argument("--game-assets-config", type=pathlib.Path,
                         help="GameAssets distribution configuration passed to --build")
@@ -217,7 +219,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         if root != (CLIENT_ROOT / "dist").resolve():
             parser.error("[HTTPS_BUILD_DIRECTORY_CONFLICT] --build を使う場合は、--directory を省略してください。")
         command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
-        for name in ("client_version", "scenes", "api_config", "game_assets_config",
+        for name in ("client_version", "character_fallback", "scenes", "api_config", "game_assets_config",
                      "game_assets_manifest", "managed_assets_root", "dictionary_digests", "asset_source"):
             value = getattr(args, name)
             if value is not None:

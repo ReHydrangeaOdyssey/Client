@@ -192,6 +192,8 @@ def replace_distribution(source, destination, history):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
+    parser.add_argument("--character-fallback", type=pathlib.Path,
+                        help="Explicit redistributable PNG for assets/fallback_assets/character.png")
     parser.add_argument("--scenes", type=pathlib.Path,
                         help="Additional Scene source directory (default: pinned GameAssets scenes)")
     parser.add_argument("--api-config", type=pathlib.Path,
@@ -217,6 +219,8 @@ def main():
         source, managed, inventory, digests = managed_assets.prepare_repository(
             ROOT, args.managed_assets_root, args.game_assets_manifest,
             declared["release_tag"] if declared else None, unique_object)
+        if args.character_fallback is not None:
+            managed_assets.add_character_fallback(args.character_fallback, managed, inventory)
         if declared is not None and source != declared:
             raise ValueError("GameAssets source does not match the Client gitlink")
         if args.dictionary_digests is not None:
@@ -224,7 +228,7 @@ def main():
             if supplied != {entry["path"]: entry["sha256"] for entry in digests["files"]}:
                 raise ValueError("GameAssets dictionary digest list does not match the fixed commit")
         configuration["game_assets"] = True
-        if args.client_version is not None and not any(entry["path"] == "./assets/fallback_assets/character.png"
+        if args.client_version is not None and not any(entry["path"] == managed_assets.CHARACTER_FALLBACK
                                                for entry in inventory["files"]):
             raise ValueError("配布に必要なキャラクター代替画像がありません。")
         scene_source = pathlib.Path(scratch.enter_context(
