@@ -2263,6 +2263,14 @@ fn unresolved_skill_blocks_only_its_quest() {
             {"quest_id":2,"readiness":readiness}
         ])
     );
+    assert!(catalog.party_character_abilities().is_err());
+    let options = complete_catalog.party_character_abilities().unwrap();
+    assert_eq!(options["characters"][0]["character_id"], 9);
+    assert_eq!(options["abilities"][0]["ability_id"], 1);
+    assert_eq!(
+        options["abilities"][0]["allowed_attributes"],
+        json!([0, 1, 2, 3])
+    );
     let hash = "a".repeat(64);
     let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture","structure_sha256":hash});
     let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();

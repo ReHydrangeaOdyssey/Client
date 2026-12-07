@@ -585,6 +585,25 @@ impl Catalog {
         party.validate(candidate)?;
         serde_json::to_value(party).map_err(|e| e.to_string())
     }
+
+    pub fn party_character_abilities(&self) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .filter(|_| self.party_ready)
+            .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
+        let characters = sources
+            .characters
+            .values()
+            .map(|character| json!({"character_id":character.id,"attribute":character.attribute}))
+            .collect::<Vec<_>>();
+        let abilities = sources.abilities.iter()
+            .map(|(id, ability)| json!({
+                "ability_id":id,"name":ability.name,"allowed_attributes":ability.allowed_attributes
+            }))
+            .collect::<Vec<_>>();
+        Ok(json!({"characters":characters,"abilities":abilities}))
+    }
     pub fn initial_economy_state(&self) -> Result<Value, String> {
         let sources = self
             .candidate

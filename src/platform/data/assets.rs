@@ -639,6 +639,9 @@ impl GameAssetsCore {
             Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),
         }.to_string()
     }
+    pub fn party_character_abilities(&self) -> String {
+        crate::platform::response(self.0.party_character_abilities())
+    }
     pub fn party(&self, text: &str) -> String {
         match self.0.party(text) {
             Ok(value) => serde_json::json!({"ok":true,"value":value}),
