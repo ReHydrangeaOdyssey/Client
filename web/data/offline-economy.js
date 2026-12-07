@@ -105,17 +105,23 @@ export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = 
       return snapshot.receipt ? ok(snapshot.receipt) : fail("確定済みの抽選結果が見つかりません。");
     }
 
-    const admitted = await offlineTransaction(state => {
+    const admitted = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
       economyOperation(state, "gachaPreflight", currency, draws, quote);
       const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
       const seed = economyOperation(state, "gachaSeed", timeUs, playerId).answer;
       const issued = economyOperation(state, "allocateGacha");
-      return {state: issued.state, answer: {id: issued.answer, timeUs, playerId, seed}};
-    }, true);
+      return {answer: {id: issued.answer, timeUs, playerId, seed}};
+    });
     const proposal = await prepareDraw(admitted);
     if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
-    const committed = await offlineTransaction(state => {
-      const result = economyOperation(state, "commitGacha", {
+    const committed = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      economyOperation(state, "gachaPreflight", currency, draws, quote);
+      const issued = economyOperation(state, "allocateGacha");
+      if (issued.answer !== admitted.id)
+        throw Object.assign(new Error("抽選の確定状態が変更されました。"), {supportCode:"GACHA_QUOTE_CHANGED"});
+      const result = economyOperation(issued.state, "commitGacha", {
         ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,
         seed: admitted.seed, player_id: admitted.playerId,
       });
