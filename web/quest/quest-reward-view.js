@@ -4,8 +4,10 @@ import {updateQuestReward} from "./quest-storage.js";
 
 export class QuestRewardView {
   #display = null;
-  constructor(panel, onAcknowledged) {
+  #result = null;
+  constructor(panel, itemLabel, onAcknowledged) {
     this.panel = panel;
+    this.itemLabel = itemLabel;
     this.onAcknowledged = onAcknowledged;
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
@@ -20,6 +22,7 @@ export class QuestRewardView {
     this.button.disabled = false;
     this.button.onclick = null;
     this.panel.hidden = !result || result.reward_receipt_acknowledged === true;
+    this.#result = this.panel.hidden ? null : result;
     if (this.panel.hidden) return;
     const received = result.reward_applied === true;
     this.status.textContent = received ? "受取済み" : "受取待ち";
@@ -28,19 +31,7 @@ export class QuestRewardView {
       this.status.textContent = userError("QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED",
         "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError);
     }
-    const items = [];
-    for (const reward of result.fixed_rewards ?? [])
-      items.push(`固定報酬 Item ID ${reward.item_id} × ${reward.count}`);
-    for (const reward of result.drops ?? [])
-      items.push(`ドロップ Item ID ${reward.item_id} × ${reward.count}`);
-    if (result.gold_reward) items.push(`Gold × ${result.gold_reward.count}`);
-    for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
-      items.push(`Character ID ${id} の Episode Pt ＋${points}`);
-    this.items.replaceChildren(...items.map(text => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      return item;
-    }));
+    this.refreshItems();
     this.button.onclick = async () => {
       const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
@@ -63,12 +54,29 @@ export class QuestRewardView {
     };
   }
 
+  refreshItems() {
+    const result = this.#result;
+    if (this.destroyed || !result) return;
+    const items = [];
+    const label = reward => `${this.itemLabel(reward.item_id)} × ${reward.count}`;
+    for (const reward of result.fixed_rewards ?? []) items.push(`固定報酬 ${label(reward)}`);
+    for (const reward of result.drops ?? []) items.push(`ドロップ ${label(reward)}`);
+    if (result.gold_reward) items.push(label(result.gold_reward));
+    for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
+      items.push(`Character ID ${id} の Episode Pt ＋${points}`);
+    this.items.replaceChildren(...items.map(text => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+  }
+
   async apply(runId, received, current) {
     const result = await updateQuestReward(runId, received);
     if (!current() || result.kind !== "capacity") return result;
     const {plan} = result;
     const changes = [
-      ...plan.items.map(({item_id, before, reduction}) => `Item #${item_id}（残高 ${before}）: ${reduction} 減少`),
+      ...plan.items.map(({item_id, before, reduction}) => `${this.itemLabel(item_id)}（残高 ${before}）を ${reduction} 減らす`),
       ...plan.episode.map(({character_id, before, reduction}) =>
         `Character ID ${character_id} の Episode Pt（累計 ${before}）: ${reduction} 減少`),
     ];

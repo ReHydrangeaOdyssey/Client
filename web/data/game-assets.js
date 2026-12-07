@@ -155,6 +155,7 @@ export class GameAssets {
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
+  offlineItemLabel(id) { return this.#core.offline_item_label(id); }
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }

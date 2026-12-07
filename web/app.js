@@ -600,6 +600,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       }}));
       if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
+        rewardView.refreshItems();
         await refreshOfflineEconomy();
         await drawControls.refresh();
       }
@@ -625,11 +626,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       }
     }
   };
-  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"), () => {
-    void restoreQuest().then(restored => {
-      if (restored && activeRuntime === runtime) return prepareGameData(false);
+  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
+    id => runtime.gameAssets.offlineItemLabel(id), () => {
+      void restoreQuest().then(restored => {
+        if (restored && activeRuntime === runtime) return prepareGameData(false);
+      });
     });
-  });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
     questRecoveryPanel.hidden = true;

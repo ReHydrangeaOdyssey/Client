@@ -566,20 +566,23 @@ impl Catalog {
                 .map_or(Some(0), |amount| amount.as_u64())
                 .filter(|amount| *amount <= MAX_OFFLINE_AMOUNT)
                 .ok_or("不正なItem残高です。")?;
-            let label = if let Some(name) = super::offline_item_source::known_name(id) {
-                name.to_owned()
-            } else if let Some(item) = master.and_then(|items| items.get(&key)) {
-                if item.name.trim().is_empty() {
-                    format!("Item #{id}")
-                } else {
-                    item.name.clone()
-                }
-            } else {
-                format!("Item #{id}（Master未収録）")
-            };
-            display.push(json!({"item_id":id,"name":label,"amount":amount}));
+            display.push(json!({"item_id":id,"name":self.offline_item_label(id),"amount":amount}));
         }
         Ok(json!(display))
+    }
+    pub fn offline_item_label(&self, id: u32) -> String {
+        if let Some(item) = self
+            .candidate
+            .as_ref()
+            .and_then(|sources| sources.items.get(&id.to_string()))
+        {
+            if item.name.trim().is_empty() {
+                return format!("Item #{id}");
+            }
+            return item.name.clone();
+        }
+        super::offline_item_source::known_name(id)
+            .map_or_else(|| format!("Item #{id}（Master未収録）"), str::to_owned)
     }
     pub fn quest_reward_capacity(&self, id: u32, party_text: &str) -> Result<Value, String> {
         use crate::quest::reward_capacity::{equipped_rewards, upper_bound_for};

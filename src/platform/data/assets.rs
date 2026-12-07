@@ -521,6 +521,9 @@ impl GameAssetsCore {
             crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
         crate::platform::response(result)
     }
+    pub fn offline_item_label(&self, id: u32) -> String {
+        self.0.offline_item_label(id)
+    }
     pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
         let result = serde_json::from_str::<u32>(id)
             .map_err(|_| "不正なQuestIDです。".to_owned())
