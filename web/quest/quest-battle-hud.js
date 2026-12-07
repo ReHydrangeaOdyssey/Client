@@ -59,6 +59,7 @@ export class QuestBattleHud {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
+    this.revival = panel.querySelector("#quest-battle-revival");
     this.panels = panel.querySelector("#quest-battle-panels");
     this.skillQueue = panel.querySelector("#quest-battle-skill-queue");
     this.auto = panel.querySelector("#quest-battle-auto");
@@ -75,6 +76,7 @@ export class QuestBattleHud {
     this.#previous = serialized;
     this.panel.hidden = serialized === null;
     if (serialized === null) {
+      this.revival.hidden = true;
       this.#speed = 1;
       this.#waveIndex = null;
       this.#renderAllies([]);
@@ -82,7 +84,10 @@ export class QuestBattleHud {
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
-    if (this.#waveIndex !== battle.wave_index) this.cancelGestures();
+    if (this.#waveIndex !== battle.wave_index) {
+      this.cancelGestures();
+      this.revival.hidden = true;
+    }
     this.#waveIndex = battle.wave_index;
     this.#speed = battle.speed_multiplier;
     this.wave.textContent = `Wave ${battle.wave_index}/${battle.wave_count}`;
@@ -94,6 +99,14 @@ export class QuestBattleHud {
     this.#renderAllies(battle.allies);
     this.#renderEnemies(battle.enemies);
     return this.#speed;
+  }
+
+  presentRevivalEvents(batch) {
+    const recoveries = batch.flatMap(({events}) =>
+      events.filter(event => event.kind === "recoveryNumber").map(event => `HP ＋${event.value}`));
+    if (!recoveries.length) return;
+    this.revival.textContent = recoveries.join(" ／ ");
+    this.revival.hidden = false;
   }
 
   #renderQueues(panels, skills) {

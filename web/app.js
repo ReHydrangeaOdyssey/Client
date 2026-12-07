@@ -764,6 +764,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       const motion = runtime.questPresentation.confirmSupport(update);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
     },
+    revive: update => runtime.presentQuestRevival(update),
     statusRelease: (instance, released) => {
       const motion = runtime.questPresentation.confirmStatusRelease(instance, released);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
@@ -1895,6 +1896,8 @@ function installLocalControllers(runtime,view,audio,showError) {
     if (!questField) return Promise.resolve(fail("Questの描画先が見つかりません。"));
     return questField.presentDamage(record);
   };
+  runtime.presentQuestRevival = update => questField
+    ? questField.presentRevival(update) : fail("Questの描画先が見つかりません。");
   const nextQuestFrame = signal => new Promise((resolve, reject) => {
     signal.throwIfAborted();
     let pending;
@@ -1956,6 +1959,8 @@ function installLocalControllers(runtime,view,audio,showError) {
       const now = performance.now();
       runtime.gameAssets.changeActiveQuestOption(option, now);
       renderQuestHud(now);
+      if (questField && runtime.gameAssets.questForeground)
+        questHud.presentRevivalEvents(runtime.questPresentation.takeRevivalEvents());
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }

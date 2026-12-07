@@ -950,8 +950,7 @@ impl Characters {
         Ok(movement)
     }
 
-    pub fn confirm_support(&mut self, update: &Value) -> Outcome {
-        let id = &update["instance_id"];
+    fn support_inputs(update: &Value) -> Result<(f32, Vec<u8>), &'static str> {
         let hp = update["hp"]
             .as_f64()
             .ok_or("Missing confirmed support HP")? as f32;
@@ -962,6 +961,12 @@ impl Characters {
             .map(|status| status.as_u64().filter(|id| *id <= 4).map(|id| id as u8))
             .collect::<Option<Vec<_>>>()
             .ok_or("Invalid support status ID")?;
+        Ok((hp, statuses))
+    }
+
+    pub fn confirm_support(&mut self, update: &Value) -> Outcome {
+        let id = &update["instance_id"];
+        let (hp, statuses) = Self::support_inputs(update)?;
         let movement =
             self.present_confirmed_motion(id, |motion| motion.confirm_support(hp, Some(statuses)))?;
         let target = self
@@ -972,6 +977,50 @@ impl Characters {
         target.heal_order = self.next_damage;
         target.status_release_order.fill(self.next_damage);
         Ok(movement)
+    }
+
+    pub fn confirm_revival(&mut self, update: &Value, display: &Value) -> Outcome {
+        let id = &update["instance_id"];
+        if update["previous_hp"].as_f64() != Some(0.0) {
+            return Err("Missing confirmed Quest revival");
+        }
+        let (hp, statuses) = Self::support_inputs(update)?;
+        let mut motion = self
+            .values
+            .get(&id.to_string())
+            .ok_or("Unknown revival target")?
+            .display
+            .clone();
+        let mut movement = motion.confirm_revival(hp, statuses)?;
+        let revival = super::revival::Revival::new(display, hp)?;
+        let request = self.next_request()?;
+        self.begin_request(id, &request)?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown revival target")?;
+        target.display = motion;
+        target.current = target.home;
+        target.destination = target.home;
+        target.revival = Some(revival);
+        if let Some(fields) = movement.as_object_mut() {
+            fields.insert("id".into(), id.clone());
+            fields.insert("request".into(), request);
+        }
+        Ok(movement)
+    }
+
+    pub fn take_revival_events(&mut self) -> Value {
+        let events: Vec<_> = self
+            .values
+            .iter_mut()
+            .filter_map(|(id, actor)| {
+                let events = actor.revival.as_mut()?.take();
+                let id = id.parse::<u32>().ok()?;
+                (!events.as_array()?.is_empty()).then(|| json!({"instance_id":id,"events":events}))
+            })
+            .collect();
+        json!(events)
     }
 
     pub fn confirm_status_release(&mut self, id: &Value, released: &Value) -> Outcome {

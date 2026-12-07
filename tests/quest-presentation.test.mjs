@@ -970,6 +970,20 @@ test("Quest fallback completes both missing damage and knockout movements", asyn
   presentation.advance(1);
   assert.equal(presentation.character(1).value.display.visible,false);
   assert.equal(presentation.waveEndReadiness().living_units_idle,true);
+  const revived = await field.presentRevival({instance_id:1,previous_hp:0,hp:3,statuses:[]});
+  assert.equal(revived.ok,true);
+  const body = presentation.character(1).value;
+  assert.equal(body.display.visible,true);
+  assert.equal(body.display.occupied,true);
+  assert.deepEqual(body.current,body.home);
+  assert.equal(presentation.waveEndReadiness().effects_idle,false);
+  presentation.advance(250);
+  assert.deepEqual(presentation.takeRevivalEvents(),[]);
+  presentation.advance(251);
+  assert.deepEqual(presentation.takeRevivalEvents(),[{instance_id:1,events:[
+    {kind:"hpUpdate",hp:3},{kind:"recoveryNumber",value:3},
+  ]}]);
+  assert.equal(presentation.waveEndReadiness().effects_idle,true);
 });
 
 test("Quest damage presentation drains confirmed hits once in scheduling order", () => {

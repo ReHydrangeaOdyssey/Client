@@ -120,6 +120,13 @@ export class QuestFieldVisuals {
     const motion = this.presentation.presentBattleDamage(record);
     return motion.ok && motion.value ? this.playMovement(motion.value) : Promise.resolve(motion);
   }
+  presentRevival(update) {
+    const actor = this.#actors.find(actor => actor.instance_id === update.instance_id);
+    if (!actor || this.#closed) return fail("Questの蘇生対象を表示できません。");
+    const movement = this.presentation.confirmRevival(update,
+      {side:actor.ally ? "RIGHT" : "LEFT",hasFace:false});
+    return movement.ok && movement.value ? this.playMovement(movement.value) : movement;
+  }
 
   presentDamageBatch(records) {
     for (const record of records) {

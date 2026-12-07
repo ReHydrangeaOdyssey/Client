@@ -157,6 +157,8 @@ impl QuestPresentation {
             "confirmCoverKnockout" => self.characters.confirm_cover_knockout(&a[0]),
             "confirmHeal" => self.characters.confirm_heal(&a[0]),
             "confirmSupport" => self.characters.confirm_support(&a[0]),
+            "confirmRevival" => self.characters.confirm_revival(&a[0], &a[1]),
+            "takeRevivalEvents" => Ok(self.characters.take_revival_events()),
             "confirmStatusRelease" => self.characters.confirm_status_release(&a[0], &a[1]),
             "waveEndReadiness" => Ok(self.characters.wave_end_readiness()),
             "clear" => {

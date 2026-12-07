@@ -176,6 +176,12 @@ export class QuestPresentation {
   confirmSupport(update) {
     return JSON.parse(this.#core.call("confirmSupport", JSON.stringify([update])));
   }
+  confirmRevival(update, display) {
+    return JSON.parse(this.#core.call("confirmRevival", JSON.stringify([update,display])));
+  }
+  takeRevivalEvents() {
+    return JSON.parse(this.#core.call("takeRevivalEvents", "[]")).value;
+  }
   confirmStatusRelease(instance, released) {
     return JSON.parse(this.#core.call("confirmStatusRelease", JSON.stringify([instance, released])));
   }
