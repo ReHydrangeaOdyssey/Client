@@ -6,7 +6,7 @@ import {importSelectedAsset, recoverAssetOperations, requireSettledAssetOperatio
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
-import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
+import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {publishVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {opfsDirectory} from "../web/shared/io.js";
@@ -404,7 +404,22 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal((await storage.deleteCheckpoint(4, true, {...retriedIdentity, wave_index:1})).ok, false);
   assert.equal(env.files.get(path), retried.value);
   assert.equal((await storage.deleteCheckpoint(4, false, retriedIdentity)).ok, false);
-  assert.equal((await storage.deleteCheckpoint(4, true, retriedIdentity)).ok, true);
+  await storage.release();
+  const awaitingResume = await readQuestRecovery();
+  assert.equal(awaitingResume.value.kind, "resume_confirmation");
+  const staleDigest = createHash("sha256").update(next).digest("hex");
+  assert.equal((await resumeQuestCheckpoint(staleDigest, () => assert.fail("Obsolete Wave must not restore"))).ok, false);
+  const {checkpointDigest} = awaitingResume;
+  assert.equal((await resumeQuestCheckpoint(checkpointDigest, () => ({ok:false, error:"Unavailable"}))).ok, false);
+  const resumed = await resumeQuestCheckpoint(checkpointDigest, checkpoint => ({ok:true, value:JSON.parse(checkpoint)}));
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  try {
+    assert.deepEqual(resumed.value.wave, JSON.parse(retried.value));
+    assert.equal((await acquireQuestLease()).ok, false);
+    assert.equal((await resumed.value.storage.deleteCheckpoint(4, true, retriedIdentity)).ok, true);
+  } finally {
+    await resumed.value.storage.release();
+  }
   assert.equal(env.files.has(path), false);
 });
 

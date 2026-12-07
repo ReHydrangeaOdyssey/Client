@@ -82,6 +82,30 @@ export async function readQuestRecovery() {
   }
 }
 
+export async function resumeQuestCheckpoint(expectedDigest, restore) {
+  if (typeof expectedDigest !== "string")
+    return fail("再開するWaveの保存データを確認してください。");
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  let resumed = false;
+  try {
+    const attempt = await boundary(async () => {
+      const recovery = await storage.recoveryState();
+      if (!recovery.ok) return recovery;
+      if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
+        return fail("保存データが更新されました。再試行して確認してください。");
+      const restored = await restore(recovery.value.checkpoint);
+      if (!restored.ok) return restored;
+      resumed = true;
+      return ok({wave: restored.value, storage});
+    });
+    return attempt.ok ? attempt.value : attempt;
+  } finally {
+    if (!resumed) await storage.release();
+  }
+}
+
 export async function discardUnavailableCheckpoint(expectedDigest) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;

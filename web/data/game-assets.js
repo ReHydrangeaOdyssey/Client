@@ -1,7 +1,7 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
-import {questBlocksDataSwitch} from "../quest/quest-storage.js";
+import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
@@ -182,6 +182,9 @@ export class GameAssets {
       return JSON.parse(this.#core.verify_quest_resume(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;
+  }
+  resumeQuestWave(checkpointDigest) {
+    return resumeQuestCheckpoint(checkpointDigest, checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
   }
   async startQuestWave(questId, party, settings, epochMicroseconds, storage) {
     const marker = this.#published;
