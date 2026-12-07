@@ -31,7 +31,7 @@ export async function checkDistributionRevision(currentGameData) {
     if (!verified.ok) return verified;
     files.set(entry.path, verified.value);
   }
-  return ok({changed:true, source:files.get("game_assets_source.json").metadata,
+  return ok({changed:true, staticRevision:await digest(received.value), source:files.get("game_assets_source.json").metadata,
     manifest:files.get("game_assets_manifest.json").bytes});
 }
 
@@ -82,17 +82,19 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
 }
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
-  onProgress = () => {}, onInitial = () => {}, signal} = {}) {
-  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal})));
+  onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
+  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal}) {
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision}) {
+  const stageRevision = expectedRevision !== null;
+  if (stageRevision && !networkOnly) return fail("修正版の配布目録を再確認できませんでした。");
   onProgress("配布目録を確認中", 0, null);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const baseUrl = location.href;
   const manifestPath = "static_manifest.json";
-  if (clientBuildId === null)
+  if (clientBuildId === null && !stageRevision)
     return {...corruptData("manifest", "index.html", "missing_client_build_id"),
       code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
       startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
@@ -124,13 +126,15 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
   if (!downloaded.ok) return downloaded;
   const manifestHash = await digest(downloaded.value);
+  if (stageRevision && expectedRevision !== manifestHash)
+    return fail("確認中に配布目録が更新されました。もう一度修正版を確認してください。");
   if (reuseActive && savedManifestHash !== manifestHash)
     return corruptData("manifest", manifestPath, "raw_manifest_hash_mismatch");
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return corruptData("manifest", manifestPath, "invalid_json");
   const identity = assetPolicy("staticManifestV2", parsed.value);
   if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
-  if (String(identity.value.client_build_id) !== clientBuildId)
+  if (!stageRevision && String(identity.value.client_build_id) !== clientBuildId)
     return corruptData("manifest", manifestPath, "client_build_id_mismatch");
   const {files} = JSON.parse(parsed.value);
   const manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
@@ -143,7 +147,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
   const result = await boundary(async () => {
-    if (activeName !== null && activeName !== "reorsg-static-" + manifest.version)
+    if (!stageRevision && activeName !== null && activeName !== "reorsg-static-" + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const unavailable = new Map();
@@ -190,7 +194,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return result.ok ? result.value : result;
     }
     const journalUrl = new URL("./static-update-journal", baseUrl);
-    const journal = reuseActive ? null : {
+    const journal = reuseActive || stageRevision ? null : {
       operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "client", version: manifest.version},
       base_active_revision: activeName,
@@ -199,9 +203,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       files: manifest.files,
     };
     const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
-    if (!reuseActive) await recordStage("staging");
+    if (journal) await recordStage("staging");
     const stagingName = "reorsg-staging-" + manifestHash;
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
+    const priorCache = stageRevision && activeName ? await caches.open(activeName) : null;
     const staged = new Map();
     const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
     const bytesTotal = manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
@@ -217,8 +222,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         if (!cached) return missingData("static", entry.path, "missing_cached_file");
         bytes = await verifiedBytes(await cached.blob(), entry, "static");
       } else {
-        const cached = networkOnly ? null : await stagingCache.match(url);
+        const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
         if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
+        if (!bytes?.ok && priorCache) {
+          const previous = await priorCache.match(url);
+          if (previous) bytes = await verifiedBytes(await previous.blob(), entry, "static");
+          if (bytes?.ok) await stagingCache.put(url, new Response(bytes.value));
+        }
         if (!bytes?.ok) {
           let currentBytes = 0;
           bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes: count => {
@@ -238,7 +248,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return bytes;
       })();
       if (!acquired.ok) {
-        if (!scenePaths.has(entry.path) && entry.required_for !== "optional") return acquired;
+        if (stageRevision || (!scenePaths.has(entry.path) && entry.required_for !== "optional")) return acquired;
         unavailable.set(entry.path, acquired);
         continue;
       }
@@ -253,6 +263,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         rejectedCandidate = {manifestUrl: manifestUrl.href, manifestHash, validateCandidate, failure: validated};
       }
       return validated;
+    }
+    if (stageRevision) {
+      if (unavailable.size) return unavailable.values().next().value;
+      await stagingCache.put(manifestUrl, new Response(downloaded.value, {
+        headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256":manifestHash},
+      }));
+      return ok({version:manifestHash, clientBuildId:identity.value.client_build_id});
     }
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");

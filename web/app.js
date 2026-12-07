@@ -595,7 +595,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const staged = await runtime.gameAssets.stageRevision(revision.value);
     if (!staged.ok) return {...staged, userMessage:gameDataError(staged, "GAME_DATA_REVISION_STAGE_FAILED",
       "修正版の配布データを準備できませんでした。")};
-    return {...ok(null), userMessage:"修正版の配布データを検証しました。現在は保存済みの配布データを使用中です。"};
+    const startup = await prepareDistribution({networkOnly:true, expectedRevision:revision.value.staticRevision,
+      validateCandidate:validateDistributionSources});
+    if (!startup.ok) return {...startup, userMessage:gameDataError(startup, "STATIC_REVISION_STAGE_FAILED",
+      "修正版の起動データを準備できませんでした。")};
+    return {...ok(null), userMessage:"修正版の配布データと起動データを検証しました。現在は保存済みの配布データを使用中です。"};
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),

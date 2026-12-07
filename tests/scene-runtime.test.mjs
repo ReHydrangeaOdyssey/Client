@@ -254,6 +254,7 @@ test("initial distribution resumes only digest-matching staged files", async t =
   updatedFiles.set(sourcePath,sourceText);
   const revision = (await checkDistributionRevision([])).value;
   assert.equal(revision.changed,true);
+  assert.equal(revision.staticRevision,hash(updatedManifest));
   assert.deepEqual(revision.source,JSON.parse(sourceText));
   assert.equal(new TextDecoder().decode(revision.manifest),updatedFiles.get("./game_assets_manifest.json"));
   assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./game_assets_manifest.json", sourcePath]);
@@ -278,6 +279,23 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.equal(await check(), invalid);
   assert.deepEqual(requests, ["./static_manifest.json"]);
   assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+  const activeUrl = "https://client.invalid/active";
+  const startingCache = "reorsg-static-" + hash(manifest);
+  stores.get("reorsg-active").set(activeUrl,new Response(startingCache));
+  const checkStage = () => prepareDistribution({networkOnly:true,expectedRevision:hash(updatedManifest),
+    validateCandidate: files => {
+      assert.equal(files.size,updatedFiles.size);
+      return {ok:true};
+    }});
+  requests.length = 0;
+  assert.equal((await checkStage()).ok,false);
+  assert.deepEqual(requests.splice(0),["./static_manifest.json"]);
+  servedManifest = updatedManifest;
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8});
+  assert.deepEqual(requests.splice(0),["./static_manifest.json","./game_assets_manifest.json",sourcePath]);
+  assert.equal(await stores.get("reorsg-active").get(activeUrl).clone().text(),startingCache);
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8});
+  assert.deepEqual(requests,["./static_manifest.json"]);
 });
 
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
