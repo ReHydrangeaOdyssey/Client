@@ -17,7 +17,7 @@ export async function importDirectFiles({sourceKind, label, move, entries, exclu
       for (const item of items.slice(index, index + MAX_BATCH_ITEMS)) {
         signal.throwIfAborted();
         const {source, result} = entries[item.source_index];
-        const file = await source.useFile(file => file);
+        const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
         if (file.name !== item.original_filename || file.size !== item.size_bytes)
           throw Object.assign(new Error("取込計画後に入力ファイルが変更されました。"),
             {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});

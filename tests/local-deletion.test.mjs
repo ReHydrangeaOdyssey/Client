@@ -1,5 +1,6 @@
 import core from "./wasm-core.mjs";
 import {createHash} from "node:crypto";
+import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
@@ -17,6 +18,7 @@ import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "..
 import {appendImportItems, completeImportEnumeration, createImportJob} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles} from "../web/data/asset-import-controller.js";
+import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
@@ -324,7 +326,7 @@ test("import enumeration reserves IDs and remains incomplete until all source in
   await assert.rejects(commitDirectImportBatch(2, 1, outcomes));
 });
 
-test("direct placement writes each new destination once and removes a format failure", async t => {
+test("file and ZIP direct placement write once and reject invalid format or CRC", async t => {
   const env = browser();
   const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
   Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
@@ -362,6 +364,35 @@ test("direct placement writes each new destination once and removes a format fai
   assert.equal(env.imports.get("asset_import_jobs").get(1).status, "completed_with_issues");
   assert.equal(env.imports.get("asset_import_items").get(outcomes[0].importId).content_sha256,
     createHash("sha256").update(png).digest("hex"));
+
+  const names = ["zip-valid.png", "zip-bad-crc.png"];
+  const deflated = deflateRawSync(png);
+  const archive = new Blob([deflated, deflated]);
+  const archiveDictionary = JSON.stringify(Object.fromEntries(
+    names.map(name => [name, {path:"images/" + name, paths:{}}])));
+  const archiveAssets = {...assets,
+    importDictionary:async () => ({generationId:3, text:archiveDictionary})};
+  const zipOutcomes = [];
+  env.writes.length = 0;
+  await withAssetImportJob(archiveAssets, await generation(), signal, async (_importFile, _plan, preflight, place) => {
+    const entries = [];
+    for (const [index, name] of names.entries()) {
+      const location = {entry:{method:8, compressed:deflated.length, uncompressed:png.length,
+        crc:index === 0 ? 0x1077db32 : 0}, dataOffset:index * deflated.length};
+      entries.push({source:{
+        name, path:"fixture/" + name, size:png.length,
+        useFile:() => assert.fail("Direct ZIP import must not stage an extracted File"),
+        openDirect:() => ({name, size:png.length, streamChunks:(signal, use) => streamZipEntry(archive, location, signal, use)}),
+      }, result:await preflight(name, png.length)});
+    }
+    await importDirectFiles({sourceKind:"zip", label:"fixture.zip", move:false, entries, excludedCount:0,
+      signal, place, onResult:(_source, outcome) => zipOutcomes.push(outcome)});
+  });
+  assert.deepEqual(zipOutcomes.map(({result, reason}) => [result, reason]),
+    [["new_saved", undefined], ["failed", "ASSET_IMPORT_ZIP_ENTRY_INVALID"]]);
+  assert.deepEqual(env.writes, ["assets/images/zip-valid.png"]);
+  assert.deepEqual(Buffer.from(env.files.get("assets/images/zip-valid.png")), png);
+  assert.equal(env.files.has("assets/images/zip-bad-crc.png"), false);
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {

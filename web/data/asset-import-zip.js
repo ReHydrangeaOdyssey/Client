@@ -75,17 +75,9 @@ export async function discardZipEntry(name) {
   catch (error) { if (error.name !== "NotFoundError") throw error; }
 }
 
-export async function stageZipEntry(archive, {entry, dataOffset}, signal) {
-  const root = await opfsDirectory(["cache", "temp", "user_import"], true);
-  const id = await allocateLocalId("operation_id");
-  const name = `zip-${id}`;
-  let decoder;
-  let writer;
-  let staged = false;
+export async function streamZipEntry(archive, {entry, dataOffset}, signal, use) {
+  const decoder = new (rustCore().ZipImportDecoder)(entry.method, entry.compressed, entry.uncompressed, entry.crc);
   try {
-    decoder = new (rustCore().ZipImportDecoder)(entry.method, entry.compressed, entry.uncompressed, entry.crc);
-    const temp = await root.getFileHandle(name, {create: true});
-    writer = await temp.createWritable();
     const {chunkSize} = metadata("layout");
     while (!decoder.ended()) {
       const offset = decoder.consumed();
@@ -102,9 +94,25 @@ export async function stageZipEntry(archive, {entry, dataOffset}, signal) {
           throw Object.assign(new Error(String(error), {cause: error}),
             {supportCode: "ASSET_IMPORT_ZIP_ENTRY_INVALID"});
         }
-        if (output.length) await writer.write(output);
+        if (output.length) await use(output);
       } while (!decoder.ended() && decoder.consumed() - offset < input.length);
     }
+  } finally {
+    decoder.free();
+  }
+}
+
+export async function stageZipEntry(archive, location, signal) {
+  const {entry} = location;
+  const root = await opfsDirectory(["cache", "temp", "user_import"], true);
+  const id = await allocateLocalId("operation_id");
+  const name = `zip-${id}`;
+  let writer;
+  let staged = false;
+  try {
+    const temp = await root.getFileHandle(name, {create: true});
+    writer = await temp.createWritable();
+    await streamZipEntry(archive, location, signal, bytes => writer.write(bytes));
     await writer.close();
     writer = null;
     signal?.throwIfAborted();
@@ -115,12 +123,8 @@ export async function stageZipEntry(archive, {entry, dataOffset}, signal) {
     staged = true;
     return {name, file};
   } finally {
-    decoder?.free();
-    try {
-      if (writer) await writer.abort();
-    } finally {
-      if (!staged) await discardZipEntry(name);
-    }
+    if (writer) await writer.abort();
+    if (!staged) await discardZipEntry(name);
   }
 }
 

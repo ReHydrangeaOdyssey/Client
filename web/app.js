@@ -20,6 +20,7 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-eco
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {importDirectFiles} from "./data/asset-import-controller.js";
+import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
@@ -1103,8 +1104,7 @@ async function importRecoveryFiles(move = false) {
         return;
       }
       const skipped = await chooseConflictingSources(planned, job);
-      const direct = new Set(choice.kind === "zip" ? [] : planned.filter(item =>
-        item.result.hash === undefined && !skipped.has(item)));
+      const direct = new Set(planned.filter(item => item.result.hash === undefined && !skipped.has(item)));
       if (direct.size) {
         progress("OPFSへ直接保存中…", true);
         await importDirectFiles({
@@ -1533,8 +1533,15 @@ recoveryZipInput.addEventListener("change", () => {
   const archive = recoveryZipInput.files[0];
   if (archive) stageAssetSelection({name: archive.name, kind: "zip", async scan(signal, onFound, reader) {
     const entries = await reader.zip(archive, signal, onFound);
-    return entries.map(location => ({name: location.entry.path.split("/").at(-1), size: location.entry.uncompressed,
-      path: location.entry.path, useFile: use => reader.withZipEntry(archive, location, signal, use)}));
+    return entries.map(location => {
+      const {path, uncompressed: size} = location.entry;
+      const name = path.split("/").at(-1);
+      return {
+        name, size, path, useFile: use => reader.withZipEntry(archive, location, signal, use),
+        openDirect: () => ({name, size,
+          streamChunks: (inputSignal, use) => streamZipEntry(archive, location, inputSignal, use)}),
+      };
+    });
   }});
   recoveryZipInput.value = "";
 });

@@ -1,7 +1,7 @@
 import {opfsDirectory} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {allocateLocalId} from "./offline-store.js";
-import {assetHash, writeAssetHandle} from "./asset-blob.js";
+import {assetHash, writeAssetHandle, writeAssetStream} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems} from "./asset-import-batches.js";
@@ -47,7 +47,9 @@ async function placeOne(target, signal) {
   try {
     signal.throwIfAborted();
     handle = await directory.getFileHandle(name, {create: true});
-    const sha256 = await writeAssetHandle(handle, file, signal);
+    const sha256 = file.streamChunks
+      ? await writeAssetStream(handle, use => file.streamChunks(signal, use), signal)
+      : await writeAssetHandle(handle, file, signal);
     const saved = await handle.getFile();
     if (saved.size !== file.size || await assetHash(saved, signal) !== sha256)
       throw new Error("直接配置した素材の読戻し検証に失敗しました。");
@@ -57,12 +59,12 @@ async function placeOne(target, signal) {
   } catch (error) {
     if (error.ioStopUnconfirmed) throw error;
     try {
-      if (handle) await directory.removeEntry(name);
+      if (handle && await exists(directory, name)) await directory.removeEntry(name);
       if (await exists(directory, name)) throw new Error("未確定の素材が残っています。");
     } catch (restoreError) {
       throw requireRecovery(new AggregateError([error, restoreError], error.message));
     }
-    if (signal.aborted || error.name === "QuotaExceededError")
+    if (signal.aborted || error.name === "QuotaExceededError" || error.supportCode === "ASSET_IMPORT_SOURCE_UNAVAILABLE")
       return {result: null, stopped: error};
     return {result: "failed", reason: error.supportCode ?? "ASSET_IMPORT_FAILED", error};
   }

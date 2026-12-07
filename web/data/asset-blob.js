@@ -29,11 +29,15 @@ export async function writeAssetBlob(directory, name, file, signal) {
   return {handle, hash: await writeAssetHandle(handle, file, signal)};
 }
 
-export async function writeAssetHandle(handle, file, signal) {
+export function writeAssetHandle(handle, file, signal) {
+  return writeAssetStream(handle, use => readChunks(file, signal, use), signal);
+}
+
+export async function writeAssetStream(handle, stream, signal) {
   const writer = await handle.createWritable();
   const hash = new (rustCore().AssetSha256)();
   try {
-    await readChunks(file, signal, async bytes => {
+    await stream(async bytes => {
       hash.push(bytes);
       await writer.write(bytes);
     });
