@@ -321,6 +321,10 @@ impl Catalog {
         let snapshot: Value = crate::serialization::json::parse(checkpoint)?;
         let quest_id =
             u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
+        let readiness = self.quest_ready(&json!(quest_id));
+        if readiness["ok"] != true {
+            return Ok(json!({"blocked":readiness}));
+        }
         if !candidate.quest_metadata.contains_key(&quest_id) {
             return Err("Verified Quest metadata is unavailable".into());
         }

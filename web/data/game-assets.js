@@ -184,6 +184,7 @@ export class GameAssets {
         return corruptData("game_assets", MANIFEST, "hash_mismatch");
       const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
       if (!plan.ok) return plan;
+      if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
       let quest, metadata;
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))

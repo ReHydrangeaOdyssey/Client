@@ -2360,6 +2360,14 @@ fn unresolved_skill_blocks_only_its_quest() {
             .contains("wave2")
     );
     assert_eq!(invalid_catalog.quest_ready(&json!(2))["ok"], true);
+    let invalid_manifest = json!({"schema_version":1,"files":invalid_entries}).to_string();
+    let checkpoint = json!({"quest_id":1}).to_string();
+    assert_eq!(
+        invalid_catalog
+            .quest_checkpoint_inputs(&checkpoint, &invalid_manifest)
+            .unwrap()["blocked"],
+        invalid_quest
+    );
     assert!(catalog.party_character_abilities().is_err());
     let options = complete_catalog.party_character_abilities().unwrap();
     assert_eq!(options["characters"][0]["character_id"], 9);

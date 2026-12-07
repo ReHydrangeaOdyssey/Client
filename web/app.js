@@ -558,7 +558,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     ["corrupt", "unsupported", "resume_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
-    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing", "resume_verified"].includes(result?.kind);
+    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing", "invalid_published_data", "resume_verified"].includes(result?.kind);
     questRecoveryTitle.textContent = result?.kind === "resume_verified"
       ? "Quest の保存データ" : "Quest の再開データを利用できません";
     questRecoveryRetry.hidden = result?.kind === "resume_verified";
@@ -573,6 +573,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       } else if (result.kind === "missing") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
           "クエストの再開に必要なゲームデータが不足しているか、確認できませんでした。", result);
+      } else if (result.kind === "invalid_published_data") {
+        questRecoveryStatus.textContent = [result.error, result.diagnostic].filter(Boolean).join("\n");
       } else if (result.kind === "unsupported") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_UNSUPPORTED",
           "この形式のクエスト再開データには対応していません。", result.error);
@@ -709,7 +711,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       kind: "resume_verified", waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
     } : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
-      ...(dependencyFailure ? {kind: "missing"} : {}),
+      ...(dependencyFailure ? {kind: verified.kind === "invalid_published_data" ? verified.kind : "missing"} : {}),
       checkpointDigest: dependencyFailure || verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
     });
   };
