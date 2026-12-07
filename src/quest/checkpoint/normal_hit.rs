@@ -12,6 +12,7 @@ use game_logic::{
 
 const GAUGE_ON_DAMAGE: u32 = 1 << 5;
 const CAMERA_SHAKE: u32 = 1 << 6;
+const BLINDNESS_HIT_RATE: f32 = 0.5;
 
 #[derive(Debug, PartialEq)]
 pub struct NormalHitResult {
@@ -20,6 +21,7 @@ pub struct NormalHitResult {
     pub hp_loss: f32,
     pub knocked_out: bool,
     pub options: u32,
+    pub missed: bool,
 }
 
 pub struct NormalHitModifiers {
@@ -130,7 +132,7 @@ impl RestoredWave {
         .collect())
     }
 
-    /// Executes one landed normal hit with the current battle stats and resolved hit modifiers.
+    /// Checks accuracy and resolves a normal hit using current battle stats and hit modifiers.
     pub fn apply_normal_hit(
         &mut self,
         action: &NormalAction,
@@ -199,6 +201,19 @@ impl RestoredWave {
             .any(|value| !value.is_finite() || value < 0.0)
         {
             return Err(Error::InvalidValue("damage input"));
+        }
+        if status_abnormality::contains(&source.battle.actor, StatusAbnormalityID::Blindness)
+            && !random.probability(BLINDNESS_HIT_RATE)
+        {
+            self.controls.random = random;
+            return Ok(NormalHitResult {
+                target_instance,
+                damage: 0.0,
+                hp_loss: 0.0,
+                knocked_out: false,
+                options: 0,
+                missed: true,
+            });
         }
         // Fold C × attach × attack × M_next in f32 before the shared damage
         // calculation continues with critical × type_up × type_down.
@@ -281,6 +296,7 @@ impl RestoredWave {
             hp_loss,
             knocked_out,
             options,
+            missed: false,
         })
     }
 }

@@ -393,6 +393,27 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         reduction: 1.0,
         ..Default::default()
     };
+    let blind = game_logic::model::StatusAbnormalityID::Blindness;
+    let attacker = &mut restored.roster.allies[0].battle.actor;
+    assert!(game_logic::quest::status::apply(attacker, blind));
+    let miss_seed = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| !seed.clone().probability(0.5))
+        .unwrap();
+    restored.controls.random = miss_seed.clone();
+    let mut expected_miss = miss_seed;
+    assert!(!expected_miss.probability(0.5));
+    let miss = restored
+        .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
+        .unwrap();
+    assert!(miss.missed);
+    assert_eq!((miss.hp_loss, miss.options), (0.0, 0));
+    assert_eq!(restored.controls.random.state(), expected_miss.state());
+    restored.roster.allies[0]
+        .battle
+        .actor
+        .status_abnormalities
+        .retain(|entry| entry.status_id != blind);
     let first = restored
         .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
