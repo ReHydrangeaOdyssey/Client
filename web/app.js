@@ -583,9 +583,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     questRecoveryDelete.hidden = !canDiscardQuestData(result);
   };
+  const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
+    id => runtime.startOfflineQuest(id),
+    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId));
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
+    questSelection.refresh(runtime.gameAssets.questEntries, true);
     if (homeVisit) showQuestRecovery(runtime.questRecovery);
     return ok(null);
   };
@@ -680,9 +684,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     return started;
   };
-  const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
-    id => runtime.startOfflineQuest(id),
-    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId));
   runtime.openOfflineQuestSelection = () => {
     if (activeRuntime !== runtime || (runtime.questBattle && !runtime.questBattle.completed))
       return fail("現在はクエストを選択できません。");
@@ -738,6 +739,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           dataProgressCount.textContent = `${completed} / ${total}`;
         }
       }}));
+      if (activeRuntime === runtime)
+        questSelection.refresh(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
       if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {
         rewardView.refreshItems();

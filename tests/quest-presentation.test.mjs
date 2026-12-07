@@ -143,6 +143,14 @@ test("Quest selection disables unavailable entries and starts only the selected 
   list.selectedIndex = 1;
   list.onchange();
   assert.equal(start.disabled,false);
+  view.refresh([{quest_id:9,readiness:{ok:false,error:"再検証が必要"}},
+    {quest_id:7,readiness:{ok:true}}],true);
+  assert.equal(list.selectedIndex,0);
+  assert.equal(start.disabled,true);
+  await start.onclick();
+  assert.deepEqual(started,[]);
+  view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
+  assert.equal(list.selectedIndex,1);
   await start.onclick();
   assert.deepEqual(started,[9]);
   assert.equal(panel.hidden,true);

@@ -19,7 +19,17 @@ export class QuestSelectionView {
   }
 
   show(entries, canStart) {
-    this.#visit = {entries, canStart, busy:false};
+    this.#visit ??= {entries:[], canStart:false, busy:false};
+    this.refresh(entries, canStart);
+    this.panel.hidden = false;
+  }
+
+  refresh(entries, canStart) {
+    const visit = this.#visit;
+    if (!visit) return;
+    const selectedId = this.#selected()?.quest_id;
+    visit.entries = entries;
+    visit.canStart = canStart;
     const options = entries.map((entry, index) => {
       const option = this.list.ownerDocument.createElement("option");
       option.value = String(index);
@@ -27,7 +37,8 @@ export class QuestSelectionView {
       return option;
     });
     this.list.replaceChildren(...options);
-    this.panel.hidden = false;
+    const index = entries.findIndex(entry => entry.quest_id === selectedId);
+    if (index >= 0) this.list.selectedIndex = index;
     this.#renderSelection();
   }
 
