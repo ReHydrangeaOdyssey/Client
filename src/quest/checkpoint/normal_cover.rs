@@ -20,6 +20,9 @@ pub(super) struct NormalTarget {
     formation_slot: u8,
     pub(super) original_target_instance: u32,
     target_instance: u32,
+    gx: u8,
+    gy: u8,
+    side_flag: bool,
 }
 
 impl RestoredWave {
@@ -51,12 +54,19 @@ impl RestoredWave {
             cover_instance_id,
             targets: cells
                 .into_iter()
-                .map(|(formation_slot, instance)| NormalTarget {
-                    formation_slot,
-                    original_target_instance: instance,
-                    target_instance: cover_instance_id.unwrap_or(instance),
+                .map(|(formation_slot, instance)| {
+                    let cell = Position::new(formation_slot)?;
+                    let (gx, gy) = crate::presentation::geometry::formation_grid(cell);
+                    Ok(NormalTarget {
+                        formation_slot,
+                        original_target_instance: instance,
+                        target_instance: cover_instance_id.unwrap_or(instance),
+                        gx,
+                        gy,
+                        side_flag: action.side == Side::Enemy,
+                    })
                 })
-                .collect(),
+                .collect::<Result<_, Error>>()?,
         };
         if let Some(active) = &mut self.active_normal {
             active.targets = Some(targets.clone());

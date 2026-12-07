@@ -385,6 +385,13 @@ impl SkillTiming {
     }
 }
 
+pub(crate) fn formation_grid(position: game_logic::formation::Position) -> (u8, u8) {
+    use game_logic::formation::GRID_SIZE;
+    // Display index = 9 − slot, c = index mod 3, r = floor(index / 3).
+    let index = GRID_SIZE * GRID_SIZE - position.value();
+    (index % GRID_SIZE, index / GRID_SIZE)
+}
+
 fn formation(grid: &Value, field: &Value, reversed: &Value) -> Outcome {
     let error = "invalid field position";
     let grid = integer(grid)
@@ -396,10 +403,11 @@ fn formation(grid: &Value, field: &Value, reversed: &Value) -> Outcome {
         Some("CENTER") => (-94.0, -93.0, reversed.as_bool().ok_or(error)?),
         _ => return Err(error),
     };
-    // i=9-grid, u=(i%3)-1, v=floor(i/3)-1; reverse v only.
-    let i = 9.0 - grid;
-    let u = i % 3.0 - 1.0;
-    let v = ((i / 3.0).floor() - 1.0) * if reverse { -1.0 } else { 1.0 };
+    let (column, row) =
+        formation_grid(game_logic::formation::Position::new(grid as u8).map_err(|_| error)?);
+    // u = c − 1, v = r − 1; reverse v only.
+    let u = f64::from(column) - 1.0;
+    let v = (f64::from(row) - 1.0) * if reverse { -1.0 } else { 1.0 };
     Ok(json!({"x":x+104.0*(v-u),"y":y+52.0*(u+v)}))
 }
 

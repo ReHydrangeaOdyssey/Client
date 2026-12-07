@@ -392,7 +392,7 @@ test("damage delay is independent, pauses hidden, and can defer display", () => 
   let applied = 0;
   const hit = {target_instance:1, damage:7, options:8, missed:false, evaded:false};
   const gameAssets = {
-    prepareQuestNormalTargets: () => ({ok:true, value:{targets:[{target_instance:1}]}}),
+    prepareQuestNormalTargets: () => ({ok:true, value:{targets:[{target_instance:1,gx:1,gy:0,side_flag:false}]}}),
     applyQuestNormalHit: () => { applied++; return {ok:true,value:hit}; },
   };
   assert.equal(view.applyNormalHit(gameAssets, {}, 0, 2, timing).ok, false);
@@ -408,6 +408,13 @@ test("damage delay is independent, pauses hidden, and can defer display", () => 
   assert.equal(view.scheduleSkillHit(1, [], skillHit).ok, true);
   view.advance(20504);
   assert.deepEqual(view.takeDamageRecord(1, 1, true).value, {options:8,hit:skillHit});
+  assert.equal(view.applyNormalHit(gameAssets, {}, 0, 1, {...timing,start:0,spanFlip:0}).ok, true);
+  view.advance(20703);
+  assert.equal(view.takeDamageRecord(1, 1, true).value, null);
+  view.advance(20705);
+  assert.equal(view.takeDamageRecord(1, 1, true).value, null);
+  view.advance(20706);
+  assert.deepEqual(view.takeDamageRecord(1, 1, true).value, {options:8,hit});
 });
 
 test("speed scales presentation only and cancelled/cleared requests cannot restart", () => {

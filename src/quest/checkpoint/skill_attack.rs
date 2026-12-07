@@ -49,6 +49,9 @@ impl SkillHitTiming {
         index: usize,
     ) -> Self {
         let random = range == SkillTargetRange::Random;
+        let (gx, gy) = crate::presentation::geometry::formation_grid(hit);
+        let (representative_gx, representative_gy) =
+            crate::presentation::geometry::formation_grid(representative);
         Self {
             timing_gate: u8::from(random),
             range: match range {
@@ -58,10 +61,10 @@ impl SkillHitTiming {
                 SkillTargetRange::XShape => "x_shape",
                 _ => "other",
             },
-            gx: hit.column(),
-            gy: hit.row(),
-            representative_gx: representative.column(),
-            representative_gy: representative.row(),
+            gx,
+            gy,
+            representative_gx,
+            representative_gy,
             side_flag: side == Side::Ally,
             record_index: index,
             hit_group_index: (!random).then_some(0),

@@ -87,11 +87,12 @@ export class QuestPresentation {
     const target = plan.value.targets[index];
     if (!target) return fail("通常攻撃のヒット番号が不正です。");
     const id = target.target_instance;
-    const checked = JSON.parse(this.#core.call("validateNormalHitDisplay", JSON.stringify([id, request, timing])));
+    const confirmedTiming = {...timing, gx:target.gx, gy:target.gy, sideFlag:target.side_flag};
+    const checked = JSON.parse(this.#core.call("validateNormalHitDisplay", JSON.stringify([id, request, confirmedTiming])));
     if (!checked.ok) return checked;
     const hit = gameAssets.applyQuestNormalHit(wave, index);
     if (!hit.ok || (hit.value.missed && !hit.value.evaded)) return hit;
-    const scheduled = this.scheduleNormalHit(id, request, timing, hit.value);
+    const scheduled = this.scheduleNormalHit(id, request, confirmedTiming, hit.value);
     return scheduled.ok ? hit : scheduled;
   }
   takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
