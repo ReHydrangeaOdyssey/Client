@@ -4,8 +4,10 @@ use crate::quest::runtime::{Panel, gauge, queue::Side};
 use game_logic::{
     Error,
     damage::{self, Normal},
-    model::CharacterBattle,
+    model::{CharacterBattle, StatusAbnormalityID},
+    party::formation::{self, Position},
     pseudorandom::Random,
+    status_abnormality,
 };
 
 #[derive(Debug, PartialEq)]
@@ -54,6 +56,49 @@ fn resolves_lethal_survival(
 }
 
 impl RestoredWave {
+    /// Resolves the occupied attack cells after the caller resolves any targeting origin.
+    pub fn normal_target_cells(
+        &self,
+        action: &NormalAction,
+        origin: Option<Position>,
+    ) -> Result<Vec<(u8, u32)>, Error> {
+        if self.active_normal != Some(action.instance_id) {
+            return Err(Error::InvalidValue("active Quest normal action"));
+        }
+        let (attackers, defenders) = match action.side {
+            Side::Ally => (&self.roster.allies, &self.roster.enemies),
+            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
+        };
+        let attacker = attackers
+            .iter()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        let mut positions = Vec::new();
+        let mut occupants = Vec::new();
+        for target in defenders.iter().filter(|placed| {
+            placed.battle.actor.hp.current_hp > 0.0 && !self.is_retired(placed.instance_id)
+        }) {
+            for &slot in &target.occupied_slots {
+                positions.push(Position::new(slot)?);
+                occupants.push(target.instance_id);
+            }
+        }
+        let single = status_abnormality::contains(
+            &attacker.battle.actor,
+            StatusAbnormalityID::RangeAttackDisabled,
+        );
+        Ok(formation::normal_targets(
+            attacker.battle.actor.attribute,
+            Position::new(attacker.formation_slot)?,
+            &positions,
+            origin,
+            single,
+        )
+        .into_iter()
+        .map(|index| (positions[index].value(), occupants[index]))
+        .collect())
+    }
+
     /// Executes one landed normal hit with the resolved attack and defense modifiers.
     pub fn apply_normal_hit(
         &mut self,

@@ -841,6 +841,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             damage_multiplier: reorsg_client::quest::data::F32Bits::new(2.0).unwrap(),
         }];
     let action = transition.take_normal_action().unwrap().unwrap();
+    transition.roster.allies[0].battle.actor.attribute =
+        game_logic::model::CharacterAttribute::Slash;
+    let boss_slots =
+        std::mem::replace(&mut transition.roster.enemies[0].occupied_slots, vec![1, 3]);
+    let before_targets = transition.controls.random.state();
+    assert_eq!(
+        transition.normal_target_cells(&action, None).unwrap(),
+        [(3, 3), (1, 3)]
+    );
+    assert_eq!(transition.controls.random.state(), before_targets);
+    transition.roster.enemies[0].occupied_slots = boss_slots;
     let mut expected_random = transition.controls.random.clone();
     let tray = match action.panel {
         reorsg_client::quest::runtime::Panel::DamageOneAndHalf => 1.5,
