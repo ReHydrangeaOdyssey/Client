@@ -31,6 +31,7 @@ fn normal_hit_options_track_reactions_per_confirmed_target_and_action() {
             .unwrap();
     }
     view.call("advance", &json!([0])).unwrap();
+    let rest_camera = view.camera();
     assert_eq!(
         view.call("takeDamageRecord", &json!([1, 1, true])).unwrap(),
         json!({"options":8,"hit":second})
@@ -39,11 +40,13 @@ fn normal_hit_options_track_reactions_per_confirmed_target_and_action() {
         view.call("takeDamageRecord", &json!([1, 1, true])).unwrap(),
         serde_json::Value::Null
     );
+    assert_eq!(view.call("advance", &json!([30])).unwrap(), rest_camera);
     assert_eq!(
         view.call("takeDamageRecord", &json!([1, 1, false]))
             .unwrap(),
         json!({"options":64,"hit":first})
     );
+    assert_ne!(view.call("advance", &json!([60])).unwrap(), rest_camera);
 }
 
 #[test]

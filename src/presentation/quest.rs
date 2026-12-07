@@ -107,8 +107,21 @@ impl QuestPresentation {
             "scheduleNormalHit" => self
                 .characters
                 .schedule_normal_hit(&a[0], &a[1], &a[2], &a[3]),
-            "takeDamageRecord" => self.characters.take_damage_record(&a[0], &a[1], &a[2]),
-            "takeDamage" => self.characters.take_damage(&a[0], &a[1], &a[2]),
+            "takeDamageRecord" | "takeDamage" => {
+                let record = self.characters.take_damage_record(&a[0], &a[1], &a[2])?;
+                if !record["hit"].is_null() {
+                    let options = record["options"]
+                        .as_u64()
+                        .and_then(|value| u32::try_from(value).ok())
+                        .ok_or("invalid normal hit options")?;
+                    self.camera.normal_hit_shake(options)?;
+                }
+                if method == "takeDamage" {
+                    Ok(json!(!record.is_null()))
+                } else {
+                    Ok(record)
+                }
+            }
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();

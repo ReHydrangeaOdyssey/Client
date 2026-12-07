@@ -597,11 +597,6 @@ impl Characters {
         });
         Ok(Value::Null)
     }
-    pub fn take_damage(&mut self, id: &Value, request: &Value, motion_locked: &Value) -> Outcome {
-        self.take_ready_damage(id, request, motion_locked)
-            .map(|damage| json!(damage.is_some()))
-    }
-
     pub fn take_damage_record(
         &mut self,
         id: &Value,

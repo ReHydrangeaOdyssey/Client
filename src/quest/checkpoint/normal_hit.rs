@@ -1,5 +1,6 @@
 use super::{NormalAction, RestoredWave};
 use crate::assets::game_assets::Sources;
+use crate::quest::hit_options::CAMERA_SHAKE;
 use crate::quest::runtime::{Panel, gauge, queue::Side};
 use game_logic::{
     Error,
@@ -11,7 +12,6 @@ use game_logic::{
 };
 
 const GAUGE_ON_DAMAGE: u32 = 1 << 5;
-const CAMERA_SHAKE: u32 = 1 << 6;
 const BLINDNESS_HIT_RATE: f32 = 0.5;
 const EVASION: u32 = 1 << 8;
 

@@ -121,6 +121,13 @@ impl Camera {
             Ok(json!(false))
         }
     }
+    pub(super) fn normal_hit_shake(&mut self, options: u32) -> Outcome {
+        if options & crate::quest::hit_options::CAMERA_SHAKE != 0 {
+            self.shake(DAMAGE_AMPLITUDE)
+        } else {
+            Ok(json!(false))
+        }
+    }
     pub fn return_camera(&mut self) -> Outcome {
         if !self.zoomed {
             return Ok(json!(false));

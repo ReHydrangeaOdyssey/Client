@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 pub(crate) const BYPASS_DAMAGE_LOCK: u32 = 1 << 3;
+pub(crate) const CAMERA_SHAKE: u32 = 1 << 6;
 
 #[derive(Default)]
 pub(crate) struct NormalHitReactions(BTreeSet<u32>);
