@@ -328,7 +328,8 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
 test("Quest reward receipt retries navigation without acknowledging twice", async () => {
   const controls = new Map();
   const panel = {querySelector(selector) {
-    const control = {replaceChildren() {}};
+    const control = {ownerDocument:{createElement:() => ({})},
+      replaceChildren(...children) { this.children = children; }};
     controls.set(selector, control);
     return control;
   }};
@@ -342,7 +343,12 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
     acknowledged++;
     return {ok:true,value:{reward_receipt_acknowledged:true}};
   };
-  view.show({quest_run_id:5,reward_applied:true});
+  view.show({quest_run_id:5,reward_applied:true,recovery_reductions:{
+    items:[{item_id:2,reduction:7}],episode:[{character_id:13,reduction:2}],
+  }});
+  assert.equal(controls.get("#offline-quest-reward-reductions").hidden,false);
+  assert.deepEqual(controls.get("#offline-quest-reward-reductions-list").children.map(item => item.textContent),
+    ["2 −7","Character ID 13 の Episode Pt −2"]);
   const button = controls.get("#offline-quest-reward-action");
   await button.onclick();
   assert.equal(panel.hidden,false);

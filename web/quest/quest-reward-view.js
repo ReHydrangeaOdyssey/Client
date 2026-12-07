@@ -2,6 +2,14 @@ import {boundary} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {updateQuestReward} from "./quest-storage.js";
 
+function renderLines(list, lines) {
+  list.replaceChildren(...lines.map(text => {
+    const item = list.ownerDocument.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+
 export class QuestRewardView {
   #display = null;
   #result = null;
@@ -11,6 +19,8 @@ export class QuestRewardView {
     this.onAcknowledged = onAcknowledged;
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
+    this.reductions = panel.querySelector("#offline-quest-reward-reductions");
+    this.reductionList = panel.querySelector("#offline-quest-reward-reductions-list");
     this.goldBreakdown = panel.querySelector("#offline-quest-gold-breakdown");
     this.button = panel.querySelector("#offline-quest-reward-action");
     this.destroyed = false;
@@ -94,11 +104,15 @@ export class QuestRewardView {
       : label(result.gold_reward));
     for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
       items.push(`Character ID ${id} の Episode Pt ＋${points}`);
-    this.items.replaceChildren(...items.map(text => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      return item;
-    }));
+    renderLines(this.items, items);
+    const reductions = result.reward_applied === true ? result.recovery_reductions : null;
+    const changes = [
+      ...(reductions?.items ?? []).map(({item_id,reduction}) => `${this.itemLabel(item_id)} −${reduction}`),
+      ...(reductions?.episode ?? []).map(({character_id,reduction}) =>
+        `Character ID ${character_id} の Episode Pt −${reduction}`),
+    ];
+    this.reductions.hidden = changes.length === 0;
+    renderLines(this.reductionList, changes);
   }
 
   async apply(runId, received, current) {
