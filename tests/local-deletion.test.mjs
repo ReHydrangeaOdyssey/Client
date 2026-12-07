@@ -1192,7 +1192,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await resumed.readCharacterFallbackImage()).diagnostic,"hash_mismatch");
     env.files.set(fallbackPathInOpfs,savedImage);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);
-    assert.equal((await resumed.saveDraw("rare", 0, 1)).ok, false);
+    assert.equal((await resumed.quoteDraw("rare", 0, 1)).ok, false);
     const funded = resumed.initialEconomyState();
     assert.equal(funded.ok,true);
     const modelDigest = "a".repeat(64);
@@ -1240,12 +1240,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
-    assert.equal((await resumed.saveDraw("normal", 0, 10)).ok, false);
+    assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
+    assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);
     assert.equal(env.records.get("state").next_gacha_operation_id, 1);
     assert.equal(env.records.get("state").balances[3], 300);
     const originalPlayerId = "9223372036854775808";
     playerId = originalPlayerId;
-    const saved = await resumed.saveDraw("normal", 0, 1);
+    const confirmed = await resumed.quoteDraw("normal", 0, 1);
+    assert.equal(confirmed.ok,true,JSON.stringify(confirmed));
+    const saved = await resumed.saveDraw("normal", 0, 1, confirmed.value);
     assert.equal(saved.ok,true,JSON.stringify(saved));
     assert.equal(saved.value.player_id,originalPlayerId);
     assert.equal(saved.value.seed, (BigInt(saved.value.time_us) ^ BigInt(originalPlayerId)).toString());
