@@ -32,8 +32,9 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
     schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
     dictionary_generation_id: generationId, phase: needsBackup ? "planned" : "prepared",
     items: placements.map(({importId, path, paths = [path], retainedPaths = [], replacements = [],
-      size, approvedAt, payloadHash = null, group = null}) => ({
+      size, approvedAt, payloadHash = null, group = null, nativeMove = false}) => ({
       import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: group, approved_at: approvedAt,
+      ...(nativeMove ? {native_move:true} : {}),
       result_on_commit: null, reason: null, entries: paths.map((destination_path, index) => {
         const retained = retainedPaths.includes(destination_path);
         const replacement = replacements.find(([path]) => path === destination_path);
@@ -73,7 +74,7 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
 }
 
 function newPathsMatch(plan, size, digest) {
-  return !plan.native_move && plan.entries.every(entry =>
+  return plan.entries.every(entry =>
     entry.new_size_bytes === size && entry.new_sha256 === digest &&
     (entry.write_required ? (!entry.previous_existed || plan.mode === "payload") : plan.mode === "payload" &&
       entry.previous_existed && entry.previous_sha256 === digest));

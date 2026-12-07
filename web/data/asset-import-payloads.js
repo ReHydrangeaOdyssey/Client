@@ -15,13 +15,25 @@ export function importPayloadPath(importId) {
 }
 
 export async function readImportPayload(item) {
+  const {file} = await verifiedPayloadHandle(item);
+  return {name:item.original_filename, size:file.size, slice:file.slice.bind(file)};
+}
+
+export async function verifiedPayloadHandle(item) {
   const path = importPayloadPath(item.import_id);
   const parts = path.slice(2).split("/");
   const directory = await opfsDirectory(parts.slice(0, -1));
-  const file = await (await directory.getFileHandle(PAYLOAD)).getFile();
+  const handle = await directory.getFileHandle(PAYLOAD);
+  const file = await handle.getFile();
   if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
-    throw new Error("配置待ちの素材が検証記録と一致しません。");
-  return {name:item.original_filename, size:file.size, slice:file.slice.bind(file)};
+    throw Object.assign(new Error("配置待ちの素材が検証記録と一致しません。"), {supportCode:"ASSET_PAYLOAD_INVALID"});
+  return {handle, file};
+}
+
+export async function restoreImportPayload(item, file) {
+  const directory = await opfsDirectory([...PAYLOAD_ROOT, String(item.import_id)], true);
+  await writeAssetBlob(directory, PAYLOAD, file);
+  await verifiedPayloadHandle(item);
 }
 
 export async function removeCommittedPayload(item) {

@@ -29,8 +29,10 @@ function browser() {
   const files=new Map(),held=new Set(),failures=new Set(),removed=[];
   const writes = [];
   const abortFailures = new Set();
+  const movePaths = new Set();
+  const refusedMoves = new Set();
   const notFound=()=>Object.assign(new Error("missing"),{name:"NotFoundError"});
-  const directory=(prefix="")=>({kind:"directory",
+  const directory=(prefix="")=>({kind:"directory", prefix,
     async getDirectoryHandle(name,{create=false}={}) {
       const path=prefix+name+"/";
       if(!create&&![...files.keys()].some(key=>key.startsWith(path)))throw notFound();
@@ -44,6 +46,12 @@ function browser() {
     async getFileHandle(name,{create=false}={}) {
       const path=prefix+name;if(!create&&!files.has(path))throw notFound();
       return {kind:"file",async getFile(){if(!files.has(path))throw notFound();return new Blob([files.get(path)]);},
+        ...(movePaths.has(path) ? {async move(target, filename) {
+          if (refusedMoves.has(path)) throw new Error("synthetic unsupported move");
+          if (!files.has(path)) throw notFound();
+          files.set(target.prefix + filename, files.get(path));
+          files.delete(path);
+        }} : {}),
         async createWritable() {
           let staged;
           return {
@@ -120,7 +128,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,imports,files,held,failures,abortFailures,removed,writes,restore(){
+  return {records,imports,files,held,failures,abortFailures,movePaths,refusedMoves,removed,writes,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -536,6 +544,36 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     assert.equal([...env.files.keys()].some(path => path.includes("/backup/")), false);
     assert.deepEqual(Buffer.from(env.files.get("assets/" + otherPath)), png);
   });
+
+  const moveTargets = ["images/move.png", "images/copy.png", "images/recover-move.png"];
+  for (const [index, path] of moveTargets.entries()) {
+    const moveAssets = {assetImportDictionaryGeneration:async () => 5, importDictionary:async () => ({
+      generationId:5, text:JSON.stringify({[files[0].name]:{path, paths:{}}}),
+    })};
+    let payloadPath;
+    await withAssetImportJob(moveAssets, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+      await stageImportFiles({sourceKind:"file", label:"move", sources:[stageSources[0]], excludedCount:0, signal,
+        onResult:(_source, outcome) => { payloadPath = `cache/temp/user_import/${outcome.importId}/payload`; }});
+      const [job] = await listWaitingImportJobs();
+      env.movePaths.add(payloadPath);
+      if (index === 1) env.refusedMoves.add(payloadPath);
+      if (index === 2) env.failures.add("asset_verification:./assets/" + path);
+      env.writes.length = 0;
+      const placement = placeReadyImports({id:job.id, attemptId:job.attemptId, signal, readyPlan, place,
+        onResult:(_source, outcome) => assert.equal(outcome.result, "new_saved")});
+      if (index === 2) await assert.rejects(placement, {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+      else assert.deepEqual(await placement, {placed:1, waiting:0});
+      assert.deepEqual(env.writes, index === 1 ? ["assets/" + path] : []);
+      assert.equal(env.files.has(payloadPath), false);
+      assert.deepEqual(Buffer.from(env.files.get("assets/" + path)), png);
+    });
+    if (index === 2) {
+      env.failures.delete("asset_verification:./assets/" + path);
+      await recoverAssetOperations(moveAssets);
+      assert.equal(env.files.has("assets/" + path), false);
+      assert.deepEqual(Buffer.from(env.files.get(payloadPath)), png);
+    }
+  }
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
