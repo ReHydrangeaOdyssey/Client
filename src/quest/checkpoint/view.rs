@@ -7,6 +7,21 @@ use game_logic::Error;
 use serde_json::{Value, json};
 
 impl RestoredWave {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn battle_hud(&self) -> Value {
+        json!({
+            "wave_index": self.wave_index,
+            "wave_count": self.plans.len(),
+            "ally_hit_combo": self.combo.value(),
+            "auto_mode": self.controls.auto_mode,
+            "speed_multiplier": self.controls.speed_multiplier,
+            "accepts_input": self.accepts_action_registration() && self.controls.play_time_enabled,
+            "normal_sides": self.queues.normal().iter().map(|&(_, side)| side == Side::Ally).collect::<Vec<_>>(),
+            "reserved_skills": self.queues.skills().len(),
+            "panels": self.queues.panels().map(|panel| panel.tray_type()),
+        })
+    }
+
     pub fn battle_view(&self) -> Value {
         self.battle_view_with_sources(None)
     }

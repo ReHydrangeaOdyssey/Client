@@ -214,6 +214,18 @@ export class GameAssets {
   tickQuestClock(now) {
     this.#clockWave?.tick_clock(now);
   }
+  activeQuestBattleHud() {
+    return this.#clockWave?.battle_hud() ?? null;
+  }
+  changeActiveQuestOption(option, now) {
+    const wave = this.#clockWave;
+    if (!wave || !this.#questForeground) return;
+    if (option === "auto") {
+      wave.toggle_battle_auto();
+    } else if (option === "speed") {
+      wave.cycle_battle_speed_at(now);
+    }
+  }
   async resumeQuestWave(checkpointDigest) {
     const restored = await resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));

@@ -142,8 +142,20 @@ impl QuestWaveCore {
         self.set_battle_speed(speed)
     }
 
+    pub fn cycle_battle_speed_at(&mut self, now: f64) -> Result<(), JsValue> {
+        let speed = match self.wave.controls.speed_multiplier {
+            1 => 2,
+            2 => 4,
+            _ => 1,
+        };
+        self.change_battle_speed_at(now, speed)
+    }
+
     pub fn battle_view(&self) -> String {
         self.wave.battle_view().to_string()
+    }
+    pub fn battle_hud(&self) -> String {
+        self.wave.battle_hud().to_string()
     }
 
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
@@ -162,6 +174,13 @@ impl QuestWaveCore {
         self.wave
             .set_battle_auto(enabled)
             .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    pub fn toggle_battle_auto(&mut self) -> Result<(), JsValue> {
+        self.set_battle_auto(matches!(
+            self.wave.controls.auto_mode,
+            crate::quest::checkpoint::AutoMode::Manual
+        ))
     }
 
     pub fn register_normal_action(&mut self, manual: Option<u32>) -> Result<Option<u32>, JsValue> {
