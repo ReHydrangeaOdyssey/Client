@@ -291,10 +291,10 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.equal((await checkStage()).ok,false);
   assert.deepEqual(requests.splice(0),["./static_manifest.json"]);
   servedManifest = updatedManifest;
-  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8});
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8,sharedAssets:[]});
   assert.deepEqual(requests.splice(0),["./static_manifest.json","./game_assets_manifest.json",sourcePath]);
   assert.equal(await stores.get("reorsg-active").get(activeUrl).clone().text(),startingCache);
-  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8});
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8,sharedAssets:[]});
   assert.deepEqual(requests,["./static_manifest.json"]);
 });
 

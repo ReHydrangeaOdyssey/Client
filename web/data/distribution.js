@@ -269,7 +269,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       await stagingCache.put(manifestUrl, new Response(downloaded.value, {
         headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256":manifestHash},
       }));
-      return ok({version:manifestHash, clientBuildId:identity.value.client_build_id});
+      const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
+        (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
+         entry.path !== "./assets/scene/scene_index.json"));
+      return ok({version:manifestHash, clientBuildId:identity.value.client_build_id, sharedAssets});
     }
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");

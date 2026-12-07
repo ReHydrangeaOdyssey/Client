@@ -57,9 +57,9 @@ async function checkedBytes(entry, bytes) {
   return ok(bytes);
 }
 
-async function decodeFile(wasm,entry,bytes,files) {
+async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) {
   if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return ok(null);
-  if(entry.kind==="scene_json") {
+  if(entry.kind==="scene_json" && checkLocalScene) {
     // Scene bytes also belong to the validated Client build; both expectations must agree.
     const parts=entry.path.slice(2).split("/");
     const directory=await opfsDirectory(parts.slice(0,-1));
@@ -632,12 +632,12 @@ export class GameAssets {
       })));
     return result.ok ? result.value : result;
   }
-  async stageRevision({source, manifest}, onProgress = () => {}) {
+  async stageRevision({source, manifest, sharedAssets}, onProgress = () => {}) {
     const validated = assetPolicy("source", source);
     if (!validated.ok) return validated;
     const result = await boundary(async () => guardedWrite(await generation(),
       () => navigator.locks.request("reorsg-game-assets", {mode:"exclusive"}, () =>
-        this.#stageCandidate({source:validated.value, manifest, onProgress, stageOnly:true}))));
+        this.#stageCandidate({source:validated.value, manifest, sharedAssets, onProgress, stageOnly:true}))));
     return result.ok ? result.value : result;
   }
   async #prepare(redownload, onProgress, signal) {
@@ -691,10 +691,15 @@ export class GameAssets {
       if (this.#core !== candidate) candidate.free();
     }
   }
-  async #stageCandidate({source, manifest, redownload = false, onProgress, signal, stageOnly = false}) {
+  async #stageCandidate({source, manifest, sharedAssets, redownload = false, onProgress, signal, stageOnly = false}) {
     const text = DECODER.decode(manifest);
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+    if (sharedAssets !== undefined) {
+      const verified = assetPolicy("sharedDistributionAssets", sharedAssets, parsed.value.files);
+      if (!verified.ok) return invalidPublishedData("game_assets", MANIFEST, verified.error);
+    }
+    const checkLocalScene = sharedAssets === undefined;
     const revision = await digest(manifest);
     const rejected = GameAssets.#rejectedRevision;
     if (rejected?.revision === revision && rejected.build === this.#build
@@ -724,7 +729,7 @@ export class GameAssets {
     for (const entry of parsed.value.files) {
       signal?.throwIfAborted();
       if (!redownload) {
-        const saved = await this.#readEntry(stage, entry, files);
+        const saved = await this.#readEntry(stage, entry, files, checkLocalScene);
         if (saved.ok) {
           bytesTotal -= entry.size_bytes;
           onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
@@ -737,8 +742,8 @@ export class GameAssets {
           continue;
         }
       }
-      const reusable = await this.#reuseCommonEntry(stage, entry, files)
-        ?? (previousStage && await this.#reusePublishedEntry(previousStage, stage, entry, files));
+      const reusable = await this.#reuseCommonEntry(stage, entry, files, checkLocalScene)
+        ?? (previousStage && await this.#reusePublishedEntry(previousStage, stage, entry, files, checkLocalScene));
       if (reusable?.ok) {
         bytesTotal -= entry.size_bytes;
         onProgress("ゲームデータを取得・検証中", ++completed, total, {received:receivedBytes, total:bytesTotal});
@@ -749,7 +754,7 @@ export class GameAssets {
         currentBytes = count;
         onProgress("ゲームデータを取得・検証中", completed, total,
           {received: receivedBytes + currentBytes, total: bytesTotal});
-      }));
+      }, checkLocalScene));
       receivedBytes += currentBytes;
       signal?.throwIfAborted();
       const outcome = prepared.ok ? prepared.value : prepared;
@@ -826,17 +831,17 @@ export class GameAssets {
       throw error;
     }
   }
-  async #reusePublishedEntry(previousStage, stage, entry, files) {
+  async #reusePublishedEntry(previousStage, stage, entry, files, checkLocalScene) {
     let file;
     const verified = await this.#readVerifiedEntry(entry, files, async () => {
       file = await (await previousStage.getFileHandle(entry.sha256)).getFile();
       return file;
-    });
+    }, checkLocalScene);
     if (!verified.ok) return null;
     await writeAssetBlob(stage, entry.sha256, file, undefined, entry.sha256);
     return verified;
   }
-  async #reuseCommonEntry(stage, entry, files) {
+  async #reuseCommonEntry(stage, entry, files, checkLocalScene) {
     let bytes;
     try {
       bytes = await commonFile(entry);
@@ -846,21 +851,21 @@ export class GameAssets {
     }
     if (!bytes || !(await checkedBytes(entry, bytes)).ok) return null;
     await writeFile(stage, entry.sha256, bytes);
-    return this.#readEntry(stage, entry, files);
+    return this.#readEntry(stage, entry, files, checkLocalScene);
   }
-  async #stageFile(entry, stage, files, signal, onBytes) {
+  async #stageFile(entry, stage, files, signal, onBytes, checkLocalScene) {
     const received = await download(clientDataUrl(entry.path), entry.size_bytes, {signal, onBytes});
     if (!received.ok) return received;
     const checked = await checkedBytes(entry, received.value);
     if (!checked.ok) return checked;
     await writeFile(stage, entry.sha256, checked.value);
-    return this.#readEntry(stage, entry, files);
+    return this.#readEntry(stage, entry, files, checkLocalScene);
   }
-  async #readEntry(stage, entry, files) {
+  async #readEntry(stage, entry, files, checkLocalScene) {
     return this.#readVerifiedEntry(entry, files, async () =>
-      (await stage.getFileHandle(entry.sha256)).getFile());
+      (await stage.getFileHandle(entry.sha256)).getFile(), checkLocalScene);
   }
-  async #readVerifiedEntry(entry, files, openFile) {
+  async #readVerifiedEntry(entry, files, openFile, checkLocalScene) {
     const saved = await boundary(async () => {
       let file;
       try {
@@ -872,7 +877,7 @@ export class GameAssets {
       if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
       const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
       if (!checked.ok) return checked;
-      return decodeFile(this.#wasm, entry, checked.value, files);
+      return decodeFile(this.#wasm, entry, checked.value, files, checkLocalScene);
     });
     return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
