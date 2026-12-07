@@ -131,7 +131,7 @@ impl Motion {
         Ok(json!(movement))
     }
 
-    pub(super) fn confirm_cover_knockout(&mut self) -> Outcome {
+    pub(super) fn confirm_knockout(&mut self) -> Outcome {
         let mut next = self.clone();
         let state = next
             .conditions

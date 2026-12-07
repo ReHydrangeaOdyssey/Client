@@ -1037,7 +1037,7 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   const coverHit = {options:0,request:4,hit:{...second,damage:7,remaining_hp:0}};
   const coverMotion = view.presentBattleDamage(coverHit).value;
   assert.equal(coverMotion.name,"damage");
-  assert.equal(view.confirmCoverKnockout(2).value,null);
+  assert.equal(view.confirmKnockout(2).value,null);
   assert.equal(view.presentBattleDamage({...coverHit,hit:second}).value,null);
   assert.equal(view.completeMovement(coverMotion,1).value.name,"dead");
   assert.equal(view.presentBattleDamage(coverHit).value,null);
@@ -1087,4 +1087,8 @@ test("Quest damage presentation drains confirmed hits once in scheduling order",
   assert.equal(view.confirmSupport({...support,statuses:[2]}).ok,true);
   assert.equal(view.character(1).value.display.name,"flatline");
   assert.equal(view.confirmSupport(support).value.name,"wait");
+  const box = view.confirmKnockout(3).value;
+  assert.equal(box.name,"dead");
+  assert.deepEqual(view.takeBattleDamage().value,[]);
+  assert.equal(view.completeMovement(box,1).value.visible,false);
 });

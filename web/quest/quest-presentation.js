@@ -167,8 +167,8 @@ export class QuestPresentation {
   presentBattleDamage(record) {
     return JSON.parse(this.#core.call("presentBattleDamage", JSON.stringify([record])));
   }
-  confirmCoverKnockout(instance) {
-    return JSON.parse(this.#core.call("confirmCoverKnockout", JSON.stringify([instance])));
+  confirmKnockout(instance) {
+    return JSON.parse(this.#core.call("confirmKnockout", JSON.stringify([instance])));
   }
   confirmHeal(heal) {
     return JSON.parse(this.#core.call("confirmHeal", JSON.stringify([heal])));

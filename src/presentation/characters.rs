@@ -934,8 +934,8 @@ impl Characters {
         Ok(motion)
     }
 
-    pub fn confirm_cover_knockout(&mut self, id: &Value) -> Outcome {
-        self.present_confirmed_motion(id, Motion::confirm_cover_knockout)
+    pub fn confirm_knockout(&mut self, id: &Value) -> Outcome {
+        self.present_confirmed_motion(id, Motion::confirm_knockout)
     }
 
     pub fn confirm_heal(&mut self, heal: &Value) -> Outcome {

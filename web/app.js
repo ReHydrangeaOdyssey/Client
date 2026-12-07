@@ -591,6 +591,18 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     const adapter = {...display};
+    if (!adapter.poorBoxes) {
+      adapter.poorBoxes = async ids => {
+        const battle = runtime.questBattle;
+        for (const id of ids) {
+          if (!battle || battle.signal.aborted || runtime.questBattle !== battle)
+            return fail("Questの演出先が更新されました。");
+          const presented = await runtime.presentQuestKnockout(id);
+          if (!presented.ok) return presented;
+        }
+        return ok(null);
+      };
+    }
     if (!adapter.normal) {
       if (![normal?.options, normal?.prepareEffect, normal?.canContinue].every(callback => typeof callback === "function"))
         return fail("通常攻撃の演出設定がありません。");
@@ -778,10 +790,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
     },
     poison: hit => runtime.questPresentation.scheduleTurnPoison(hit),
-    coverKnockout: instance => {
-      const motion = runtime.questPresentation.confirmCoverKnockout(instance);
-      return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
-    },
+    coverKnockout: instance => runtime.presentQuestKnockout(instance),
     wave: wave => {
       runtime.clearQuestFieldVisuals();
       return runtime.questPresentation.ensureWave(wave);
@@ -1903,6 +1912,11 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.presentQuestDamage = record => {
     if (!questField) return Promise.resolve(fail("Questの描画先が見つかりません。"));
     return questField.presentDamage(record);
+  };
+  runtime.presentQuestKnockout = instance => {
+    if (!questField) return fail("Questの描画先が見つかりません。");
+    const motion = runtime.questPresentation.confirmKnockout(instance);
+    return motion.ok && motion.value ? questField.playMovement(motion.value) : motion;
   };
   runtime.presentQuestRevival = update => questField
     ? questField.presentRevival(update) : fail("Questの描画先が見つかりません。");
