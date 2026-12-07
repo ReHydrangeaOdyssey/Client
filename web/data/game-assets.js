@@ -265,6 +265,11 @@ export class GameAssets {
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
     return JSON.parse(this.#core.execute_quest_ally_skill(wave));
   }
+  takeQuestAction(wave) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    return JSON.parse(this.#core.take_quest_action(wave));
+  }
   async advanceQuestWave(wave, storage, onRetired) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");

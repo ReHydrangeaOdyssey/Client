@@ -239,6 +239,22 @@ impl Catalog {
         serde_json::to_value(cast).map_err(|error| error.to_string())
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn execute_quest_enemy_skill(
+        &self,
+        wave: &mut crate::quest::checkpoint::RestoredWave,
+        action: &crate::quest::checkpoint::NormalAction,
+    ) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified Quest inputs are unavailable")?;
+        let cast = wave
+            .execute_enemy_action_skill(action, sources)
+            .map_err(|error| error.to_string())?;
+        serde_json::to_value(cast).map_err(|error| error.to_string())
+    }
+
     pub fn quest_checkpoint_inputs(
         &self,
         checkpoint: &str,

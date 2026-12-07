@@ -374,6 +374,26 @@ impl GameAssetsCore {
     pub fn execute_quest_ally_skill(&self, wave: &mut QuestWaveCore) -> String {
         crate::platform::response(self.0.execute_quest_ally_skill(&mut wave.wave))
     }
+    pub fn take_quest_action(&self, wave: &mut QuestWaveCore) -> String {
+        crate::platform::response((|| {
+            let Some(action) = wave
+                .wave
+                .take_normal_action()
+                .map_err(|error| error.to_string())?
+            else {
+                return Ok(serde_json::Value::Null);
+            };
+            let skill = self.0.execute_quest_enemy_skill(&mut wave.wave, &action)?;
+            let summary = serde_json::json!({
+                "instance_id": action.instance_id,
+                "ally": action.side == Side::Ally,
+                "panel": action.panel.tray_type(),
+                "skill": skill
+            });
+            wave.normal_action = Some(action);
+            Ok(summary)
+        })())
+    }
     pub fn final_quest_rewards(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.final_quest_rewards(&wave.wave))
     }
