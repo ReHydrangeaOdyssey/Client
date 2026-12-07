@@ -2,6 +2,7 @@ import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
 import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/asset-operation-recovery.js";
+import {verifyStoredAsset} from "../data/asset-verification.js";
 
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
@@ -193,6 +194,9 @@ export class SceneAssets {
     this.dictionaries.clear();
   }
   async file(file) {
+    return (await this.#resolveFile(file)).blob;
+  }
+  async #resolveFile(file) {
     if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file);
     if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
     return navigator.locks.request("asset-storage-io", {mode: "shared"}, () => this.#readSceneAsset(file));
@@ -204,7 +208,9 @@ export class SceneAssets {
     const path = await this.canonicalAssetPath(requested, extension);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
     if (!this.localAssetSource) await requireSettledAssetOperations("./assets/" + path);
-    return this.#readPhysicalAsset(file, path);
+    const blob = await this.#readPhysicalAsset(file, path);
+    const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob);
+    return {blob, hash};
   }
   async canonicalAssetPath(requested, extension, optional = false) {
     const paths = await this.paths(extension, optional);
@@ -227,8 +233,9 @@ export class SceneAssets {
     return blob;
   }
   async bytes(file) {
-    const blob=await this.file(file),bytes=await blob.arrayBuffer();
-    return {bytes,hash:await digest(bytes),extension:extensionOf(file)};
+    const {blob, hash} = await this.#resolveFile(file);
+    const bytes = await blob.arrayBuffer();
+    return {bytes, hash: hash ?? await digest(bytes), extension: extensionOf(file)};
   }
   async image(data) {
     if(data.source) {

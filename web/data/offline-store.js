@@ -13,10 +13,11 @@ const WRITER_UNINITIALIZED = "asset-writer-store-uninitialized";
 const IMPORT_JOBS = "asset_import_jobs";
 const IMPORT_ITEMS = "asset_import_items";
 const IMPORT_BATCHES = "asset_import_batches";
+const ASSET_VERIFICATION = "asset_verification";
 
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",4);
+    const request=indexedDB.open("reorsg-offline",5);
     request.onupgradeneeded=event=>{
       const db=request.result;
       if (event.oldVersion === 0) db.createObjectStore("quest");
@@ -31,6 +32,7 @@ function openDatabase() {
       }
       if (event.oldVersion < 4)
         request.transaction.objectStore(IMPORT_BATCHES).createIndex("job", "job_id", {unique: true});
+      if (event.oldVersion < 5) db.createObjectStore(ASSET_VERIFICATION);
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
@@ -38,11 +40,12 @@ function openDatabase() {
   });
 }
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.
-export async function assetImportTransaction(work, write = false) {
+export async function assetImportTransaction(work, write = false, verificationOnly = false) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, "quest"],
-      write ? "readwrite" : "readonly");
+    const stores = verificationOnly ? [ASSET_VERIFICATION]
+      : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, "quest", ASSET_VERIFICATION];
+    const tx = db.transaction(stores, write ? "readwrite" : "readonly");
     let answer, failure;
     const handle = callback => event => {
       try {
@@ -54,13 +57,16 @@ export async function assetImportTransaction(work, write = false) {
     };
     tx.oncomplete = () => { db.close(); resolve(answer); };
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材取込記録の保存が中断されました。")); };
-    handle(() => work({
+    const verification = tx.objectStore(ASSET_VERIFICATION);
+    const complete = value => { answer = value; };
+    handle(() => work(verificationOnly ? {verification, handle, complete} : {
       jobs: tx.objectStore(IMPORT_JOBS),
       items: tx.objectStore(IMPORT_ITEMS),
       batches: tx.objectStore(IMPORT_BATCHES),
       counters: tx.objectStore("quest"),
+      verification,
       handle,
-      complete: value => { answer = value; },
+      complete,
     }))();
   });
 }

@@ -89,7 +89,7 @@ function commitDirectItem(record, batch, plan, outcome) {
 export function commitDirectImportBatch(operationId, attemptId, outcomes) {
   const results = new Map(outcomes.map(outcome => [outcome.importId, outcome]));
   if (results.size !== outcomes.length) throw new Error("直接配置の確定結果が重複しています。");
-  return assetImportTransaction(({jobs, items, batches, handle, complete}) => {
+  return assetImportTransaction(({jobs, items, batches, verification, handle, complete}) => {
     const request = batches.get(operationId);
     request.onsuccess = handle(() => {
       const batch = checkedBatch(request.result);
@@ -103,7 +103,17 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
           const updates = batch.items.map(plan => commitDirectItem(
             records.get(plan.import_id), batch, plan, results.get(plan.import_id)));
           const committed = checkedBatch({...batch, phase: "committed", items: updates.map(update => update.plan)});
-          for (const {item} of updates) items.put(item, item.import_id);
+          for (const {item, plan} of updates) {
+            items.put(item, item.import_id);
+            if (item.result !== "new_saved") continue;
+            const path = item.destination_paths[0];
+            verification.put({
+              schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
+              sha256: item.content_sha256, size_bytes: item.size_bytes,
+              dictionary_generation_id: batch.dictionary_generation_id, candidate_group_sha256: null,
+              approved_at: plan.approved_at,
+            }, path);
+          }
           batches.put(committed, operationId);
           complete(committed);
         });

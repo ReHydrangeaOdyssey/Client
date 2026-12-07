@@ -2,6 +2,7 @@ import {opfsDirectory,writeFile,digest} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
+import {forgetAssetVerification} from "./asset-verification.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const INVENTORY="settings/gacha/owned_characters.json";
@@ -106,6 +107,7 @@ export class LocalDeletion {
           const parts=item.path.split('/');await(await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
         }
         if(await file(item.path))throw new Error("削除後もファイルが存在します。");
+        if(item.category==="assets")await forgetAssetVerification(["./"+item.path]);
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
       }catch(error){results.push(deletionFailure(item.category,item.path,error));}
     }

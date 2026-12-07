@@ -19,6 +19,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob} from "../
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles} from "../web/data/asset-import-controller.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 
@@ -67,7 +68,7 @@ function browser() {
       removed.push(path);
     }
   });
-  const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches"]
+  const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches", "asset_verification"]
     .map(name => [name, new Map()]));
   const db={close(){},transaction(_name,mode){
     const writes = [];
@@ -364,6 +365,16 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   assert.equal(env.imports.get("asset_import_jobs").get(1).status, "completed_with_issues");
   assert.equal(env.imports.get("asset_import_items").get(outcomes[0].importId).content_sha256,
     createHash("sha256").update(png).digest("hex"));
+  const sceneAssets = new SceneAssets();
+  sceneAssets.canonicalAssetPath = async path => path;
+  const path = "./assets/images/valid.png";
+  const original = env.files.get(path.slice(2));
+  assert.equal((await sceneAssets.bytes(path)).hash, outcomes[0].sha256);
+  const changed = Buffer.from(original);
+  changed[changed.length - 1] ^= 1;
+  env.files.set(path.slice(2), changed);
+  await assert.rejects(sceneAssets.file(path), {supportCode:"ASSET_LOCAL_HASH_MISMATCH"});
+  env.files.set(path.slice(2), original);
 
   const names = ["zip-valid.png", "zip-bad-crc.png"];
   const deflated = deflateRawSync(png);

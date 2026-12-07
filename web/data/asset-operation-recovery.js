@@ -7,6 +7,7 @@ import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches} from "./asset-import-batches.js";
 import {placeDirectImportBatch, recoverDirectImportBatches} from "./asset-direct-placement.js";
+import {forgetAssetVerification} from "./asset-verification.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -104,7 +105,13 @@ async function recoverOperation(root, name, directory) {
   } else {
     await rollback(journal, directory);
   }
+  if (journal.phase === "committed") await forgetReplacedVerification(journal);
   await root.removeEntry(name, {recursive: true});
+}
+
+function forgetReplacedVerification(journal) {
+  return forgetAssetVerification(journal.entries.filter(entry => entry.new_sha256 !== entry.previous_sha256)
+    .map(entry => entry.destination_path));
 }
 
 async function operationRoot() {
@@ -264,6 +271,7 @@ async function replaceImportedAsset(paths, file, approvedHashes, signal) {
     await persist("installed");
     await verifyDestinations(journal, true);
     await persist("committed");
+    await forgetReplacedVerification(journal);
   } catch (error) {
     if (error.reason === "writer_stop_unconfirmed" || error.ioStopUnconfirmed)
       throw recoveryRequired(error);

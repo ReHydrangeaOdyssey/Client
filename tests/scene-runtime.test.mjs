@@ -415,6 +415,26 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   assert.equal(assets.dictionaryGenerationId,null);
   documents.exportjson="{}";
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const idbDescriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", {configurable: true, value: {
+    open() {
+      const open = {result: {close() {}, transaction() {
+        const request = result => {
+          const record = {result};
+          queueMicrotask(() => record.onsuccess());
+          return record;
+        };
+        const tx = {objectStore: () => ({
+          get: key => request(key === "asset-writer-store-uninitialized" ? true : undefined),
+          getAll: () => request([]),
+        })};
+        setImmediate(() => tx.oncomplete());
+        return tx;
+      }}};
+      queueMicrotask(() => open.onsuccess());
+      return open;
+    },
+  }});
   let releaseWriter;
   const writer = new Promise(resolve => { releaseWriter = resolve; });
   let operation;
@@ -452,6 +472,8 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   } finally {
     if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
     else delete globalThis.navigator;
+    if (idbDescriptor) Object.defineProperty(globalThis, "indexedDB", idbDescriptor);
+    else delete globalThis.indexedDB;
   }
   assert.equal(assets.dictionaryGenerationId,12);
   assets.invalidateDictionaries();
