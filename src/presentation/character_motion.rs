@@ -75,6 +75,15 @@ impl Default for Motion {
     }
 }
 impl Motion {
+    pub(super) fn initialize_wave(&mut self, conditions: &Value) -> Result<(), &'static str> {
+        self.apply("conditions", conditions)?;
+        if self.dead()? {
+            self.visible = false;
+            self.occupied = false;
+        }
+        Ok(())
+    }
+
     pub fn start_run(&mut self, exiting: bool) -> Result<bool, &'static str> {
         if self.dead()? {
             if !exiting {

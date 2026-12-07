@@ -23,6 +23,9 @@ export class QuestPresentation {
   resetCamera(...args) { JSON.parse(this.#core.call("resetCamera", JSON.stringify(args))); }
   shake(...args) { return JSON.parse(this.#core.call("shake", JSON.stringify(args))); }
   addCharacter(...args) { return JSON.parse(this.#core.call("addCharacter", JSON.stringify(args))); }
+  initializeWave(wave) {
+    return JSON.parse(this.#core.call("initializeWave", `[${wave.presentation_roster()}]`));
+  }
   beginRequest(...args) { return JSON.parse(this.#core.call("beginRequest", JSON.stringify(args))); }
   jump(...args) { return JSON.parse(this.#core.call("jump", JSON.stringify(args))); }
   run(...args) { return JSON.parse(this.#core.call("run", JSON.stringify(args))); }

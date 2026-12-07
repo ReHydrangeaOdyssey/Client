@@ -3,6 +3,14 @@ use crate::serialization::value::{integer, number, safe_integer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[derive(serde::Deserialize)]
+struct FormationActor {
+    instance_id: u32,
+    formation_slot: u8,
+    ally: bool,
+    conditions: Value,
+}
+
 const JUMP_SECONDS: f64 = 0.20;
 const JUMP_HEIGHT: f64 = 120.0;
 const FINISH_SECONDS: f64 = 0.25;
@@ -73,6 +81,33 @@ pub struct Characters {
 }
 
 impl Characters {
+    pub fn initialize_wave(&mut self, roster: &Value) -> Outcome {
+        let units: Vec<FormationActor> = serde::Deserialize::deserialize(roster)
+            .map_err(|_| "Invalid Quest presentation roster")?;
+        let mut next = Self {
+            last_request: self.last_request,
+            ..Self::default()
+        };
+        for unit in units {
+            let id = json!(unit.instance_id);
+            let position = geometry::dispatch(
+                "formationPosition",
+                &json!([
+                    unit.formation_slot,
+                    if unit.ally { "RIGHT" } else { "LEFT" },
+                ]),
+            )?;
+            next.add(&id, &position, &Value::Null)?;
+            let character = next
+                .values
+                .get_mut(&id.to_string())
+                .ok_or("Invalid Quest presentation roster")?;
+            character.display.initialize_wave(&unit.conditions)?;
+        }
+        *self = next;
+        Ok(Value::Null)
+    }
+
     pub fn add(&mut self, id: &Value, base: &Value, options: &Value) -> Outcome {
         let error = "invalid character position";
         if self.values.contains_key(&id.to_string()) {

@@ -76,6 +76,11 @@ impl QuestPresentation {
                 .camera
                 .shake(number(&a[0]).ok_or("invalid shake amplitude")?),
             "addCharacter" => self.characters.add(&a[0], &a[1], &a[2]),
+            "initializeWave" => {
+                self.characters.initialize_wave(&a[0])?;
+                self.camera.reset();
+                Ok(Value::Null)
+            }
             "beginRequest" => self.characters.begin_request(&a[0], &a[1]),
             "jump" => self.characters.jump(&a[0], &a[1], &a[2]),
             "run" => self.characters.run(&a[0], &a[1], &a[2]),

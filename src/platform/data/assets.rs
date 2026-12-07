@@ -154,6 +154,9 @@ impl QuestWaveCore {
     pub fn battle_view(&self) -> String {
         self.wave.battle_view().to_string()
     }
+    pub fn presentation_roster(&self) -> String {
+        self.wave.presentation_roster().to_string()
+    }
 
     pub fn advance_wait(&mut self, foreground_seconds: f32) -> Result<(), JsValue> {
         self.wave

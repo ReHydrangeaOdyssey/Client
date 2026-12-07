@@ -155,6 +155,24 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
+test("Quest Wave setup applies the saved side and primary cell once per individual", () => {
+  const view = new QuestPresentation();
+  const roster = [
+    {instance_id:1, formation_slot:5, occupied_slots:[5], ally:true,
+      conditions:{hp:1,maxHp:10,statuses:[],incapacitated:false,defenseWait:false}},
+    {instance_id:2, formation_slot:5, occupied_slots:[4,5], ally:false,
+      conditions:{hp:0,maxHp:10,statuses:[],incapacitated:true,defenseWait:false}},
+  ];
+  const wave = {presentation_roster: () => JSON.stringify(roster)};
+  assert.equal(view.initializeWave(wave).ok,true);
+  assert.deepEqual(view.character(1).value.current,{x:100,y:-190});
+  assert.equal(view.character(1).value.display.name,"flatline");
+  assert.deepEqual(view.character(2).value.current,{x:-288,y:4});
+  assert.equal(view.character(2).value.display.visible,false);
+  assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify([roster[0],roster[0]])}).ok,false);
+  assert.equal(view.character(2).ok,true);
+});
+
 test("Disposing a Quest rejects late hits and releases its lease before the old animation ends", async () => {
   const ok = value => ({ok:true,value});
   let finishAnimation;

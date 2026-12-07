@@ -7,6 +7,33 @@ use game_logic::Error;
 use serde_json::{Value, json};
 
 impl RestoredWave {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn presentation_roster(&self) -> Value {
+        let wave = self
+            .plans
+            .iter()
+            .find(|plan| plan.wave_index == self.wave_index);
+        let units = self.roster.allies.iter().map(|placed| (placed, true))
+            .chain(self.roster.enemies.iter().map(|placed| (placed, false)))
+            .map(|(placed, ally)| {
+                let actor = &placed.battle.actor;
+                let boss_type = wave.and_then(|plan| plan.enemies.iter()
+                    .find(|entry| entry.identity.character_instance_id == placed.instance_id))
+                    .and_then(|entry| entry.bosstype);
+                json!({
+                    "instance_id":placed.instance_id,"id":actor.id,"ally":ally,
+                    "formation_slot":placed.formation_slot,"occupied_slots":placed.occupied_slots,
+                    "boss_type":boss_type,
+                    "conditions":{
+                        "hp":actor.hp.current_hp,"maxHp":actor.hp.max_hp,
+                        "statuses":actor.status_abnormalities.iter().map(|state| state.status_id as u8).collect::<Vec<_>>(),
+                        "incapacitated":actor.hp.current_hp == 0.0,"defenseWait":false,
+                    }
+                })
+            }).collect::<Vec<_>>();
+        json!(units)
+    }
+
     fn normal_ready(&self, placed: &PlacedCombatant, occupied: bool) -> bool {
         let battle = &placed.battle;
         self.accepts_action_registration()
