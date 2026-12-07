@@ -65,6 +65,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_EVADE_COUNTER") }),
             (31, AbilitySource { condition:"ON_ATTACK".into(), effect_level:5,
                 ..ability("ENEMY_INFLICT_POISON") }),
+            (32, AbilitySource { condition:"ON_STATUS_INFLICT_ATTEMPT".into(), effect_level:5,
+                ..ability("SELF_RESIST_BLIND") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -73,7 +75,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         skills: reorsg_client::assets::master_source::parse_published_csv(concat!(
             "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
             "1,,,SELF_BUFF_ATK,,1,0,0\n",
-            "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n"
+            "2,,,FRIEND_MOST_DAMAGED_HEAL_HP,,1,0,0\n",
+            "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
         ..Default::default()
     };
@@ -656,6 +659,47 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         1
     );
     assert_eq!(restored.roster.allies[0].battle.actor.hp.current_hp, 90.0);
+    let previous_skill = std::mem::replace(
+        &mut restored.roster.allies[0].battle.actor.skill_state,
+        game_logic::model::SkillBattleState {
+            skill_id: 4,
+            activation_count: 0,
+        },
+    );
+    restored.roster.allies[0].battle.skill_gauge = 100;
+    let target = &mut restored.roster.enemies[0].battle.actor;
+    let previous_statuses = std::mem::take(&mut target.status_abnormalities);
+    target
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 32,
+            ..Default::default()
+        });
+    let seed = (0..100)
+        .map(game_logic::pseudorandom::Random::from_state)
+        .find(|seed| {
+            let mut trial = seed.clone();
+            trial.probability(0.99) && trial.probability(0.625)
+        })
+        .unwrap();
+    restored.controls.random = seed.clone();
+    let mut expected = seed;
+    assert!(expected.probability(0.99) && expected.probability(0.625));
+    let status_reservation = restored
+        .reserve_castable_support_skill(1, &sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!(status_reservation.skill_id, 4);
+    assert_eq!(
+        restored.execute_queued_support_skill(&sources).unwrap(),
+        Some((status_reservation, vec![]))
+    );
+    assert_eq!(restored.controls.random.state(), expected.state());
+    let target = &mut restored.roster.enemies[0].battle.actor;
+    assert!(target.status_abnormalities.is_empty());
+    assert_eq!(target.ability_states.pop().unwrap().activation_count, 1);
+    target.status_abnormalities = previous_statuses;
+    restored.roster.allies[0].battle.actor.skill_state = previous_skill;
     assert!(
         restored
             .execute_ally_support_skill(

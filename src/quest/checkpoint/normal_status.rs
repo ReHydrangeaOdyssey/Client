@@ -53,30 +53,38 @@ pub(super) fn evaluate(
     if !random.probability(rate) {
         return Outcome::default();
     }
-    let resistance = match status {
-        Status::RangeAttackDisabled => Some("SELF_RESIST_NO_AREA_ATTACK"),
-        Status::Blindness => Some("SELF_RESIST_BLIND"),
-        _ => None,
-    };
-    if !covered && let Some(effect) = resistance {
-        let resisted = normal_evasion::roll(
-            recipient,
-            effect,
-            "ON_STATUS_INFLICT_ATTEMPT",
-            sources,
-            random,
-        );
-        if resisted.is_some() {
-            normal_evasion::mark(recipient, resisted);
-            return Outcome {
-                source_slot: Some(slot),
-                applied: None,
-            };
-        }
+    if !covered && resists(recipient, status, sources, random) {
+        return Outcome {
+            source_slot: Some(slot),
+            applied: None,
+        };
     }
     let applied = status::apply(recipient, status).then_some(status);
     Outcome {
         source_slot: Some(slot),
         applied,
     }
+}
+
+pub(super) fn resists(
+    recipient: &mut CharacterBattle,
+    status: Status,
+    sources: &Sources,
+    random: &mut Random,
+) -> bool {
+    let effect = match status {
+        Status::Silence => "SELF_RESIST_SILENCE",
+        Status::RangeAttackDisabled => "SELF_RESIST_NO_AREA_ATTACK",
+        Status::Blindness => "SELF_RESIST_BLIND",
+        _ => return false,
+    };
+    let resisted = normal_evasion::roll(
+        recipient,
+        effect,
+        "ON_STATUS_INFLICT_ATTEMPT",
+        sources,
+        random,
+    );
+    normal_evasion::mark(recipient, resisted);
+    resisted.is_some()
 }

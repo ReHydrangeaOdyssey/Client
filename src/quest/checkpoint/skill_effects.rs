@@ -80,7 +80,30 @@ impl RestoredWave {
         main: &QuestMainComponent,
         additional: &[AdditionalEffect],
         skill_power: f32,
-        resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+        mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        self.execute_ally_support_skill_with_resistance(
+            reservation,
+            main,
+            additional,
+            skill_power,
+            |target, status, random| resists(target.instance_id, status, random),
+            can_revive,
+        )
+    }
+
+    pub(super) fn execute_ally_support_skill_with_resistance(
+        &mut self,
+        reservation: SkillReservation,
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        resists: impl FnMut(
+            &mut PlacedCombatant,
+            StatusAbnormalityID,
+            &mut game_logic::pseudorandom::Random,
+        ) -> bool,
         can_revive: impl FnMut(u32) -> bool,
     ) -> Result<Vec<u32>, Error> {
         if self.active_skill != Some(reservation)
@@ -109,7 +132,7 @@ impl RestoredWave {
                 .apply_primary_revival(caster, side, main, skill_power, can_revive)
                 .map(|target| target.into_iter().collect()),
             Some(Data::StatusAbnormality(_)) => {
-                self.apply_primary_status(caster, side, main, resists)
+                self.apply_primary_status_to_actors(caster, side, main, resists)
             }
             _ => {
                 return Err(Error::InvalidValue(
@@ -206,6 +229,22 @@ impl RestoredWave {
         main: &QuestMainComponent,
         mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
     ) -> Result<Vec<u32>, Error> {
+        self.apply_primary_status_to_actors(caster, side, main, |target, status, random| {
+            resists(target.instance_id, status, random)
+        })
+    }
+
+    fn apply_primary_status_to_actors(
+        &mut self,
+        caster: u32,
+        side: Side,
+        main: &QuestMainComponent,
+        mut resists: impl FnMut(
+            &mut PlacedCombatant,
+            StatusAbnormalityID,
+            &mut game_logic::pseudorandom::Random,
+        ) -> bool,
+    ) -> Result<Vec<u32>, Error> {
         let skill = &main.component.effect;
         let Some(Data::StatusAbnormality(data)) = &skill.effect_data else {
             return Err(Error::InvalidValue("Quest status Skill"));
@@ -238,7 +277,7 @@ impl RestoredWave {
         for target in candidates {
             let status = data.status_abnormality_id;
             if !self.controls.random.probability(data.application_rate)
-                || resists(target.instance_id, status, &mut self.controls.random)
+                || resists(target, status, &mut self.controls.random)
             {
                 continue;
             }

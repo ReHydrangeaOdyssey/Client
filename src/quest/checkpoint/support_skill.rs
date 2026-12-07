@@ -25,7 +25,11 @@ impl RestoredWave {
         let main = skill.quest_main_component(0.0).ok()?;
         if !matches!(
             main.component.effect.effect_data,
-            Some(SkillMasterDataEffectData::StatCorrection(_) | SkillMasterDataEffectData::Heal(_))
+            Some(
+                SkillMasterDataEffectData::StatCorrection(_)
+                    | SkillMasterDataEffectData::Heal(_)
+                    | SkillMasterDataEffectData::StatusAbnormality(_)
+            )
         ) {
             return None;
         }
@@ -85,12 +89,14 @@ impl RestoredWave {
         let plan = self
             .support_skill(reservation.instance_id, reservation.skill_id, sources)
             .ok_or(Error::InvalidValue("Quest support Skill definition"))?;
-        let targets = self.execute_ally_support_skill(
+        let targets = self.execute_ally_support_skill_with_resistance(
             reservation,
             &plan.main,
             &plan.values.sub_effects,
             plan.power,
-            |_, _, _| false,
+            |target, status, random| {
+                super::normal_status::resists(&mut target.battle.actor, status, sources, random)
+            },
             |_| true,
         )?;
         Ok(Some((reservation, targets)))
