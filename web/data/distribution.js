@@ -221,8 +221,7 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     const sourceBytes = await cacheFile(staging, files.get("game_assets_source.json"), baseUrl);
     const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
     if (!source.ok) return invalidPublishedData("game_assets", "game_assets_source.json", source.error);
-    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files,
-      candidate.confirmRelocation);
+    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files, candidate);
     if (replacement?.confirmation) {
       const {path, original_name_key, candidates, evidence} = replacement.confirmation;
       return {...fail("保存済み素材の保存先が変わります。変更先を確認するまで修正版の適用を保留します。"),

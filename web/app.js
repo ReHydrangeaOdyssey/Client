@@ -618,8 +618,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (activeRuntime !== runtime) return fail("配布データの確認画面が更新されました。");
     const dictionaryCandidate = dictionaries.value && {
       generation:dictionaries.value,
-      confirmRelocation: ({path, target, evidence}) => activeRuntime === runtime && window.confirm(
-        [`「${evidence.original_filename}」の保存先を変更して、修正版を適用しますか？`, path, target].join("\n")),
+      chooseRelocationGroup: (name, groups) => activeRuntime === runtime ? chooseImportGroup(name, groups) : null,
+      confirmRelocation: ({path, targets, evidence}) => activeRuntime === runtime && window.confirm(
+        [`「${evidence.original_filename}」の保存先を変更して、修正版を適用しますか？`,
+          `現在の保存先 ${path}`, "変更後の保存先", ...targets].join("\n")),
       async validateTitle(bytes, record) {
         const schema = JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal:true}).decode(bytes), "title"));
         if (!schema.ok) return schema;

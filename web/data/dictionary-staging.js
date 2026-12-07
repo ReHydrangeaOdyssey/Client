@@ -200,7 +200,7 @@ export async function activeDictionaryMatchesManifest(entries) {
 }
 
 // The static publisher holds both asset locks while checking and using this plan.
-export async function planStaticDictionaryReplacement(generation, source, entries, confirmRelocation) {
+export async function planStaticDictionaryReplacement(generation, source, entries, {confirmRelocation, chooseRelocationGroup} = {}) {
   const directory = await opfsDirectory(["assets", "dict"]);
   const previous = await readActiveRecord(directory);
   if (!previous) throw new Error("使用中の素材辞書が見つかりません。");
@@ -220,20 +220,30 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
       if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
       if (Object.hasOwn(relocated, path)) {
         const original_name_key = relocated[path];
-        const evidence = await relocationEvidence(previous, next, extension, destination, file.size, await assetHash(file));
+        const sha256 = await assetHash(file);
+        let evidence = await relocationEvidence(previous, next, extension, destination, file.size, sha256);
         const confirmation = {path:destination, original_name_key,
           candidates:relocation_destinations[original_name_key].map(candidate => "./assets/" + candidate),
           evidence};
-        const target = evidence?.single_path ? "./assets/" + evidence.plan.paths[0] : null;
-        if (!target || !confirmRelocation || reserved.has(target) ||
-            policy("assetPathKey", relativeAssetPath(target)) === policy("assetPathKey", path) ||
-            isManagedAssetPath(managed, target) || isManagedAssetPath(incoming, target) ||
-            await dictionaryAssetFile(target) || await readAssetVerification(target)) return {confirmation};
+        if (!evidence?.single_source || !confirmRelocation) return {confirmation};
+        if (evidence.plan.status === "selection_required") {
+          const group = await chooseRelocationGroup?.(evidence.original_filename, evidence.plan.groups);
+          if (!group || !Object.hasOwn(evidence.plan.groups, group)) return {confirmation};
+          evidence = await relocationEvidence(previous, next, extension, destination, file.size, sha256, group);
+        }
+        if (evidence?.plan.status !== "matched") return {confirmation};
+        const targets = evidence.plan.paths.map(path => "./assets/" + path);
+        for (const target of targets) {
+          if (reserved.has(target) || policy("assetPathKey", relativeAssetPath(target)) === policy("assetPathKey", path) ||
+              isManagedAssetPath(managed, target) || isManagedAssetPath(incoming, target) ||
+              await dictionaryAssetFile(target) || await readAssetVerification(target)) return {confirmation};
+        }
         await validateImportFormat(file, extension);
-        if (!await confirmRelocation({...confirmation, target})) return {confirmation};
-        reserved.add(target);
+        if (!await confirmRelocation({...confirmation, evidence, targets})) return {confirmation};
+        for (const target of targets) reserved.add(target);
         obsolete.push({path:destination, size_bytes:evidence.size_bytes, sha256:evidence.sha256,
-          relocation:{target, original_filename:evidence.original_filename, approved_at:Date.now()}});
+          relocation:{targets, group:evidence.plan.group ?? null,
+            original_filename:evidence.original_filename, approved_at:Date.now()}});
         continue;
       }
       obsolete.push({path:destination, size_bytes:file.size, sha256:await assetHash(file)});
@@ -248,7 +258,7 @@ function relativeAssetPath(path) {
   return path.slice("./assets/".length);
 }
 
-async function relocationEvidence(previous, next, extension, path, size, sha256) {
+async function relocationEvidence(previous, next, extension, path, size, sha256, group = null) {
   const receipt = await readAssetVerification(path);
   if (!receipt) return null;
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -258,7 +268,7 @@ async function relocationEvidence(previous, next, extension, path, size, sha256)
     return decoder.decode(await readVerifiedDictionary(directory, extension, {sha256, sizeBytes:size_bytes}));
   };
   return policy("dictionaryRelocationEvidence", await text(previous), await text(next), receipt,
-    path, size, sha256);
+    path, size, sha256, group);
 }
 
 async function dictionaryAssetFile(path) {
@@ -288,7 +298,7 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
   const checked = await checkedDictionaryReplacement({
     generationId:next.generation_id, validationLevel:next.validation_level, files,
   }, {commitSha:next.commit_sha, releaseTag:next.release_tag}, previous);
-  const targets = obsolete.flatMap(entry => entry.relocation ? [entry.relocation.target] : []);
+  const targets = obsolete.flatMap(entry => entry.relocation?.targets ?? []);
   const paths = policy("assetOperationDestinations", [...obsolete.map(entry => entry.path), ...targets]);
   const managed = await managedAssetPathKeys();
   if (paths.some(path => isManagedAssetPath(managed, path)) ||
@@ -303,10 +313,11 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
         Boolean(entry.relocation) !== Object.hasOwn(transition.relocated, relative))
       throw new Error("素材退避の対象が新旧の辞書と一致しません。");
     if (entry.relocation) {
-      const evidence = await relocationEvidence(previous, next, extension, entry.path, entry.size_bytes, entry.sha256);
-      const {target, original_filename, approved_at} = entry.relocation;
-      if (!evidence?.single_path || evidence.original_filename !== original_filename ||
-          target !== "./assets/" + evidence.plan.paths[0] ||
+      const {targets: savedTargets, group, original_filename, approved_at} = entry.relocation;
+      const evidence = await relocationEvidence(previous, next, extension, entry.path, entry.size_bytes, entry.sha256, group);
+      if (!evidence?.single_source || evidence.original_filename !== original_filename ||
+          evidence.plan.status !== "matched" || (evidence.plan.group ?? null) !== group ||
+          JSON.stringify(savedTargets) !== JSON.stringify(evidence.plan.paths.map(path => "./assets/" + path)) ||
           !Number.isSafeInteger(approved_at) || approved_at < 0)
         throw new Error("素材の再配置記録を確認できません。");
     }
@@ -320,30 +331,41 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
 }
 
 async function applyDictionaryRelocation(entry, generation, backup, action) {
-  const {target, original_filename, approved_at} = entry.relocation;
-  const file = await dictionaryAssetFile(target);
-  const record = await readAssetVerification(target);
   const previous = await readAssetVerification(entry.path);
-  const matchesRecord = record?.schema_version === 1 && record.path === target &&
-    record.sha256 === entry.sha256 && record.size_bytes === entry.size_bytes &&
-    record.import_id === previous?.import_id && record.original_filename === original_filename &&
-    record.dictionary_generation_id === generation && record.candidate_group_sha256 === null &&
-    record.approved_at === approved_at;
-  if (record && !matchesRecord) throw new Error("再配置先の取込記録が変更されています: " + target);
+  const {targets, group, original_filename, approved_at} = entry.relocation;
   if (action === "archive") {
-    if (file || record) throw new Error("素材の再配置先が既に使用されています: " + target);
-    await storeObsoleteFile(target, backup, entry);
+    for (const target of targets) {
+      if (await dictionaryAssetFile(target) || await readAssetVerification(target))
+        throw new Error("素材の再配置先が既に使用されています: " + target);
+      await storeObsoleteFile(target, backup, entry);
+    }
     await recordAssetVerification({
       import_id:previous.import_id, original_filename, dictionary_generation_id:generation,
-      candidate_group_sha256:null, approved_at,
-    }, [{destination_path:target,new_sha256:entry.sha256,new_size_bytes:entry.size_bytes}]);
-  } else if (action === "restore") {
+      candidate_group_sha256:group, approved_at,
+    }, targets.map(target => ({destination_path:target,new_sha256:entry.sha256,new_size_bytes:entry.size_bytes})));
+    return;
+  }
+  for (const target of targets)
+    await applyDictionaryRelocationTarget(entry, target, generation, action, previous.import_id);
+  if (action === "restore") await forgetAssetVerification(targets);
+}
+
+async function applyDictionaryRelocationTarget(entry, target, generation, action, importId) {
+  const {group, original_filename, approved_at} = entry.relocation;
+  const file = await dictionaryAssetFile(target);
+  const record = await readAssetVerification(target);
+  const matchesRecord = record?.schema_version === 1 && record.path === target &&
+    record.sha256 === entry.sha256 && record.size_bytes === entry.size_bytes &&
+    record.import_id === importId && record.original_filename === original_filename &&
+    record.dictionary_generation_id === generation && record.candidate_group_sha256 === group &&
+    record.approved_at === approved_at;
+  if (record && !matchesRecord) throw new Error("再配置先の取込記録が変更されています: " + target);
+  if (action === "restore") {
     if (file) {
       if (file.size !== 0 && !await matchesObsoleteFile(file, entry))
         throw new Error("再配置先の素材が変更されています: " + target);
       await removeObsoleteFile(target);
     }
-    if (record) await forgetAssetVerification([target]);
   } else if (!matchesRecord || !await matchesObsoleteFile(file, entry)) {
     throw new Error("再配置した素材を確認できません: " + target);
   }
