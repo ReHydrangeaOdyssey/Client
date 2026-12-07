@@ -1869,15 +1869,11 @@ function installLocalControllers(runtime,view,audio,showError) {
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
-  }, async (kind, instance_id) => {
+  }, (kind, instance_id) => {
     try {
       const acquired = runtime.gameAssets.selectActiveQuestAction({kind, instance_id});
       if (!acquired.ok) throw new Error(acquired.error);
       renderQuestHud(performance.now());
-      if (acquired.value && runtime.questBattle) {
-        const updated = await runtime.questBattle.update({select: false});
-        if (!updated.ok) throw new Error(updated.error);
-      }
     } catch (error) {
       showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
     }
@@ -1894,6 +1890,8 @@ function installLocalControllers(runtime,view,audio,showError) {
     if (assetSettings.hidden) assetSettings.open = false;
   };
   let frame;
+  let updatingBattle = null;
+  let failedBattle = null;
   const tick = () => {
     try {
       const now = performance.now();
@@ -1908,6 +1906,19 @@ function installLocalControllers(runtime,view,audio,showError) {
         const ready = runtime.questPresentation.takeBattleDamage();
         if (!ready.ok) throw new Error(ready.error);
         if (ready.value.length) questDamage.handler(ready.value);
+      }
+      const battle = runtime.questBattle;
+      if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground) {
+        updatingBattle = battle;
+        void boundary(() => battle.update()).then(result => {
+          const updated = result.ok ? result.value : result;
+          if (!updated.ok && runtime.questBattle === battle && !battle.signal.aborted) {
+            failedBattle = battle;
+            showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
+          }
+        }).finally(() => {
+          if (updatingBattle === battle) updatingBattle = null;
+        });
       }
     } catch (error) {
       disposeQuestBattle();
