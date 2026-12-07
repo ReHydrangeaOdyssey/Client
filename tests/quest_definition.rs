@@ -716,6 +716,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let counter = missed.counter.unwrap();
     assert_eq!((counter.attacker_instance, counter.target_instance), (2, 1));
     assert_eq!(counter.damage, expected_counter_damage.trunc());
+    assert_eq!(counter.remaining_hp, 1000.0 - expected_counter_damage);
     assert_eq!(
         restored.roster.allies[0].battle.actor.hp.current_hp,
         1000.0 - expected_counter_damage
@@ -1601,6 +1602,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(first_cover_hit.damage, expected_hit);
     let pursuit = first_cover_hit.pursuit.unwrap();
+    assert_eq!(pursuit.remaining_hp, 0.0);
+    assert!(!pursuit.knocked_out);
     assert_eq!(
         (
             pursuit.attacker_instance,

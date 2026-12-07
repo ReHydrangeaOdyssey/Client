@@ -89,8 +89,9 @@ impl RestoredWave {
         } else {
             victim.hp.damage(damage);
         }
-        let hp_loss = previous_hp - victim.hp.current_hp;
-        let knocked_out = previous_hp > 0.0 && victim.hp.current_hp == 0.0;
+        let remaining_hp = victim.hp.current_hp;
+        let hp_loss = previous_hp - remaining_hp;
+        let knocked_out = previous_hp > 0.0 && remaining_hp == 0.0;
         let covered = self.active_normal.as_ref().is_some_and(|active| {
             matches!(active.cover, super::normal_cover::Cover::Resolved(Some(_)))
         });
@@ -132,6 +133,7 @@ impl RestoredWave {
                 damage.trunc()
             },
             hp_loss,
+            remaining_hp,
             knocked_out: immediate_knockout,
         }))
     }

@@ -8,6 +8,7 @@ pub struct SecondaryHitResult {
     pub target_instance: u32,
     pub damage: f32,
     pub hp_loss: f32,
+    pub remaining_hp: f32,
     pub knocked_out: bool,
 }
 pub type NormalCounterResult = SecondaryHitResult;
@@ -127,8 +128,9 @@ impl RestoredWave {
         } else {
             victim.hp.damage(damage);
         }
-        let hp_loss = before - victim.hp.current_hp;
-        let knocked_out = victim.hp.current_hp == 0.0;
+        let remaining_hp = victim.hp.current_hp;
+        let hp_loss = before - remaining_hp;
+        let knocked_out = remaining_hp == 0.0;
         if knocked_out && action.side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,
@@ -164,6 +166,7 @@ impl RestoredWave {
                 damage.trunc()
             },
             hp_loss,
+            remaining_hp,
             knocked_out,
         }))
     }
