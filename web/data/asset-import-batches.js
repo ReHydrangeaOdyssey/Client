@@ -30,12 +30,12 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
   const batch = checkedBatch({
     schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
     dictionary_generation_id: generationId, phase: "prepared",
-    items: placements.map(({importId, path, size, approvedAt, payloadHash = null}) => ({
-      import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: null, approved_at: approvedAt,
-      result_on_commit: null, reason: null, entries: [{
-        destination_path: path, new_sha256: payloadHash, new_size_bytes: size,
+    items: placements.map(({importId, path, paths = [path], size, approvedAt, payloadHash = null, group = null}) => ({
+      import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: group, approved_at: approvedAt,
+      result_on_commit: null, reason: null, entries: paths.map(destination_path => ({
+        destination_path, new_sha256: payloadHash, new_size_bytes: size,
         previous_existed: false, previous_sha256: null, backup_path: null, write_required: true,
-      }],
+      })),
     })),
   });
   return assetImportTransaction(({jobs, items, batches, handle, complete}) => {
@@ -51,10 +51,10 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
               item.state !== (ready ? "ready" : "unread") || item.operation_id !== null ||
               item.read_complete !== ready || (ready && item.content_sha256 !== entry.new_sha256) ||
               (ready ? request.result.placement_mode !== "stage_only" : request.result.placement_mode !== "immediate") ||
-              item.result !== null || item.size_bytes !== entry.new_size_bytes)
+              item.result !== null || !newPathsMatch(plan, item.size_bytes, entry.new_sha256))
             throw new Error("配置対象の素材が未読込み状態と一致しません。");
           items.put({...item, state: "placing", operation_id: operationId,
-            destination_paths: [entry.destination_path]}, item.import_id);
+            destination_paths: plan.entries.map(entry => entry.destination_path)}, item.import_id);
         }
         batches.add(batch, operationId);
         jobs.put({...request.result, status: "importing"}, jobId);
@@ -64,16 +64,24 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
   }, true);
 }
 
+function newPathsMatch(plan, size, digest) {
+  return !plan.native_move && plan.entries.every(entry =>
+    !entry.previous_existed && entry.write_required && entry.new_size_bytes === size && entry.new_sha256 === digest);
+}
+
+function pathsMatch(record, plan) {
+  return record.destination_paths?.length === plan.entries.length &&
+    plan.entries.every((entry, index) => record.destination_paths[index] === entry.destination_path);
+}
+
 function commitDirectItem(record, batch, plan, outcome) {
   const entry = plan.entries[0];
   const ready = plan.mode === "payload";
-  if (plan.entries.length !== 1 || entry.previous_existed || !entry.write_required || plan.native_move ||
-      record?.schema_version !== 1 || record.import_id !== plan.import_id ||
+  if (record?.schema_version !== 1 || record.import_id !== plan.import_id ||
       record.job_id !== batch.job_id || record.state !== "placing" ||
       record.operation_id !== batch.operation_id || record.read_complete !== ready || record.result !== null ||
       (ready && record.content_sha256 !== entry.new_sha256) ||
-      record.size_bytes !== entry.new_size_bytes || record.destination_paths?.length !== 1 ||
-      record.destination_paths[0] !== entry.destination_path ||
+      !newPathsMatch(plan, record.size_bytes, entry.new_sha256) || !pathsMatch(record, plan) ||
       !outcome || ![null, "new_saved", "failed"].includes(outcome.result))
     throw new Error("直接配置の確定対象が耐久記録と一致しません。");
   const success = outcome.result === "new_saved";
@@ -90,7 +98,7 @@ function commitDirectItem(record, batch, plan, outcome) {
     item.destination_paths = [];
   }
   return {item, plan: {...plan, result_on_commit: outcome.result, reason,
-    entries: [{...entry, new_sha256: digest}]}};
+    entries: plan.entries.map(entry => ({...entry, new_sha256: digest}))}};
 }
 
 // Only call after every destination was verified or reverted under the writer lock.
@@ -114,13 +122,14 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
           for (const {item, plan} of updates) {
             items.put(item, item.import_id);
             if (item.result !== "new_saved") continue;
-            const path = item.destination_paths[0];
-            verification.put({
-              schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
-              sha256: item.content_sha256, size_bytes: item.size_bytes,
-              dictionary_generation_id: batch.dictionary_generation_id, candidate_group_sha256: null,
-              approved_at: plan.approved_at,
-            }, path);
+            for (const path of item.destination_paths) {
+              verification.put({
+                schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
+                sha256: item.content_sha256, size_bytes: item.size_bytes,
+                dictionary_generation_id: batch.dictionary_generation_id,
+                candidate_group_sha256: plan.candidate_group_sha256, approved_at: plan.approved_at,
+              }, path);
+            }
           }
           batches.put(committed, operationId);
           complete(committed);
@@ -152,15 +161,13 @@ export function readDirectRecoveryItems(batch) {
           const entry = plan.entries[0];
           const success = plan.result_on_commit === "new_saved";
           const ready = plan.mode === "payload";
-          if (plan.entries.length !== 1 || entry.previous_existed || !entry.write_required || plan.native_move ||
-              item?.schema_version !== 1 || item.import_id !== plan.import_id ||
+          if (item?.schema_version !== 1 || item.import_id !== plan.import_id ||
               item.job_id !== batch.job_id || item.result !== plan.result_on_commit ||
               item.state !== (item.result === null ? (ready ? "ready" : "unread") : "finished") ||
               item.read_complete !== (success || ready) || item.content_sha256 !== entry.new_sha256 ||
-              item.size_bytes !== entry.new_size_bytes ||
+              !newPathsMatch(plan, item.size_bytes, item.content_sha256) ||
               item.operation_id !== (success ? batch.operation_id : null) ||
-              item.destination_paths?.length !== (success ? 1 : 0) ||
-              (success && item.destination_paths[0] !== entry.destination_path))
+              (success ? !pathsMatch(item, plan) : item.destination_paths?.length !== 0))
             throw new Error("直接配置の確定記録が耐久記録と一致しません。");
           return item;
         });

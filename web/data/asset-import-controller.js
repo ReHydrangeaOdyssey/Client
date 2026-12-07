@@ -64,7 +64,9 @@ async function placeRegistered(job, entries, signal, place, onResult) {
       const file = source.openDirect ? source.openDirect() : await source.useFile(file => file);
       if (file.name !== item.original_filename || file.size !== item.size_bytes) throw sourceChanged();
       sources.set(item.import_id, source);
-      targets.push({item, file, path: "./assets/" + result.paths[0], approvedAt: Date.now()});
+      const paths = assetPolicy("assetOperationDestinations", result.paths.map(path => "./assets/" + path));
+      if (!paths.ok) throw new Error(paths.error);
+      targets.push({item, file, paths:paths.value, group:result.group ?? null, approvedAt: Date.now()});
     }
     const {outcomes, stopped} = await place(job, targets);
     for (const outcome of outcomes) {
@@ -156,7 +158,7 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, label, move,
   });
 }
 
-export async function placeReadyImports({id, attemptId, signal, preflight, place, onResult}) {
+export async function placeReadyImports({id, attemptId, signal, readyPlan, place, onResult, chooseGroup = () => null}) {
   const saved = await readReadyPlacement(id, attemptId);
   const names = new Map();
   for (const item of saved.items) {
@@ -167,7 +169,12 @@ export async function placeReadyImports({id, attemptId, signal, preflight, place
   for (const item of saved.items) {
     signal.throwIfAborted();
     if (names.get(item.original_filename.toLowerCase()) !== 1) continue;
-    const result = await preflight(item.original_filename, item.size_bytes);
+    let result = await readyPlan(item);
+    if (result?.status === "selection_required") {
+      const group = await chooseGroup(item.original_filename, result.groups);
+      signal.throwIfAborted();
+      result = group === null ? null : await readyPlan(item, group);
+    }
     if (!result) continue;
     const source = {name:item.original_filename, path:item.source_relative_path,
       useFile:async use => use(await readImportPayload(item))};

@@ -486,22 +486,40 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       if (await readFile(paths[0])) return null;
       return {...result.value, generationId: generation, name, size};
     };
+    const readyPlan = async (item, group = null) => {
+      signal.throwIfAborted();
+      const dictionary = await readDictionary(item.original_filename.split(".").at(-1));
+      if (!dictionary) return null;
+      const match = JSON.parse(dictionary.index.plan(JSON.stringify([
+        item.original_filename, item.size_bytes, item.content_sha256, group,
+      ])));
+      if (!match.ok) throw new Error(match.error);
+      if (match.value.status === "selection_required") return match.value;
+      if (match.value.status !== "matched") return null;
+      const paths = match.value.paths.map(path => "./assets/" + path);
+      requireUserAssetDestinations(paths, managed);
+      for (const path of paths) if (await readFile(path)) return null;
+      return match.value;
+    };
     const direct = (job, targets) => placeDirectImportBatch({
       job, targets, generationId: generation, signal,
       async requireDictionary(expected, entries) {
         if (expected !== await sceneAssets.assetImportDictionaryGeneration())
           throw Object.assign(new Error("Asset dictionary generation changed"),
             {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
-        for (const {file, path} of entries) {
+        for (const {file, item, paths, group} of entries) {
           const dictionary = await readDictionary(file.name.split(".").at(-1));
-          const match = dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
-          if (!match?.ok || match.value.status !== "matched" || "./assets/" + match.value.paths[0] !== path)
+          const match = item.state === "ready"
+            ? dictionary && JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, item.content_sha256, group])))
+            : dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
+          if (!match?.ok || match.value.status !== "matched" || (match.value.group ?? null) !== group ||
+              match.value.paths.length !== paths.length || paths.some(path => !match.value.paths.includes(path.slice(9))))
             throw new Error("直接配置先を素材辞書で再確認できません。");
         }
       },
     });
     try {
-      return await run(importFile, plan, preflight, direct);
+      return await run(importFile, plan, preflight, direct, readyPlan);
     } finally {
       for (const dictionary of indexes.values()) dictionary?.index.free();
     }

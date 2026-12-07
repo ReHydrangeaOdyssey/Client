@@ -1304,8 +1304,9 @@ async function placeWaitingAssets(job) {
   try {
     let failed = 0;
     const result = await withAssetImportJob(recoveryAssets, await deletionGeneration(), controller.signal,
-      (_importFile, _plan, preflight, place) => placeReadyImports({
-        id:job.id, attemptId:job.attemptId, signal:controller.signal, preflight, place,
+      (_importFile, _plan, _preflight, place, readyPlan) => placeReadyImports({
+        id:job.id, attemptId:job.attemptId, signal:controller.signal, readyPlan, place,
+        chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
         onResult(_source, outcome) { if (outcome.result === "failed") failed++; },
       }));
     importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${failed} 件。`;

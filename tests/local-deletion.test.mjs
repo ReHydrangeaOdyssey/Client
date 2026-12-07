@@ -477,21 +477,30 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   assert.equal(waiting.status, "awaiting_placement");
   assert.equal(waiting.ready, 1);
   const placedPath = "images/from-queue.png";
+  const otherPath = "images/other-queue.png";
   const changedDictionary = {
     assetImportDictionaryGeneration:async () => 4,
     importDictionary:async () => ({generationId:4, text:JSON.stringify({
-      [files[0].name]:{path:placedPath, paths:{}},
+      [files[0].name]:{path:"", paths:{[staged[0].sha256]:[otherPath, placedPath]}},
     })}),
   };
-  await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, preflight, place) => {
-    const results = await placeReadyImports({id:waiting.id, attemptId:waiting.attemptId, signal, preflight, place,
-      onResult:(_source, outcome) => assert.equal(outcome.result, "new_saved")});
+  env.files.set("assets/" + otherPath, "existing data");
+  await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+    const options = {id:waiting.id, attemptId:waiting.attemptId, signal, readyPlan, place,
+      onResult:(_source, outcome) => assert.equal(outcome.result, "new_saved")};
+    assert.deepEqual(await placeReadyImports(options), {placed:0, waiting:1});
+    assert.equal(env.files.has("assets/" + placedPath), false);
+    assert.equal(env.files.get("assets/" + otherPath), "existing data");
+    env.files.delete("assets/" + otherPath);
+    const results = await placeReadyImports(options);
     assert.deepEqual(results, {placed:1, waiting:0});
   });
   assert.deepEqual(Buffer.from(env.files.get("assets/" + placedPath)), png);
+  assert.deepEqual(Buffer.from(env.files.get("assets/" + otherPath)), png);
   assert.equal(env.files.has(payload), false);
   assert.equal(env.imports.get("asset_import_items").get(staged[0].importId).result, "new_saved");
   assert.equal(env.imports.get("asset_verification").get("./assets/" + placedPath).dictionary_generation_id, 4);
+  assert.equal(env.imports.get("asset_verification").get("./assets/" + otherPath).candidate_group_sha256, staged[0].sha256);
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
