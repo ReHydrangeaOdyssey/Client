@@ -319,17 +319,23 @@ fn dictionary_transition(
     let mut relocation_destinations = BTreeMap::new();
     for (path, old) in &previous {
         match next.get(path) {
-            Some(new) if old.name == new.name && old.group == new.group => retained.push(path),
-            Some(_) => recheck.push(path),
-            None => {
-                removed.push(path);
-                if let Some(destinations) = destinations_by_name.get(old.name.as_str()) {
-                    relocated.insert(path, &old.name);
-                    relocation_destinations
-                        .entry(&old.name)
-                        .or_insert(destinations);
+            Some(new) if old.name == new.name && old.group == new.group => {
+                retained.push(path);
+                continue;
+            }
+            Some(new) => {
+                recheck.push(path);
+                if old.name != new.name {
+                    continue;
                 }
             }
+            None => removed.push(path),
+        }
+        if let Some(destinations) = destinations_by_name.get(old.name.as_str()) {
+            relocated.insert(path, &old.name);
+            relocation_destinations
+                .entry(&old.name)
+                .or_insert(destinations);
         }
     }
     let added: Vec<_> = next
