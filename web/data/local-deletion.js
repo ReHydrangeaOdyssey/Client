@@ -1,6 +1,7 @@
 import {opfsDirectory,writeFile,digest} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {QUEST_CHECKPOINT_WRITE_PATH} from "../quest/quest-storage.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {forgetAssetVerification} from "./asset-verification.js";
 import {importPayloadPath} from "./asset-import-payloads.js";
@@ -75,6 +76,9 @@ export class LocalDeletion {
     })));
   }
   async #inspectSelection(selection) {
+    if (selection.categories.includes("checkpoint") && await file(QUEST_CHECKPOINT_WRITE_PATH))
+      throw Object.assign(new Error("Questの再開データに未完了の保存処理があります。"),
+        {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
     const allowed = selection.categories.includes("assets") ? await this.#allowedUserPaths() : [];
     if (selection.categories.includes("queued_imports")) {
       for (const item of await queuedPayloadChoices()) {

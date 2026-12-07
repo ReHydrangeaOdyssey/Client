@@ -1032,7 +1032,18 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(confirmed,0);
   env.failures.delete(path);
   env.readbacks.delete(path);
-  env.files.set(path,previous);
+  env.files.set(path,"unknown checkpoint bytes");
+  const unidentified = await storage.recoveryState();
+  assert.equal(unidentified.kind,"corrupt");
+  assert.equal(env.files.get(path),"unknown checkpoint bytes");
+  assert.equal(env.files.has(".cache/quest.write.json"),true);
+  env.files.delete(path);
+  assert.equal(await questBlocksDataSwitch(),true);
+  const interrupted = await storage.recoveryState();
+  assert.equal(interrupted.value.kind,"resume_confirmation");
+  assert.equal(interrupted.value.checkpoint,previous);
+  assert.equal(env.files.has(".cache/quest.write.json"),false);
+  assert.equal(env.files.has(".cache/quest.previous.json"),false);
   validations = 0;
   const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();

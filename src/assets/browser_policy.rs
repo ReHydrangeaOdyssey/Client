@@ -157,6 +157,31 @@ pub fn hash(value: &Value) -> bool {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     })
 }
+
+fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value, &'static str> {
+    let record: Value =
+        crate::serialization::json::parse(text).map_err(|_| "invalid_checkpoint_write_record")?;
+    let previous = record
+        .get("previous_sha256")
+        .filter(|value| value.is_null() || hash(value))
+        .ok_or("invalid_checkpoint_write_record")?;
+    let next = &record["next_sha256"];
+    if record.as_object().is_none_or(|record| record.len() != 3)
+        || record["schema_version"].as_u64() != Some(1)
+        || !hash(next)
+        || (!current.is_null() && !hash(current))
+    {
+        return Err("invalid_checkpoint_write_record");
+    }
+    let action = if current == previous || current == next {
+        "finish"
+    } else if current.is_null() {
+        "restore"
+    } else {
+        "preserve"
+    };
+    Ok(json!({"action":action, "previous_sha256":previous}))
+}
 pub fn safe_asset(path: &str) -> bool {
     let root = path.split('/').next().unwrap_or_default();
     local_path(path)
@@ -801,6 +826,10 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
 }
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "questCheckpointWriteRecovery" => quest_checkpoint_write_recovery(
+            a[0].as_str().ok_or("invalid_checkpoint_write_record")?,
+            &a[1],
+        ),
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
         "assetPathKey" => {

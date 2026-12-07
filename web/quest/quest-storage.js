@@ -1,10 +1,14 @@
-import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
 
 const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
+const checkpointName = "quest.json";
+const checkpointBackup = "quest.previous.json";
+const checkpointWriteJournal = "quest.write.json";
+export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
 
 async function readCheckpointText(file) {
   return checkpointDecoder.decode(await file.arrayBuffer());
@@ -18,6 +22,51 @@ async function readCheckpointBytes(directory, name) {
 async function checkpointBytesMatch(directory, name, expected) {
   const bytes = await readCheckpointBytes(directory, name);
   return bytes.length === expected.length && bytes.every((byte, index) => byte === expected[index]);
+}
+
+async function optionalCheckpointBytes(directory, name) {
+  try {
+    return await readCheckpointBytes(directory, name);
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+async function finishCheckpointWrite(directory, hasBackup) {
+  // Removing the journal first leaves an inert backup if cleanup is interrupted.
+  await directory.removeEntry(checkpointWriteJournal);
+  if (hasBackup) {
+    try {
+      await directory.removeEntry(checkpointBackup);
+    } catch (error) {
+      if (error.name !== "NotFoundError") throw error;
+    }
+  }
+}
+
+async function recoverCheckpointWrite(directory) {
+  const marker = await optionalCheckpointBytes(directory, checkpointWriteJournal);
+  if (!marker) return ok(null);
+  const diagnosed = await boundary(async () => {
+    const current = await optionalCheckpointBytes(directory, checkpointName);
+    const currentHash = current && await digest(current);
+    const recovery = assetPolicy("questCheckpointWriteRecovery", checkpointDecoder.decode(marker), currentHash);
+    if (!recovery.ok) throw new Error("再開データの中断記録が不正です。");
+    const {action, previous_sha256:previous} = recovery.value;
+    if (action === "preserve") return {...fail("中断した書込みと再開データが一致しません。"),
+      code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", kind:"corrupt", checkpointDigest:currentHash};
+    if (action === "restore") {
+      const backup = await readCheckpointBytes(directory, checkpointBackup);
+      if (await digest(backup) !== previous) throw new Error("退避した再開データのSHA-256が一致しません。");
+      await writeFile(directory, checkpointName, backup);
+      if (!await checkpointBytesMatch(directory, checkpointName, backup))
+        throw new Error("復元した再開データの読戻しに失敗しました。");
+    }
+    await finishCheckpointWrite(directory, previous !== null);
+    return ok(null);
+  });
+  return diagnosed.ok ? diagnosed.value : {...diagnosed, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
 }
 
 function reduce(state, operation, ...args) {
@@ -51,8 +100,14 @@ async function transaction(change, mode = "readwrite") {
 async function hasQuestCheckpoint() {
   try {
     const directory = await opfsDirectory([".cache"]);
-    await directory.getFileHandle("quest.json");
-    return true;
+    for (const name of [checkpointName, checkpointWriteJournal]) {
+      try {
+        await directory.getFileHandle(name);
+        return true;
+      } catch (error) {
+        if (error.name !== "NotFoundError") throw error;
+      }
+    }
   } catch (error) {
     if (error.name !== "NotFoundError") throw error;
   }
@@ -243,6 +298,8 @@ class QuestStorage {
     return this.#exclusive(async () => {
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) throw Object.assign(new Error(restored.error), {supportCode:restored.code});
         const handle = await directory.getFileHandle("quest.json");
         return readCheckpointText(await handle.getFile());
       });
@@ -266,6 +323,8 @@ class QuestStorage {
       let directory, file;
       try {
         directory = await opfsDirectory([".cache"]);
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) return restored;
         file = await (await directory.getFileHandle("quest.json")).getFile();
       } catch (error) {
         if (error.name === "NotFoundError") return ok({kind: "home"});
@@ -297,6 +356,8 @@ class QuestStorage {
     let directory, file;
     try {
       directory = await opfsDirectory([".cache"]);
+      const restored = await recoverCheckpointWrite(directory);
+      if (!restored.ok) throw new Error(restored.error);
       file = await (await directory.getFileHandle("quest.json")).getFile();
     } catch (error) {
       if (error.name === "NotFoundError") return;
@@ -319,6 +380,8 @@ class QuestStorage {
   retryCheckpoint(identity, capacity, validate) {
     return this.#exclusive(async () => {
       const directory = await opfsDirectory([".cache"]);
+      const restored = await recoverCheckpointWrite(directory);
+      if (!restored.ok) return restored;
       const previousBytes = await readCheckpointBytes(directory, "quest.json");
       const previous = checkpointDecoder.decode(previousBytes);
       const verified = await validate(previous);
@@ -337,6 +400,8 @@ class QuestStorage {
       if (!state.ok) return state;
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"], true);
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) return restored;
         let previousBytes = null;
         try {
           previousBytes = await readCheckpointBytes(directory, "quest.json");
@@ -362,12 +427,18 @@ class QuestStorage {
       return fail("再開データの保存検証に失敗しました");
     const checked = await validate(text);
     if (!checked.ok) return {...fail("再開データの保存検証に失敗しました"), ...checked};
-    const backup = "quest.previous.json";
     if (previousBytes !== null) {
-      await writeFile(directory, backup, previousBytes);
-      if (!await checkpointBytesMatch(directory, backup, previousBytes))
+      await writeFile(directory, checkpointBackup, previousBytes);
+      if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))
         return fail("更新前の再開データを退避できませんでした");
     }
+    const journal = new TextEncoder().encode(JSON.stringify({
+      schema_version:1, previous_sha256:previousBytes === null ? null : await digest(previousBytes),
+      next_sha256:await digest(expected),
+    }));
+    await writeFile(directory, checkpointWriteJournal, journal);
+    if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
+      return fail("再開データの中断記録を検証できませんでした");
     // createWritable keeps the prior committed file until close succeeds.
     await writeFile(directory, "quest.json", text);
     const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
@@ -383,11 +454,11 @@ class QuestStorage {
       });
       if (!rollback.ok)
         return {...fail(`更新前の再開データを復元できませんでした: ${rollback.error}`),
-          code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", backupPath:previousBytes === null ? null : `./.cache/${backup}`};
-      if (previousBytes !== null) await directory.removeEntry(backup);
+          code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", backupPath:previousBytes === null ? null : `./.cache/${checkpointBackup}`};
+      await finishCheckpointWrite(directory, previousBytes !== null);
       return fail("再開データの読戻し検証に失敗しました");
     }
-    if (previousBytes !== null) await directory.removeEntry(backup);
+    await finishCheckpointWrite(directory, previousBytes !== null);
     // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
     confirm?.(text);
     return ok(null);
@@ -400,6 +471,8 @@ class QuestStorage {
       if (!permitted.ok) return permitted;
       const removed = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) return restored;
         const handle = await directory.getFileHandle("quest.json");
         const matches = reduce(state.value, "matchesCheckpoint",
           await readCheckpointText(await handle.getFile()), expectedRunId, wave);
@@ -422,6 +495,8 @@ class QuestStorage {
       if (typeof expectedDigest !== "string" ||
           await digest(await (await handle.getFile()).arrayBuffer()) !== expectedDigest)
         return fail("保存データが更新されました。再試行して確認してください。");
+      if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
+        await directory.removeEntry(checkpointWriteJournal);
       await directory.removeEntry("quest.json");
       return ok(null);
     });
