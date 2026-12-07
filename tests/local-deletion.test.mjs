@@ -1027,8 +1027,12 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
   const state = {initialized:true,balances:{2:Number.MAX_SAFE_INTEGER - 20},applied_runs:[],offline_balance_revision:0,
     next_run_id:3,results:{1:result}};
   try {
-    env.records.set("state",state);
+    assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
     env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    assert.equal((await readQuestRecovery()).ok,false);
+    assert.equal(env.files.has(path),true);
+    assert.equal(env.held.size,0);
+    env.records.set("state",state);
     assert.deepEqual((await readQuestRecovery()).value,{kind:"reward",result});
     assert.equal(env.files.has(path),true);
     assert.equal((await updateQuestReward(2,false)).ok,false);

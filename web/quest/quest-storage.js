@@ -30,7 +30,7 @@ async function transaction(change, mode = "readwrite") {
   return result.ok?result.value:result;
 }
 
-export async function questBlocksDataSwitch() {
+async function hasQuestCheckpoint() {
   try {
     const directory = await opfsDirectory([".cache"]);
     await directory.getFileHandle("quest.json");
@@ -38,6 +38,11 @@ export async function questBlocksDataSwitch() {
   } catch (error) {
     if (error.name !== "NotFoundError") throw error;
   }
+  return false;
+}
+
+export async function questBlocksDataSwitch() {
+  if (await hasQuestCheckpoint()) return true;
   return offlineTransaction(state => {
     if (state === undefined) return {answer: false};
     const pending = reduce(structuredClone(state), "pendingReward");
@@ -81,7 +86,11 @@ export async function acquireQuestLease() {
 export async function readQuestRecovery() {
   const existing = await boundary(() => offlineTransaction(state => ({answer: state !== undefined})));
   if (!existing.ok) return existing;
-  if (!existing.value) return ok({kind: "home"});
+  if (!existing.value) {
+    const checkpoint = await boundary(hasQuestCheckpoint);
+    if (!checkpoint.ok) return checkpoint;
+    if (!checkpoint.value) return ok({kind: "home"});
+  }
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
