@@ -528,6 +528,9 @@ impl GameAssetsCore {
             .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
             .to_string()
     }
+    pub fn quest_entries(&self) -> String {
+        self.0.quest_entries().to_string()
+    }
     pub fn quest_attack_effect(
         &self,
         quest_id: u32,

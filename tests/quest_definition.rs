@@ -2255,6 +2255,13 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(complete_catalog.quest_ready(&json!(1))["ok"], false);
     let readiness = complete_catalog.quest_ready(&json!(2));
     assert_eq!(readiness["ok"], true, "{readiness}");
+    assert_eq!(
+        complete_catalog.quest_entries(),
+        json!([
+            {"quest_id":1,"readiness":complete_catalog.quest_ready(&json!(1))},
+            {"quest_id":2,"readiness":readiness}
+        ])
+    );
     let hash = "a".repeat(64);
     let enemy_selection = json!({"quest_id":2,"enemy_id":9,"orientation":"right","structure_ref":17,"armature_name":"Fixture","structure_sha256":hash});
     let saved = json!({"schema_version":1, "selections":[enemy_selection]}).to_string();

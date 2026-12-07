@@ -379,6 +379,22 @@ impl Catalog {
         json!({"ok":false,"kind":"unsupported","blockers":blockers,
             "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
     }
+    pub fn quest_entries(&self) -> Value {
+        let Some(candidate) = &self.candidate else {
+            return json!([]);
+        };
+        Value::Array(
+            candidate
+                .quest_paths
+                .keys()
+                .map(|id| {
+                    let readiness = self.quest_ready(&json!(id));
+                    json!({"quest_id":id,"readiness":readiness})
+                })
+                .collect(),
+        )
+    }
+
     pub fn quest_attack_effect(
         &self,
         quest_id: u32,

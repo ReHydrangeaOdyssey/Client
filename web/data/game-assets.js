@@ -109,6 +109,7 @@ export class GameAssets {
   get hasPublishedCandidate() { return this.#published !== null; }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
+  get questEntries() { return this.#published ? JSON.parse(this.#core.quest_entries()) : []; }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {
