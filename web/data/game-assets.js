@@ -5,6 +5,8 @@ import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
+import {publishVerifiedAssets} from "./managed-asset-publication.js";
+import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 import {CHARACTER_FALLBACK, download, expectedManifest, clientDataUrl} from "./asset-source.js";
 
@@ -485,9 +487,11 @@ export class GameAssets {
         if (await questBlocksDataSwitch())
           return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
             kind: "deferred"};
+        await requireSettledAssetOperations();
         const control = await opfsDirectory(["cache", "game_assets"], true);
         const marker = {revision, source: this.#source, build: this.#build, unavailable};
-        await writeFile(control, "candidate.json", JSON.stringify(marker));
+        const published = await publishVerifiedAssets(control, stage, marker, parsed.value.files);
+        if (!published.ok) return published;
         const previousCore = this.#core;
         this.#core = candidate;
         this.#published = marker;
@@ -534,7 +538,7 @@ export class GameAssets {
     const saved = await boundary(() => this.#readStage(marker, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage({source, revision, build, unavailable = []}, onProgress) {
+  async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress) {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
@@ -556,7 +560,9 @@ export class GameAssets {
         failures.push({...fail("ゲームデータを取得できませんでした。再ダウンロードしてください。"), path: entry.path});
         continue;
       }
-      const checked = await this.#readEntry(stage, entry, files);
+      const checked = materialized
+        ? await this.#readInstalledEntry(entry, files)
+        : await this.#readEntry(stage, entry, files);
       if (!checked.ok) {
         if (!FEATURE_FILES.has(entry.kind)) return checked;
         failures.push(checked);
@@ -564,7 +570,18 @@ export class GameAssets {
       }
       onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
-    return this.#validate(text, files, failures, {source, revision, build, unavailable});
+    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized});
+  }
+  async #readInstalledEntry(entry, files) {
+    const saved = await boundary(async () => {
+      const parts = entry.path.slice(2).split("/");
+      const directory = await opfsDirectory(parts.slice(0, -1));
+      const checked = await checkedBytes(entry, await readFile(directory, parts.at(-1)));
+      if (!checked.ok) return checked;
+      await decodeFile(this.#wasm, entry, checked.value, files);
+      return ok(null);
+    });
+    return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
   #validate(manifest, files, failures, marker) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));

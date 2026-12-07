@@ -1,0 +1,77 @@
+import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
+
+async function destinationFile(path) {
+  const parts = path.slice(2).split("/");
+  try {
+    const directory = await opfsDirectory(parts.slice(0, -1));
+    return await (await directory.getFileHandle(parts.at(-1))).getFile();
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+function sameInventory(left, right) {
+  return left?.revision === right.revision && left.source?.commit_sha === right.source.commit_sha;
+}
+
+async function matches(entry, file) {
+  return !!file && file.size === entry.size_bytes && await assetHash(file) === entry.sha256;
+}
+
+function collision(path) {
+  return {...fail("配布データの保存先に別のファイルがあります。現在のデータを保持しました。"),
+    path, kind:"storage_conflict", code:"MANAGED_ASSET_DESTINATION_CONFLICT"};
+}
+
+export async function publishVerifiedAssets(control, stage, marker, entries) {
+  const active = await managedAssetMarker(control, "candidate.json");
+  const pending = await managedAssetMarker(control, MATERIALIZING);
+  if ((active && !sameInventory(active, marker)) || (pending && !sameInventory(pending, marker)))
+    return {...fail("保存済みの配布データの切り替えを保留しました。"),
+      kind:"deferred", code:"MANAGED_ASSET_UPDATE_DEFERRED"};
+  const declared = new Set(entries.map(entry => entry.path));
+  const recordedPaths = pending?.created_paths ?? [];
+  if (!Array.isArray(recordedPaths) || new Set(recordedPaths).size !== recordedPaths.length ||
+      recordedPaths.some(path => !declared.has(path)))
+    return {...fail("中断した配布データの保存記録を確認できませんでした。"), code:"MANAGED_ASSET_INSTALL_RECORD_INVALID"};
+  const previouslyAbsent = new Set(recordedPaths);
+  const previouslyUnavailable = new Set(active?.unavailable ?? []);
+  const unavailable = new Set(marker.unavailable);
+  const write = [];
+  for (const entry of entries) {
+    if (unavailable.has(entry.path)) continue;
+    const current = await destinationFile(entry.path);
+    if (!current || (current.size === 0 && entry.size_bytes !== 0 && previouslyAbsent.has(entry.path))) {
+      write.push(entry);
+      previouslyAbsent.add(entry.path);
+      continue;
+    }
+    const staticOwned = ["scene_json", "fallback_asset"].includes(entry.kind)
+      || entry.path === "./assets/scene/scene_index.json";
+    const activeOwned = active?.materialized === true && !previouslyUnavailable.has(entry.path);
+    if (!activeOwned && !staticOwned && !previouslyAbsent.has(entry.path)) return collision(entry.path);
+    if (!await matches(entry, current)) {
+      if (!activeOwned) return collision(entry.path);
+      write.push(entry);
+    }
+  }
+  if (write.length) {
+    await writeFile(control, MATERIALIZING, JSON.stringify({...marker, created_paths:[...previouslyAbsent].sort()}));
+    for (const entry of write) {
+      const staged = await (await stage.getFileHandle(entry.sha256)).getFile();
+      if (!await matches(entry, staged))
+        return {...fail("検証済みの一時ファイルを読み戻せませんでした。"),
+          path:entry.path, kind:"corrupt", code:"MANAGED_ASSET_STAGE_MISMATCH"};
+      const parts = entry.path.slice(2).split("/");
+      const directory = await opfsDirectory(parts.slice(0, -1), true);
+      await writeAssetBlob(directory, parts.at(-1), staged);
+      if (!await matches(entry, await destinationFile(entry.path))) return collision(entry.path);
+    }
+  }
+  await writeFile(control, "candidate.json", JSON.stringify({...marker, materialized:true}));
+  if (pending || write.length) await control.removeEntry(MATERIALIZING);
+  return ok(null);
+}

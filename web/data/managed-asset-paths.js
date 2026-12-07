@@ -8,6 +8,17 @@ async function read(directory, name) {
   return file.arrayBuffer();
 }
 
+export async function managedAssetMarker(directory, name) {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(await read(directory, name)));
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
+export const MATERIALIZING = "materializing.json";
+
 function pathKey(path) {
   const result = assetPolicy("assetPathKey", path.slice("./assets/".length));
   return result.ok ? result.value : null;
@@ -15,25 +26,32 @@ function pathKey(path) {
 
 // Call while holding the asset writer locks so the active reference cannot change.
 export async function managedAssetPathKeys() {
-  let bytes;
+  let control;
   try {
-    const control = await opfsDirectory(["cache", "game_assets"]);
-    bytes = await read(control, "candidate.json");
+    control = await opfsDirectory(["cache", "game_assets"]);
   } catch (error) {
     if (error.name === "NotFoundError") return new Set();
     throw error;
   }
   try {
     const decoder = new TextDecoder("utf-8", {fatal: true});
-    const marker = JSON.parse(decoder.decode(bytes));
-    if (!assetPolicy("source", marker.source).ok || !assetPolicy("revision", marker.revision).ok)
-      throw new Error("Invalid active GameAssets reference");
-    const directory = await opfsDirectory(["cache", "game_assets", marker.source.commit_sha, marker.revision]);
-    const manifest = await read(directory, "game_assets_manifest.json");
-    if (await digest(manifest) !== marker.revision) throw new Error("GameAssets manifest hash mismatch");
-    const parsed = JSON.parse(rustCore().validate_game_assets_manifest(decoder.decode(manifest)));
-    if (!parsed.ok) throw new Error(parsed.error);
-    return new Set(parsed.value.files.map(entry => pathKey(entry.path)).filter(key => key !== null));
+    const keys = new Set();
+    for (const name of ["candidate.json", MATERIALIZING]) {
+      const marker = await managedAssetMarker(control, name);
+      if (!marker) continue;
+      if (!assetPolicy("source", marker.source).ok || !assetPolicy("revision", marker.revision).ok)
+        throw new Error("Invalid GameAssets reference");
+      const directory = await opfsDirectory(["cache", "game_assets", marker.source.commit_sha, marker.revision]);
+      const manifest = await read(directory, "game_assets_manifest.json");
+      if (await digest(manifest) !== marker.revision) throw new Error("GameAssets manifest hash mismatch");
+      const parsed = JSON.parse(rustCore().validate_game_assets_manifest(decoder.decode(manifest)));
+      if (!parsed.ok) throw new Error(parsed.error);
+      for (const entry of parsed.value.files) {
+        const key = pathKey(entry.path);
+        if (key !== null) keys.add(key);
+      }
+    }
+    return keys;
   } catch (error) {
     throw Object.assign(new Error("配布データの保護範囲を確認できませんでした。", {cause:error}),
       {supportCode:"MANAGED_ASSET_INDEX_UNAVAILABLE"});

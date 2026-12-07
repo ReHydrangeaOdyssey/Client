@@ -8,6 +8,8 @@ import {generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
+import {publishVerifiedAssets} from "../web/data/managed-asset-publication.js";
+import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
@@ -53,6 +55,32 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("managed publication preflights user collisions and resumes a partial installation", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const control = await opfsDirectory(["cache", "game_assets"], true);
+  const stage = await opfsDirectory(["cache", "game_assets", "fixture"], true);
+  const bytes = Buffer.from("asset");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  env.files.set("cache/game_assets/fixture/" + sha256, bytes);
+  const entries = ["assets/data/first.txt", "assets/misc/last.txt"].map(path =>
+    ({path:"./" + path, kind:"repository_data", size_bytes:bytes.length, sha256}));
+  const marker = {source:{commit_sha:"a".repeat(40)}, revision:"b".repeat(64), unavailable:[]};
+  env.files.set("assets/misc/last.txt", "user data");
+  assert.equal((await publishVerifiedAssets(control, stage, marker, entries)).code, "MANAGED_ASSET_DESTINATION_CONFLICT");
+  assert.equal(env.files.has("assets/data/first.txt"), false);
+  assert.equal(env.files.get("assets/misc/last.txt"), "user data");
+  env.files.delete("assets/misc/last.txt");
+  env.failures.add("assets/misc/last.txt");
+  await assert.rejects(publishVerifiedAssets(control, stage, marker, entries), /synthetic write failure/);
+  assert.equal(env.files.has("cache/game_assets/candidate.json"), false);
+  assert.ok(env.files.has("cache/game_assets/materializing.json"));
+  env.failures.clear();
+  assert.equal((await publishVerifiedAssets(control, stage, marker, entries)).ok, true);
+  assert.equal(env.files.has("cache/game_assets/materializing.json"), false);
+  assert.equal(JSON.parse(env.files.get("cache/game_assets/candidate.json")).materialized, true);
+});
 
 test("active GameAssets inventory protects managed files from user imports and deletion", async t => {
   const env = browser();

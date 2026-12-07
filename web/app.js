@@ -128,6 +128,8 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code, sceneDataMessages[failure.code], detail);
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
+  if (["MANAGED_ASSET_DESTINATION_CONFLICT", "MANAGED_ASSET_UPDATE_DEFERRED"].includes(failure.code))
+    return userError(failure.code, failure.error, detail);
   if (failure.code === "MASTER_DUPLICATE_ID")
     return userError(failure.code,
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
