@@ -1,10 +1,50 @@
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
+const skillDragMargin = 24;
+
+function allyControls(document, id, submit) {
+  const row = document.createElement("li");
+  const attack = document.createElement("button");
+  const skill = document.createElement("button");
+  const hp = document.createElement("progress");
+  const gauge = document.createElement("progress");
+  const gestures = new Map();
+  const finish = pointer => {
+    const held = gestures.delete(pointer);
+    if (held && skill.hasPointerCapture(pointer)) skill.releasePointerCapture(pointer);
+  };
+  const cancel = () => {
+    for (const pointer of gestures.keys()) finish(pointer);
+  };
+  attack.type = skill.type = "button";
+  skill.textContent = "Skill";
+  skill.className = "quest-skill-drag";
+  skill.setAttribute("aria-label", "Skill を左へドラッグして予約");
+  hp.setAttribute("aria-label", "HP");
+  gauge.setAttribute("aria-label", "Skill ゲージ");
+  attack.onclick = () => submit("normal", id);
+  skill.onpointerdown = event => {
+    if (skill.disabled || event.button !== 0 || gestures.has(event.pointerId)) return;
+    skill.setPointerCapture(event.pointerId);
+    gestures.set(event.pointerId, skill.getBoundingClientRect().left - skillDragMargin);
+  };
+  skill.onpointermove = event => {
+    const boundary = gestures.get(event.pointerId);
+    if (boundary === undefined || event.clientX > boundary) return;
+    finish(event.pointerId);
+    if (!skill.disabled) submit("skill", id);
+  };
+  skill.onpointerup = skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
+  row.append(skill, attack, hp, gauge);
+  return {row, attack, skill, hp, gauge, cancel};
+}
 
 export class QuestBattleHud {
   #previous = null;
   #speed = 1;
+  #waveIndex = null;
+  #allies = new Map();
 
-  constructor(panel, changeOption) {
+  constructor(panel, changeOption, submit) {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
@@ -12,6 +52,8 @@ export class QuestBattleHud {
     this.panels = panel.querySelector("#quest-battle-panels");
     this.auto = panel.querySelector("#quest-battle-auto");
     this.speed = panel.querySelector("#quest-battle-speed");
+    this.party = panel.querySelector("#quest-battle-allies");
+    this.submit = submit;
     this.auto.onclick = () => changeOption("auto");
     this.speed.onclick = () => changeOption("speed");
   }
@@ -22,9 +64,13 @@ export class QuestBattleHud {
     this.panel.hidden = serialized === null;
     if (serialized === null) {
       this.#speed = 1;
+      this.#waveIndex = null;
+      this.#renderAllies([]);
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
+    if (this.#waveIndex !== battle.wave_index) this.cancelGestures();
+    this.#waveIndex = battle.wave_index;
     this.#speed = battle.speed_multiplier;
     this.wave.textContent = `Wave ${battle.wave_index}/${battle.wave_count}`;
     this.combo.textContent = `コンボ ${battle.ally_hit_combo}`;
@@ -34,7 +80,39 @@ export class QuestBattleHud {
     this.auto.setAttribute("aria-pressed", String(battle.auto_mode === "auto"));
     this.auto.disabled = this.speed.disabled = !battle.accepts_input;
     this.speed.textContent = `速度 ${this.#speed}倍`;
+    this.#renderAllies(battle.allies);
     return this.#speed;
+  }
+
+  #renderAllies(allies) {
+    const ids = new Set(allies.map(ally => ally.instance_id));
+    for (const [id, controls] of this.#allies) {
+      if (ids.has(id)) continue;
+      controls.cancel();
+      controls.row.remove();
+      this.#allies.delete(id);
+    }
+    for (const ally of allies) {
+      let controls = this.#allies.get(ally.instance_id);
+      if (!controls) {
+        controls = allyControls(this.party.ownerDocument, ally.instance_id, this.submit);
+        this.#allies.set(ally.instance_id, controls);
+        this.party.append(controls.row);
+      }
+      controls.attack.textContent = `Character #${ally.id}`;
+      controls.attack.disabled = !ally.normal_ready;
+      controls.skill.hidden = controls.skill.disabled = !ally.skill_ready;
+      if (!ally.skill_ready) controls.cancel();
+      controls.hp.max = ally.max_hp || 1;
+      controls.hp.value = ally.hp;
+      controls.gauge.hidden = ally.skill_gauge_max === 0;
+      controls.gauge.max = ally.skill_gauge_max || 1;
+      controls.gauge.value = ally.skill_gauge;
+    }
+  }
+
+  cancelGestures() {
+    for (const controls of this.#allies.values()) controls.cancel();
   }
 
   destroy() {

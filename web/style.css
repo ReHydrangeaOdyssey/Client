@@ -49,6 +49,11 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 }
 #quest-battle-hud p { margin: 0; }
 #quest-battle-hud button { padding: 8px 12px; }
+#quest-battle-allies { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; }
+#quest-battle-allies li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; padding-inline-start: 24px; }
+#quest-battle-allies progress, #quest-battle-allies button:not(.quest-skill-drag) { grid-column: 2; }
+#quest-battle-allies progress { width: 100%; }
+#quest-battle-allies .quest-skill-drag { touch-action: none; }
 dialog { max-width: min(760px, 94vw); max-height: 90vh; overflow: auto; color: inherit; background: #151b28; border: 1px solid #8099bd; }
 dialog::backdrop { background: #0009; }
 dialog button { margin: 4px; }

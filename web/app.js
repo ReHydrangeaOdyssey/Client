@@ -1650,7 +1650,10 @@ function installLocalControllers(runtime,view,audio,showError) {
     const serial=++foregroundSerial;
     runtime.gameAssets.setQuestForeground(value);
     runtime.questPresentation.setForeground(value);
-    if(!value)runtime.questVoice.setForeground(false);
+    if (!value) {
+      questHud.cancelGestures();
+      runtime.questVoice.setForeground(false);
+    }
     try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。","AUDIO_PLAYBACK_FAILED");}
     if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
   };
@@ -1699,8 +1702,17 @@ function installLocalControllers(runtime,view,audio,showError) {
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
+  }, (kind, instance_id) => {
+    try {
+      const acquired = runtime.gameAssets.selectActiveQuestAction({kind, instance_id});
+      if (!acquired.ok) throw new Error(acquired.error);
+      renderQuestHud(performance.now());
+    } catch (error) {
+      showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
+    }
   });
   view.onCommit = name => {
+    questHud.cancelGestures();
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     presentationSpeed = 1;
     startSettings.setScene(name);
