@@ -81,6 +81,7 @@ function browser() {
     .map(name => [name, new Map()]));
   const db={close(){},transaction(_name,mode){
     const writes = [];
+    const drafts = new Map();
     let aborted = false;
     const read = value => {
       const request = {};
@@ -91,16 +92,20 @@ function browser() {
       return request;
     };
     const tx={abort(){aborted=true;setImmediate(()=>tx.onabort?.());},objectStore(name){
-      const store = imports.get(name) ?? records;
+      const original = imports.get(name) ?? records;
+      if (!drafts.has(original)) drafts.set(original, new Map(original));
+      const store = drafts.get(original);
       return {
         get: key => read(store.get(key)),
         getAll: () => read([...store.values()]),
         put(value,key){
           assert.equal(mode,"readwrite");
           if (failures.has(name + ":" + key)) throw new Error("synthetic IndexedDB write failure");
-          writes.push(() => store.set(key, structuredClone(value)));
+          const copy = structuredClone(value);
+          store.set(key, copy);
+          writes.push(() => original.set(key, copy));
         },
-        delete(key){assert.equal(mode,"readwrite");writes.push(() => store.delete(key));},
+        delete(key){assert.equal(mode,"readwrite");store.delete(key);writes.push(() => original.delete(key));},
         add(value, key) {
           if (store.has(key) ||
               (name === "asset_import_items" && this.index().contains(value.job_id, value.source_index)) ||
@@ -113,6 +118,8 @@ function browser() {
         index(indexName) {
           if (indexName === "status")
             return {getAll: status => read([...store.values()].filter(job => job.status === status))};
+          if (indexName === "state")
+            return {getAll: status => read([...store.values()].filter(item => item.state === status))};
           if (indexName === "job_state")
             return {count: ([job, state]) => read([...store.values()].filter(item => item.job_id === job && item.state === state).length)};
           if (indexName === "job")
@@ -708,7 +715,24 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.files.has("assets/images/first.png"), false);
   assert.equal(store.get(first.import_id).state, "ready");
-  assert.equal(env.files.has(`cache/temp/user_import/${first.import_id}/payload`), true);
+  const payload = `cache/temp/user_import/${first.import_id}/payload`;
+  assert.equal(env.files.has(payload), true);
+  const deletion = new LocalDeletion(async () => []);
+  const [choice] = await deletion.queueChoices();
+  assert.equal(choice.path, payload);
+  const plan = await deletion.preview({categories:["queued_imports"], assetPaths:[payload]});
+  assert.equal(plan.files.length, 1);
+  assert.equal(plan.files[0].size, png.length);
+  env.failures.add(payload);
+  assert.equal((await deletion.execute(plan)).complete, false);
+  assert.equal(store.get(first.import_id).state, "ready");
+  env.failures.delete(payload);
+  assert.equal((await deletion.resume()).complete, true);
+  assert.equal(env.files.has(payload), false);
+  assert.equal(store.get(first.import_id).reason, "user_discarded");
+  assert.equal(store.get(first.import_id).read_complete, false);
+  assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
+  assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).status, "cancelled");
 });
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {

@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
-const CATEGORIES: [&str; 13] = [
+const CATEGORIES: [&str; 14] = [
     "currency:1",
     "currency:2",
     "currency:3",
@@ -17,6 +17,7 @@ const CATEGORIES: [&str; 13] = [
     "assets",
     "settings",
     "cache",
+    "queued_imports",
 ];
 const SETTINGS: [&str; 5] = [
     "settings/config_cfg_override.yaml",
@@ -39,7 +40,8 @@ pub fn options() -> Value {
         {"id":"checkpoint","label":"Quest再開データ","after":"再開・再挑戦を放棄する"},
         {"id":"assets","label":"利用者取込素材","after":"選択した素材を削除する"},
         {"id":"settings","label":"Client設定","after":"利用者の設定上書きを削除し既定値へ戻す"},
-        {"id":"cache","label":"通常キャッシュ","after":"保留素材・派生物・一時ファイルを削除する"}
+        {"id":"cache","label":"通常キャッシュ","after":"保留素材・派生物・一時ファイルを削除する"},
+        {"id":"queued_imports","label":"配置待ちの取り込み","after":"未配置の保存済み素材を破棄する。再取込には元データの選択が必要"}
     ])
 }
 pub fn initial_control() -> Value {
@@ -155,7 +157,11 @@ fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'static str> {
                 .is_ok_and(|value| value > 0 && value.to_string() == id)
         })
     {
-        return None;
+        let exact_payload = path
+            .strip_prefix("cache/temp/user_import/")
+            .and_then(|relative| relative.split_once('/'))
+            .is_some_and(|(_, name)| name == "payload");
+        return (exact_payload && allowed.contains(path)).then_some("queued_imports");
     }
     if path == "settings/quest_party.json" {
         Some("party")
@@ -213,7 +219,10 @@ pub fn prepare(
         serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
-    if paths.iter().any(|p| !user_asset(p, &allowed)) {
+    if paths.iter().any(|p| {
+        !matches!(category(p, &allowed), Some("assets" | "queued_imports"))
+            || !category(p, &allowed).is_some_and(|kind| selected.contains(kind))
+    }) {
         return Err("Unmanaged asset selected");
     }
     let mut confirmed = Vec::new();
@@ -228,7 +237,7 @@ pub fn prepare(
         }
         if let Some(kind) = category(path, &allowed)
             && selected.contains(kind)
-            && (kind != "assets" || paths.contains(path))
+            && (!matches!(kind, "assets" | "queued_imports") || paths.contains(path))
         {
             if !crate::assets::browser_policy::hash(&file["sha256"])
                 || file["size"].as_u64().is_none()

@@ -1,8 +1,12 @@
 import {opfsDirectory,writeFile,digest} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {forgetAssetVerification} from "./asset-verification.js";
+import {importPayloadPath} from "./asset-import-payloads.js";
+import {markQueuedPayloadDiscarded, queuedDeletionRecord, queuedPayloadChoices} from "./asset-import-records.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {assetHash} from "./asset-blob.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const INVENTORY="settings/gacha/owned_characters.json";
@@ -16,7 +20,13 @@ async function file(path) {
   catch(error){if(error.name==="NotFoundError")return null;throw error;}
 }
 async function fingerprint(path,blob) {
-  return {path,size:blob.size,sha256:await digest(await blob.arrayBuffer())};
+  const hash = path.startsWith("cache/temp/user_import/") ? await assetHash(blob) : await digest(await blob.arrayBuffer());
+  return {path,size:blob.size,sha256:hash};
+}
+function payloadId(path) {
+  const id = Number(/^cache\/temp\/user_import\/([1-9][0-9]*)\/payload$/.exec(path)?.[1]);
+  if (!Number.isSafeInteger(id)) throw new Error("破棄対象の配置待ち素材を確認できません。");
+  return id;
 }
 async function inspect(allowed) {
   const files=[];
@@ -59,14 +69,36 @@ export class LocalDeletion {
     const files=await inspect(allowed);
     return files.filter(f=>deletionPolicy("category",f.path,allowed)==="assets").map(f=>f.path);
   });}
+  queueChoices() {
+    return withLocks(LOCKS, async () => (await queuedPayloadChoices()).map(item => ({
+      path:importPayloadPath(item.import_id).slice(2), name:item.source_relative_path, size:item.size_bytes,
+    })));
+  }
+  async #inspectSelection(selection) {
+    const allowed = selection.categories.includes("assets") ? await this.#allowedUserPaths() : [];
+    if (selection.categories.includes("queued_imports")) {
+      for (const item of await queuedPayloadChoices()) {
+        const path = importPayloadPath(item.import_id).slice(2);
+        if (selection.assetPaths.includes(path)) allowed.push(path);
+      }
+    }
+    const files = await inspect(allowed);
+    for (const path of allowed.filter(path => path.startsWith("cache/"))) {
+      const recorded = files.find(entry => entry.path === path);
+      if (!recorded) throw new Error("配置待ちの素材が見つかりません。");
+      await queuedDeletionRecord(payloadId(path), recorded);
+    }
+    return {allowed, files};
+  }
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const allowed=selection.categories.includes("assets")?await this.#allowedUserPaths():[],files=await inspect(allowed),{state,control}=await snapshot();
+    const {allowed, files} = await this.#inspectSelection(selection);
+    const {state,control}=await snapshot();
     return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,allowed);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const allowed=confirmed.selection.categories.includes("assets")?await this.#allowedUserPaths():[],files=await inspect(allowed);
+    const {allowed, files} = await this.#inspectSelection(confirmed.selection);
     await offlineTransaction((state,control)=>{
       const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,allowed);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
@@ -82,6 +114,15 @@ export class LocalDeletion {
     const {state,control}=await snapshot();
     if(!control.pending)return {complete:true,results:[]};
     const allowed=control.pending.categories?.includes("assets")?await this.#allowedUserPaths():[];
+    const queued = new Map();
+    if (control.pending.categories?.includes("queued_imports")) {
+      await verifyAssetWriterStopped();
+      for (const item of control.pending.files.filter(item => item.category === "queued_imports")) {
+        const record = await queuedDeletionRecord(payloadId(item.path), item);
+        queued.set(item.path, record);
+        allowed.push(item.path);
+      }
+    }
     const journal=deletionPolicy("resume",control,allowed);
     const results=[];
     for(const category of journal.categories)
@@ -104,10 +145,15 @@ export class LocalDeletion {
           const checked=await fingerprint(item.path,current);
           if(checked.sha256!==item.sha256||checked.size!==item.size)
             throw Object.assign(new Error("The confirmed file fingerprint changed"),{supportCode:"LOCAL_DELETION_FILE_CHANGED"});
-          const parts=item.path.split('/');await(await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
+          const parts=item.path.split('/');
+          const remove = async () => (await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
+          if (item.category === "queued_imports")
+            await trackDestinationWrites(await allocateLocalId("operation_id"), ["./" + item.path], remove);
+          else await remove();
         }
         if(await file(item.path))throw new Error("削除後もファイルが存在します。");
         if(item.category==="assets")await forgetAssetVerification(["./"+item.path]);
+        if(item.category==="queued_imports")await markQueuedPayloadDiscarded(queued.get(item.path));
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
       }catch(error){results.push(deletionFailure(item.category,item.path,error));}
     }

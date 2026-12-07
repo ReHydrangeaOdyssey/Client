@@ -293,3 +293,58 @@ export function startReadyPlacement(job) {
     });
   }, true);
 }
+
+function canDiscardPayload(item, id, alreadyDiscarded = false) {
+  return item?.schema_version === 1 && item.import_id === id && Number.isSafeInteger(id) && id > 0 &&
+    Number.isSafeInteger(item.job_id) && item.job_id > 0 && item.operation_id === null &&
+    Number.isSafeInteger(item.size_bytes) && item.size_bytes > 0 &&
+    typeof item.content_sha256 === "string" && /^[a-f0-9]{64}$/.test(item.content_sha256) &&
+    (item.state === "ready" && item.read_complete === true && item.result === null ||
+      alreadyDiscarded && item.state === "finished" && item.read_complete === false &&
+        item.result === "skipped" && item.reason === "user_discarded");
+}
+
+export function queuedPayloadChoices() {
+  return assetImportTransaction(({items, handle, complete}) => {
+    const request = items.index("state").getAll("ready");
+    request.onsuccess = handle(() => {
+      if (request.result.some(item => !canDiscardPayload(item, item.import_id)))
+        throw new Error("配置待ち素材の記録を確認できません。");
+      complete(request.result);
+    });
+  });
+}
+
+export function queuedDeletionRecord(id, expected) {
+  return assetImportTransaction(({items, handle, complete}) => {
+    const request = items.get(id);
+    request.onsuccess = handle(() => {
+      const record = request.result;
+      if (!canDiscardPayload(record, id, true) || record.content_sha256 !== expected.sha256 ||
+          record.size_bytes !== expected.size) throw new Error("破棄対象の素材記録が更新されました。");
+      complete(record);
+    });
+  });
+}
+
+export function markQueuedPayloadDiscarded(item) {
+  return assetImportTransaction(({jobs, items, handle}) => {
+    const current = items.get(item.import_id);
+    current.onsuccess = handle(() => {
+      if (!canDiscardPayload(current.result, item.import_id, true) ||
+          current.result.content_sha256 !== item.content_sha256 || current.result.job_id !== item.job_id)
+        throw new Error("破棄対象の素材記録が更新されました。");
+      items.put({...current.result, state:"finished", result:"skipped",
+        reason:"user_discarded", read_complete:false}, item.import_id);
+      const job = jobs.get(item.job_id);
+      job.onsuccess = handle(() => {
+        const unread = items.index("job_state").count([item.job_id, "unread"]);
+        const ready = items.index("job_state").count([item.job_id, "ready"]);
+        ready.onsuccess = handle(() => {
+          if (job.result?.enumeration_complete === true && unread.result === 0 && ready.result === 0)
+            jobs.put({...job.result, status:"cancelled"}, item.job_id);
+        });
+      });
+    });
+  }, true);
+}
