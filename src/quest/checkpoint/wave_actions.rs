@@ -51,6 +51,40 @@ pub(super) fn can_act(actor: &CharacterBattle) -> bool {
             .any(|status| status.status_id == StatusAbnormalityID::Coma)
 }
 
+pub(super) fn select_castable_skill(
+    instance_id: u32,
+    actor: &CharacterBattle,
+    gauge: u16,
+    mut eligible: impl FnMut(u32) -> bool,
+) -> Option<SkillReservation> {
+    use crate::quest::runtime::queue::{SKILL_ONE_GAUGE, SKILL_TWO_GAUGE};
+    if !can_act(actor) || status_abnormality::contains(actor, StatusAbnormalityID::Silence) {
+        return None;
+    }
+    let main = actor.skill_state.skill_id;
+    let uf = actor
+        .uf_skill_state
+        .as_ref()
+        .map_or(0, |slot| slot.skill_id);
+    let threshold = if main == 0 {
+        SKILL_ONE_GAUGE
+    } else {
+        SKILL_TWO_GAUGE
+    };
+    let (skill_id, uf) = if uf != 0 && gauge >= threshold && eligible(uf) {
+        (uf, true)
+    } else if main != 0 && gauge >= SKILL_ONE_GAUGE && eligible(main) {
+        (main, false)
+    } else {
+        return None;
+    };
+    Some(SkillReservation {
+        instance_id,
+        skill_id,
+        uf,
+    })
+}
+
 impl RestoredWave {
     pub fn reserve_ally_skill(
         &mut self,
@@ -66,7 +100,6 @@ impl RestoredWave {
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
         validate: impl FnOnce(&CharacterBattle, u32) -> Result<(), Error>,
     ) -> Result<Option<SkillReservation>, Error> {
-        use crate::quest::runtime::queue::{SKILL_ONE_GAUGE, SKILL_TWO_GAUGE};
         if !self.accepts_action_registration() {
             return Ok(None);
         }
@@ -78,41 +111,21 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let actor = &source.battle.actor;
         let gauge = source.battle.skill_gauge;
-        let silenced = status_abnormality::contains(actor, StatusAbnormalityID::Silence);
-        if !can_act(actor)
-            || silenced
-            || self.reserved_skills.contains_key(&instance_id)
+        if self.reserved_skills.contains_key(&instance_id)
             || self
                 .active_skill
                 .is_some_and(|skill| skill.instance_id == instance_id)
         {
             return Ok(None);
         }
-        let main = actor.skill_state.skill_id;
-        let uf = actor
-            .uf_skill_state
-            .as_ref()
-            .map_or(0, |slot| slot.skill_id);
-        let threshold = if main == 0 {
-            SKILL_ONE_GAUGE
-        } else {
-            SKILL_TWO_GAUGE
-        };
-        let (skill_id, uf) = if uf != 0 && gauge >= threshold && eligible(self, instance_id, uf) {
-            (uf, true)
-        } else if main != 0 && gauge >= SKILL_ONE_GAUGE && eligible(self, instance_id, main) {
-            (main, false)
-        } else {
+        let Some(reservation) = select_castable_skill(instance_id, actor, gauge, |skill| {
+            eligible(self, instance_id, skill)
+        }) else {
             return Ok(None);
         };
-        validate(actor, skill_id)?;
+        validate(actor, reservation.skill_id)?;
         self.queues
             .request_skill(instance_id, true, true, false, gauge)?;
-        let reservation = SkillReservation {
-            instance_id,
-            skill_id,
-            uf,
-        };
         self.reserved_skills.insert(instance_id, reservation);
         Ok(Some(reservation))
     }

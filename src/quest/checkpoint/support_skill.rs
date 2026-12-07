@@ -1,15 +1,18 @@
-use super::{AttackSkillHit, RestoredWave, SkillReservation};
+use super::{
+    AttackSkillHit, NormalAction, RestoredWave, SkillReservation,
+    wave_actions::select_castable_skill,
+};
 use crate::{
     assets::{
         game_assets::Sources,
         master_source::{BattleValues, QuestMainComponent},
         skill_code::MainEffect,
     },
-    quest::runtime::queue::Side,
+    quest::runtime::{Panel, queue::Side},
 };
 use game_logic::{Error, model::SkillEffectID};
 
-struct AllySkill {
+struct SkillPlan {
     main: Option<QuestMainComponent>,
     values: BattleValues,
     power: f32,
@@ -23,7 +26,13 @@ pub struct AllySkillResult {
 }
 
 impl RestoredWave {
-    fn ally_skill(&self, instance: u32, skill_id: u32, sources: &Sources) -> Option<AllySkill> {
+    fn skill_plan(
+        &self,
+        instance: u32,
+        side: Side,
+        skill_id: u32,
+        sources: &Sources,
+    ) -> Option<SkillPlan> {
         let skill = sources.skills.get(&skill_id)?;
         let values = skill.battle_values().ok()?;
         let main = if values.main == MainEffect::NextNormalAttackDamage {
@@ -31,6 +40,13 @@ impl RestoredWave {
         } else {
             Some(skill.quest_main_component(0.0).ok()?)
         };
+        if side == Side::Enemy {
+            return Some(SkillPlan {
+                main,
+                values,
+                power: 1.0,
+            });
+        }
         let actor = self
             .roster
             .allies
@@ -44,22 +60,22 @@ impl RestoredWave {
             .get(&formation_id)?
             .quest_correction(actor.formation_slot, actor.battle.actor.attribute as u8)
             .ok()?;
-        Some(AllySkill {
+        Some(SkillPlan {
             main,
             values,
             power: correction.skill_effect_value(1.0).ok()?,
         })
     }
 
-    fn eligible_ally_skill(&self, instance: u32, skill: u32, sources: &Sources) -> bool {
-        self.ally_skill(instance, skill, sources)
+    fn eligible_skill(&self, instance: u32, side: Side, skill: u32, sources: &Sources) -> bool {
+        self.skill_plan(instance, side, skill, sources)
             .is_some_and(|plan| {
                 let Some(main) = &plan.main else {
-                    let Some(actor) = self
-                        .roster
-                        .allies
-                        .iter()
-                        .find(|placed| placed.instance_id == instance)
+                    let roster = match side {
+                        Side::Ally => &self.roster.allies,
+                        Side::Enemy => &self.roster.enemies,
+                    };
+                    let Some(actor) = roster.iter().find(|placed| placed.instance_id == instance)
                     else {
                         return false;
                     };
@@ -74,20 +90,51 @@ impl RestoredWave {
                             .any(|effect| effect.source_skill_id == skill)
                             || self.has_additional_skill_target(
                                 instance,
-                                Side::Ally,
+                                side,
                                 &plan.values.sub_effects,
                             ));
                 };
                 let primary_target = main.component.effect.effect_id != SkillEffectID::Attack
-                    || self.has_attack_skill_target(instance, Side::Ally, &main.component);
+                    || self.has_attack_skill_target(instance, side, &main.component);
                 self.can_activate_skill(
                     instance,
-                    Side::Ally,
+                    side,
                     main,
                     |_| primary_target,
                     &plan.values.sub_effects,
                 )
             })
+    }
+
+    /// Checks the current enemy action after its gauge-up panel has been applied.
+    pub fn select_enemy_action_skill(
+        &self,
+        action: &NormalAction,
+        sources: &Sources,
+    ) -> Result<Option<SkillReservation>, Error> {
+        let active = self
+            .active_normal
+            .as_ref()
+            .filter(|active| active.instance_id == action.instance_id)
+            .ok_or(Error::InvalidValue("active Quest normal action"))?;
+        if action.side != Side::Enemy
+            || action.panel != Panel::SkillGaugeUp
+            || active.targets.is_some()
+        {
+            return Ok(None);
+        }
+        let enemy = self
+            .roster
+            .enemies
+            .iter()
+            .find(|placed| placed.instance_id == action.instance_id)
+            .ok_or(Error::InvalidFormation)?;
+        Ok(select_castable_skill(
+            action.instance_id,
+            &enemy.battle.actor,
+            enemy.battle.skill_gauge,
+            |skill| self.eligible_skill(action.instance_id, Side::Enemy, skill, sources),
+        ))
     }
 
     pub fn reserve_castable_ally_skill(
@@ -97,7 +144,7 @@ impl RestoredWave {
     ) -> Result<Option<SkillReservation>, Error> {
         self.reserve_ally_skill_checked(
             instance,
-            |wave, actor, skill| wave.eligible_ally_skill(actor, skill, sources),
+            |wave, actor, skill| wave.eligible_skill(actor, Side::Ally, skill, sources),
             |actor, skill| {
                 let has_fixed_damage_ability = actor.ability_states.iter().any(|state| {
                     sources
@@ -125,13 +172,18 @@ impl RestoredWave {
         sources: &Sources,
     ) -> Result<Option<AllySkillResult>, Error> {
         let Some(reservation) = self.take_ally_skill(|wave, instance, skill| {
-            wave.eligible_ally_skill(instance, skill, sources)
+            wave.eligible_skill(instance, Side::Ally, skill, sources)
         })?
         else {
             return Ok(None);
         };
         let plan = self
-            .ally_skill(reservation.instance_id, reservation.skill_id, sources)
+            .skill_plan(
+                reservation.instance_id,
+                Side::Ally,
+                reservation.skill_id,
+                sources,
+            )
             .ok_or(Error::InvalidValue("Quest ally Skill definition"))?;
         let Some(main) = &plan.main else {
             let affected = self.apply_primary_special(

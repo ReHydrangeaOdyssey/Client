@@ -266,6 +266,40 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let action = gauge_wave.take_normal_action().unwrap().unwrap();
     assert_eq!(action.panel, game_logic::quest::Panel::SkillGaugeUp);
     assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
+    let mut enemy_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &gauge_snapshot,
+        definition,
+        metadata,
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    let enemy = &mut enemy_wave.roster.enemies[0].battle;
+    enemy.actor.skill_state.skill_id = 6;
+    enemy.actor.uf_skill_state = Some(game_logic::model::SkillBattleState {
+        skill_id: 4,
+        activation_count: 0,
+    });
+    enemy.skill_gauge = 150;
+    enemy_wave.advance_wait(1.5).unwrap();
+    assert_eq!(enemy_wave.register_normal_action(None).unwrap(), Some(2));
+    let enemy_action = enemy_wave.take_normal_action().unwrap().unwrap();
+    assert_eq!(enemy_wave.roster.enemies[0].battle.skill_gauge, 200);
+    let seed = enemy_wave.controls.random.state();
+    let choice = enemy_wave
+        .select_enemy_action_skill(&enemy_action, &sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!((choice.skill_id, choice.uf), (4, true));
+    enemy_wave.roster.enemies[0].battle.skill_gauge = 150;
+    let choice = enemy_wave
+        .select_enemy_action_skill(&enemy_action, &sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!((choice.skill_id, choice.uf), (6, false));
+    assert_eq!(enemy_wave.controls.random.state(), seed);
+    assert!(enemy_wave.queues.skills().is_empty());
     assert!(gauge_wave.take_normal_action().unwrap().is_none());
     assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
     let mut restored = reorsg_client::quest::checkpoint::restore_wave(
