@@ -6,7 +6,7 @@ import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
-import {inspectManagedRevision, publishVerifiedAssets} from "./managed-asset-publication.js";
+import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision} from "./managed-asset-publication.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -844,8 +844,10 @@ export class GameAssets {
     let marker;
     try {
       const control = await opfsDirectory(["cache", "game_assets"]);
+      await recoverManagedRevision(control);
       marker = JSON.parse(DECODER.decode(await readFile(control, "candidate.json")));
     } catch (error) {
+      if (error.reason === "writer_stop_unconfirmed") throw error;
       if (error.name === "NotFoundError") return {...fail("ゲームデータが未取得です。"),
         kind: "missing", code: "GAME_ASSET_CANDIDATE_NOT_STORED"};
       return corruptData("game_assets", MANIFEST, "invalid_local_marker");

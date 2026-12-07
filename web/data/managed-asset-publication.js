@@ -2,7 +2,7 @@ import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
-import {trackDestinationWrites} from "./asset-writer-state.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 async function destinationFile(path) {
   const parts = path.slice(2).split("/");
@@ -16,7 +16,8 @@ async function destinationFile(path) {
 }
 
 function sameInventory(left, right) {
-  return left?.revision === right.revision && left.source?.commit_sha === right.source.commit_sha;
+  return left?.revision === right.revision && left.source?.commit_sha === right.source.commit_sha &&
+    left.source?.release_tag === right.source.release_tag;
 }
 
 async function matches(entry, file) {
@@ -52,9 +53,14 @@ export async function inspectManagedRevision(control, entries) {
   const unavailable = new Set(active?.unavailable);
   const owned = new Map(active?.materialized === true ? inventory.entries
     .filter(entry => !unavailable.has(entry.path)).map(entry => [entry.path, entry]) : []);
+  const created = [];
+  const replaced = [];
   for (const entry of entries) {
     const current = await destinationFile(entry.path);
-    if (!current) continue;
+    if (!current) {
+      created.push(entry.path);
+      continue;
+    }
     const previous = owned.get(entry.path);
     if (!previous) {
       if (staticOwned(entry) && await matches(entry, current)) continue;
@@ -64,8 +70,100 @@ export async function inspectManagedRevision(control, entries) {
     if (previous.sha256 === entry.sha256 && previous.size_bytes === entry.size_bytes) continue;
     if (!await matches(previous, await stagedFile(inventory.directory, previous.sha256)))
       return {...stageMismatch(entry.path), code:"MANAGED_ASSET_ROLLBACK_SOURCE_INVALID"};
+    replaced.push(entry.path);
   }
+  return ok({active, created, replaced});
+}
+
+export async function replaceVerifiedAssets(control, marker) {
+  await recoverManagedRevision(control);
+  if (await managedAssetMarker(control, MATERIALIZING))
+    return fail("中断した配布データ操作が残っています。");
+  const next = await managedAssetInventory(marker);
+  const verified = await managedAssetMarker(next.directory, "update-journal.json");
+  if (verified?.stage !== "verified" || verified.manifest_sha256 !== marker.revision ||
+      verified.target_identity?.unit !== "game_assets_candidate" ||
+      !sameInventory({revision:verified.manifest_sha256, source:verified.target_identity.source}, marker))
+    return fail("切り替え対象の配布データが検証済みではありません。");
+  const inspected = await inspectManagedRevision(control, next.entries);
+  if (!inspected.ok) return inspected;
+  const {active, created, replaced} = inspected.value;
+  if (!active || sameInventory(active, marker) || marker.unavailable?.length !== 0)
+    return fail("切り替える配布データを確認できませんでした。");
+  const paths = new Set([...created, ...replaced]);
+  const entries = next.entries.filter(entry => paths.has(entry.path));
+  for (const entry of entries) {
+    if (!await matches(entry, await stagedFile(next.directory, entry.sha256))) return stageMismatch(entry.path);
+  }
+  const operationId = await allocateLocalId("operation_id");
+  const journal = {...marker, operation_id:operationId, previous:active, created_paths:created, replaced_paths:replaced};
+  await writeFile(control, MATERIALIZING, JSON.stringify(journal));
+  try {
+    const written = await trackDestinationWrites(operationId, [...paths], () => materialize(next.directory, entries));
+    if (!written.ok) {
+      await recoverManagedRevision(control);
+      return written;
+    }
+    await writeFile(control, "candidate.json", JSON.stringify({...marker, materialized:true}));
+  } catch (error) {
+    await recoverManagedRevision(control);
+    throw error;
+  }
+  await control.removeEntry(MATERIALIZING);
   return ok(null);
+}
+
+export async function recoverManagedRevision(control) {
+  const pending = await managedAssetMarker(control, MATERIALIZING);
+  if (!pending?.previous) return;
+  await verifyAssetWriterStopped();
+  const active = await managedAssetMarker(control, "candidate.json");
+  if (!active) throw new Error("配布データの確定記録が見つかりません。");
+  if (!sameInventory(active, pending)) {
+    if (!sameInventory(active, pending.previous)) throw new Error("配布データの確定記録が一致しません。");
+    await restoreManagedFiles(active, pending);
+  }
+  await control.removeEntry(MATERIALIZING);
+}
+
+async function restoreManagedFiles(active, pending) {
+  const previous = await managedAssetInventory(active);
+  const next = await managedAssetInventory(pending);
+  const oldByPath = new Map(previous.entries.map(entry => [entry.path, entry]));
+  const newByPath = new Map(next.entries.map(entry => [entry.path, entry]));
+  if (!Array.isArray(pending.created_paths) || !Array.isArray(pending.replaced_paths))
+    throw new Error("配布データの復元記録が不正です。");
+  const paths = [...pending.created_paths, ...pending.replaced_paths];
+  if (new Set(paths).size !== paths.length || paths.some(path => !newByPath.has(path)) ||
+      pending.replaced_paths.some(path => !oldByPath.has(path) || active.unavailable.includes(path)))
+    throw new Error("配布データの復元対象が一致しません。");
+  const restore = [];
+  const remove = [];
+  for (const path of pending.replaced_paths) {
+    const current = await destinationFile(path);
+    const old = oldByPath.get(path);
+    if (await matches(old, current)) continue;
+    if (!await matches(newByPath.get(path), current) ||
+        !await matches(old, await stagedFile(previous.directory, old.sha256))) throw new Error(collision(path).error);
+    restore.push(old);
+  }
+  for (const path of pending.created_paths) {
+    const current = await destinationFile(path);
+    if (!current) continue;
+    if (current.size !== 0 && !await matches(newByPath.get(path), current)) throw new Error(collision(path).error);
+    remove.push(path);
+  }
+  if (!restore.length && !remove.length) return;
+  const id = await allocateLocalId("operation_id");
+  await trackDestinationWrites(id, [...restore.map(entry => entry.path), ...remove], async () => {
+    const restored = await materialize(previous.directory, restore);
+    if (!restored.ok) throw new Error(restored.error);
+    for (const path of remove) {
+      const parts = path.slice(2).split("/");
+      const directory = await opfsDirectory(parts.slice(0, -1));
+      await directory.removeEntry(parts.at(-1));
+    }
+  });
 }
 
 export async function publishVerifiedAssets(control, stage, marker, entries) {

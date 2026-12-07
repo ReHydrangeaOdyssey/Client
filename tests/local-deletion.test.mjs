@@ -10,7 +10,7 @@ import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
-import {publishVerifiedAssets} from "../web/data/managed-asset-publication.js";
+import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {opfsDirectory} from "../web/shared/io.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
@@ -1401,6 +1401,24 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(env.files.get(questDestination),"unowned local file");
     assert.deepEqual(env.files.get(markerPath),activeMarker);
     env.files.delete(questDestination);
+    const revisedSkill = skillCsv.replace("1,,,ENEMY", "1,Revised,,ENEMY");
+    bodies.set(skillPath,revisedSkill);
+    const replacingManifest = manifestFor(newerEntries.map(row => row[0] === skillPath
+      ? [skillPath,skillKind,revisedSkill] : row));
+    const replacing = await original.stageRevision({source:newerSource,
+      manifest:new TextEncoder().encode(replacingManifest)});
+    assert.equal(replacing.staged,true,JSON.stringify(replacing));
+    const nextMarker = {source:newerSource, revision:createHash("sha256").update(replacingManifest).digest("hex"),
+      build:"fixture-build", unavailable:[]};
+    const control = await opfsDirectory(["cache","game_assets"]);
+    env.failures.add(questDestination);
+    await assert.rejects(replaceVerifiedAssets(control,nextMarker),/synthetic write failure/);
+    env.failures.delete(questDestination);
+    assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),skillCsv);
+    assert.equal(env.files.has(questDestination),false);
+    assert.equal(env.files.has("cache/game_assets/materializing.json"),false);
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
+    bodies.set(skillPath,skillCsv);
     available.delete(paths[1]);
     available.delete(paths[2]);
     online = false;
