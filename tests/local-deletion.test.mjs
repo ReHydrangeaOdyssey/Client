@@ -54,6 +54,35 @@ function browser() {
   }};
 }
 
+test("active GameAssets inventory protects managed files from user imports and deletion", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const commit_sha = "a".repeat(40);
+  const destination = "assets/images/example.png";
+  const original = "synthetic original";
+  const inventory = JSON.stringify({schema_version:1, files:[{
+    kind:"repository_data", path:"./assets/images/Example.PNG", size_bytes:original.length,
+    sha256:createHash("sha256").update(original).digest("hex"),
+  }]});
+  const revision = createHash("sha256").update(inventory).digest("hex");
+  env.files.set("cache/game_assets/candidate.json", JSON.stringify({
+    source:{schema_version:2, commit_sha, release_tag:null}, revision,
+  }));
+  env.files.set("cache/game_assets/" + commit_sha + "/" + revision + "/game_assets_manifest.json", inventory);
+  env.files.set(destination, original);
+  const sceneAssets = {
+    assetImportDictionaryGeneration: async () => 3,
+    importDictionary: async () => ({generationId:3,
+      text:JSON.stringify({"example.png":{path:"images/example.png",paths:{}}})}),
+  };
+  const file = Object.assign(new Blob(["fixture"]), {name:"example.png"});
+  await withAssetImportJob(sceneAssets, await generation(), new AbortController().signal, async (_, plan) => {
+    await assert.rejects(plan(file), {supportCode:"ASSET_IMPORT_MANAGED_PATH"});
+  });
+  assert.deepEqual(await new LocalDeletion(async () => [destination]).choices(), []);
+  assert.equal(env.files.get(destination), original);
+});
+
 test("asset writer holds the owner and I/O locks until storage work settles", async t => {
   const env = browser();
   t.after(() => env.restore());

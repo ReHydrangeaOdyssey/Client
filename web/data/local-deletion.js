@@ -1,6 +1,7 @@
 import {opfsDirectory,writeFile,digest} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const INVENTORY="settings/gacha/owned_characters.json";
@@ -40,6 +41,10 @@ async function snapshot() {
 export class LocalDeletion {
   constructor(allowedPaths,invalidate=()=>{},balanceRows=()=>[]){this.allowedPaths=allowedPaths;this.invalidate=invalidate;this.balanceRows=balanceRows;}
   status(){return snapshot();}
+  async #allowedUserPaths() {
+    const protectedPaths = await managedAssetPathKeys();
+    return (await this.allowedPaths()).filter(path => !isManagedAssetPath(protectedPaths, "./" + path));
+  }
   options(){return offlineTransaction(state=>({answer:[
     ...deletionPolicy("options"), ...(state===undefined?[]:this.balanceRows(state))
       .filter(row=>row.item_id>4).map(row=>({id:"currency:"+row.item_id,label:row.name})),
@@ -49,18 +54,18 @@ export class LocalDeletion {
     return {...selection,masterItemIds:this.balanceRows(state).map(row=>row.item_id)};
   }
   async choices(){return withLocks(LOCKS,async()=>{
-    const allowed=await this.allowedPaths();
+    const allowed=await this.#allowedUserPaths();
     const files=await inspect(allowed);
     return files.filter(f=>deletionPolicy("category",f.path,allowed)==="assets").map(f=>f.path);
   });}
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const allowed=selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed),{state,control}=await snapshot();
+    const allowed=selection.categories.includes("assets")?await this.#allowedUserPaths():[],files=await inspect(allowed),{state,control}=await snapshot();
     return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,allowed);
   });}
   async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
-    const allowed=confirmed.selection.categories.includes("assets")?await this.allowedPaths():[],files=await inspect(allowed);
+    const allowed=confirmed.selection.categories.includes("assets")?await this.#allowedUserPaths():[],files=await inspect(allowed);
     await offlineTransaction((state,control)=>{
       const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,allowed);
       const committed=deletionPolicy("commit",state??null,control,confirmed,current);
@@ -75,7 +80,7 @@ export class LocalDeletion {
   async #resume(){
     const {state,control}=await snapshot();
     if(!control.pending)return {complete:true,results:[]};
-    const allowed=control.pending.categories?.includes("assets")?await this.allowedPaths():[];
+    const allowed=control.pending.categories?.includes("assets")?await this.#allowedUserPaths():[];
     const journal=deletionPolicy("resume",control,allowed);
     const results=[];
     for(const category of journal.categories)

@@ -3,6 +3,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy, offlineTrans
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -188,6 +189,12 @@ async function importReceipt(paths, generationId, hash, group) {
   return {generationId, hash, paths, group, previous};
 }
 
+function requireUserAssetDestinations(paths, managed) {
+  const collision = paths.find(path => isManagedAssetPath(managed, path));
+  if (collision) throw Object.assign(new Error("配布データの保存先には素材を追加できません。 " + collision),
+    {supportCode:"ASSET_IMPORT_MANAGED_PATH"});
+}
+
 function confirmedImport(receipt, confirmed) {
   if (JSON.stringify(receipt) !== JSON.stringify(confirmed))
     throw new Error("確認後に辞書・取り込み元または保存先が変更されました。再度確認してください。");
@@ -307,6 +314,7 @@ export async function resolvePendingAsset({
 
     const destinations = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!destinations.ok) throw new Error(destinations.error);
+    requireUserAssetDestinations(destinations.value, await managedAssetPathKeys());
     const receipt = {...await importReceipt(destinations.value, dictionary.generationId, record.content_sha256, group), size: source.size};
     if (!confirmed) return {status: "matched_pending_confirmation", receipt};
     const approvedHashes = confirmedImport(receipt, confirmed);
@@ -385,6 +393,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
     const generation = await sceneAssets.assetImportDictionaryGeneration();
+    const managed = await managedAssetPathKeys();
     const allowOverwrite = (await assetPreferences()).allow_user_asset_override === true;
     const indexes = new Map();
     const readDictionary = async extension => {
@@ -404,7 +413,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     const importFile = options => {
       signal.throwIfAborted();
       const extension = options.file.name.split(".").at(-1);
-      return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite, readDictionary});
+      return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite, readDictionary, managed});
     };
     const plan = async (file, group = null) => {
       signal.throwIfAborted();
@@ -412,6 +421,8 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       const hash = await hashAsset(file, signal);
       const result = dictionaryPlan(dictionary, file, hash, group);
       if (!result.ok) throw new Error(result.error);
+      if (result.value.status === "matched")
+        requireUserAssetDestinations(result.value.paths.map(path => "./assets/" + path), managed);
       return {...result.value, generationId: generation, hash};
     };
     try {
@@ -430,7 +441,7 @@ function dictionaryPlan(dictionary, file, hash, group) {
 
 async function importUnderWriterLock({sceneAssets, file, extension, selection = null, pending = null,
   confirmed = null, generation, signal, allowOverwrite, plannedHash, onSaving = () => {},
-  readDictionary = ext => sceneAssets.importDictionary(ext)}) {
+  readDictionary = ext => sceneAssets.importDictionary(ext), managed}) {
   const root = await opfsDirectory(["cache", "temp", "user_import"], true);
   const name = `source-${await allocateLocalId("operation_id")}`;
   try {
@@ -465,6 +476,7 @@ async function importUnderWriterLock({sceneAssets, file, extension, selection = 
       return {...match.value, generationId, hash};
     const paths = assetPolicy("assetOperationDestinations", match.value.paths.map(path => "./assets/" + path));
     if (!paths.ok) throw new Error(paths.error);
+    requireUserAssetDestinations(paths.value, managed ?? await managedAssetPathKeys());
     await validateImportFormat(snapshot, extension);
     const receipt = {...await importReceipt(paths.value, generationId, hash, selection?.group ?? null), size: snapshot.size};
     const replaces = receipt.previous.some(([, previous]) => previous !== null && previous !== hash);
