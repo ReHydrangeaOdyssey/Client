@@ -1274,6 +1274,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const mismatch = await original.prepare({redownload: true});
     assert.equal(mismatch.diagnostic, "size_mismatch");
     bodies.set(skillPath, duplicateSkillCsv);
+    available.delete(paths[1]);
+    const mixed = await original.prepare({redownload: true});
+    assert.equal(mixed.code,"MASTER_DUPLICATE_ID");
+    assert.ok(mixed.masterDiagnostics.length > 0);
+    assert.deepEqual(mixed.failures.map(({kind,path}) => [kind,path]),
+      [["invalid_published_data",skillPath],["missing",paths[1]]]);
+    assert.equal(original.hasPublishedCandidate,false);
+    available.add(paths[1]);
     const invalid = await original.prepare({redownload: true});
     assert.equal(invalid.kind, "invalid_published_data");
     assert.equal(invalid.diagnostic, "duplicate_id");

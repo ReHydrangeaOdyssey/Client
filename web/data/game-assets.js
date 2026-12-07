@@ -867,9 +867,11 @@ export class GameAssets {
     const duplicate = result.diagnostic === "duplicate_id";
     if (failures.length && !duplicate) return {...failures[0], failures};
     const failure = invalidPublishedData(result.dataType, result.path, result.diagnostic);
-    const outcome = {...result, ...failure, code: duplicate ? "MASTER_DUPLICATE_ID" : "PUBLISHED_DATA_INVALID",
+    if (duplicate) failure.code = "MASTER_DUPLICATE_ID";
+    const outcome = {...result, ...failure,
       commitSha: source.commit_sha, previousActive: this.#published !== null};
-    if (!failures.length) GameAssets.#rejectedRevision = {revision, build, source, failure: outcome};
+    if (failures.length) outcome.failures = [failure, ...failures];
+    else GameAssets.#rejectedRevision = {revision, build, source, failure: outcome};
     return outcome;
   }
 }
