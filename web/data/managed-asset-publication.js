@@ -26,6 +26,20 @@ function collision(path) {
     path, kind:"storage_conflict", code:"MANAGED_ASSET_DESTINATION_CONFLICT"};
 }
 
+function stageMismatch(path) {
+  return {...fail("検証済みの一時ファイルを読み戻せませんでした。"),
+    path, kind:"corrupt", code:"MANAGED_ASSET_STAGE_MISMATCH"};
+}
+
+async function stagedFile(stage, sha256) {
+  try {
+    return await (await stage.getFileHandle(sha256)).getFile();
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
 export async function publishVerifiedAssets(control, stage, marker, entries) {
   const active = await managedAssetMarker(control, "candidate.json");
   const pending = await managedAssetMarker(control, MATERIALIZING);
@@ -59,15 +73,20 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
     }
   }
   if (write.length) {
+    const verifiedSizes = new Map();
+    for (const entry of write) {
+      if (verifiedSizes.get(entry.sha256) === entry.size_bytes) continue;
+      if (!await matches(entry, await stagedFile(stage, entry.sha256))) return stageMismatch(entry.path);
+      verifiedSizes.set(entry.sha256, entry.size_bytes);
+    }
     await writeFile(control, MATERIALIZING, JSON.stringify({...marker, created_paths:[...previouslyAbsent].sort()}));
     for (const entry of write) {
-      const staged = await (await stage.getFileHandle(entry.sha256)).getFile();
-      if (!await matches(entry, staged))
-        return {...fail("検証済みの一時ファイルを読み戻せませんでした。"),
-          path:entry.path, kind:"corrupt", code:"MANAGED_ASSET_STAGE_MISMATCH"};
+      const staged = await stagedFile(stage, entry.sha256);
+      if (!staged || staged.size !== entry.size_bytes) return stageMismatch(entry.path);
       const parts = entry.path.slice(2).split("/");
       const directory = await opfsDirectory(parts.slice(0, -1), true);
-      await writeAssetBlob(directory, parts.at(-1), staged);
+      const written = await writeAssetBlob(directory, parts.at(-1), staged);
+      if (written.hash !== entry.sha256) return stageMismatch(entry.path);
       if (!await matches(entry, await destinationFile(entry.path))) return collision(entry.path);
     }
   }

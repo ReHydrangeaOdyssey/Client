@@ -221,14 +221,26 @@ test("managed publication preflights user collisions and resumes a partial insta
   const bytes = Buffer.from("asset");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   env.files.set("cache/game_assets/fixture/" + sha256, bytes);
-  const entries = ["assets/data/first.txt", "assets/misc/last.txt"].map(path =>
-    ({path:"./" + path, kind:"repository_data", size_bytes:bytes.length, sha256}));
+  const lastBytes = Buffer.from("other");
+  const lastHash = createHash("sha256").update(lastBytes).digest("hex");
+  const lastStagePath = "cache/game_assets/fixture/" + lastHash;
+  const entries = [
+    {path:"./assets/data/first.txt", kind:"repository_data", size_bytes:bytes.length, sha256},
+    {path:"./assets/misc/last.txt", kind:"repository_data", size_bytes:lastBytes.length, sha256:lastHash},
+  ];
   const marker = {source:{commit_sha:"a".repeat(40)}, revision:"b".repeat(64), unavailable:[]};
   env.files.set("assets/misc/last.txt", "user data");
   assert.equal((await publishVerifiedAssets(control, stage, marker, entries)).code, "MANAGED_ASSET_DESTINATION_CONFLICT");
   assert.equal(env.files.has("assets/data/first.txt"), false);
   assert.equal(env.files.get("assets/misc/last.txt"), "user data");
   env.files.delete("assets/misc/last.txt");
+  env.files.set(lastStagePath,bytes);
+  const mismatch = await publishVerifiedAssets(control, stage, marker, entries);
+  assert.equal(mismatch.code,"MANAGED_ASSET_STAGE_MISMATCH");
+  assert.equal(mismatch.path,entries[1].path);
+  assert.equal(env.files.has("assets/data/first.txt"),false);
+  assert.equal(env.files.has("cache/game_assets/materializing.json"),false);
+  env.files.set(lastStagePath,lastBytes);
   env.failures.add("assets/misc/last.txt");
   await assert.rejects(publishVerifiedAssets(control, stage, marker, entries), /synthetic write failure/);
   assert.equal(env.files.has("cache/game_assets/candidate.json"), false);
