@@ -43,6 +43,7 @@ async function placeOne(target, plan, signal) {
   const {file} = target;
   const created = [];
   let sha256 = target.item.content_sha256;
+  let formatVerified = false;
   try {
     for (const entry of plan.entries) {
       const path = entry.destination_path;
@@ -67,7 +68,10 @@ async function placeOne(target, plan, signal) {
       const saved = await handle.getFile();
       if (saved.size !== file.size || await assetHash(saved, signal) !== sha256)
         throw new Error("配置した素材の読戻し検証に失敗しました。");
-      await validateImportFormat(saved, file.name.split(".").at(-1));
+      if (!formatVerified) {
+        await validateImportFormat(saved, file.name.split(".").at(-1));
+        formatVerified = true;
+      }
     }
     signal.throwIfAborted();
     return {result: created.some(entry => entry.previous_existed) ? "overwritten" :
