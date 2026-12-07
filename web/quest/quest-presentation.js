@@ -147,6 +147,9 @@ export class QuestPresentation {
   }
   takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
   takeBattleDamage() { return JSON.parse(this.#core.call("takeBattleDamage", "[]")); }
+  presentBattleDamage(record) {
+    return JSON.parse(this.#core.call("presentBattleDamage", JSON.stringify([record])));
+  }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }
 }

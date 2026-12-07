@@ -763,7 +763,7 @@ impl Characters {
             })
     }
 
-    pub fn take_battle_damage(&mut self) -> Vec<(u32, Value)> {
+    pub fn take_battle_damage(&mut self) -> Vec<(u32, f64, Value)> {
         let mut ready = Vec::new();
         for actor in self.values.values_mut() {
             let locked = actor.display.locked();
@@ -772,18 +772,41 @@ impl Characters {
                     && (!locked || damage.options & geometry::BYPASS_DAMAGE_LOCK != 0)
                     && let Some(hit) = damage.hit.take()
                 {
-                    ready.push((damage.order, damage.options, hit));
+                    ready.push((damage.order, damage.options, actor.request, hit));
                     false
                 } else {
                     true
                 }
             });
         }
-        ready.sort_by_key(|(order, _, _)| *order);
+        ready.sort_by_key(|(order, _, _, _)| *order);
         ready
             .into_iter()
-            .map(|(_, options, hit)| (options, hit))
+            .map(|(_, options, request, hit)| (options, request, hit))
             .collect()
+    }
+
+    pub fn present_battle_damage(&mut self, record: &Value) -> Outcome {
+        let hit = &record["hit"];
+        let id = hit["target_instance"]
+            .as_u64()
+            .ok_or("Invalid damage target")?;
+        let request = safe_integer(&record["request"]).ok_or("Invalid damage request")?;
+        let target = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("Unknown damage target")?;
+        if target.request != request {
+            return Ok(Value::Null);
+        }
+        let mut motion = target
+            .display
+            .apply_battle_damage(hit, &record["options"])?;
+        if let Some(fields) = motion.as_object_mut() {
+            fields.insert("id".into(), json!(id));
+            fields.insert("request".into(), json!(request));
+        }
+        Ok(motion)
     }
 
     fn take_ready_damage(

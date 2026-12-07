@@ -702,18 +702,24 @@ test("speed scales presentation only and cancelled/cleared requests cannot resta
 test("Quest damage presentation drains confirmed hits once in scheduling order", () => {
   const view = new QuestPresentation();
   const timing = {type:1,gx:0,sideFlag:true,start:0,span:0,spanFlip:0,options:0};
-  view.addCharacter(1, origin);
-  view.addCharacter(2, origin);
+  const actors = [1,2].map(instance_id => ({instance_id, formation_slot:5, ally:instance_id === 1,
+    conditions:{hp:10,maxHp:10,statuses:[],incapacitated:false,defenseWait:false}}));
+  assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify(actors)}).ok,true);
   view.beginRequest(1,1);
   view.beginRequest(2,2);
-  const second = {target_instance:2,damage:3,remaining_hp:7,options:0};
-  const first = {target_instance:1,damage:5,remaining_hp:1,options:0};
+  const second = {target_instance:2,damage:3,remaining_hp:7,knocked_out:false,options:0};
+  const first = {target_instance:1,damage:10,remaining_hp:0,knocked_out:true,options:0};
   assert.equal(view.scheduleNormalHit(2,2,timing,second).ok,true);
   assert.equal(view.scheduleNormalHit(1,1,timing,first).ok,true);
   assert.equal(view.scheduleDamage(1,1,timing).ok,true);
   assert.deepEqual(view.takeBattleDamage().value,[]);
   view.advance(0);
-  assert.deepEqual(view.takeBattleDamage().value,[{options:0,hit:second},{options:0,hit:first}]);
+  const records = view.takeBattleDamage().value;
+  assert.deepEqual(records,[{options:0,request:2,hit:second},{options:0,request:1,hit:first}]);
   assert.deepEqual(view.takeBattleDamage().value,[]);
   assert.equal(view.takeDamage(1,1,false).value,true);
+  const motion = view.presentBattleDamage(records[1]).value;
+  assert.equal(motion.name,"damage");
+  assert.equal(view.completeMovement(motion,1).value.name,"dead");
+  assert.equal(view.presentBattleDamage({...records[0],request:1}).value,null);
 });

@@ -83,6 +83,50 @@ impl Motion {
         }
         Ok(())
     }
+    pub(super) fn apply_battle_damage(&mut self, hit: &Value, options: &Value) -> Outcome {
+        let remaining = hit["remaining_hp"]
+            .as_f64()
+            .ok_or("Missing confirmed target HP")? as f32;
+        let knockout = hit["knocked_out"]
+            .as_bool()
+            .ok_or("Missing confirmed KO state")?;
+        let mut next = self.clone();
+        let state = next
+            .conditions
+            .as_mut()
+            .ok_or("Battle display conditions required")?;
+        if !remaining.is_finite()
+            || !(0.0..=state.max_hp).contains(&remaining)
+            || knockout && remaining > 0.0
+        {
+            return Err("Invalid confirmed target HP");
+        }
+        // COVER can continue at zero HP until the Battle confirms its knockout.
+        if remaining > 0.0 || knockout {
+            state.hp = remaining;
+            state.incapacitated = knockout;
+        }
+        if let Some(status) = hit["status_applied"].as_u64() {
+            if status > 4 {
+                return Err("Invalid confirmed target status");
+            }
+            let status = status as u8;
+            if !state.statuses.contains(&status) {
+                state.statuses.push(status);
+            }
+        }
+        let serial = next.serial;
+        if next.visible {
+            next.apply("damage", options)?;
+        }
+        let movement = (serial != next.serial).then(|| {
+            json!({
+                "name":next.name,"serial":next.serial,"complete":next.completion.is_some()
+            })
+        });
+        *self = next;
+        Ok(json!(movement))
+    }
 
     pub fn start_run(&mut self, exiting: bool) -> Result<bool, &'static str> {
         if self.dead()? {
