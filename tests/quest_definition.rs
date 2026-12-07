@@ -8,7 +8,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         ability_source::AbilitySource, character_source, formation_source::Formation,
         game_assets::Sources,
     };
-    use reorsg_client::quest::checkpoint::{validate_saved_party, validate_saved_stats};
+    use reorsg_client::quest::checkpoint::{
+        NormalHitModifiers, validate_saved_party, validate_saved_stats,
+    };
     let ability = |effect: &str| AbilitySource {
         effect: effect.into(),
         allowed_attributes: vec![0],
@@ -819,9 +821,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     transition.advance_wait(0.5).unwrap();
     assert_eq!(transition.register_normal_action(None).unwrap(), Some(3));
     let enemy_action = transition.take_normal_action().unwrap().unwrap();
+    transition.roster.enemies[0].battle.actor.attack = 1000.0;
+    transition.roster.allies[0].battle.actor.defense = 1.0;
     let input = game_logic::damage::Normal {
         attack: 1000.0,
-        defense: 0.0,
+        defense: 1.0,
         hp_bonus: 0.0,
         multipliers: [1.0; 6],
         tray: 1.0,
@@ -844,7 +848,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ..Default::default()
         };
     let landed = transition
-        .apply_normal_hit(&enemy_action, 1, input, &sources)
+        .apply_normal_hit(&enemy_action, 1, NormalHitModifiers::default(), &sources)
         .unwrap();
     assert!(!landed.knocked_out);
     assert_eq!(transition.roster.allies[0].battle.actor.hp.current_hp, 1.0);
@@ -872,6 +876,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(transition.controls.random.state(), before_targets);
     transition.roster.enemies[0].occupied_slots = boss_slots;
+    transition.roster.allies[0].battle.actor.attack = 1000.0;
+    transition.roster.allies[0]
+        .battle
+        .actor
+        .buff_debuff_effect
+        .attack_buff = 0.5;
+    transition.roster.enemies[0].battle.actor.defense = 300.0;
     let mut expected_random = transition.controls.random.clone();
     let tray = match action.panel {
         reorsg_client::quest::runtime::Panel::DamageOneAndHalf => 1.5,
@@ -879,22 +890,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         _ => 1.0,
     };
     let expected =
-        (1000.0 * game_logic::damage::multiplier(&mut expected_random).unwrap() * 2.0 * tray)
+        (1400.0 * game_logic::damage::multiplier(&mut expected_random).unwrap() * 2.0 * tray)
             .trunc();
     let hit = transition
-        .apply_normal_hit(
-            &action,
-            3,
-            game_logic::damage::Normal {
-                attack: 1000.0,
-                defense: 0.0,
-                hp_bonus: 0.0,
-                multipliers: [1.0; 6],
-                tray: 1.0,
-                reduction: 0.0,
-            },
-            &sources,
-        )
+        .apply_normal_hit(&action, 3, NormalHitModifiers::default(), &sources)
         .unwrap();
     assert!(hit.knocked_out);
     assert_eq!(hit.damage, expected);

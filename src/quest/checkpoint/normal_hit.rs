@@ -18,6 +18,32 @@ pub struct NormalHitResult {
     pub knocked_out: bool,
 }
 
+pub struct NormalHitModifiers {
+    pub hp_bonus: f32,
+    pub attach: f32,
+    pub attack: f32,
+    pub critical: f32,
+    pub type_up: f32,
+    pub type_down: f32,
+    pub reduction: f32,
+    pub ignores_defense: bool,
+}
+
+impl Default for NormalHitModifiers {
+    fn default() -> Self {
+        Self {
+            hp_bonus: 0.0,
+            attach: 1.0,
+            attack: 1.0,
+            critical: 1.0,
+            type_up: 1.0,
+            type_down: 1.0,
+            reduction: 0.0,
+            ignores_defense: false,
+        }
+    }
+}
+
 fn gauge_limit(actor: &CharacterBattle) -> u16 {
     // Gauge cap = 100 × occupied Skill slots.
     100 * (u16::from(actor.skill_state.skill_id != 0) + u16::from(actor.uf_skill_state.is_some()))
@@ -99,28 +125,30 @@ impl RestoredWave {
         .collect())
     }
 
-    /// Executes one landed normal hit with the resolved attack and defense modifiers.
+    /// Executes one landed normal hit with the current battle stats and resolved hit modifiers.
     pub fn apply_normal_hit(
         &mut self,
         action: &NormalAction,
         target_instance: u32,
-        mut input: Normal,
+        modifiers: NormalHitModifiers,
         sources: &Sources,
     ) -> Result<NormalHitResult, Error> {
         if self.active_normal != Some(action.instance_id) {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
-        let (attackers, defenders, target_side) = match action.side {
-            Side::Ally => (
-                &mut self.roster.allies,
-                &mut self.roster.enemies,
-                Side::Enemy,
-            ),
-            Side::Enemy => (
-                &mut self.roster.enemies,
-                &mut self.roster.allies,
-                Side::Ally,
-            ),
+        let target_side = match action.side {
+            Side::Ally => Side::Enemy,
+            Side::Enemy => Side::Ally,
+        };
+        let (effective_attack, _) = self
+            .formation_and_buff_stats(action.instance_id, action.side, sources)
+            .map_err(|_| Error::InvalidValue("Quest attacker stats"))?;
+        let (_, effective_defense) = self
+            .formation_and_buff_stats(target_instance, target_side, sources)
+            .map_err(|_| Error::InvalidValue("Quest defender stats"))?;
+        let (attackers, defenders) = match action.side {
+            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
+            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
         };
         let source = attackers
             .iter_mut()
@@ -146,7 +174,16 @@ impl RestoredWave {
         } else {
             1.0
         };
-        let [_, attach, attack, critical, type_up, type_down] = input.multipliers;
+        let NormalHitModifiers {
+            hp_bonus,
+            attach,
+            attack,
+            critical,
+            type_up,
+            type_down,
+            reduction,
+            ignores_defense,
+        } = modifiers;
         if [attach, attack]
             .into_iter()
             .any(|value| !value.is_finite() || value < 0.0)
@@ -156,13 +193,26 @@ impl RestoredWave {
         // Fold C × attach × attack × M_next in f32 before the shared damage
         // calculation continues with critical × type_up × type_down.
         let prefix = ((combo_multiplier * attach) * attack) * action.next_attack_multiplier;
-        input.multipliers = [prefix, critical, type_up, type_down, 1.0, 1.0];
-        input.tray = match action.panel {
+        let tray = match action.panel {
             Panel::DamageOneAndHalf => 1.5,
             Panel::DamageDouble => 2.0,
             _ => 1.0,
         };
-        let damage = damage::normal(input, &mut random)?;
+        let damage = damage::normal(
+            Normal {
+                attack: effective_attack,
+                defense: if ignores_defense {
+                    0.0
+                } else {
+                    effective_defense
+                },
+                hp_bonus,
+                multipliers: [prefix, critical, type_up, type_down, 1.0, 1.0],
+                tray,
+                reduction,
+            },
+            &mut random,
+        )?;
         let mut defender = target.battle.actor.clone();
         let survived =
             damage >= before_hp && resolves_lethal_survival(&mut defender, sources, &mut random)?;
