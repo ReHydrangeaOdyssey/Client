@@ -7,7 +7,7 @@ import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {assetPolicy, boundary, fail, ok} from "./shared/io.js";
 import {storageError, userError} from "./shared/user-error.js";
-import {checkDistributionRevision, prepareDistribution} from "./data/distribution.js";
+import {activateStagedDistribution, checkDistributionRevision, prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
@@ -599,7 +599,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const staged = await runtime.gameAssets.stageRevision({...revision.value, sharedAssets:startup.value.sharedAssets});
     if (!staged.ok) return {...staged, userMessage:gameDataError(staged, "GAME_DATA_REVISION_STAGE_FAILED",
       "修正版の配布データを準備できませんでした。")};
-    return {...ok(null), userMessage:"修正版の配布データと起動データを検証しました。現在は保存済みの配布データを使用中です。"};
+    if (activeRuntime !== runtime) return fail("配布データの確認画面が更新されました。");
+    const activated = await activateStagedDistribution(startup.value.version, startup.value.clientBuildId);
+    if (!activated.ok) return {...activated, userMessage:gameDataError(activated, "STATIC_REVISION_ACTIVATION_FAILED",
+      "修正版を適用できませんでした。別のタブで Client を開いている場合は閉じてから再試行してください。")};
+    location.reload();
+    return ok(null);
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),

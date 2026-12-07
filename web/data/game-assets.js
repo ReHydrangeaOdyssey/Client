@@ -656,10 +656,18 @@ export class GameAssets {
     return this.#stageCandidate({source:this.#source, manifest:received.value, redownload, onProgress, signal});
   }
   async #activateStagedRevision(onProgress, signal) {
-    if (!this.#published || !this.#metadata?.manifest) return null;
+    if (!this.#source || !this.#metadata?.manifest) return null;
     const revision = await digest(this.#metadata.manifest);
     const source = this.#source;
-    const previous = this.#published;
+    let previous = this.#published;
+    if (!previous) {
+      try {
+        previous = await managedAssetMarker(await opfsDirectory(["cache", "game_assets"]), "candidate.json");
+      } catch (error) {
+        if (error.name !== "NotFoundError") throw error;
+      }
+    }
+    if (!previous) return null;
     if (previous.revision === revision && previous.source.commit_sha === source.commit_sha &&
         previous.source.release_tag === source.release_tag) return null;
     const stage = await boundary(() => opfsDirectory(stagePath(source, revision)));

@@ -61,9 +61,9 @@ export async function inspectManagedRevision(control, entries) {
       created.push(entry.path);
       continue;
     }
+    if (staticOwned(entry) && await matches(entry, current)) continue;
     const previous = owned.get(entry.path);
     if (!previous) {
-      if (staticOwned(entry) && await matches(entry, current)) continue;
       return collision(entry.path);
     }
     if (!await matches(previous, current)) return collision(entry.path);
