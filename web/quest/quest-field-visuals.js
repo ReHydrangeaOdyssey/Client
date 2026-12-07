@@ -12,6 +12,7 @@ export class QuestFieldVisuals {
   #fallback = null;
   #closed = false;
   #mounted = false;
+  #motionFailure = null;
 
   constructor(view, scene, presentation, gameAssets, layout, fallbackNode, allyOrientation) {
     this.view = view;
@@ -80,7 +81,7 @@ export class QuestFieldVisuals {
       else this.#fallback = image.value;
     }
     const fallback = this.fallbackNode(this.#fallback, actor);
-    if (movement) {
+    if (movement && movement.complete !== false) {
       const skipped = this.presentation.markMissingMovement(movement);
       if (!skipped.ok) throw new Error(skipped.error);
     }
@@ -111,6 +112,7 @@ export class QuestFieldVisuals {
 
   render(seconds) {
     if (this.#closed) return fail("Questの描画先が更新されました。");
+    if (this.#motionFailure) return this.#motionFailure;
     const completed = [];
     const rendered = this.presentation.renderField(this.view, this.scene, this.#actors, this.layout, id => {
       const visual = this.#visuals.get(id);
@@ -118,7 +120,8 @@ export class QuestFieldVisuals {
       if (!visual.resource.evaluate) return [visual.resource];
       visual.start ??= seconds;
       const frame = visual.resource.evaluate(seconds - visual.start);
-      if (visual.movement && !visual.completed && (frame.finished || frame.loopCompleted))
+      if (visual.movement && visual.movement.complete !== false && !visual.completed
+        && (frame.finished || frame.loopCompleted))
         completed.push({visual,event:frame.finished ? 1 : 2});
       return frame.nodes;
     });
@@ -130,6 +133,12 @@ export class QuestFieldVisuals {
       const delivered = this.presentation.completeMovement(visual.movement, event);
       if (!delivered.ok) return delivered;
       visual.completed = true;
+      const next = delivered.value;
+      if (visual.movement.serial != null && next?.visible && next.serial !== visual.movement.serial) {
+        const {id, request} = visual.movement;
+        void this.playMovement({id, request, name:next.name, serial:next.serial, complete:next.locked})
+          .then(result => { if (!result.ok && !this.#closed) this.#motionFailure = result; });
+      }
     }
     return rendered;
   }

@@ -1776,6 +1776,11 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.clearQuestFieldVisuals = disposeQuestField;
   runtime.playQuestMovement = movement => questField
     ? questField.playMovement(movement) : Promise.resolve(fail("Questの描画先が見つかりません。"));
+  runtime.presentQuestDamage = record => {
+    if (!questField) return Promise.resolve(fail("Questの描画先が見つかりません。"));
+    const motion = runtime.questPresentation.presentBattleDamage(record);
+    return motion.ok && motion.value ? questField.playMovement(motion.value) : Promise.resolve(motion);
+  };
   const nextQuestFrame = signal => new Promise((resolve, reject) => {
     signal.throwIfAborted();
     let pending;
