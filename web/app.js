@@ -583,12 +583,26 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (homeVisit) showQuestRecovery(runtime.questRecovery);
     return ok(null);
   };
-  runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display}) => {
+  runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display, normal}) => {
     if (typeof scene !== "string" || !scene || !layout || typeof fallbackNode !== "function" ||
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
+    const adapter = {...display};
+    if (!adapter.normal) {
+      if (![normal?.options, normal?.prepareEffect, normal?.canContinue].every(callback => typeof callback === "function"))
+        return fail("通常攻撃の演出設定がありません。");
+      adapter.normal = async (actor, plan, hit) => {
+        const options = await normal.options(actor, plan);
+        if (!options.ok) return options;
+        return runtime.presentQuestNormalAction(actor, plan, hit, options.value, {
+          prepareEffect: (movement, targets) => normal.prepareEffect(actor, movement, targets),
+          canContinue: phase => normal.canContinue(actor, phase),
+          onConfirmedHits: normal.onConfirmedHits,
+        });
+      };
+    }
     return runtime.registerQuestBattleEntry(questBattleEntry({
-      scene, display,
+      scene, display:adapter,
       enterScene: name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId),
       currentScene: () => activeRuntime === runtime ? runtime.active : null,
       mount: (id, wave) => runtime.prepareQuestFieldVisuals(id, wave, layout, fallbackNode, allyOrientation),
