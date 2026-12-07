@@ -237,10 +237,8 @@ export class GameAssets {
     }
   }
   async resumeQuestWave(checkpointDigest) {
-    const restored = await resumeQuestCheckpoint(checkpointDigest,
+    return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
-    if (restored.ok) this.#attachQuestClock(restored.value.wave);
-    return restored;
   }
   async startQuestWave(questId, party, settings, epochMicroseconds) {
     const acquired = await acquireQuestLease();
@@ -294,7 +292,6 @@ export class GameAssets {
         const saved = await this.#saveQuestWave(wave, storage, {marker, quest});
         if (!saved.ok) return saved;
         this.#questWaves.set(wave, {marker, quest});
-        this.#attachQuestClock(wave);
         return ok(wave);
       } finally {
         if (!this.#questWaves.has(wave)) wave.free();

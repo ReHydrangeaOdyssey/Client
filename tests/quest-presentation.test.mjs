@@ -4,6 +4,7 @@ import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
+import {enterQuestSession} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -125,6 +126,33 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
   await decline.onclick();
   assert.equal(panel.hidden,true);
   assert.deepEqual([deletes,transitions],[1,2]);
+});
+
+test("Quest entry releases its lease if scene preparation fails", async () => {
+  const ok = value => ({ok:true,value});
+  const calls = [];
+  const session = {
+    wave:{free: () => calls.push("free")},
+    storage:{release: async () => calls.push("release")},
+  };
+  const entry = {
+    acquire: async () => ok(session),
+    prepare: async (_session, current) => {
+      assert.equal(current(),true);
+      return {ok:false,error:"Scene unavailable"};
+    },
+    canEnter: () => true,
+    current: () => true,
+    activateClock: () => { calls.push("activate"); return ok(null); },
+    attach: () => { calls.push("attach"); return "controller"; },
+    detachClock: () => calls.push("detach"),
+  };
+  assert.equal((await enterQuestSession(entry)).ok,false);
+  assert.deepEqual(calls,["detach","free","release"]);
+  calls.length = 0;
+  entry.prepare = async () => ok({});
+  assert.equal((await enterQuestSession(entry)).value,"controller");
+  assert.deepEqual(calls,["activate","attach"]);
 });
 
 test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
