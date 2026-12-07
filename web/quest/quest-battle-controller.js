@@ -15,6 +15,7 @@ export class QuestBattleController {
   #outcome = null;
   #clearShown = false;
   #finished = false;
+  #retryPrepared = false;
 
   constructor(assets, {wave, storage}, display) {
     this.#assets = assets;
@@ -39,6 +40,52 @@ export class QuestBattleController {
     } finally {
       this.#busy = false;
     }
+  }
+
+  async retry() {
+    if (!this.#canChooseDefeat()) return fail("現在は再挑戦できません。");
+    this.#busy = true;
+    try {
+      const retried = await boundary(async () => {
+        if (!this.#retryPrepared) {
+          const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage);
+          if (!restored.ok) return restored;
+          this.#wave.free();
+          this.#wave = restored.value;
+          this.#retryPrepared = true;
+        }
+        await this.#display.waitForForeground();
+        await this.#display.restart(this.#wave);
+        const activated = this.#assets.activateQuestClock(this.#wave);
+        if (!activated.ok) return activated;
+        this.#retryPrepared = false;
+        this.#outcome = null;
+        this.#finished = false;
+        return ok(null);
+      });
+      return retried.ok ? retried.value : retried;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async declineRetry() {
+    if (!this.#canChooseDefeat() || this.#retryPrepared)
+      return fail("現在は再挑戦を取り消せません。");
+    this.#busy = true;
+    try {
+      const removed = await this.#assets.abandonDefeatedQuest(this.#wave, this.#storage);
+      if (!removed.ok) return removed;
+      this.#wave.free();
+      this.#outcome = null;
+      return ok("abandoned");
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  #canChooseDefeat() {
+    return !this.#busy && this.#finished && this.#outcome === "defeat" && this.#assets.questForeground;
   }
 
   async #advance(select) {
@@ -104,7 +151,10 @@ export class QuestBattleController {
   async #finish() {
     const result = await boundary(async () => {
       if (this.#outcome === "defeat") {
-        await this.#display.defeat();
+        await this.#display.defeat({
+          retry: () => this.retry(),
+          decline: () => this.declineRetry(),
+        });
         this.#finished = true;
         return ok("defeat");
       }

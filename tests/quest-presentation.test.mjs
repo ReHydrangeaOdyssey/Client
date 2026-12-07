@@ -59,6 +59,48 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     "clear next_wave","save","save"]);
 });
 
+test("Quest retry shares the saved Wave when restarting the display fails", async () => {
+  const ok = value => ({ok:true,value});
+  let choices;
+  let saved = 0;
+  let restarted = 0;
+  let freed = 0;
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify(ok("defeat")),
+    free: () => { freed++; },
+  };
+  const restored = {evaluate_wave_end: () => JSON.stringify(ok("continue"))};
+  const storage = {};
+  const assets = {
+    questForeground:true,
+    async retryQuestWave(source, lease) {
+      assert.equal(source,wave);
+      assert.equal(lease,storage);
+      saved++;
+      return ok(restored);
+    },
+    abandonDefeatedQuest: () => assert.fail("A saved retry must not be discarded as the old defeat"),
+    activateQuestClock: current => { assert.equal(current,restored); return ok(null); },
+    beginQuestStep: () => ok(null),
+  };
+  const display = {
+    readiness:() => ({}),
+    defeat: actions => { choices = actions; },
+    waitForForeground: async () => {},
+    restart: current => {
+      assert.equal(current,restored);
+      if (++restarted === 1) throw new Error("display unavailable");
+    },
+  };
+  const controller = new QuestBattleController(assets,{wave,storage},display);
+  assert.equal((await controller.update()).value,"defeat");
+  assert.equal((await choices.retry()).ok,false);
+  assert.equal((await choices.decline()).ok,false);
+  assert.equal((await choices.retry()).ok,true);
+  assert.equal((await controller.update({select:false})).ok,true);
+  assert.deepEqual([saved,freed,restarted],[1,1,2]);
+});
+
 test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
   const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};
   assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b"});
