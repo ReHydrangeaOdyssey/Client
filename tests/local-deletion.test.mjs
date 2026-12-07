@@ -1078,6 +1078,14 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
     assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
     assert.equal((await updateQuestReward(1,true)).value.reward_receipt_acknowledged,true);
+    const invalidUtf8 = Buffer.from('{"quest_run_id":1,"quest_id":9,"schema_version":4,"note":"\u00ff"}', "latin1");
+    env.files.set(path,invalidUtf8);
+    const invalidEncoding = await readQuestRecovery();
+    assert.equal(invalidEncoding.kind,"corrupt");
+    assert.match(invalidEncoding.error,/UTF-8/);
+    assert.equal(invalidEncoding.checkpointDigest,createHash("sha256").update(invalidUtf8).digest("hex"));
+    assert.equal(env.files.get(path),invalidUtf8);
+    assert.equal((await discardUnavailableCheckpoint(invalidEncoding.checkpointDigest)).ok,true);
     env.files.set(path,'{"quest_run_id":2,"schema_version":4}');
     const corrupt = await readQuestRecovery();
     assert.equal(corrupt.kind,"corrupt");

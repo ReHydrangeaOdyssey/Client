@@ -3,6 +3,13 @@ import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io
 import {rustCore} from "../shared/rust-core.js";
 
 import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
+
+const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
+
+async function readCheckpointText(file) {
+  return checkpointDecoder.decode(await file.arrayBuffer());
+}
+
 function reduce(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
   if (!result.ok) return result;
@@ -199,7 +206,7 @@ class QuestStorage {
       if (!existing.value) {
         const directory = await opfsDirectory([".cache"]);
         const file = await (await directory.getFileHandle("quest.json")).getFile();
-        const verified = matchesCheckpoint(await file.text());
+        const verified = matchesCheckpoint(await readCheckpointText(file));
         if (!verified.ok) return verified;
       }
       return transaction(state => reduce(state, "finalize", runId, questId, rewards.fixed_rewards,
@@ -227,7 +234,7 @@ class QuestStorage {
       const result = await boundary(async () => {
         const directory = await opfsDirectory([".cache"]);
         const handle = await directory.getFileHandle("quest.json");
-        return (await handle.getFile()).text();
+        return readCheckpointText(await handle.getFile());
       });
       return result;
     });
@@ -254,9 +261,17 @@ class QuestStorage {
         if (error.name === "NotFoundError") return ok({kind: "home"});
         return fail(error.message);
       }
-      const recovered = reduce(state.value, "recovery", await file.text());
+      const bytes = await file.arrayBuffer();
+      let text;
+      try {
+        text = checkpointDecoder.decode(bytes);
+      } catch {
+        return {...fail("再開データの UTF-8 が不正です。保存データを保持しました。"),
+          kind:"corrupt", checkpointDigest:await digest(bytes)};
+      }
+      const recovered = reduce(state.value, "recovery", text);
       if (!recovered.ok || recovered.value.kind === "resume_confirmation") {
-        const checkpointDigest = await digest(await file.arrayBuffer());
+        const checkpointDigest = await digest(bytes);
         return recovered.ok ? {...recovered, checkpointDigest} :
           {...recovered, kind:recovered.kind??"corrupt", checkpointDigest};
       }
@@ -277,7 +292,7 @@ class QuestStorage {
       if (error.name === "NotFoundError") return;
       throw error;
     }
-    const checked = reduce(state, "recovery", await file.text());
+    const checked = reduce(state, "recovery", await readCheckpointText(file));
     if (!checked.ok) throw new Error(checked.error);
     if (checked.value.kind !== "completed" ||
         checked.value.result.quest_run_id !== result.quest_run_id)
@@ -294,7 +309,7 @@ class QuestStorage {
   retryCheckpoint(identity, capacity, validate) {
     return this.#exclusive(async () => {
       const directory = await opfsDirectory([".cache"]);
-      const previous = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+      const previous = await readCheckpointText(await (await directory.getFileHandle("quest.json")).getFile());
       const verified = await validate(previous);
       if (!verified.ok) return verified;
       const next = await transaction(state => reduce(state, "retryCheckpoint", previous, identity, capacity));
@@ -313,7 +328,7 @@ class QuestStorage {
         const directory = await opfsDirectory([".cache"], true);
         let previous = null;
         try {
-          previous = await (await (await directory.getFileHandle("quest.json")).getFile()).text();
+          previous = await readCheckpointText(await (await directory.getFileHandle("quest.json")).getFile());
         } catch (error) {
           if (error.name !== "NotFoundError") throw error;
         }
@@ -356,7 +371,7 @@ class QuestStorage {
         const directory = await opfsDirectory([".cache"]);
         const handle = await directory.getFileHandle("quest.json");
         const matches = reduce(state.value, "matchesCheckpoint",
-          await (await handle.getFile()).text(), expectedRunId, wave);
+          await readCheckpointText(await handle.getFile()), expectedRunId, wave);
         if (!matches.ok) return matches;
         await directory.removeEntry("quest.json");
         return ok(null);
