@@ -1813,6 +1813,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.attachQuestBattle = (session, display) => {
     const controller = new QuestBattleController(runtime.gameAssets, session, display, runtime.questResults);
     disposeQuestBattle();
+    waveRetry.hidden = true;
     runtime.questBattle = controller;
     return controller;
   };
@@ -1929,6 +1930,35 @@ function installLocalControllers(runtime,view,audio,showError) {
   let frame;
   let updatingBattle = null;
   let failedBattle = null;
+  const waveRetry = document.querySelector("#quest-wave-retry");
+  const advanceBattle = battle => {
+    updatingBattle = battle;
+    if (!waveRetry.hidden) waveRetry.disabled = true;
+    void boundary(() => battle.update()).then(result => {
+      if (runtime.questBattle !== battle || battle.signal.aborted) return;
+      const updated = result.ok ? result.value : result;
+      if (!updated.ok) {
+        failedBattle = battle;
+        waveRetry.hidden = !battle.canRetryWaveEnd;
+        showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
+      } else if (failedBattle === battle) {
+        failedBattle = null;
+        waveRetry.hidden = true;
+        document.querySelector("#error").hidden = true;
+      }
+    }).finally(() => {
+      if (updatingBattle === battle) {
+        updatingBattle = null;
+        waveRetry.disabled = false;
+      }
+    });
+  };
+  waveRetry.onclick = () => {
+    const battle = runtime.questBattle;
+    if (battle && battle === failedBattle && updatingBattle !== battle &&
+        battle.canRetryWaveEnd && runtime.gameAssets.questForeground)
+      advanceBattle(battle);
+  };
   const tick = () => {
     try {
       const now = performance.now();
@@ -1945,19 +1975,10 @@ function installLocalControllers(runtime,view,audio,showError) {
         if (ready.value.length) questDamage.handler(ready.value);
       }
       const battle = runtime.questBattle;
-      if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground) {
-        updatingBattle = battle;
-        void boundary(() => battle.update()).then(result => {
-          const updated = result.ok ? result.value : result;
-          if (!updated.ok && runtime.questBattle === battle && !battle.signal.aborted) {
-            failedBattle = battle;
-            showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
-          }
-        }).finally(() => {
-          if (updatingBattle === battle) updatingBattle = null;
-        });
-      }
+      if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground)
+        advanceBattle(battle);
     } catch (error) {
+      waveRetry.hidden = true;
       disposeQuestBattle();
       disposeQuestField();
       questHud.render(null);
@@ -1968,6 +1989,8 @@ function installLocalControllers(runtime,view,audio,showError) {
   };
   frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    waveRetry.hidden = true;
+    waveRetry.onclick = null;
     questDamage = null;
     disposeQuestField();
     disposeQuestBattle();

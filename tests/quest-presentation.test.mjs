@@ -105,8 +105,11 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   await battle.update();
   await battle.update();
   assert.equal((await battle.update()).ok,false);
+  assert.equal(battle.canRetryWaveEnd,true);
   assert.equal((await battle.update()).ok,false);
+  assert.equal(battle.canRetryWaveEnd,true);
   assert.equal((await battle.update()).value,"next_wave");
+  assert.equal(battle.canRetryWaveEnd,false);
   assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 7","heal 2 to 8","begin_preparation","boxes 8",
     "clear next_wave","pause","save","pause","save","restart","restart","resume"]);
 });

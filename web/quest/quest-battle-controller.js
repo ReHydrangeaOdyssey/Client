@@ -103,6 +103,10 @@ export class QuestBattleController {
 
   get signal() { return this.#lifecycle.signal; }
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
+  get canRetryWaveEnd() {
+    return !this.#failure && !this.#finished && !this.signal.aborted &&
+      (this.#outcome === "next_wave" || this.#outcome === "quest_clear");
+  }
 
   dispose() {
     if (this.#release) return this.#release;
@@ -235,7 +239,8 @@ export class QuestBattleController {
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
         return fail("Questの終了種別が不正です。");
       if (!this.#clearShown) {
-        await this.#display.clear(this.#outcome);
+        const shown = await this.#display.clear(this.#outcome);
+        if (shown?.ok === false) return shown;
         this.signal.throwIfAborted();
         this.#clearShown = true;
       }
