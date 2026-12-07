@@ -209,8 +209,10 @@ test("initial distribution resumes only digest-matching staged files", async t =
     });
   }
   const start = () => prepareDistribution({clientBuildId:"7", validateCandidate: () => assert.fail("incomplete input")});
-  assert.deepEqual((await checkDistributionRevision(hash(manifest))).value,{changed:false});
-  assert.deepEqual((await checkDistributionRevision("a".repeat(64))).value,{changed:true});
+  assert.deepEqual((await checkDistributionRevision([])).value,{changed:false});
+  assert.deepEqual((await checkDistributionRevision([
+    {path:"game_assets_manifest.json",size_bytes:1,sha256:"a".repeat(64)},
+  ])).value,{changed:true});
   assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./static_manifest.json"]);
   assert.equal(stores.size,0);
   assert.equal((await start()).path, "b.js");

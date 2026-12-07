@@ -587,7 +587,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     questRecoveryDelete.hidden = !canDiscardQuestData(result);
   };
   const checkGameDataRevision = async () => {
-    const attempt = await boundary(() => checkDistributionRevision(distribution.value.version));
+    const attempt = await boundary(() => checkDistributionRevision(distribution.value.gameDataIdentity));
     const revision = attempt.ok ? attempt.value : attempt;
     if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "GAME_DATA_REVISION_CHECK_FAILED",
       "修正版を確認できませんでした。")};

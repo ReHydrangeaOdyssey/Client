@@ -476,7 +476,7 @@ pub fn manifest(value: &Value) -> Result<Value, &'static str> {
     Ok(json!({"files":plan}))
 }
 
-fn static_manifest_v2(text: &str) -> Result<Value, &'static str> {
+fn static_manifest_v2(text: &str, active_game_data: &Value) -> Result<Value, &'static str> {
     use serde::Deserialize;
 
     #[derive(Deserialize)]
@@ -504,6 +504,7 @@ fn static_manifest_v2(text: &str) -> Result<Value, &'static str> {
         return Err("invalid_static_manifest_identity");
     }
     let mut previous = "";
+    let mut game_data = Vec::new();
     for entry in &manifest.files {
         let path = entry
             .path
@@ -517,9 +518,21 @@ fn static_manifest_v2(text: &str) -> Result<Value, &'static str> {
         {
             return Err("invalid_static_manifest_entry");
         }
+        if matches!(
+            path,
+            "game_assets_source.json"
+                | "game_assets_manifest.json"
+                | "asset_dictionary_sha256.json"
+        ) {
+            game_data
+                .push(json!({"path":path,"size_bytes":entry.size_bytes,"sha256":entry.sha256}));
+        }
         previous = path;
     }
-    Ok(json!({"client_build_id":manifest.client_build_id}))
+    let game_data = Value::Array(game_data);
+    Ok(json!({"client_build_id":manifest.client_build_id,
+        "game_data_changed":!active_game_data.is_null() && active_game_data != &game_data,
+        "game_data":game_data}))
 }
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
     let reference = reference.replace('\\', "/");
@@ -653,7 +666,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetWriterState" => super::writer_state::validate(&a[0]),
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
-        "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?),
+        "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?, &a[1]),
         "manifest" => {
             let text = a[0].as_str().ok_or("invalid_manifest")?;
             let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;

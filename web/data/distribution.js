@@ -6,7 +6,7 @@ import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, read
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 let rejectedCandidate;
 
-export async function checkDistributionRevision(currentVersion) {
+export async function checkDistributionRevision(currentGameData) {
   const path = "static_manifest.json";
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -14,9 +14,9 @@ export async function checkDistributionRevision(currentVersion) {
   if (!received.ok) return received;
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
-  const identity = assetPolicy("staticManifestV2", decoded.value);
+  const identity = assetPolicy("staticManifestV2", decoded.value, currentGameData);
   if (!identity.ok) return corruptData("manifest", path, identity.error);
-  return ok({changed:await digest(received.value) !== currentVersion});
+  return ok({changed:identity.value.game_data_changed});
 }
 
 async function waitForWorker(signal) {
@@ -233,7 +233,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       manifest: staged.get("game_assets_manifest.json"),
       dictionaryDigests: staged.get("asset_dictionary_sha256.json"),
     };
-    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, gameAssetsMetadata, readScene, repairScene};
+    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, gameAssetsMetadata,
+      gameDataIdentity:identity.value.game_data, readScene, repairScene};
     if (reuseActive) {
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;

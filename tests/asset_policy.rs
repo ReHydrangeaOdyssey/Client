@@ -226,6 +226,13 @@ fn schema_two_static_manifest_checks_build_id_and_root_paths() {
     let validate =
         |value: &serde_json::Value| dispatch("staticManifestV2", &json!([value.to_string()]));
     assert_eq!(validate(&input).unwrap()["client_build_id"], 7);
+    input["files"].as_array_mut().unwrap().push(json!({
+        "path":"./game_assets_manifest.json","size_bytes":3,"sha256":"b".repeat(64),"required_for":"client"
+    }));
+    assert_eq!(
+        validate(&input).unwrap()["game_data"],
+        json!([{"path":"game_assets_manifest.json","size_bytes":3,"sha256":"b".repeat(64)}])
+    );
     input["client_build_id"] = json!(1u64 << 48);
     assert!(validate(&input).is_err());
     input["client_build_id"] = json!(7);
