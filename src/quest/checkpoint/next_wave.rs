@@ -62,7 +62,7 @@ impl RestoredWave {
             )?;
         }
         for ally in &mut self.roster.allies {
-            if self.ending.cancelled.contains(&ally.instance_id)
+            if self.ending.resume_timing.contains(&ally.instance_id)
                 && super::wave_actions::can_act(&ally.battle.actor)
             {
                 ally.battle.timing.enabled = true;

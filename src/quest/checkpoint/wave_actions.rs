@@ -458,6 +458,10 @@ impl RestoredWave {
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)
             .ok_or(Error::InvalidFormation)?;
+        if action.side == Side::Ally && !enemy_alive && can_act(&actor.battle.actor) {
+            // The cleared Wave skips rewait, but the completed action must release its timing stop at the boundary.
+            self.ending.resume_timing.push(action.instance_id);
+        }
         if !replaced_by_skill {
             actor
                 .battle

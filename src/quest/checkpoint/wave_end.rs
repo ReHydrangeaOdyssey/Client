@@ -29,7 +29,7 @@ pub struct WaveEndReadiness {
 pub(super) struct State {
     preparing: bool,
     pub(super) outcome: Option<WaveEndDecision>,
-    pub(super) cancelled: Vec<u32>,
+    pub(super) resume_timing: Vec<u32>,
     pub(super) retirement_done: bool,
     broken_boxes: std::collections::BTreeSet<u32>,
     retired: std::collections::BTreeSet<u32>,
@@ -110,13 +110,13 @@ impl RestoredWave {
                     .iter_mut()
                     .chain(&mut self.roster.enemies)
                 {
-                    if self.ending.cancelled.contains(&actor.instance_id)
+                    if self.ending.resume_timing.contains(&actor.instance_id)
                         && super::wave_actions::can_act(&actor.battle.actor)
                     {
                         actor.battle.timing.enabled = true;
                     }
                 }
-                self.ending.cancelled.clear();
+                self.ending.resume_timing.clear();
                 return Ok(ResumeBattle);
             }
             return Ok(Continue);
@@ -229,7 +229,9 @@ impl RestoredWave {
     fn cancel_unstarted_actions(&mut self) -> Result<(), Error> {
         let mut empty = Queues::new(*self.queues.panels());
         empty.restore_enemy_registration(self.queues.enemy_registration_remaining())?;
-        self.ending.cancelled = self.queues.normal().iter().map(|&(id, _)| id).collect();
+        self.ending
+            .resume_timing
+            .extend(self.queues.normal().iter().map(|&(id, _)| id));
         self.queues = empty;
         self.reserved_skills.clear();
         Ok(())

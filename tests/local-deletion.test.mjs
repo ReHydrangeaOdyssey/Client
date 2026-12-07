@@ -1363,11 +1363,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[{"item_id":2,"count":5}]}}'],
       ["./assets/data/quest_metadata/1.json", "quest_metadata_json", JSON.stringify({
         schema_version:1,quest_id:1,enemy_metadata:{9:{objecttype:0,animationeffect:null}},
-        waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}}},
+        waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}},wave2:{mode:"fixed",slots:{1:{bosstype:null}}}},
       })],
       ["./assets/quest/1.json", "quest_json", JSON.stringify({
         enemy_status:{9:{attribute:0,hp:0.25,attack:0,defense:0,speed:32,skill1:1,skill2:0,gold:3}},
         wave1:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
+        wave2:{placement:{mode:"fixed",slots:{1:{id:9,multi:[],drop:{}}}}},
       })],
     ];
     for (const [path,,body] of additions) {
@@ -1377,7 +1378,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const newerEntries = [...entries,...additions].sort(([a],[b]) => a < b ? -1 : 1);
     const questPath = "./assets/quest/1.json";
     const validQuest = bodies.get(questPath);
-    const invalidQuest = validQuest.replace('"wave1"','"wave2"');
+    const invalidQuest = validQuest.replace('"wave1"','"wave3"');
     bodies.set(questPath,invalidQuest);
     const badManifest = manifestFor(newerEntries.map(row => row[0] === questPath
       ? [questPath, "quest_json", invalidQuest] : row));
@@ -1544,40 +1545,53 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(started.ok,true,JSON.stringify(started));
     await started.value.storage.release();
     started.value.wave.free();
-    const recovery = await readQuestRecovery();
-    assert.equal(recovery.value.kind,"resume_confirmation");
-    const continued = await newBuild.resumeQuestWave(recovery.checkpointDigest);
-    assert.equal(continued.ok,true,JSON.stringify(continued));
-    assert.equal(continued.value.wave.wave_index(),1);
-    assert.equal(newBuild.activateQuestClock(continued.value.wave).ok,true);
-    const ally = JSON.parse(continued.value.wave.presentation_roster()).find(unit => unit.ally);
-    continued.value.wave.advance_wait(60);
-    const queued = newBuild.selectQuestAction(continued.value.wave,{kind:"normal",instance_id:ally.instance_id});
-    assert.equal(queued.ok,true,JSON.stringify(queued));
-    let receipt;
-    let presentedAttacks = 0;
-    const battle = new QuestBattleController(newBuild,continued.value,{
-      readiness:() => ({turn_update_pending:false,reactions_pending:false,
-        action_idle:true,effects_idle:true,living_units_idle:true}),
-      waveState:async () => {},clear:async () => {},retire:async () => {},waitForForeground:async () => {},
-      normal:async (_action,_plan,hit) => { presentedAttacks++; return hit(0); },
-    },{clear:result => { receipt = result; }});
-    try {
-      assert.equal((await battle.update({select:false})).value,"normal");
-      assert.equal(presentedAttacks,1);
-      assert.equal((await battle.update()).ok,true);
-      const cleared = await battle.update();
-      assert.equal(cleared.ok,true,JSON.stringify(cleared));
-      assert.deepEqual(receipt.gold_reward,{item_id:2,count:8});
-      const originalGold = env.records.get("state").balances[2];
-      assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
-      assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
-      assert.equal(env.records.get("state").balances[2],originalGold + 8);
-      assert.equal((await updateQuestReward(receipt.quest_run_id,true)).value.reward_receipt_acknowledged,true);
-      assert.equal((await readQuestRecovery()).value.kind,"home");
-    } finally {
-      await battle.dispose();
-    }
+    const playSavedWave = async expectedWave => {
+      const recovery = await readQuestRecovery();
+      assert.equal(recovery.value.kind,"resume_confirmation");
+      const checkpoint = JSON.parse(recovery.value.checkpoint);
+      assert.equal(checkpoint.resume_wave_index,expectedWave);
+      assert.equal(checkpoint.ally_states[0].state.act_time_enabled,true);
+      const continued = await newBuild.resumeQuestWave(recovery.checkpointDigest);
+      assert.equal(continued.ok,true,JSON.stringify(continued));
+      const {wave} = continued.value;
+      let presentedAttacks = 0;
+      const battle = new QuestBattleController(newBuild,continued.value,{
+        readiness:() => ({turn_update_pending:false,reactions_pending:false,
+          action_idle:true,effects_idle:true,living_units_idle:true}),
+        waveState:async () => {},clear:async () => {},retire:async () => {},waitForForeground:async () => {},
+        restart:async next => assert.equal(next.wave_index(),expectedWave + 1),
+        normal:async (_action,_plan,hit) => { presentedAttacks++; return hit(0); },
+      });
+      try {
+        assert.equal(wave.wave_index(),expectedWave);
+        assert.equal(newBuild.activateQuestClock(wave).ok,true);
+        const ally = JSON.parse(wave.presentation_roster()).find(unit => unit.ally);
+        wave.advance_wait(60);
+        const queued = newBuild.selectQuestAction(wave,{kind:"normal",instance_id:ally.instance_id});
+        assert.equal(queued.ok,true,JSON.stringify(queued));
+        assert.equal((await battle.update({select:false})).value,"normal",
+          JSON.stringify({queued, battle:JSON.parse(wave.battle_view())}));
+        assert.equal(presentedAttacks,1);
+        assert.equal((await battle.update()).ok,true);
+        const outcome = await battle.update();
+        assert.equal(outcome.ok,true,JSON.stringify(outcome));
+        return outcome.value;
+      } finally {
+        await battle.dispose();
+      }
+    };
+    assert.equal(await playSavedWave(1),"next_wave");
+    const cleared = await playSavedWave(2);
+    assert.equal(cleared.kind,"quest_clear");
+    const {reward:receipt} = cleared;
+    assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
+    assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
+    const originalGold = env.records.get("state").balances[2];
+    assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
+    assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
+    assert.equal(env.records.get("state").balances[2],originalGold + 11);
+    assert.equal((await updateQuestReward(receipt.quest_run_id,true)).value.reward_receipt_acknowledged,true);
+    assert.equal((await readQuestRecovery()).value.kind,"home");
   } finally {
     globalThis.fetch = originalFetch;
     if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);
