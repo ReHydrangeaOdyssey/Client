@@ -260,15 +260,7 @@ fn normal_hit_delay(options: &Value) -> Result<f64, &'static str> {
     let error = "hit timing inputs required";
     let kind = integer(&options["type"]).ok_or(error)?;
     let side = options["sideFlag"].as_bool().ok_or(error)?;
-    let start = number(&options["start"])
-        .filter(|v| *v >= 0.0)
-        .ok_or(error)?;
-    let span = number(&options["span"])
-        .filter(|v| *v >= 0.0)
-        .ok_or(error)?;
-    let flip = number(&options["spanFlip"])
-        .filter(|v| *v >= 0.0)
-        .ok_or(error)?;
+    let [start, span, flip] = normal_effect_delays(options)?;
     let coefficient = if kind == 1.0 || kind == 4.0 {
         let gx = integer(&options["gx"])
             .filter(|v| (0.0..=2.0).contains(v))
@@ -288,6 +280,25 @@ fn normal_hit_delay(options: &Value) -> Result<f64, &'static str> {
         } else {
             span * coefficient
         })
+}
+
+fn normal_effect_delays(options: &Value) -> Result<[f64; 3], &'static str> {
+    let error = "hit timing inputs required";
+    let timing = match options.get("attackEffect") {
+        Some(effect) => match effect.get("effect") {
+            // A resolved missing effect has no Movement. Ignore all previously supplied delays.
+            Some(Value::Null) => return Ok([0.0; 3]),
+            Some(Value::String(_)) => effect.get("timing").ok_or(error)?,
+            _ => return Err(error),
+        },
+        None => options,
+    };
+    let delay = |key: &str| {
+        number(&timing[key])
+            .filter(|value| *value >= 0.0)
+            .ok_or(error)
+    };
+    Ok([delay("start")?, delay("span")?, delay("spanFlip")?])
 }
 
 #[derive(serde::Deserialize)]

@@ -397,7 +397,8 @@ test("damage delay is independent, pauses hidden, and can defer display", () => 
   };
   assert.equal(view.applyNormalHit(gameAssets, {}, 0, 2, timing).ok, false);
   assert.equal(applied, 0);
-  assert.equal(view.applyNormalHit(gameAssets, {}, 0, 1, {...timing,start:0}).ok, true);
+  const missingEffect = attackEffect({hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"}, {}).value;
+  assert.equal(view.applyNormalHit(gameAssets, {}, 0, 1, {...timing,attackEffect:missingEffect}).ok, true);
   view.advance(20503);
   assert.deepEqual(view.takeDamageRecord(1, 1, true).value, {options:8,hit});
   assert.equal(applied, 1);
