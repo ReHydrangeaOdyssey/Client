@@ -9,7 +9,7 @@ import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
-import {enterQuestSession} from "../web/quest/quest-entry.js";
+import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -255,6 +255,27 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   await button.onclick();
   assert.equal(panel.hidden,true);
   assert.deepEqual([acknowledged,visits],[1,2]);
+});
+
+test("Quest battle entry mounts the confirmed Quest on entry and each Wave restart", async () => {
+  const calls = [];
+  let active = "home";
+  const ok = value => ({ok:true,value});
+  const prepare = questBattleEntry({
+    scene:"fixture_battle",
+    enterScene: async name => { active = name; calls.push(name); return ok(null); },
+    sceneCurrent: name => active === name,
+    mount: async (quest, wave) => { calls.push([quest,wave.wave_index()]); return ok(null); },
+    display:{restart: wave => { calls.push(wave.wave_index()); return ok(null); }},
+  });
+  const first = {quest_id:() => 9, wave_index:() => 1};
+  const next = {...first,wave_index:() => 2};
+  const entered = await prepare({wave:first},() => true);
+  assert.equal(entered.ok,true);
+  assert.equal((await entered.value.restart(next)).ok,true);
+  active = "home";
+  assert.equal((await entered.value.restart(next)).ok,false);
+  assert.deepEqual(calls,["fixture_battle",[9,1],[9,2],2]);
 });
 
 test("Quest entry releases its lease if scene preparation fails", async () => {

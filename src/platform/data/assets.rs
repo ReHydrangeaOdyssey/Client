@@ -286,6 +286,9 @@ impl QuestWaveCore {
     pub fn wave_index(&self) -> u32 {
         self.wave.wave_index
     }
+    pub fn quest_id(&self) -> u32 {
+        self.wave.quest_id()
+    }
     pub fn awaiting_checkpoint(&self) -> bool {
         self.wave.awaiting_checkpoint()
     }

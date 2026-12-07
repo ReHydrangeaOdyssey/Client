@@ -25,7 +25,7 @@ import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
-import {enterQuestSession} from "./quest/quest-entry.js";
+import {enterQuestSession, questBattleEntry} from "./quest/quest-entry.js";
 import {QuestStartSettings, readQuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
@@ -582,6 +582,17 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     prepareQuestBattle = prepare;
     if (homeVisit) showQuestRecovery(runtime.questRecovery);
     return ok(null);
+  };
+  runtime.registerQuestBattleScene = ({scene, layout, fallbackNode, allyOrientation, display}) => {
+    if (typeof scene !== "string" || !scene || !layout || typeof fallbackNode !== "function" ||
+        !["left", "right"].includes(allyOrientation) || !display || typeof display !== "object")
+      return fail("クエストの戦闘画面を準備できません。");
+    return runtime.registerQuestBattleEntry(questBattleEntry({
+      scene, display,
+      enterScene: name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId),
+      sceneCurrent: name => activeRuntime === runtime && runtime.active?.scene === name,
+      mount: (id, wave) => runtime.prepareQuestFieldVisuals(id, wave, layout, fallbackNode, allyOrientation),
+    }));
   };
   const enterQuest = (acquire, visit, from = runtime.active) => enterQuestSession({
     acquire,
