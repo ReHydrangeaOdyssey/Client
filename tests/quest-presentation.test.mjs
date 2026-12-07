@@ -153,6 +153,9 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
     attach: () => { calls.push("attach"); return "controller"; },
     detachClock: () => calls.push("detach"),
   };
+  const stale = await enterQuestSession({...entry, canEnter: () => false,
+    acquire: () => assert.fail("Obsolete Quest entry must not acquire a run")});
+  assert.equal(stale.ok,false);
   assert.equal((await enterQuestSession(entry)).ok,false);
   assert.deepEqual(calls,["detach","free","release"]);
   calls.length = 0;

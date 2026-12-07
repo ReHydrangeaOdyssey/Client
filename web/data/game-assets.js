@@ -240,19 +240,19 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
   }
-  async startQuestWave(questId, party, settings, epochMicroseconds) {
+  async startQuestWave(questId, readStartInputs) {
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
     let started;
     try {
-      started = await this.#startQuestWave(questId, party, settings, epochMicroseconds, storage);
+      started = await this.#startQuestWave(questId, readStartInputs, storage);
       return started.ok ? ok({wave: started.value, storage}) : started;
     } finally {
       if (!started?.ok) await storage.release();
     }
   }
-  async #startQuestWave(questId, party, settings, epochMicroseconds, storage) {
+  async #startQuestWave(questId, readStartInputs, storage) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
@@ -276,17 +276,20 @@ export class GameAssets {
       const recovered = await storage.recoveryState();
       if (!recovered.ok) return recovered;
       if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
+      const inputs = await readStartInputs();
+      if (!inputs.ok) return inputs;
+      const {party_snapshot, party_revision, settings, epochMicroseconds} = inputs.value;
+      const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
       if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
       const allocated = await storage.allocateRun(capacity.value);
       if (!allocated.ok) return allocated;
       if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-      const {formation_id, members, revision} = party;
       const wave = this.#core.prepare_initial_quest_wave(JSON.stringify({
         quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
         auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
-        party_snapshot: {formation_id, members}, party_revision: revision, fingerprints: plan.value.fingerprints,
+        party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
       }), quest, metadata);
       try {
         const saved = await this.#saveQuestWave(wave, storage, {marker, quest});

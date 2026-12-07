@@ -25,7 +25,7 @@ import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {enterQuestSession} from "./quest/quest-entry.js";
-import {QuestStartSettings} from "./quest/quest-start-settings.js";
+import {QuestStartSettings, readQuestStartSettings} from "./quest/quest-start-settings.js";
 import {QuestPresentation} from "./quest/quest-presentation.js";
 import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
@@ -587,8 +587,15 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     },
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
   });
-  runtime.startOfflineQuest = (questId, party, settings, epochMicroseconds) =>
-    enterQuest(() => runtime.gameAssets.startQuestWave(questId, party, settings, epochMicroseconds), homeVisit);
+  runtime.startOfflineQuest = questId => enterQuest(canEnter =>
+    runtime.gameAssets.startQuestWave(questId, async () => {
+      const snapshot = await runtime.questParty.snapshot();
+      if (!snapshot.ok) return snapshot;
+      const settings = await readQuestStartSettings();
+      if (!canEnter()) return fail("クエストの開始操作が更新されました。");
+      // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
+      return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
+    }), homeVisit);
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
     if (!homeVisit || !candidate) return;
