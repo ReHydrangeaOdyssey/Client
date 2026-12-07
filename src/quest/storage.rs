@@ -530,7 +530,12 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 return Err("Deleted completed Quest cannot resume".into());
             }
             if result["result_finalized"] == true {
-                if snapshot["quest_id"] != result["quest_id"] {
+                if snapshot["quest_id"]
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                    .is_none()
+                    || snapshot["quest_id"] != result["quest_id"]
+                {
                     return Err("確定した結果と再開データのQuest IDが一致しません。".into());
                 }
                 json!({"kind":"completed","result":result})
