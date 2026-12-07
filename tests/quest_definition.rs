@@ -39,6 +39,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("SELF_BUFF_ATK") }),
             (18, AbilitySource { condition:"PERIODIC".into(), effect_level:8,
                 ..ability("SELF_HEAL_HP") }),
+            (19, AbilitySource { condition:"ON_ENEMY_ATTACK".into(), effect_level:8,
+                ..ability("SELF_EVADE") }),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -403,6 +405,30 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         reduction: 1.0,
         ..Default::default()
     };
+    restored.roster.enemies[0].battle.actor.ability_states.push(
+        game_logic::model::AbilityBattleState {
+            ability_id: 19,
+            ..Default::default()
+        },
+    );
+    let mut expected_evasion = restored.controls.random.clone();
+    assert!(expected_evasion.probability(1.0));
+    let evade = restored
+        .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
+        .unwrap();
+    assert!(evade.evaded);
+    assert_eq!((evade.hp_loss, evade.options), (0.0, 256));
+    assert_eq!(restored.controls.random.state(), expected_evasion.state());
+    assert_eq!(
+        restored.roster.enemies[0]
+            .battle
+            .actor
+            .ability_states
+            .pop()
+            .unwrap()
+            .activation_count,
+        1
+    );
     let blind = game_logic::model::StatusAbnormalityID::Blindness;
     let attacker = &mut restored.roster.allies[0].battle.actor;
     assert!(game_logic::quest::status::apply(attacker, blind));
@@ -431,7 +457,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
     assert_eq!((first.hp_loss, second.hp_loss), (0.0, 0.0));
-    assert_eq!((first.options, second.options), (32 | 64, 32 | 8));
+    assert_eq!((first.options, second.options), (32 | 64 | 8, 32 | 8));
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
         "4,,,ENEMY_STATUS_BLIND,,0,0,5\n"

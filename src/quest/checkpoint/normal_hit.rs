@@ -13,6 +13,7 @@ use game_logic::{
 const GAUGE_ON_DAMAGE: u32 = 1 << 5;
 const CAMERA_SHAKE: u32 = 1 << 6;
 const BLINDNESS_HIT_RATE: f32 = 0.5;
+const EVASION: u32 = 1 << 8;
 
 #[derive(Debug, PartialEq)]
 pub struct NormalHitResult {
@@ -22,6 +23,7 @@ pub struct NormalHitResult {
     pub knocked_out: bool,
     pub options: u32,
     pub missed: bool,
+    pub evaded: bool,
 }
 
 pub struct NormalHitModifiers {
@@ -33,6 +35,7 @@ pub struct NormalHitModifiers {
     pub type_down: f32,
     pub reduction: f32,
     pub ignores_defense: bool,
+    pub covered: bool,
 }
 
 impl Default for NormalHitModifiers {
@@ -46,6 +49,7 @@ impl Default for NormalHitModifiers {
             type_down: 1.0,
             reduction: 0.0,
             ignores_defense: false,
+            covered: false,
         }
     }
 }
@@ -195,6 +199,7 @@ impl RestoredWave {
             type_down,
             reduction,
             ignores_defense,
+            covered,
         } = modifiers;
         if [attach, attack]
             .into_iter()
@@ -202,9 +207,36 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("damage input"));
         }
+        let evasion = if covered || before_hp == 0.0 {
+            super::normal_evasion::Evasion::default()
+        } else {
+            super::normal_evasion::evaluate(
+                &source.battle.actor,
+                &target.battle.actor,
+                sources,
+                &mut random,
+            )
+        };
+        if evasion.defender_slot.is_some() {
+            super::normal_evasion::mark(&mut target.battle.actor, evasion.defender_slot);
+            self.controls.random = random;
+            let options = self.active_normal.as_mut().map_or(EVASION, |active| {
+                EVASION | active.reactions.record(target_instance)
+            });
+            return Ok(NormalHitResult {
+                target_instance,
+                damage: 0.0,
+                hp_loss: 0.0,
+                knocked_out: false,
+                options,
+                missed: true,
+                evaded: true,
+            });
+        }
         if status_abnormality::contains(&source.battle.actor, StatusAbnormalityID::Blindness)
             && !random.probability(BLINDNESS_HIT_RATE)
         {
+            super::normal_evasion::mark(&mut source.battle.actor, evasion.attacker_slot);
             self.controls.random = random;
             return Ok(NormalHitResult {
                 target_instance,
@@ -213,6 +245,7 @@ impl RestoredWave {
                 knocked_out: false,
                 options: 0,
                 missed: true,
+                evaded: false,
             });
         }
         // Fold C × attach × attack × M_next in f32 before the shared damage
@@ -273,6 +306,7 @@ impl RestoredWave {
             gauge::normal_hit(action.side, before_combo),
             gauge_limit(&source.battle.actor),
         );
+        super::normal_evasion::mark(&mut source.battle.actor, evasion.attacker_slot);
         target.battle.skill_gauge = gauge::add(
             target.battle.skill_gauge,
             gauge::damage_received(target_side, GAUGE_ON_DAMAGE, damage),
@@ -297,6 +331,7 @@ impl RestoredWave {
             knocked_out,
             options,
             missed: false,
+            evaded: false,
         })
     }
 }

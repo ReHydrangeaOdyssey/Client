@@ -12,6 +12,7 @@ mod initial_plan;
 mod initial_wave;
 mod ko_ability;
 mod next_wave;
+mod normal_evasion;
 mod normal_hit;
 mod periodic_heal;
 mod placement;
