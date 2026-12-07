@@ -196,6 +196,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
   retry.textContent = "タイトルを再試行";
+  document.querySelector("#startup-distribution-status").hidden = true;
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
   const controller = new AbortController();
   startupDownload = controller;
@@ -225,6 +226,13 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (startupProgressCount) startupProgressCount.hidden = true;
   startupProgressBytes.hidden = true;
   const outcome = result.ok ? result.value : result;
+  const distributionStatus = document.querySelector("#startup-distribution-status");
+  distributionStatus.hidden = !outcome.publication;
+  if (outcome.publication) {
+    const {stored, total} = outcome.publication;
+    distributionStatus.textContent = "配布ファイルの保存 " + stored + "/" + total + " 件" +
+      (stored < total ? "。一部の機能はデータを取得するまで利用できません。" : "。");
+  }
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), outcome);
   if (!outcome.ok) {
     activeRuntime?.server?.destroy();
@@ -234,6 +242,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeAudio?.destroy();activeAudio=null;
     document.querySelector("#loading").hidden=true;
     if (outcome.setup) retry.textContent = "タイトルへ進む";
+    if (outcome.setup && outcome.publication && outcome.publication.stored < outcome.publication.total)
+      retry.textContent = "準備済みの機能を利用";
     recoveryDescription.textContent = outcome.setup
       ? "ゲームに必要な画像や音声を追加し、準備ができたらタイトルへ進んでください。"
       : "タイトルを準備できませんでした。";
@@ -353,17 +363,17 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
     signal.throwIfAborted();
     const firstGameData = source !== null &&
-      (!startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
+      (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
     if (firstGameData) startupDownloadCancel.hidden = false;
     initiallyPrepared = firstGameData
-      ? await gameAssets.prepare({signal, onProgress: (task, completed, total, bytes) =>
+      ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress: (task, completed, total, bytes) =>
         startupTask(signal, task, completed, total, bytes)})
       : null;
     signal.throwIfAborted();
     startupDownloadCancel.hidden = true;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
-      return {ok: false, setup: true};
+      return {ok: false, setup: true, publication: initiallyPrepared?.publication};
     }
     const title = await distribution.value.readScene("title");
     if (!title.ok) return {...title, startupCode: "SCENE_DATA_MISSING",

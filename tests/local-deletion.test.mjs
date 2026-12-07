@@ -521,11 +521,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     requestedPaths.length = 0;
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
+    assert.deepEqual(initial.publication, {stored:entries.length - 2, total:entries.length});
     assert.equal(requestedPaths.includes(fallbackPath), false);
     online = false;
     let playerId = null;
     const resumed = new GameAssets(core, source, "fixture-build", () => playerId);
-    assert.equal((await resumed.prepare()).failures.length, 2);
+    const local = await resumed.prepare();
+    assert.equal(local.failures.length, 2);
+    assert.deepEqual(local.publication, initial.publication);
     assert.equal((await resumed.prepareCharacterFallback(staticEntry)).ok, true);
     const fallback = await resumed.readCharacterFallbackImage();
     assert.equal(fallback.ok,true,JSON.stringify(fallback));
@@ -603,7 +606,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       saved.value.awarded[0]);
     online = true;
     available.add(paths[1]);
-    assert.equal((await resumed.prepare({redownload:true})).failures.length, 1);
+    const filled = await resumed.prepare({redownload:true});
+    assert.equal(filled.failures.length, 1);
+    assert.deepEqual(filled.publication, {stored:entries.length - 1, total:entries.length});
     assert.equal(resumed.gachaReady("rare", 0).ok, true);
     available.delete(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);

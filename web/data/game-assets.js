@@ -501,7 +501,6 @@ export class GameAssets {
         return failure;
       }
       if (failures.length) result.failures = failures;
-      candidate.set_status(JSON.stringify(result));
       await writeFile(stage, MANIFEST, received.value);
       if (!failures.length) await recordStage("verified");
       return await withLocks(["reorsg-quest-run"], async () => {
@@ -514,6 +513,8 @@ export class GameAssets {
         const marker = {revision, source: this.#source, build: this.#build, unavailable};
         const published = await publishVerifiedAssets(control, stage, marker, parsed.value.files);
         if (!published.ok) return published;
+        result.publication = {stored: total - unavailable.length, total};
+        candidate.set_status(JSON.stringify(result));
         const previousCore = this.#core;
         this.#core = candidate;
         this.#published = marker;
@@ -604,7 +605,7 @@ export class GameAssets {
       }
       onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
-    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized});
+    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total);
   }
   async #readInstalledEntry(entry, files) {
     const saved = await boundary(async () => {
@@ -617,11 +618,12 @@ export class GameAssets {
     });
     return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
-  #validate(manifest, files, failures, marker) {
+  #validate(manifest, files, failures, marker, total) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker.source);
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
+      if (marker.materialized) result.publication = {stored:total - failures.length, total};
       this.#core.set_status(JSON.stringify(result));
       this.#published = marker;
     }
