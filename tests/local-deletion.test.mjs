@@ -217,10 +217,21 @@ test("asset import uses one validated dictionary per extension and rejects a sta
     importDictionary: async extension => {
       assert.equal(extension, "png");
       reads++;
-      return {generationId, text: JSON.stringify({"example.png": {path: "images/example.png", paths:{}}})};
+      return {generationId, text: JSON.stringify({
+        "example.png": {path: "images/example.png", paths:{}},
+        "variants.png": {path: "", paths:{["a".repeat(64)]:["images/variant.png"]}},
+      })};
     },
   };
-  await withAssetImportJob(assets, await generation(), new AbortController().signal, async (importFile, plan) => {
+  await withAssetImportJob(assets, await generation(), new AbortController().signal, async (importFile, plan, preflight) => {
+    assert.deepEqual(await preflight(file.name, file.size), {
+      status:"matched", paths:["images/example.png"], generationId:3, name:file.name, size:file.size,
+    });
+    assert.equal(await preflight("variants.png", file.size), null);
+    assert.equal(await preflight("unregistered.png", file.size), null);
+    env.files.set("assets/images/example.png", "existing");
+    assert.equal(await preflight(file.name, file.size), null);
+    env.files.delete("assets/images/example.png");
     const first = await plan(file);
     assert.deepEqual(first.paths, ["images/example.png"]);
     assert.deepEqual(await plan(file), first);

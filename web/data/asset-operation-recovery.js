@@ -433,8 +433,20 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
         requireUserAssetDestinations(result.value.paths.map(path => "./assets/" + path), managed);
       return {...result.value, generationId: generation, hash};
     };
+    const preflight = async (name, size) => {
+      signal.throwIfAborted();
+      const dictionary = await readDictionary(name.split(".").at(-1));
+      if (!dictionary) return null;
+      const result = JSON.parse(dictionary.index.preflight(JSON.stringify([name, size])));
+      if (!result.ok) throw new Error(result.error);
+      if (result.value.status !== "matched") return null;
+      const paths = result.value.paths.map(path => "./assets/" + path);
+      requireUserAssetDestinations(paths, managed);
+      if (await readFile(paths[0])) return null;
+      return {...result.value, generationId: generation, name, size};
+    };
     try {
-      return await run(importFile, plan);
+      return await run(importFile, plan, preflight);
     } finally {
       for (const dictionary of indexes.values()) dictionary?.index.free();
     }

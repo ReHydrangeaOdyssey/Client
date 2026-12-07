@@ -376,13 +376,7 @@ impl DictionaryImportIndex {
         })
     }
 
-    pub fn plan(
-        &self,
-        name: &Value,
-        size: &Value,
-        digest: &Value,
-        group: &Value,
-    ) -> Result<Value, &'static str> {
+    pub fn preflight(&self, name: &Value, size: &Value) -> Result<Value, &'static str> {
         let reason = import_candidate(name, size)?;
         if !reason.is_null() {
             return Ok(json!({"status": "invalid", "reason": reason}));
@@ -391,16 +385,38 @@ impl DictionaryImportIndex {
         if import_extension(name) != Some(self.extension.as_str()) {
             return Err("Invalid asset extension for dictionary");
         }
-        let content_hash = digest
-            .as_str()
-            .filter(|_| hash(digest))
-            .ok_or("Invalid imported asset hash")?;
         let Some(entry) = self.entries.get(&name.to_ascii_lowercase()) else {
             return Ok(json!({"status": "unmatched"}));
         };
         if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
             return Ok(json!({"status": "matched", "paths": [path]}));
         }
+        Ok(json!({"status": "hash_required"}))
+    }
+
+    pub fn plan(
+        &self,
+        name: &Value,
+        size: &Value,
+        digest: &Value,
+        group: &Value,
+    ) -> Result<Value, &'static str> {
+        let preflight = self.preflight(name, size)?;
+        if preflight["status"] == "invalid" {
+            return Ok(preflight);
+        }
+        let content_hash = digest
+            .as_str()
+            .filter(|_| hash(digest))
+            .ok_or("Invalid imported asset hash")?;
+        if preflight["status"] != "hash_required" {
+            return Ok(preflight);
+        }
+        let name = name.as_str().ok_or("Invalid asset import name")?;
+        let entry = self
+            .entries
+            .get(&name.to_ascii_lowercase())
+            .ok_or("Missing AssetDictionary entry")?;
         let groups = &entry["paths"];
         let selection = if groups.get(content_hash).is_some() {
             content_hash

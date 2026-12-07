@@ -916,6 +916,9 @@ function cancelAssetImport() {
 }
 
 async function importCandidate(file, importFile, job, count, planned) {
+  if (planned.hash === undefined && (file.name !== planned.name || file.size !== planned.size))
+    return {...fail("計画時と素材の名前またはサイズが異なります。"),
+      code: "ASSET_IMPORT_SELECTION_CHANGED"};
   const selection = planned.group ? {generationId: planned.generationId, hash: planned.hash, group: planned.group} : null;
   const signal = job.controller.signal;
   const attempt = options => boundary(() => importFile({file, plannedHash: planned.hash,
@@ -937,13 +940,21 @@ async function importCandidate(file, importFile, job, count, planned) {
   return result;
 }
 
-async function planImportCandidates(candidates, plan, job, progress) {
+async function planImportCandidates(candidates, plan, preflight, job, progress) {
   const signal = job.controller.signal;
   const planned = [];
+  const names = new Map();
+  for (const {name} of candidates) {
+    const key = name.toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
   for (const source of candidates) {
     signal.throwIfAborted();
     progress(`取込計画の確認中…\n${source.path}`);
-    const attempt = await boundary(() => source.useFile(file => plan(file)));
+    const attempt = await boundary(async () => {
+      const match = names.get(source.name.toLowerCase()) === 1 ? await preflight(source.name, source.size) : null;
+      return match ?? source.useFile(file => plan(file));
+    });
     if (!attempt.ok) {
       if (attempt.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
       importEntries.push({path: source.path, kind: "失敗",
@@ -1059,7 +1070,7 @@ async function importRecoveryFiles(move = false) {
     progress("件数集計中…", true);
     const expected = await deletionGeneration();
     reader = await createAssetReader(signal);
-    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan) => {
+    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan, preflight) => {
       const found = await choice.scan(signal, count => {
         discovered = count;
         progress(`件数集計中… ${count}件`);
@@ -1082,7 +1093,7 @@ async function importRecoveryFiles(move = false) {
       const size = Number.isSafeInteger(totalBytes)
         ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
       progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
-      const {planned, failure} = await planImportCandidates(candidates, plan, job, progress);
+      const {planned, failure} = await planImportCandidates(candidates, plan, preflight, job, progress);
       processed = importEntries.filter(item => item.kind !== "除外").length;
       if (failure) {
         blockedRecovery = failure.code === "ASSET_IMPORT_RECOVERY_REQUIRED";

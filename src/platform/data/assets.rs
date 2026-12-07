@@ -19,6 +19,13 @@ impl AssetImportIndex {
                 .and_then(|[name, size, digest, group]| self.0.plan(&name, &size, &digest, &group)),
         )
     }
+    pub fn preflight(&self, input: &str) -> String {
+        crate::serialization::value::response(
+            serde_json::from_str::<[serde_json::Value; 2]>(input)
+                .map_err(|_| "Invalid asset import arguments")
+                .and_then(|[name, size]| self.0.preflight(&name, &size)),
+        )
+    }
 }
 
 #[wasm_bindgen]
