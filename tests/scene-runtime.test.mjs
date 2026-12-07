@@ -270,6 +270,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   let activePointer = activeName;
   let cachedManifest = rawManifest;
   let cachedWasm;
+  let replaceJournalDuringVerification = false;
   const journal = {
     stage: "verified", operation_id: 2,
     target_identity: {unit: "client", version: digest},
@@ -292,8 +293,10 @@ test("Service Worker refuses a missing Active file without disabling explicit re
           return new Response(cachedManifest);
         if (name === activeName && url.endsWith("/index.html"))
           return new Response(html);
-        if (name === activeName && cachedWasm !== undefined && url.endsWith("/pkg/game.wasm"))
+        if (name === activeName && cachedWasm !== undefined && url.endsWith("/pkg/game.wasm")) {
+          if (replaceJournalDuringVerification) journal.operation_id++;
           return new Response(cachedWasm);
+        }
       },
       put: async (url, response) => {
         assert.equal(String(url), "https://client.invalid/active");
@@ -355,6 +358,11 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
   cachedWasm = wasm;
+  replaceJournalDuringVerification = true;
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  replaceJournalDuringVerification = false;
+  journal.operation_id = 2;
   assert.equal(await activate(2), true);
   assert.equal(activePointer, activeName);
 });

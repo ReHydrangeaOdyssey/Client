@@ -34,6 +34,14 @@ async function activeCache() {
   const response = await control.match(new URL("./active", self.location).href);
   return response ? response.text() : null;
 }
+async function matchesActivation(control, {version, operationId}, active) {
+  const journal = await control.match(new URL("./static-update-journal", self.location));
+  const record = journal ? await journal.json().catch(() => null) : null;
+  return record?.operation_id === operationId && record.stage === "verified" &&
+    record.target_identity?.unit === "client" && record.target_identity.version === version &&
+    record.base_active_revision === active && record.manifest_path === MANIFEST &&
+    record.manifest_sha256 === version;
+}
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
@@ -44,15 +52,12 @@ self.addEventListener("message", event => {
     const cache = await caches.open(name);
     const control = await caches.open("reorsg-active");
     const activeUrl = new URL("./active", self.location);
-    const journal = await control.match(new URL("./static-update-journal", self.location));
-    const record = journal ? await journal.json().catch(() => null) : null;
     const active = await control.match(activeUrl);
     const current = active ? await active.text() : null;
-    if (!Number.isSafeInteger(operationId) || operationId < 1 || record?.operation_id !== operationId ||
-        record.stage !== "verified" || record.target_identity?.unit !== "client" ||
-        record.target_identity.version !== version || record.base_active_revision !== current ||
-        record.manifest_path !== MANIFEST || record.manifest_sha256 !== version ||
-        !await bootCacheVerified(cache, name).catch(() => false) || await activeCache() !== current) {
+    if (!Number.isSafeInteger(operationId) || operationId < 1 ||
+        !await matchesActivation(control, event.data, current) ||
+        !await bootCacheVerified(cache, name).catch(() => false) ||
+        !await matchesActivation(control, event.data, current) || await activeCache() !== current) {
       event.ports[0]?.postMessage({ok: false});
       return;
     }
