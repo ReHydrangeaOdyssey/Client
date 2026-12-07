@@ -1093,13 +1093,18 @@ async function importRecoveryFiles(move = false, resume = null) {
         importProgress.value = ++processed;
       };
       if (resume) {
-        total = resume.unread;
-        importProgress.max = total;
-        importProgress.value = 0;
         progress("未読込みの素材を照合中…", true);
         await resumeDirectFiles({
-          id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", move,
+          id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", label: choice.name, move,
           sources: found, signal, plan, preflight, place, onResult: onDirectResult,
+          onTotal(count) {
+            total = count;
+            importProgress.hidden = count === 0;
+            if (count) {
+              importProgress.max = count;
+              importProgress.value = 0;
+            }
+          },
         });
         if (move) moveResult = await deleteMovedSources(completed, reader, signal);
         return;
@@ -1227,7 +1232,7 @@ async function showPendingAssets() {
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
     row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
-    if (job.enumerated && job.unread > 0 && ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
+    if ((!job.enumerated || job.unread > 0) && ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
       const resume = document.createElement("button");
       resume.type = "button";
       resume.textContent = "選択した元データで再開";

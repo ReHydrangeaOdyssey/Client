@@ -505,6 +505,38 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   });
 });
 
+test("resuming an incomplete enumeration retains IDs and registers newly found input", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const job = await createImportJob("folder", "fixture", "copy", "immediate");
+  const sources = ["first.png", "second.png", "skip.txt"].map(name => {
+    const file = Object.assign(new Blob(["invalid data"]), {name});
+    return {name, path:"fixture/" + name, size:file.size, useFile:use => use(file)};
+  });
+  const [first] = await appendImportItems(job.job_id, 1, 0, [sources[0]]);
+  await recoverAssetOperations();
+  const text = JSON.stringify(Object.fromEntries(sources.slice(0, 2).map(({name}) =>
+    [name, {path:"images/" + name, paths:{}}])));
+  const assets = {assetImportDictionaryGeneration:async () => 3,
+    importDictionary:async () => ({generationId:3, text})};
+  const signal = new AbortController().signal;
+  const outcomes = [];
+  await withAssetImportJob(assets, await generation(), signal, async (_file, plan, preflight, place) => {
+    const resume = {id:job.job_id, attemptId:1, sourceKind:"folder", label:"fixture", move:false,
+      sources, signal, plan, preflight, place,
+      onTotal:count => assert.equal(count, 2), onResult:(_source, result) => outcomes.push(result)};
+    await assert.rejects(resumeDirectFiles({...resume, label:"another-folder"}));
+    assert.equal(env.imports.get("asset_import_items").size, 1);
+    await resumeDirectFiles(resume);
+  });
+  const recorded = env.imports.get("asset_import_jobs").get(job.job_id);
+  assert.equal(recorded.attempt_id, 2);
+  assert.equal(recorded.excluded_count, 1);
+  assert.equal(recorded.enumeration_complete, true);
+  assert.deepEqual(outcomes.map(outcome => outcome.importId), [first.import_id, first.import_id + 1]);
+  assert.deepEqual(outcomes.map(outcome => outcome.result), ["failed", "failed"]);
+});
+
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
   const copy = "settings/gacha/owned_characters.json";

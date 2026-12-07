@@ -1,5 +1,6 @@
 import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, MAX_BATCH_ITEMS, readResumableImport, startImportAttempt} from "./asset-import-records.js";
+import {assetPolicy} from "../shared/io.js";
 
 function sourceChanged() {
   return Object.assign(new Error("元データまたは辞書の保存先が取込記録と一致しません。"),
@@ -9,15 +10,21 @@ function sourceChanged() {
 export async function importDirectFiles({sourceKind, label, move, entries, excludedCount, signal, place, onResult}) {
   const job = await createImportJob(sourceKind, label, move ? "move" : "copy", "immediate");
   return runAttempt(job, signal, async () => {
-    const items = [];
-    for (let index = 0; index < entries.length; index += MAX_BATCH_ITEMS) {
-      signal.throwIfAborted();
-      const sources = entries.slice(index, index + MAX_BATCH_ITEMS).map(entry => entry.source);
-      items.push(...await appendImportItems(job.job_id, job.attempt_id, index, sources));
-    }
+    const items = await registerEntries(job, 0, entries, signal);
     await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
-    return placeRegistered(job, items.map(item => ({item, ...entries[item.source_index]})), signal, place, onResult);
+    return placeRegistered(job, items, signal, place, onResult);
   });
+}
+
+async function registerEntries(job, firstIndex, entries, signal) {
+  const registered = [];
+  for (let index = 0; index < entries.length; index += MAX_BATCH_ITEMS) {
+    signal.throwIfAborted();
+    const sources = entries.slice(index, index + MAX_BATCH_ITEMS).map(entry => entry.source);
+    const items = await appendImportItems(job.job_id, job.attempt_id, firstIndex + index, sources);
+    for (const [offset, item] of items.entries()) registered.push({item, ...entries[index + offset]});
+  }
+  return registered;
 }
 
 async function placeRegistered(job, entries, signal, place, onResult) {
@@ -60,14 +67,23 @@ async function runAttempt(job, signal, work) {
   }
 }
 
-export async function resumeDirectFiles({id, attemptId, sourceKind, move, sources,
-  signal, plan, preflight, place, onResult}) {
+export async function resumeDirectFiles({id, attemptId, sourceKind, label, move, sources,
+  signal, plan, preflight, place, onResult, onTotal = () => {}}) {
   const saved = await readResumableImport(id, attemptId);
   if (saved.job.source_kind !== sourceKind || (saved.job.external_mode === "move") !== move)
     throw sourceChanged();
+  const reenumerate = !saved.job.enumeration_complete;
+  if (reenumerate && saved.job.source_label !== label) throw sourceChanged();
   const byPath = new Map();
   const names = new Map();
+  let excludedCount = 0;
   for (const source of sources) {
+    const candidate = assetPolicy("assetImportCandidate", source.name, source.size);
+    if (!candidate.ok) throw new Error(candidate.error);
+    if (candidate.value !== null) {
+      excludedCount++;
+      continue;
+    }
     if (byPath.has(source.path)) throw sourceChanged();
     byPath.set(source.path, source);
     const key = source.name.toLowerCase();
@@ -87,9 +103,24 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, move, source
     }
     entries.push({item, source, result: match});
   }
+  const additions = [];
+  if (reenumerate) {
+    const registered = new Set(entries.map(entry => entry.source.path));
+    for (const source of byPath.values()) {
+      signal.throwIfAborted();
+      if (registered.has(source.path) || names.get(source.name.toLowerCase()) !== 1) continue;
+      const result = await preflight(source.name, source.size);
+      if (result) additions.push({source, result});
+    }
+  }
   signal.throwIfAborted();
   const job = await startImportAttempt(saved.job);
   return runAttempt(job, signal, async () => {
+    if (reenumerate) {
+      for (const entry of await registerEntries(job, saved.items.length, additions, signal)) entries.push(entry);
+      await completeImportEnumeration(job.job_id, job.attempt_id, entries.length, excludedCount);
+    }
+    onTotal(entries.length);
     const issues = await placeRegistered(job, entries, signal, place, onResult);
     return issues || saved.hasIssues;
   });
