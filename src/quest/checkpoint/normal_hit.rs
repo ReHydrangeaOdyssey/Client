@@ -25,6 +25,7 @@ pub struct NormalHitResult {
     pub options: u32,
     pub missed: bool,
     pub evaded: bool,
+    pub counter: Option<super::NormalCounterResult>,
 }
 
 pub struct NormalHitModifiers {
@@ -179,6 +180,7 @@ impl RestoredWave {
             return Err(Error::InvalidValue("Quest normal hit is out of order"));
         }
         let shake_pending = active.shake_pending;
+        let continue_after_counter = active.counter_knocked_out_attacker;
         let action_modifiers = active.modifiers;
         let cover = match active.cover {
             super::normal_cover::Cover::Resolved(Some(holder)) => Some(holder),
@@ -209,7 +211,8 @@ impl RestoredWave {
             .find(|placed| placed.instance_id == target_instance)
             .ok_or(Error::InvalidFormation)?;
         let before_hp = target.battle.actor.hp.current_hp;
-        if !super::wave_actions::can_act(&source.battle.actor)
+        if !(super::wave_actions::can_act(&source.battle.actor)
+            || (continue_after_counter && source.battle.actor.hp.current_hp == 0.0))
             || !before_hp.is_finite()
             || before_hp < 0.0
             || (before_hp == 0.0 && !already_hit)
@@ -258,6 +261,7 @@ impl RestoredWave {
                 active.next_target += 1;
                 EVASION | active.reactions.record(target_instance)
             });
+            let counter = self.resolve_normal_counter(action, target_instance, sources)?;
             return Ok(NormalHitResult {
                 target_instance,
                 original_target_instance,
@@ -267,6 +271,7 @@ impl RestoredWave {
                 options,
                 missed: true,
                 evaded: true,
+                counter,
             });
         }
         if status_abnormality::contains(&source.battle.actor, StatusAbnormalityID::Blindness)
@@ -277,6 +282,7 @@ impl RestoredWave {
                 active.next_target += 1;
             }
             self.controls.random = random;
+            let counter = self.resolve_normal_counter(action, target_instance, sources)?;
             return Ok(NormalHitResult {
                 target_instance,
                 original_target_instance,
@@ -286,6 +292,7 @@ impl RestoredWave {
                 options: 0,
                 missed: true,
                 evaded: false,
+                counter,
             });
         }
         // Fold C × attach × attack × M_next in f32 before the shared damage
@@ -381,6 +388,7 @@ impl RestoredWave {
             options,
             missed: false,
             evaded: false,
+            counter: None,
         })
     }
 }

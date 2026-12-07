@@ -2,7 +2,7 @@ use super::{NormalAction, RestoredWave, normal_cover::Cover, normal_evasion};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
 use game_logic::{Error, damage};
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, PartialEq, serde::Serialize)]
 pub struct NormalCounterResult {
     pub attacker_instance: u32,
     pub target_instance: u32,
@@ -54,6 +54,16 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         if attacker.battle.actor.hp.current_hp <= 0.0 || defender.battle.actor.hp.current_hp <= 0.0
         {
+            return Ok(None);
+        }
+        if !defender.battle.actor.ability_states.iter().any(|state| {
+            sources
+                .abilities
+                .get(&state.ability_id)
+                .is_some_and(|source| {
+                    source.effect == "SELF_COUNTER" && source.condition == "ON_ENEMY_ATTACK"
+                })
+        }) {
             return Ok(None);
         }
         let mut random = self.controls.random.clone();
@@ -116,6 +126,7 @@ impl RestoredWave {
         attacker.battle.actor = victim;
         normal_evasion::mark(&mut defender.battle.actor, counter);
         active.counter_used = true;
+        active.counter_knocked_out_attacker = knocked_out;
         self.controls.random = random;
         if knocked_out {
             self.record_ally_ko(action.instance_id, action.side);

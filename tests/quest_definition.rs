@@ -489,17 +489,26 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     let counter_seed = (0..100)
         .map(game_logic::pseudorandom::Random::from_state)
-        .find(|seed| seed.clone().probability(0.625))
+        .find(|seed| {
+            let mut trial = seed.clone();
+            !trial.probability(0.5) && trial.probability(0.625)
+        })
         .unwrap();
+    assert!(game_logic::quest::status::apply(
+        &mut restored.roster.allies[0].battle.actor,
+        blind
+    ));
     restored.controls.random = counter_seed.clone();
     let mut expected_counter = counter_seed;
+    assert!(!expected_counter.probability(0.5));
     assert!(expected_counter.probability(0.625));
     let expected_counter_damage =
         game_logic::damage::secondary(1.0, 1.0, 1.0, 0.0, &mut expected_counter).unwrap();
-    let counter = restored
-        .resolve_normal_counter(&action, 2, &sources)
-        .unwrap()
+    let missed = restored
+        .apply_normal_hit(&action, 2, fully_reduced_hit(), &sources)
         .unwrap();
+    assert!(missed.missed);
+    let counter = missed.counter.unwrap();
     assert_eq!((counter.attacker_instance, counter.target_instance), (2, 1));
     assert_eq!(counter.damage, expected_counter_damage.trunc());
     assert_eq!(
@@ -514,6 +523,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(restored.controls.random.state(), expected_counter.state());
     restored.roster.allies[0].battle.actor.hp = original_hp;
+    restored.roster.allies[0]
+        .battle
+        .actor
+        .status_abnormalities
+        .retain(|entry| entry.status_id != blind);
     restored.roster.enemies[0].battle.actor.ability_states.pop();
     let status = reorsg_client::assets::master_source::parse_published_csv(concat!(
         "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",

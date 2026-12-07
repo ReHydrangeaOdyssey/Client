@@ -28,6 +28,7 @@ pub(super) struct ActiveNormal {
     pub(super) next_target: usize,
     pub(super) modifiers: super::normal_modifiers::ActionModifiers,
     pub(super) counter_used: bool,
+    pub(super) counter_knocked_out_attacker: bool,
     pub(super) counter_checked: std::collections::BTreeSet<u32>,
 }
 
@@ -266,6 +267,7 @@ impl RestoredWave {
                 next_target: 0,
                 modifiers: Default::default(),
                 counter_used: false,
+                counter_knocked_out_attacker: false,
                 counter_checked: Default::default(),
             });
             if action.is_some() {
