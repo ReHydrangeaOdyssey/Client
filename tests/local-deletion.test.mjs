@@ -86,7 +86,11 @@ function browser() {
       return {
         get: key => read(store.get(key)),
         getAll: () => read([...store.values()]),
-        put(value,key){assert.equal(mode,"readwrite");writes.push(() => store.set(key, structuredClone(value)));},
+        put(value,key){
+          assert.equal(mode,"readwrite");
+          if (failures.has(name + ":" + key)) throw new Error("synthetic IndexedDB write failure");
+          writes.push(() => store.set(key, structuredClone(value)));
+        },
         delete(key){assert.equal(mode,"readwrite");writes.push(() => store.delete(key));},
         add(value, key) {
           if (store.has(key) ||
@@ -222,6 +226,20 @@ test("asset overwrite approval expires when a destination changes", async t => {
   assert.equal(env.writes.filter(path => path.startsWith("cache/temp/user_import/source-")).length, 1);
   assert.equal(env.writes.filter(path => path.endsWith("/staged")).length, 0);
   assert.equal(env.writes.filter(path => path === destination).length, 1);
+  const verification = env.imports.get("asset_verification");
+  const canonical = "./" + destination;
+  assert.equal(verification.get(canonical).sha256, createHash("sha256").update(png).digest("hex"));
+  env.files.delete(destination);
+  verification.delete(canonical);
+  env.failures.add("asset_verification:" + canonical);
+  await assert.rejects(importSelectedAsset(options), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  assert.deepEqual(Buffer.from(env.files.get(destination)), png);
+  assert.equal(verification.has(canonical), false);
+  await assert.rejects(requireSettledAssetOperations(canonical), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  env.failures.delete("asset_verification:" + canonical);
+  await recoverAssetOperations();
+  await requireSettledAssetOperations(canonical);
+  assert.equal(verification.get(canonical).original_filename, file.name);
 
   env.files.delete(destination);
   env.failures.add(destination);

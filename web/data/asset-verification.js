@@ -20,3 +20,18 @@ export function forgetAssetVerification(paths) {
     for (const path of paths) verification.delete(path);
   }, true, true);
 }
+
+export function recordAssetVerification(metadata, entries) {
+  return assetImportTransaction(({verification}) => {
+    for (const entry of entries) {
+      const path = entry.destination_path;
+      verification.put({
+        schema_version: 1, path, import_id: metadata.import_id,
+        original_filename: metadata.original_filename,
+        sha256: entry.new_sha256, size_bytes: entry.new_size_bytes,
+        dictionary_generation_id: metadata.dictionary_generation_id,
+        candidate_group_sha256: metadata.candidate_group_sha256, approved_at: metadata.approved_at,
+      }, path);
+    }
+  }, true, true);
+}

@@ -7,7 +7,7 @@ import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches} from "./asset-import-batches.js";
 import {placeDirectImportBatch, recoverDirectImportBatches} from "./asset-direct-placement.js";
-import {forgetAssetVerification} from "./asset-verification.js";
+import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -105,13 +105,19 @@ async function recoverOperation(root, name, directory) {
   } else {
     await rollback(journal, directory);
   }
-  if (journal.phase === "committed") await forgetReplacedVerification(journal);
+  if (journal.phase === "committed") await applyCommittedVerification(journal);
   await root.removeEntry(name, {recursive: true});
 }
 
-function forgetReplacedVerification(journal) {
+function applyCommittedVerification(journal) {
+  if (journal.verification) return recordAssetVerification(journal.verification, journal.entries);
   return forgetAssetVerification(journal.entries.filter(entry => entry.new_sha256 !== entry.previous_sha256)
     .map(entry => entry.destination_path));
+}
+
+function verificationMetadata(importId, filename, generationId, group) {
+  return {import_id: importId, original_filename: filename, dictionary_generation_id: generationId,
+    candidate_group_sha256: group ?? null, approved_at: Date.now()};
 }
 
 async function operationRoot() {
@@ -230,11 +236,12 @@ function confirmedImport(receipt, confirmed) {
   return new Map(receipt.previous);
 }
 
-async function replaceImportedAsset(paths, file, approvedHashes, signal) {
+async function replaceImportedAsset(paths, file, approvedHashes, verification, signal) {
   const operationId = await allocateLocalId("operation_id");
   const {entries, previousFiles} = await prepareEntries(paths, operationId, file, approvedHashes, signal);
   signal?.throwIfAborted();
-  const journal = {schema_version: 2, operation_id: operationId, kind: "multi_path_import", phase: "prepared", entries};
+  const journal = {schema_version: 2, operation_id: operationId, kind: "multi_path_import",
+    phase: "prepared", entries, verification};
   const root = await opfsDirectory(OPERATION_ROOT, true);
   const name = String(operationId);
   const directory = await root.getDirectoryHandle(name, {create: true});
@@ -271,7 +278,7 @@ async function replaceImportedAsset(paths, file, approvedHashes, signal) {
     await persist("installed");
     await verifyDestinations(journal, true);
     await persist("committed");
-    await forgetReplacedVerification(journal);
+    await applyCommittedVerification(journal);
   } catch (error) {
     if (error.reason === "writer_stop_unconfirmed" || error.ioStopUnconfirmed)
       throw recoveryRequired(error);
@@ -357,7 +364,8 @@ export async function resolvePendingAsset({
     const updated = assetPolicy("removeAssetAssignment", text, id);
     if (!updated.ok) throw new Error(updated.error);
     await validateImportFormat(source, extension);
-    await replaceImportedAsset(receipt.paths, source, approvedHashes);
+    const verification = verificationMetadata(id, record.original_filename, dictionary.generationId, match.value.group);
+    await replaceImportedAsset(receipt.paths, source, approvedHashes, verification);
     const directory = await opfsDirectory(["cache", "unknown_resource"]);
     const next = JSON.stringify(updated.value);
     await writeFile(directory, "assignments.json", next);
@@ -541,13 +549,19 @@ async function importUnderWriterLock({sceneAssets, file, extension, selection = 
     if (!confirmed && replaces && allowOverwrite === false) return {status: "override_disabled"};
     if (!confirmed && replaces)
       return {status: "overwrite_confirmation_required", receipt};
-    if (receipt.previous.every(([, previous]) => previous === hash)) return {status: "unchanged"};
+    if (receipt.previous.every(([, previous]) => previous === hash)) {
+      const verification = verificationMetadata(await allocateLocalId("import_id"), file.name, generationId, match.value.group);
+      await recordAssetVerification(verification, paths.value.map(destination_path =>
+        ({destination_path, new_sha256: hash, new_size_bytes: snapshot.size})));
+      return {status: "unchanged"};
+    }
     const approvedHashes = confirmed ? confirmedImport(receipt, confirmed) : new Map();
     if (replaces && !(allowOverwrite ?? (await assetPreferences()).allow_user_asset_override))
       return {status: "override_disabled"};
     signal?.throwIfAborted();
     onSaving();
-    await replaceImportedAsset(paths.value, snapshot, approvedHashes, signal);
+    const verification = verificationMetadata(await allocateLocalId("import_id"), file.name, generationId, match.value.group);
+    await replaceImportedAsset(paths.value, snapshot, approvedHashes, verification, signal);
     return {status: replaces ? "replaced" : "dictionary_matched", receipt};
   } finally {
     try { await root.removeEntry(name); }

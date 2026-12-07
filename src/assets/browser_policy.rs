@@ -238,7 +238,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(paths))
 }
 
-fn import_extension(name: &str) -> Option<&'static str> {
+pub(super) fn import_extension(name: &str) -> Option<&'static str> {
     let (_, extension) = name.rsplit_once('.')?;
     ["png", "jpg", "hca", "usm", "plist", "exportjson"]
         .into_iter()
@@ -267,7 +267,7 @@ fn import_directory_entries(entries: &Value, eligible_only: bool) -> Result<Valu
     Ok(json!(ordered.into_values().collect::<Vec<_>>()))
 }
 
-fn import_candidate(name: &Value, size: &Value) -> Result<Value, &'static str> {
+pub(super) fn import_candidate(name: &Value, size: &Value) -> Result<Value, &'static str> {
     let name = name.as_str().ok_or("Invalid import filename")?;
     let size = size
         .as_u64()

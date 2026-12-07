@@ -1,4 +1,4 @@
-use super::browser_policy::{hash, local_path, safe_asset};
+use super::browser_policy::{hash, import_candidate, import_extension, local_path, safe_asset};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -44,6 +44,9 @@ pub fn validate(text: &str, directory_id: u64) -> Result<Value, &'static str> {
         .as_array()
         .filter(|entries| !entries.is_empty())
         .ok_or("Asset operation has no entries")?;
+    if let Some(metadata) = journal.get("verification") {
+        validate_verification(metadata, entries)?;
+    }
     let operation_root = format!("./cache/temp/asset_ops/{directory_id}/");
     let mut last_destination = "";
     let mut backups = BTreeSet::new();
@@ -79,4 +82,40 @@ pub fn validate(text: &str, directory_id: u64) -> Result<Value, &'static str> {
         }
     }
     Ok(journal)
+}
+
+fn validate_verification(metadata: &Value, entries: &[Value]) -> Result<(), &'static str> {
+    let filename = &metadata["original_filename"];
+    let extension = filename
+        .as_str()
+        .and_then(import_extension)
+        .ok_or("Invalid verification filename")?;
+    for key in ["import_id", "dictionary_generation_id"] {
+        if metadata[key]
+            .as_u64()
+            .is_none_or(|id| !(1..=MAX_SAFE_INTEGER).contains(&id))
+        {
+            return Err("Invalid verification identity");
+        }
+    }
+    if metadata["approved_at"]
+        .as_u64()
+        .is_none_or(|time| time > MAX_SAFE_INTEGER)
+        || !metadata
+            .get("candidate_group_sha256")
+            .is_some_and(|group| group.is_null() || hash(group))
+    {
+        return Err("Invalid verification approval");
+    }
+    for entry in entries {
+        if !import_candidate(filename, &entry["new_size_bytes"])?.is_null()
+            || entry["destination_path"]
+                .as_str()
+                .and_then(import_extension)
+                != Some(extension)
+        {
+            return Err("Invalid verification destination");
+        }
+    }
+    Ok(())
 }
