@@ -203,6 +203,12 @@ export class GameAssets {
     this.#clockWave = wave;
     wave.set_clock_foreground(this.#questForeground);
   }
+  activateQuestClock(wave) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    this.#attachQuestClock(wave);
+    return ok(null);
+  }
   detachQuestClock(wave = this.#clockWave) {
     if (this.#clockWave === wave) this.#clockWave = null;
   }
@@ -417,6 +423,8 @@ export class GameAssets {
       return fail("Questの検証済みデータが更新されました。");
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
+    let prepared = null;
+    let adopted = false;
     try {
       const identity = JSON.parse(wave.retry_identity());
       if (!identity.ok) return identity;
@@ -425,16 +433,27 @@ export class GameAssets {
       if (!capacity.ok) return capacity;
       const saved = await storage.retryCheckpoint(identity.value, capacity.value, async checkpoint => {
         if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-        return this.verifyQuestCheckpoint(checkpoint);
+        if (prepared?.text === checkpoint) return ok(null);
+        const restored = await this.verifyQuestCheckpoint(checkpoint, {restore:true});
+        if (!restored.ok) return restored;
+        if (prepared) {
+          this.#questWaves.delete(prepared.wave);
+          prepared.wave.free();
+        }
+        prepared = {text: checkpoint, wave: restored.value};
+        return ok(null);
       });
       if (!saved.ok) return saved;
-      const restored = await this.verifyQuestCheckpoint(saved.value, {restore:true});
-      if (restored.ok) {
-        this.#questWaves.delete(wave);
-        this.#attachQuestClock(restored.value);
-      }
-      return restored;
+      if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
+      this.detachQuestClock(wave);
+      this.#questWaves.delete(wave);
+      adopted = true;
+      return ok(prepared.wave);
     } finally {
+      if (!adopted && prepared) {
+        this.#questWaves.delete(prepared.wave);
+        prepared.wave.free();
+      }
       this.#advancingQuestWaves.delete(wave);
     }
   }
