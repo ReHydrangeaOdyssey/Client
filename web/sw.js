@@ -1,6 +1,7 @@
 const PREFIX = "reorsg-static-";
 const VERSION = /^[a-f0-9]{64}$/;
 const MANIFEST = "static_manifest.json";
+const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
 async function sha256(bytes) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
@@ -47,34 +48,33 @@ self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
-  event.waitUntil((async () => {
-    const {version, operationId, deadline} = event.data;
-    const name = PREFIX + version;
-    const cache = await caches.open(name);
-    const control = await caches.open("reorsg-active");
-    const activeUrl = new URL("./active", self.location);
-    const active = await control.match(activeUrl);
-    const current = active ? await active.text() : null;
-    if (!Number.isSafeInteger(operationId) || operationId < 1 ||
-        !await matchesActivation(control, event.data, current) ||
-        !await bootCacheVerified(cache, name).catch(() => false) ||
-        !await matchesActivation(control, event.data, current) || await activeCache() !== current ||
-        (deadline !== undefined && (!Number.isSafeInteger(deadline) || Date.now() >= deadline))) {
-      event.ports[0]?.postMessage({ok: false});
-      return;
-    }
-    if (event.data.replacement) {
-      const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
-      if (windows.some(client => client.id !== event.source?.id) ||
-          !await matchesActivation(control, event.data, current) || await activeCache() !== current || Date.now() >= deadline) {
-        event.ports[0]?.postMessage({ok:false});
-        return;
-      }
-    }
-    await control.put(activeUrl, new Response(name));
-    event.ports[0]?.postMessage({ok: true});
-  })());
+  event.waitUntil(activateDistribution(event).then(ok => event.ports[0]?.postMessage({ok})));
 });
+
+async function activateDistribution(event) {
+  const {version, operationId, deadline, replacement} = event.data;
+  if (!Number.isSafeInteger(operationId) || operationId < 1) return false;
+  const name = PREFIX + version;
+  const cache = await caches.open(name);
+  const control = await caches.open("reorsg-active");
+  const current = await activeCache();
+  if (!await matchesActivation(control, event.data, current) ||
+      !await bootCacheVerified(cache, name).catch(() => false)) return false;
+  const commit = async () => {
+    if (replacement) {
+      const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
+      if (!event.source?.id || windows.some(client => client.id !== event.source.id)) return false;
+    }
+    if (!await matchesActivation(control, event.data, current) || await activeCache() !== current ||
+        ((replacement || deadline !== undefined) && (!Number.isSafeInteger(deadline) || Date.now() >= deadline)))
+      return false;
+    await control.put(new URL("./active", self.location), new Response(name));
+    return true;
+  };
+  if (!replacement) return commit();
+  if (!navigator.locks) return false;
+  return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
+}
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith((async () => {

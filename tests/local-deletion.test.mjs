@@ -1844,7 +1844,11 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
       const records = stores.get(name);
       return {match:async key => records.get(String(key))?.clone(),
         put:async (key,value) => records.set(String(key),value.clone()),
-        delete:async key => records.delete(String(key))};
+        delete:async key => {
+          if (name === "reorsg-active" && String(key).endsWith("/static-update-journal"))
+            assert.equal(env.held.has("reorsg-static-activation"),true);
+          return records.delete(String(key));
+        }};
     }},
   };
   for (const [name,value] of Object.entries(globals)) {

@@ -13,6 +13,7 @@ import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionary
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 const staticPrefix = "reorsg-static-";
 const stagingPrefix = "reorsg-staging-";
+const staticActivationLock = "reorsg-static-activation";
 const revisionPattern = /^[a-f0-9]{64}$/;
 let rejectedCandidate;
 
@@ -169,8 +170,18 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
 async function recoverStaticRevision(control, baseUrl) {
   const journalUrl = new URL("./static-update-journal", baseUrl);
   const record = await control.match(journalUrl);
-  const journal = record ? await record.json().catch(() => null) : null;
+  const journal = record ? await record.json() : null;
   if (!journal?.replacement || journal.stage === "committed") return;
+  // The worker holds the same lock until its active cache pointer write settles.
+  return navigator.locks.request(staticActivationLock, {mode:"exclusive"}, async () => {
+    const pending = await control.match(journalUrl);
+    const current = pending ? await pending.json() : null;
+    if (current?.replacement && current.stage !== "committed")
+      await recoverStaticReplacement(control, baseUrl, journalUrl, current);
+  });
+}
+
+async function recoverStaticReplacement(control, baseUrl, journalUrl, journal) {
   await verifyAssetWriterStopped();
   const active = await control.match(new URL("./active", baseUrl));
   const name = active ? await active.text() : null;
@@ -321,7 +332,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
 }
 
 async function requestActivation(worker, version, operationId) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     const deadline = Date.now() + 10000;
     const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 10000);
@@ -330,7 +341,14 @@ async function requestActivation(worker, version, operationId) {
       channel.port1.close();
       resolve(event.data?.ok === true);
     };
-    worker.postMessage({type:"activate", version, operationId, deadline, replacement:true}, [channel.port2]);
+    try {
+      worker.postMessage({type:"activate", version, operationId, deadline, replacement:true}, [channel.port2]);
+    } catch (error) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      channel.port2.close();
+      reject(error);
+    }
   });
 }
 

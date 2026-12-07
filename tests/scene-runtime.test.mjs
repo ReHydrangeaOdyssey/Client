@@ -314,6 +314,8 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   let cachedManifest = rawManifest;
   let cachedWasm;
   let replaceJournalDuringVerification = false;
+  let beforeCommitLock = () => {};
+  let commitLocked = false;
   let windows = [{id:"current"}];
   const journal = {
     stage: "verified", operation_id: 2,
@@ -327,6 +329,13 @@ test("Service Worker refuses a missing Active file without disabling explicit re
     self: {location, clients:{matchAll:async () => windows},
       addEventListener: (type, handler) => handlers.set(type, handler)},
     URL, Response, Uint8Array, crypto:webcrypto,
+    navigator:{locks:{async request(name, options, callback) {
+      assert.equal(name, "reorsg-static-activation");
+      assert.equal(options.mode, "exclusive");
+      beforeCommitLock();
+      commitLocked = true;
+      try { return await callback(); } finally { commitLocked = false; }
+    }}},
     caches: {open: async name => ({
       match: async url => {
         const path = String(url);
@@ -345,6 +354,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
       },
       put: async (url, response) => {
         assert.equal(String(url), "https://client.invalid/active");
+        if (journal.replacement) assert.equal(commitLocked, true);
         activePointer = await response.text();
       },
     })},
@@ -416,6 +426,11 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2,replacement), false);
   assert.equal(activePointer, null);
   windows = [{id:"current"}];
+  beforeCommitLock = () => { journal.stage = "staging"; };
+  assert.equal(await activate(2,replacement), false);
+  assert.equal(activePointer, null);
+  beforeCommitLock = () => {};
+  journal.stage = "verified";
   assert.equal(await activate(2,replacement), true);
   assert.equal(activePointer, activeName);
 });
