@@ -574,7 +574,12 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 poison_cycle_turns: 0,
             });
     }
+    let turn_before_reactions = restored.battle_view()["current_turn"].as_u64().unwrap();
     let mut reactions = restored.begin_forced_turn().unwrap().unwrap();
+    assert_eq!(
+        restored.battle_view()["current_turn"],
+        turn_before_reactions
+    );
     assert_eq!(restored.controls.random.state(), before_forced);
     let before_pending = restored.controls.random.state();
     assert_eq!(restored.battle_view()["turn_reactions_pending"], true);
@@ -647,6 +652,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert!(restored.drops.final_wave_guaranteed_drop_claimed);
     assert!(restored.resolve_turn_poison(tick, false).unwrap().is_none());
     assert_eq!(restored.battle_view()["turn_reactions_pending"], false);
+    assert_eq!(
+        restored.battle_view()["current_turn"],
+        turn_before_reactions + 1
+    );
     assert_eq!(restored.drops.drop_evaluated_enemies.len(), 1);
     let mut downed = restored.roster.enemies.pop().unwrap();
     downed.battle.actor.hp.current_hp = 0.0;
@@ -852,6 +861,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let rng = transition.controls.random.clone();
     transition.prepare_next_wave(&sources).unwrap();
     assert_eq!(transition.wave_index, 2);
+    assert_eq!(transition.battle_view()["current_turn"], 0);
     assert_eq!(transition.roster.enemies[0].instance_id, 3);
     assert_eq!(
         transition.roster.enemies[0].battle.actor.owner_player_id,

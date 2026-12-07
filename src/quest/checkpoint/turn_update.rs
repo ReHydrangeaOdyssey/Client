@@ -23,6 +23,13 @@ pub struct PoisonOutcome {
 }
 
 impl RestoredWave {
+    fn finish_turn_update_if_ready(&mut self) {
+        if self.pending_turn_reactions.is_empty() {
+            // begin_turn_update checks the increment before making any state changes.
+            self.current_turn += 1;
+        }
+    }
+
     pub(super) fn reset_turn_ability_flags(&mut self) {
         for placed in self
             .roster
@@ -74,6 +81,7 @@ impl RestoredWave {
         }
         let updated = self.apply_turn_wake(reaction)?;
         self.pending_turn_reactions.remove(&key);
+        self.finish_turn_update_if_ready();
         Ok(updated)
     }
 
@@ -128,6 +136,7 @@ impl RestoredWave {
         }
         let outcome = self.apply_turn_poison(reaction, retired)?;
         self.pending_turn_reactions.remove(&key);
+        self.finish_turn_update_if_ready();
         Ok(outcome)
     }
 
@@ -207,6 +216,9 @@ impl RestoredWave {
         if !self.pending_turn_reactions.is_empty() {
             return Err(Error::InvalidValue("unresolved Quest turn reactions"));
         }
+        self.current_turn
+            .checked_add(1)
+            .ok_or(Error::ArithmeticOverflow)?;
         let mut allies: Vec<_> = self.roster.allies.iter_mut().collect();
         let mut enemies: Vec<_> = self.roster.enemies.iter_mut().collect();
         allies.sort_by_key(|actor| actor.formation_slot);
@@ -288,6 +300,7 @@ impl RestoredWave {
             }
         }
         self.controls.random = random;
+        self.finish_turn_update_if_ready();
         Ok(reactions)
     }
 }

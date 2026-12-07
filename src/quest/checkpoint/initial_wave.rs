@@ -103,6 +103,7 @@ pub fn prepare_initial_wave(
     });
     Ok(RestoredWave {
         wave_index: 1,
+        current_turn: 0,
         plans: initial.waves,
         controls: WaveControls {
             random,

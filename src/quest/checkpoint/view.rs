@@ -36,6 +36,7 @@ impl RestoredWave {
             .collect();
         json!({
             "wave_index": self.wave_index, "wave_count":self.plans.len(),
+            "current_turn":self.current_turn,
             "auto_mode":self.controls.auto_mode,"speed_multiplier":self.controls.speed_multiplier,
             "accepts_input":accepts_input,"awaiting_checkpoint":self.awaiting_checkpoint(),
             "active_normal_instance_id":self.active_normal.as_ref().map(|active| active.instance_id),

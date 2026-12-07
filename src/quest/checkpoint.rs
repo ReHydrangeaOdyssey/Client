@@ -45,6 +45,7 @@ pub use wave_end::{WaveEndDecision, WaveEndReadiness};
 
 pub struct RestoredWave {
     pub wave_index: u32,
+    current_turn: u64,
     pub plans: Vec<WavePlan>,
     pub controls: WaveControls,
     pub queues: crate::quest::runtime::queue::Queues,
@@ -137,6 +138,7 @@ pub fn restore_wave(
     Ok(RestoredWave {
         wave_index: u32::deserialize(&snapshot["resume_wave_index"])
             .map_err(|error| error.to_string())?,
+        current_turn: 0,
         plans: placement::restore_wave_plans(snapshot, quest, metadata)?,
         controls,
         queues,
