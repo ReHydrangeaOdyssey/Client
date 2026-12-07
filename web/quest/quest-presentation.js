@@ -159,6 +159,9 @@ export class QuestPresentation {
   confirmCoverKnockout(instance) {
     return JSON.parse(this.#core.call("confirmCoverKnockout", JSON.stringify([instance])));
   }
+  confirmWake(instance) {
+    return JSON.parse(this.#core.call("confirmWake", JSON.stringify([instance])));
+  }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }
 }

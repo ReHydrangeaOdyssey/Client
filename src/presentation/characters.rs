@@ -1,4 +1,4 @@
-use super::{Outcome, Point, geometry, lerp, point};
+use super::{Outcome, Point, character_motion::Motion, geometry, lerp, point};
 use crate::serialization::value::{integer, number, safe_integer};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -86,7 +86,7 @@ struct Character {
     attack: Option<Attack>,
     damage: Vec<Damage>,
     previous_voice: i64,
-    display: super::character_motion::Motion,
+    display: Motion,
     revival: Option<super::revival::Revival>,
 }
 
@@ -219,7 +219,7 @@ impl Characters {
                 attack: None,
                 damage: Vec::new(),
                 previous_voice: -1,
-                display: super::character_motion::Motion::default(),
+                display: Motion::default(),
                 revival: None,
             },
         );
@@ -894,15 +894,27 @@ impl Characters {
     }
 
     pub fn confirm_cover_knockout(&mut self, id: &Value) -> Outcome {
-        let id = id.as_u64().ok_or("Invalid cover knockout target")?;
+        self.present_confirmed_motion(id, Motion::confirm_cover_knockout)
+    }
+
+    pub fn confirm_wake(&mut self, id: &Value) -> Outcome {
+        self.present_confirmed_motion(id, Motion::confirm_wake)
+    }
+
+    fn present_confirmed_motion(
+        &mut self,
+        id: &Value,
+        apply: impl FnOnce(&mut Motion) -> Outcome,
+    ) -> Outcome {
+        let request = self.damage_request(id)?;
         let target = self
             .values
             .get_mut(&id.to_string())
-            .ok_or("Unknown cover knockout target")?;
-        let mut motion = target.display.confirm_cover_knockout()?;
+            .ok_or("Unknown reaction target")?;
+        let mut motion = apply(&mut target.display)?;
         if let Some(fields) = motion.as_object_mut() {
-            fields.insert("id".into(), json!(id));
-            fields.insert("request".into(), json!(target.request));
+            fields.insert("id".into(), id.clone());
+            fields.insert("request".into(), request);
         }
         Ok(motion)
     }

@@ -153,6 +153,24 @@ impl Motion {
         Ok(json!(movement))
     }
 
+    pub(super) fn confirm_wake(&mut self) -> Outcome {
+        let mut next = self.clone();
+        let coma = game_logic::model::StatusAbnormalityID::Coma as u8;
+        next.conditions
+            .as_mut()
+            .ok_or("Battle display conditions required")?
+            .statuses
+            .retain(|&status| status != coma);
+        let serial = next.serial;
+        if next.idle && next.visible {
+            next.select_idle()?;
+        }
+        let movement = (serial != next.serial)
+            .then(|| json!({"name":next.name,"serial":next.serial,"complete":false}));
+        *self = next;
+        Ok(json!(movement))
+    }
+
     pub fn start_run(&mut self, exiting: bool) -> Result<bool, &'static str> {
         if self.dead()? {
             if !exiting {

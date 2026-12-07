@@ -155,6 +155,7 @@ impl QuestPresentation {
             }
             "presentBattleDamage" => self.characters.present_battle_damage(&a[0]),
             "confirmCoverKnockout" => self.characters.confirm_cover_knockout(&a[0]),
+            "confirmWake" => self.characters.confirm_wake(&a[0]),
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();
