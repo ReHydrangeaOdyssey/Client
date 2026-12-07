@@ -57,7 +57,9 @@ pub use skill_attack::AttackSkillHit;
 pub use skill_targets::{AttackSkillTargets, SkillTargetCell};
 pub use support_skill::AllySkillResult;
 pub use turn_update::{PendingTurnReaction, PoisonOutcome};
-pub use wave_actions::{ManualAction, NormalAction, RegisteredAction, SkillReservation};
+pub use wave_actions::{
+    ActionStep, ManualAction, NormalAction, RegisteredAction, SkillReservation,
+};
 pub use wave_end::{WaveEndDecision, WaveEndReadiness};
 
 pub struct RestoredWave {

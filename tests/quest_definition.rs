@@ -359,6 +359,27 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(gauge_wave.take_normal_action().unwrap().is_none());
     assert_eq!(gauge_wave.roster.allies[0].battle.skill_gauge, 100);
+    assert!(gauge_wave.begin_action_step(&sources).unwrap().is_none());
+    assert!(
+        gauge_wave
+            .complete_normal_action(action)
+            .unwrap()
+            .is_empty()
+    );
+    let panels_before_skill = *gauge_wave.queues.panels();
+    let target_hp = &mut gauge_wave.roster.enemies[0].battle.actor.hp;
+    target_hp.current_hp = 10_000.0;
+    target_hp.max_hp = 10_000.0;
+    use reorsg_client::quest::checkpoint::ActionStep;
+    assert!(matches!(
+        gauge_wave.begin_action_step(&sources).unwrap(),
+        Some(ActionStep::AllySkill(result)) if result.reservation.skill_id == 6
+    ));
+    assert_eq!(*gauge_wave.queues.panels(), panels_before_skill);
+    assert_eq!(
+        gauge_wave.queues.normal().front().map(|(actor, _)| *actor),
+        Some(2)
+    );
     let mut restored = reorsg_client::quest::checkpoint::restore_wave(
         &resumable, definition, metadata, &sources, 11, 22,
     )
@@ -905,7 +926,10 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         },
     );
     let turn_before_reactions = restored.battle_view()["current_turn"].as_u64().unwrap();
-    let mut reactions = restored.begin_forced_turn().unwrap().unwrap();
+    let Some(ActionStep::ForcedTurn(mut reactions)) = restored.begin_action_step(&sources).unwrap()
+    else {
+        panic!("the all-coma turn must start without a normal action");
+    };
     assert_eq!(
         restored.battle_view()["current_turn"],
         turn_before_reactions

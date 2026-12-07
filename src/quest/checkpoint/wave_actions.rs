@@ -1,4 +1,4 @@
-use super::{AutoMode, PendingTurnReaction, RestoredWave};
+use super::{AllySkillResult, AutoMode, PendingTurnReaction, RestoredWave};
 use crate::quest::runtime::{
     Panel, gauge,
     queue::{Candidate, Side},
@@ -59,6 +59,15 @@ pub enum RegisteredAction {
     Skill(SkillReservation),
 }
 
+pub enum ActionStep {
+    AllySkill(AllySkillResult),
+    Normal {
+        action: NormalAction,
+        enemy_skill: Option<AllySkillResult>,
+    },
+    ForcedTurn(Vec<PendingTurnReaction>),
+}
+
 pub(super) fn can_act(actor: &CharacterBattle) -> bool {
     actor.hp.current_hp > 0.0
         && !actor
@@ -102,6 +111,32 @@ pub(super) fn select_castable_skill(
 }
 
 impl RestoredWave {
+    pub fn begin_action_step(
+        &mut self,
+        sources: &crate::assets::game_assets::Sources,
+    ) -> Result<Option<ActionStep>, Error> {
+        if !self.controls.play_time_enabled
+            || !self.accepts_action_registration()
+            || self.active_normal.is_some()
+            || self.active_skill.is_some()
+            || !self.pending_turn_reactions.is_empty()
+            || self.living_wave_sides()? != (true, true)
+        {
+            return Ok(None);
+        }
+        if let Some(skill) = self.execute_queued_ally_skill(sources)? {
+            return Ok(Some(ActionStep::AllySkill(skill)));
+        }
+        if let Some(action) = self.take_normal_action()? {
+            let enemy_skill = self.execute_enemy_action_skill(&action, sources)?;
+            return Ok(Some(ActionStep::Normal {
+                action,
+                enemy_skill,
+            }));
+        }
+        Ok(self.begin_forced_turn()?.map(ActionStep::ForcedTurn))
+    }
+
     pub fn select_action(
         &mut self,
         manual: Option<ManualAction>,
