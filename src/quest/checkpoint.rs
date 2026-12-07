@@ -55,6 +55,7 @@ pub struct RestoredWave {
     reserved_skills: std::collections::BTreeMap<u32, SkillReservation>,
     active_skill: Option<SkillReservation>,
     active_normal: Option<u32>,
+    pending_turn_reactions: std::collections::BTreeSet<(u32, turn_update::ReactionKind)>,
     combo: crate::quest::runtime::Combo,
     ending: wave_end::State,
 }
@@ -145,6 +146,7 @@ pub fn restore_wave(
         reserved_skills: Default::default(),
         active_skill: None,
         active_normal: None,
+        pending_turn_reactions: Default::default(),
         combo: Default::default(),
         ending: Default::default(),
     })

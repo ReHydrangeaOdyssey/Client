@@ -36,6 +36,23 @@ pub(super) struct State {
 }
 
 impl RestoredWave {
+    pub(super) fn living_wave_sides(&self) -> Result<(bool, bool), Error> {
+        let allies_alive = self
+            .roster
+            .allies
+            .iter()
+            .any(|ally| ally.battle.actor.hp.current_hp > 0.0);
+        let mut enemies_alive = false;
+        for enemy in &self.roster.enemies {
+            let object = self
+                .metadata
+                .enemy(enemy.battle.actor.id)
+                .ok_or(Error::InvalidValue("Quest Wave enemy metadata"))?;
+            enemies_alive |= object.objecttype == 0 && enemy.battle.actor.hp.current_hp > 0.0;
+        }
+        Ok((allies_alive, enemies_alive))
+    }
+
     pub fn retry_identity(&self) -> Result<serde_json::Value, &'static str> {
         if self.ending.outcome != Some(WaveEndDecision::Defeat) {
             return Err("Quest Wave is not defeated");
@@ -66,10 +83,11 @@ impl RestoredWave {
             || self.ending.outcome.is_some()
             || readiness.turn_update_pending
             || readiness.reactions_pending
+            || !self.pending_turn_reactions.is_empty()
         {
             return Ok(Wait);
         }
-        let mut normal_alive = false;
+        let (ally_alive, normal_alive) = self.living_wave_sides()?;
         let mut boxes = Vec::new();
         for enemy in &self.roster.enemies {
             let object = self
@@ -78,17 +96,11 @@ impl RestoredWave {
                 .ok_or(Error::InvalidValue("Quest Wave enemy metadata"))?
                 .objecttype;
             if enemy.battle.actor.hp.current_hp > 0.0 {
-                normal_alive |= object == 0;
                 if object == 2 {
                     boxes.push((enemy.formation_slot, enemy.instance_id));
                 }
             }
         }
-        let ally_alive = self
-            .roster
-            .allies
-            .iter()
-            .any(|ally| ally.battle.actor.hp.current_hp > 0.0);
         if normal_alive && ally_alive {
             if self.ending.preparing {
                 self.ending.preparing = false;

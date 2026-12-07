@@ -2,6 +2,12 @@ use super::RestoredWave;
 use crate::quest::runtime::{order, queue::Side, status};
 use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum ReactionKind {
+    Wake,
+    Poison,
+}
+
 pub struct PendingTurnReaction {
     pub instance_id: u32,
     pub woke: bool,
@@ -21,6 +27,16 @@ impl RestoredWave {
         if !reaction.woke {
             return Ok(false);
         }
+        let key = (reaction.instance_id, ReactionKind::Wake);
+        if !self.pending_turn_reactions.contains(&key) {
+            return Err(Error::InvalidValue("unregistered Quest wake reaction"));
+        }
+        let updated = self.apply_turn_wake(reaction)?;
+        self.pending_turn_reactions.remove(&key);
+        Ok(updated)
+    }
+
+    fn apply_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {
         let living = self
             .roster
             .allies
@@ -62,7 +78,24 @@ impl RestoredWave {
         reaction: &mut PendingTurnReaction,
         retired: bool,
     ) -> Result<Option<PoisonOutcome>, Error> {
-        if reaction.poison_damage == 0.0 || retired || self.is_retired(reaction.instance_id) {
+        if reaction.poison_damage == 0.0 {
+            return Ok(None);
+        }
+        let key = (reaction.instance_id, ReactionKind::Poison);
+        if !self.pending_turn_reactions.contains(&key) {
+            return Err(Error::InvalidValue("unregistered Quest poison reaction"));
+        }
+        let outcome = self.apply_turn_poison(reaction, retired)?;
+        self.pending_turn_reactions.remove(&key);
+        Ok(outcome)
+    }
+
+    fn apply_turn_poison(
+        &mut self,
+        reaction: &mut PendingTurnReaction,
+        retired: bool,
+    ) -> Result<Option<PoisonOutcome>, Error> {
+        if retired || self.is_retired(reaction.instance_id) {
             reaction.poison_damage = 0.0;
             return Ok(None);
         }
@@ -127,6 +160,9 @@ impl RestoredWave {
         &mut self,
         acted: Option<u32>,
     ) -> Result<Vec<PendingTurnReaction>, Error> {
+        if !self.pending_turn_reactions.is_empty() {
+            return Err(Error::InvalidValue("unresolved Quest turn reactions"));
+        }
         let mut allies: Vec<_> = self.roster.allies.iter_mut().collect();
         let mut enemies: Vec<_> = self.roster.enemies.iter_mut().collect();
         allies.sort_by_key(|actor| actor.formation_slot);
@@ -192,6 +228,14 @@ impl RestoredWave {
                 });
             }
             if update.woke || update.poison_damage > 0.0 {
+                if update.woke {
+                    self.pending_turn_reactions
+                        .insert((placed.instance_id, ReactionKind::Wake));
+                }
+                if update.poison_damage > 0.0 {
+                    self.pending_turn_reactions
+                        .insert((placed.instance_id, ReactionKind::Poison));
+                }
                 reactions.push(PendingTurnReaction {
                     instance_id: placed.instance_id,
                     woke: update.woke,

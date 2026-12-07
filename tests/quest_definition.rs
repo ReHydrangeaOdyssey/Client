@@ -391,7 +391,9 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert_eq!(restored.controls.random.state(), expected.state());
     restored.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
-    restored.complete_normal_action(action).unwrap();
+    let before_end = restored.controls.random.state();
+    assert!(restored.complete_normal_action(action).unwrap().is_empty());
+    assert_eq!(restored.controls.random.state(), before_end);
     assert!(restored.battle_view()["active_normal_instance_id"].is_null());
     assert!(restored.take_normal_action().unwrap().is_none());
     assert!(restored.queues.normal().is_empty());
@@ -484,6 +486,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             poison_cycle_turns: 2,
         });
     let mut reactions = restored.begin_turn_update(None).unwrap();
+    let before_pending = restored.controls.random.state();
+    assert_eq!(restored.battle_view()["turn_reactions_pending"], true);
+    assert!(restored.take_normal_action().unwrap().is_none());
+    assert!(restored.begin_turn_update(None).is_err());
+    assert_eq!(restored.controls.random.state(), before_pending);
     let tick = reactions
         .iter_mut()
         .find(|reaction| reaction.instance_id == 2)
@@ -506,6 +513,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(restored.drops.final_wave_guaranteed_drop_claimed);
     assert!(restored.resolve_turn_poison(tick, false).unwrap().is_none());
+    assert_eq!(restored.battle_view()["turn_reactions_pending"], false);
     assert_eq!(restored.drops.drop_evaluated_enemies.len(), 1);
     let mut downed = restored.roster.enemies.pop().unwrap();
     downed.battle.actor.hp.current_hp = 0.0;
@@ -575,7 +583,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     );
     assert!(restored.begin_turn_update(Some(1)).unwrap().is_empty());
     let actor = &restored.roster.allies[0].battle;
-    assert_eq!(actor.individual_turn_count, 4);
+    assert_eq!(actor.individual_turn_count, 3);
     assert_eq!(actor.temporary_skills[0].remaining_turns, 9);
     let ally = &mut restored.roster.allies[0].battle;
     ally.actor.hp.current_hp = 5.0;

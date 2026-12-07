@@ -88,7 +88,7 @@ impl RestoredWave {
         mut eligible: impl FnMut(&Self, u32, u32) -> bool,
     ) -> Result<Option<SkillReservation>, Error> {
         use crate::quest::runtime::{gauge, queue::SKILL_ONE_GAUGE};
-        if self.active_normal.is_some() {
+        if self.active_normal.is_some() || !self.pending_turn_reactions.is_empty() {
             return Ok(None);
         }
         if self.active_skill.is_some() {
@@ -201,6 +201,7 @@ impl RestoredWave {
     pub fn take_normal_action(&mut self) -> Result<Option<NormalAction>, Error> {
         if !self.controls.play_time_enabled
             || self.active_normal.is_some()
+            || !self.pending_turn_reactions.is_empty()
             || self.active_skill.is_some()
             || self.queues.next_skill().is_some()
         {
@@ -262,7 +263,12 @@ impl RestoredWave {
         if self.active_normal != Some(action.instance_id) {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
-        let reactions = self.begin_turn_update(Some(action.instance_id))?;
+        let (ally_alive, enemy_alive) = self.living_wave_sides()?;
+        let reactions = if ally_alive && enemy_alive {
+            self.begin_turn_update(Some(action.instance_id))?
+        } else {
+            Vec::new()
+        };
         let roster = match action.side {
             Side::Ally => &mut self.roster.allies,
             Side::Enemy => &mut self.roster.enemies,

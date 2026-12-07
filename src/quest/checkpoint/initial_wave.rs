@@ -124,6 +124,7 @@ pub fn prepare_initial_wave(
         reserved_skills: Default::default(),
         active_skill: None,
         active_normal: None,
+        pending_turn_reactions: Default::default(),
         combo: Default::default(),
         ending: Default::default(),
     })

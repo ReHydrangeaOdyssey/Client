@@ -39,6 +39,7 @@ impl RestoredWave {
             "auto_mode":self.controls.auto_mode,"speed_multiplier":self.controls.speed_multiplier,
             "accepts_input":accepts_input,"awaiting_checkpoint":self.awaiting_checkpoint(),
             "active_normal_instance_id":self.active_normal,
+            "turn_reactions_pending":!self.pending_turn_reactions.is_empty(),
             "allies":self.roster.allies.iter().map(combatant).collect::<Vec<_>>(),
             "enemies":self.roster.enemies.iter().map(combatant).collect::<Vec<_>>(),
             "normal_actions":actions,"panels":self.queues.panels().map(|panel| panel.tray_type()),
