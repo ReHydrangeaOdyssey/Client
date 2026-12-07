@@ -578,7 +578,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     attach: runtime.attachQuestBattle,
     current: () => activeRuntime === runtime,
     canEnter: () => activeRuntime === runtime && runtime.active === from && homeVisit === visit,
-    activateClock: wave => runtime.gameAssets.activateQuestClock(wave),
+    activateClock: wave => {
+      const layout = runtime.questPresentation.initializeWave(wave);
+      return layout.ok ? runtime.gameAssets.activateQuestClock(wave) : layout;
+    },
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
   });
   runtime.startOfflineQuest = (questId, party, settings, epochMicroseconds) =>
@@ -664,6 +667,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   runtime.questResults = {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
+    wave: wave => runtime.questPresentation.initializeWave(wave),
   };
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {

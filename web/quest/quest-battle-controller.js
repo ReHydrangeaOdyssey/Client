@@ -63,6 +63,7 @@ export class QuestBattleController {
         this.signal.throwIfAborted();
         await this.#display.waitForForeground(this.signal);
         this.signal.throwIfAborted();
+        if (this.#results?.wave) value(this.#results.wave(this.#wave));
         await this.#display.restart(this.#wave);
         this.signal.throwIfAborted();
         const activated = this.#assets.activateQuestClock(this.#wave);
@@ -213,6 +214,7 @@ export class QuestBattleController {
         if (!saved.ok) return saved;
         this.#outcome = null;
         this.#clearShown = false;
+        if (this.#results?.wave) value(this.#results.wave(this.#wave));
         return ok("next_wave");
       }
       const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
