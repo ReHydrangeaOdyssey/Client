@@ -139,6 +139,18 @@ impl QuestPresentation {
                     Ok(record)
                 }
             }
+            "takeBattleDamage" => {
+                let damage = self.characters.take_battle_damage();
+                for (options, _) in &damage {
+                    self.camera.normal_hit_shake(*options)?;
+                }
+                Ok(json!(
+                    damage
+                        .into_iter()
+                        .map(|(options, hit)| json!({"options":options,"hit":hit}))
+                        .collect::<Vec<_>>()
+                ))
+            }
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();

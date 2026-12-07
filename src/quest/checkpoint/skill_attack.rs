@@ -20,6 +20,7 @@ pub struct AttackSkillHit {
     pub formation_slot: u8,
     pub damage: f32,
     pub hp_loss: f32,
+    pub remaining_hp: f32,
     pub knocked_out: bool,
     pub options: u32,
     pub timing: SkillHitTiming,
@@ -274,8 +275,9 @@ impl RestoredWave {
         } else {
             actor.hp.damage(amount);
         }
-        let hp_loss = before - actor.hp.current_hp;
-        let knocked_out = before > 0.0 && actor.hp.current_hp == 0.0;
+        let remaining_hp = actor.hp.current_hp;
+        let hp_loss = before - remaining_hp;
+        let knocked_out = before > 0.0 && remaining_hp == 0.0;
         if knocked_out && side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
                 &mut self.drops,
@@ -307,6 +309,7 @@ impl RestoredWave {
                 amount.trunc()
             },
             hp_loss,
+            remaining_hp,
             knocked_out,
             options: if timing.timing_gate == 0 {
                 crate::quest::hit_options::BYPASS_DAMAGE_LOCK

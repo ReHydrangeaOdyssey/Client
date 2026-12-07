@@ -46,6 +46,7 @@ struct Movement {
     kind: MovementKind,
 }
 struct Damage {
+    order: u64,
     remaining: f64,
     options: u32,
     ready: bool,
@@ -93,6 +94,7 @@ struct Character {
 pub struct Characters {
     values: BTreeMap<String, Character>,
     last_request: f64,
+    next_damage: u64,
 }
 
 impl Characters {
@@ -735,7 +737,10 @@ impl Characters {
             return Err(error);
         }
         let (remaining, options) = geometry::damage_timing(timing)?;
+        let order = self.next_damage;
+        self.next_damage = order.checked_add(1).ok_or("Damage record limit exceeded")?;
         c.damage.push(Damage {
+            order,
             remaining,
             options,
             ready: false,
@@ -756,6 +761,29 @@ impl Characters {
                     |damage| json!({"options":damage.options,"hit":damage.hit}),
                 )
             })
+    }
+
+    pub fn take_battle_damage(&mut self) -> Vec<(u32, Value)> {
+        let mut ready = Vec::new();
+        for actor in self.values.values_mut() {
+            let locked = actor.display.locked();
+            actor.damage.retain_mut(|damage| {
+                if damage.ready
+                    && (!locked || damage.options & geometry::BYPASS_DAMAGE_LOCK != 0)
+                    && let Some(hit) = damage.hit.take()
+                {
+                    ready.push((damage.order, damage.options, hit));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        ready.sort_by_key(|(order, _, _)| *order);
+        ready
+            .into_iter()
+            .map(|(_, options, hit)| (options, hit))
+            .collect()
     }
 
     fn take_ready_damage(

@@ -698,3 +698,22 @@ test("speed scales presentation only and cancelled/cleared requests cannot resta
   view.setForeground(true); view.advance(1_450); view.advance(1_500);
   near(view.elapsedSeconds(), 0.05);
 });
+
+test("Quest damage presentation drains confirmed hits once in scheduling order", () => {
+  const view = new QuestPresentation();
+  const timing = {type:1,gx:0,sideFlag:true,start:0,span:0,spanFlip:0,options:0};
+  view.addCharacter(1, origin);
+  view.addCharacter(2, origin);
+  view.beginRequest(1,1);
+  view.beginRequest(2,2);
+  const second = {target_instance:2,damage:3,remaining_hp:7,options:0};
+  const first = {target_instance:1,damage:5,remaining_hp:1,options:0};
+  assert.equal(view.scheduleNormalHit(2,2,timing,second).ok,true);
+  assert.equal(view.scheduleNormalHit(1,1,timing,first).ok,true);
+  assert.equal(view.scheduleDamage(1,1,timing).ok,true);
+  assert.deepEqual(view.takeBattleDamage().value,[]);
+  view.advance(0);
+  assert.deepEqual(view.takeBattleDamage().value,[{options:0,hit:second},{options:0,hit:first}]);
+  assert.deepEqual(view.takeBattleDamage().value,[]);
+  assert.equal(view.takeDamage(1,1,false).value,true);
+});

@@ -146,6 +146,7 @@ export class QuestPresentation {
     return scheduled.ok ? hit : scheduled;
   }
   takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
+  takeBattleDamage() { return JSON.parse(this.#core.call("takeBattleDamage", "[]")); }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }
 }
