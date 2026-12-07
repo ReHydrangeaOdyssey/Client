@@ -491,10 +491,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   ];
   const entries = [...masterEntries, ...paths.map((path,index) => [path,"gacha_json",distinctTables[index]])];
   const bodies = new Map(entries.map(([path,,body]) => [path,body]));
-  const manifest = JSON.stringify({schema_version:1, files:entries.map(([path,kind,body]) => ({
+  const manifestFor = rows => JSON.stringify({schema_version:1, files:rows.map(([path,kind,body]) => ({
     path, kind, size_bytes:Buffer.byteLength(body),
     sha256:createHash("sha256").update(body).digest("hex"),
   }))});
+  const manifest = manifestFor(entries);
+  let servedManifest = manifest;
   const source = {schema_version:2, commit_sha:"a".repeat(40), release_tag:"fixture"};
   const localOrigin = "https://client.invalid";
   let online = true;
@@ -506,7 +508,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const url = String(input);
     let response;
     if (url === localOrigin + "/game_assets_manifest.json") {
-      response = new Response(manifest);
+      response = new Response(servedManifest);
     } else {
       const path = "." + new URL(url).pathname;
       requestedPaths.push(path);
@@ -529,6 +531,32 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await original.prepareCharacterFallback(staticEntry, {redownload: true})).kind, "missing");
     assert.deepEqual(env.files.get(fallbackPathInOpfs), savedImage);
     available.add(fallbackPath);
+    const [skillPath, skillKind, skillCsv] = masterEntries[2];
+    const duplicateSkillCsv = skillCsv + skillCsv.trimEnd().split("\n").at(-1) + "\n";
+    servedManifest = manifestFor(entries.map(row => row[0] === skillPath
+      ? [skillPath, skillKind, duplicateSkillCsv] : row));
+    for (const path of paths) available.add(path);
+    const mismatch = await original.prepare({redownload: true});
+    assert.equal(mismatch.diagnostic, "size_mismatch");
+    bodies.set(skillPath, duplicateSkillCsv);
+    const invalid = await original.prepare({redownload: true});
+    assert.equal(invalid.kind, "invalid_published_data");
+    assert.equal(invalid.diagnostic, "duplicate_id");
+    assert.equal(original.hasPublishedCandidate, false);
+    requestedPaths.length = 0;
+    const retry = new GameAssets(core, source, "fixture-build");
+    assert.deepEqual(await retry.prepare({redownload: true}), invalid);
+    assert.deepEqual(requestedPaths, []);
+    const invalidSkillCsv = skillCsv.replace("ENEMY_ONE_ATTACK,,1", "ENEMY_ONE_ATTACK,,");
+    bodies.set(skillPath, invalidSkillCsv);
+    servedManifest = manifestFor(entries.map(row => row[0] === skillPath
+      ? [skillPath, skillKind, invalidSkillCsv] : row));
+    const invalidValue = await retry.prepare({redownload: true});
+    assert.equal(invalidValue.code, "PUBLISHED_DATA_INVALID", JSON.stringify(invalidValue));
+    available.delete(paths[1]);
+    available.delete(paths[2]);
+    bodies.set(skillPath, skillCsv);
+    servedManifest = manifest;
     requestedPaths.length = 0;
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));

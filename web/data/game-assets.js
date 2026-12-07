@@ -1,5 +1,5 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
-import {corruptData, missingData} from "./data-validation.js";
+import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
@@ -86,7 +86,7 @@ export class GameAssets {
   #build;
   #playerId;
   #metadata;
-  #rejectedRevision = null;
+  static #rejectedRevision = null;
   constructor(wasm, source, build, playerId = () => null, metadata = null) {
     this.#wasm = wasm;
     this.#source = source;
@@ -472,7 +472,9 @@ export class GameAssets {
     const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
     if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
     const revision = await digest(received.value);
-    if (this.#rejectedRevision?.revision === revision) return this.#rejectedRevision.failure;
+    const rejected = GameAssets.#rejectedRevision;
+    if (rejected?.revision === revision && rejected.build === this.#build)
+      return {...rejected.failure, previousActive: this.#published !== null};
     const stage = await opfsDirectory(stagePath(this.#source, revision), true);
     const journal = {
       operation_id: await allocateLocalId("operation_id"),
@@ -536,8 +538,9 @@ export class GameAssets {
     try {
       const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
       if (result.kind === "corrupt") {
-        const failure = this.#catalogFailure(result, this.#source);
-        if (failure.kind === "invalid_published_data") this.#rejectedRevision = {revision, failure};
+        const failure = this.#catalogFailure(result, this.#source, failures);
+        if (failure.kind === "invalid_published_data" && !failures.length)
+          GameAssets.#rejectedRevision = {revision, build: this.#build, failure};
         return failure;
       }
       if (failures.length) result.failures = failures;
@@ -660,7 +663,7 @@ export class GameAssets {
   }
   #validate(manifest, files, failures, marker, total) {
     const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
-    if (result.kind === "corrupt") return this.#catalogFailure(result, marker.source);
+    if (result.kind === "corrupt") return this.#catalogFailure(result, marker.source, failures);
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
       if (marker.materialized) result.publication = {stored:total - failures.length, total};
@@ -669,9 +672,11 @@ export class GameAssets {
     }
     return result;
   }
-  #catalogFailure(result, source) {
-    if (result.diagnostic !== "duplicate_id") return result;
-    return {...result, kind: "invalid_published_data", code: "MASTER_DUPLICATE_ID",
+  #catalogFailure(result, source, failures) {
+    const duplicate = result.diagnostic === "duplicate_id";
+    if (failures.length && !duplicate) return {...failures[0], failures};
+    const failure = invalidPublishedData(result.dataType, result.path, result.diagnostic);
+    return {...result, ...failure, code: duplicate ? "MASTER_DUPLICATE_ID" : "PUBLISHED_DATA_INVALID",
       commitSha: source.commit_sha, previousActive: this.#published !== null};
   }
 }

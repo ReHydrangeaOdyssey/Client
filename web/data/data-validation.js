@@ -12,6 +12,11 @@ export function missingData(type, path, diagnostic) {
   return {...fail("必要な配布ファイルが見つかりません。"), kind: "missing", dataType: type, path, diagnostic};
 }
 
+export function invalidPublishedData(type, path, diagnostic) {
+  return {...fail("配布元データに不正があります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。"),
+    kind: "invalid_published_data", dataType: type, path, diagnostic};
+}
+
 export function validateQuest(wasm, text, itemIds, path) {
   const result = JSON.parse(wasm.validate_quest(text, JSON.stringify(itemIds)));
   return result.ok ? result : corruptData("quest", path, result.error);

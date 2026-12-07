@@ -133,6 +133,8 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
   if (failure.code === "MASTER_DUPLICATE_ID")
     return userError(failure.code,
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
+  if (failure.kind === "invalid_published_data")
+    return userError(failure.code, failure.error, detail);
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {
     case "corrupt":
       return userError(failure.dataType === "quest" ? "QUEST_DATA_CORRUPT" : "GAME_DATA_CORRUPT",
@@ -141,6 +143,8 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
       return userError("GAME_DATA_MISSING", "必要なゲームデータがありません。再ダウンロードしてください。", detail);
     case "network":
       return userError("GAME_DATA_DOWNLOAD_FAILED", "ゲームデータをダウンロードできませんでした。通信環境を確認してください。", detail);
+    case "storage_full":
+      return userError("GAME_DATA_STORAGE_FULL", "端末の空き容量を確保してから再試行してください。", detail);
     case "unsupported":
       return userError("GAME_DATA_UNSUPPORTED", "このゲームデータの形式には対応していません。", detail);
     case "deferred":
@@ -196,6 +200,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   if (starting || importing) return;
   starting = true;
   retry.textContent = "タイトルを再試行";
+  redownload.textContent = "配布データを再ダウンロード";
   document.querySelector("#startup-distribution-status").hidden = true;
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
   const controller = new AbortController();
@@ -257,6 +262,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     if (!startupErrorContext.hidden)
       startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}`;
     redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
+    if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
     showAssetImport(false);
   }
   starting = false;
@@ -538,7 +544,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       gameDataError(failure, "GAME_DATA_LOAD_FAILED", "ゲームデータを読み込めませんでした。")))].join("\n");
     status.hidden = failures.length === 0;
     showMasterDiagnostics(document.querySelector("#game-data-master-diagnostics"), result);
-    dataRetry.hidden = failures.length === 0 || source === null || result.kind === "invalid_published_data";
+    const checkRevision = result.kind === "invalid_published_data";
+    dataRetry.textContent = checkRevision ? "修正版を確認" : "ゲームデータを再ダウンロード";
+    dataRetry.hidden = failures.length === 0 || source === null;
+    dataRetry.onclick = checkRevision ? () => initialize(true) : () => prepareGameData(true);
   };
   const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
@@ -582,7 +591,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       }
     }
   };
-  dataRetry.onclick = () => prepareGameData(true);
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"), () => {
     void restoreQuest().then(restored => {
       if (restored && activeRuntime === runtime) return prepareGameData(false);
