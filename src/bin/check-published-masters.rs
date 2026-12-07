@@ -1,22 +1,52 @@
 use reorsg_client::assets::{game_assets, master_diagnostics, release_source};
+use reorsg_client::serialization;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env, fs, path::Path, process::ExitCode};
 
 fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
-    let source = serde_json::from_slice(&fs::read(root.join("game_assets_source.json"))?)?;
+    let source =
+        serialization::json::parse(&fs::read_to_string(root.join("game_assets_source.json"))?)?;
     let source = release_source::source(&source)?;
     let manifest =
         game_assets::manifest(&fs::read_to_string(root.join("game_assets_manifest.json"))?)?;
     let mut files = BTreeMap::new();
     for entry in &manifest.files {
-        if master_diagnostics::MASTER_KINDS.contains(&entry.kind.as_str()) {
-            let text = fs::read_to_string(root.join(&entry.path[2..]))?;
-            files.insert(entry.path.clone(), text);
+        if !game_assets::is_catalog_text(&entry.kind) {
+            continue;
         }
+        let bytes = fs::read(root.join(&entry.path[2..]))
+            .map_err(|error| format!("{}: {error}", entry.path))?;
+        if bytes.len() as u64 != entry.size_bytes
+            || format!("{:x}", Sha256::digest(&bytes)) != entry.sha256
+        {
+            return Err(format!(
+                "{}: 配布目録とサイズまたはSHA-256が一致しません。",
+                entry.path
+            )
+            .into());
+        }
+        let text = String::from_utf8(bytes).map_err(|error| format!("{}: {error}", entry.path))?;
+        files.insert(entry.path.clone(), text);
     }
     let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
     if duplicates.is_empty() && invalid_csv.is_empty() {
-        return Ok(true);
+        let catalog = game_assets::sources(&manifest, &files)?;
+        let quest: BTreeMap<_, _> = catalog
+            .quest_blockers
+            .iter()
+            .filter(|(_, blockers)| !blockers.is_empty())
+            .collect();
+        if catalog.blockers.is_empty() && quest.is_empty() {
+            return Ok(true);
+        }
+        eprintln!("ビルドに含めるオフラインQuestの依存データを検証できませんでした。");
+        eprintln!(
+            "{}",
+            json!({"code":"offline_quest_sources_invalid","commit_sha":source["commit_sha"],
+            "shared":catalog.blockers,"quests":quest})
+        );
+        return Ok(false);
     }
     if duplicates.is_empty() {
         eprintln!("マスターデータのCSV構文が不正です。");

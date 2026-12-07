@@ -230,16 +230,18 @@ pub struct QuestRewardSource {
     pub sha256: String,
 }
 
+pub fn is_catalog_text(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "fallback_asset" | "repository_data" | "asset_dictionary"
+    )
+}
+
 pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<Sources, String> {
     let declared: BTreeSet<_> = manifest
         .files
         .iter()
-        .filter(|entry| {
-            !matches!(
-                entry.kind.as_str(),
-                "fallback_asset" | "repository_data" | "asset_dictionary"
-            )
-        })
+        .filter(|entry| is_catalog_text(&entry.kind))
         .map(|entry| &entry.path)
         .collect();
     if files.keys().any(|path| !declared.contains(path)) {
@@ -249,10 +251,7 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
     let mut kinds = BTreeSet::new();
     for entry in &manifest.files {
         // Binary images are checked at the byte/decoder boundary, outside the text catalog.
-        if matches!(
-            entry.kind.as_str(),
-            "fallback_asset" | "repository_data" | "asset_dictionary"
-        ) {
+        if !is_catalog_text(&entry.kind) {
             continue;
         }
         let Some(text) = files.get(&entry.path) else {
@@ -286,7 +285,8 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
             continue;
         };
         kinds.insert(entry.kind.as_str());
-        parse_source(&mut result, entry, text)?;
+        parse_source(&mut result, entry, text)
+            .map_err(|error| format!("{}: {error}", entry.path))?;
     }
     for required in [
         "character_csv",
