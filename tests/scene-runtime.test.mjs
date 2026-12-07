@@ -434,7 +434,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
   Object.defineProperty(globalThis, "navigator", {configurable:true,value:{storage:{
     async getDirectory(){return storageDirectory;},
   },locks:{request(name, options, work){
-    assert.equal(name, "reorsg-data-write");
+    assert.equal(name, "asset-storage-io");
     assert.deepEqual(options, {mode:"shared"});
     return writer.then(work);
   }}}});

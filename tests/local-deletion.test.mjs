@@ -54,6 +54,23 @@ function browser() {
   }};
 }
 
+test("asset writer holds the owner and I/O locks until storage work settles", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const epoch = await generation();
+  env.held.add("asset-storage-io");
+  const blocked = await guardedWrite(epoch, () => assert.fail("must wait for the I/O lock"));
+  assert.equal(blocked.code, "STORAGE_BUSY");
+  assert.equal(env.held.has("asset-storage-owner"), false);
+  env.held.delete("asset-storage-io");
+  await guardedWrite(epoch, async () => {
+    assert.deepEqual([...env.held], ["asset-storage-owner", "asset-storage-io"]);
+    await Promise.resolve();
+    assert.deepEqual([...env.held], ["asset-storage-owner", "asset-storage-io"]);
+  });
+  assert.equal(env.held.size, 0);
+});
+
 test("asset overwrite approval expires when a destination changes", async t => {
   const env = browser();
   t.after(() => env.restore());

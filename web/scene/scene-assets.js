@@ -195,7 +195,7 @@ export class SceneAssets {
   async file(file) {
     if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file);
     if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
-    return navigator.locks.request("reorsg-data-write", {mode: "shared"}, () => this.#readSceneAsset(file));
+    return navigator.locks.request("asset-storage-io", {mode: "shared"}, () => this.#readSceneAsset(file));
   }
   async #readSceneAsset(file) {
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");

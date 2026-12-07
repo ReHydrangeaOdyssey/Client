@@ -1,6 +1,6 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -44,7 +44,7 @@ function observedTimeMilliseconds() {
 }
 
 export async function prepareOfflineEconomy(initialState) {
-  return withLocks(["offline-economy-write", "reorsg-data-write"], async () => {
+  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     const snapshot = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, null);
@@ -74,7 +74,7 @@ export async function prepareOfflineEconomy(initialState) {
 }
 
 export async function checkOfflineDrawStorage() {
-  return withLocks(["reorsg-quest-run", "offline-economy-write", "reorsg-data-write"], async () => {
+  return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const inventory = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       return {answer: economyOperation(state, "gachaInventory").answer};
@@ -86,7 +86,7 @@ export async function checkOfflineDrawStorage() {
 }
 
 export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null}) {
-  const locks = ["offline-economy-write", "reorsg-data-write"];
+  const locks = ["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS];
   if (operationId === null) locks.unshift("reorsg-quest-run");
   return withLocks(locks, async () => {
     const snapshot = await offlineTransaction((state, control) => {

@@ -1,6 +1,8 @@
 import {rustCore} from "../shared/rust-core.js";
 import {boundary} from "../shared/io.js";
 
+export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
+
 export function deletionPolicy(method,...args) {
   const result=JSON.parse(rustCore().local_deletion(method,JSON.stringify(args)));
   if(!result.ok)throw new Error(result.error);
@@ -81,7 +83,7 @@ export async function withLocks(names,work) {
   });
   return next(0);
 }
-export async function guardedWrite(expected,work,names=["reorsg-data-write"]) {
+export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {
   const result=await boundary(()=>withLocks(names,async()=>{
     await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
     return work();

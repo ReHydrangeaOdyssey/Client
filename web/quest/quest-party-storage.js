@@ -2,7 +2,7 @@ import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
-import {generation,guardedWrite} from "../data/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, generation,guardedWrite} from "../data/offline-store.js";
 
 const FILE = "quest_party.json";
 
@@ -25,7 +25,7 @@ export class QuestPartyStorage {
   constructor(validate) { this.#validate = validate; }
 
   async #locked(work) {
-    return guardedWrite(this.#generation,work,["offline-economy-write",LOCK,"reorsg-data-write"]);
+    return guardedWrite(this.#generation,work,["offline-economy-write",LOCK,...ASSET_STORAGE_WRITE_LOCKS]);
   }
 
   async read() {

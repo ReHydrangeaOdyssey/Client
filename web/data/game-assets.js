@@ -1,6 +1,6 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, missingData} from "./data-validation.js";
-import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
@@ -257,7 +257,7 @@ export class GameAssets {
       if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
       if (!inspected.ok) return inspected;
       const {fingerprint, structureSha256, armatures} = inspected.value;
-      const result = await boundary(() => withLocks(["reorsg-data-write"], async () => {
+      const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
         const [characters, enemies] = await Promise.all([
           readSettingText("character_display_selections.json"),
           readSettingText("enemy_display_selections.json"),

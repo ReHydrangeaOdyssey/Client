@@ -1,6 +1,6 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData, missingData} from "./data-validation.js";
-import {allocateLocalId, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
@@ -37,7 +37,7 @@ export async function readVerifiedScene(cache, files, baseUrl, name) {
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal} = {}) {
-  const result=await boundary(()=>withLocks(["reorsg-data-write"],()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal})));
+  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal})));
   return result.ok?result.value:result;
 }
 async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal}) {
@@ -109,7 +109,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
       const index = manifest.files.findIndex(entry => entry.path === path);
       const entry = manifest.files[index];
-      const result = await boundary(() => withLocks(["reorsg-data-write"], async () => {
+      const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
         const current = await control.match(activeUrl);
         if (!current || await current.text() !== "reorsg-static-" + manifest.version)
           return fail("使用中の配布集合が変更されました。");

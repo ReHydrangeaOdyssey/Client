@@ -1,5 +1,5 @@
 import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
-import {allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
@@ -29,7 +29,7 @@ export async function assetPreferences() {
 }
 
 export function saveAssetPreference(name, value) {
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await requireSettledAssetOperations();
     const previous = await readFile("./config.cnf");
     const parsed = assetPolicy("localAssetPreferences", previous ? await previous.text() : "");
@@ -143,7 +143,7 @@ export async function requireSettledAssetOperations(path = null) {
 }
 
 export function recoverAssetOperations() {
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await recoverUnderWriterLock();
     let staging;
     try {
@@ -260,7 +260,7 @@ async function readAssignmentText() {
 }
 
 export async function listPendingAssets() {
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     const checked = assetPolicy("assetAssignments", await readAssignmentText());
     if (!checked.ok) throw new Error(checked.error);
     const items = [];
@@ -284,7 +284,7 @@ export async function listPendingAssets() {
 export async function resolvePendingAsset({
   sceneAssets, id, deletionGeneration, group = null, confirmed = null,
 }) {
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
     const text = await readAssignmentText();
@@ -372,7 +372,7 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
   if (!file.size)
     throw Object.assign(new Error("空の素材は保存できません。"), {supportCode: "ASSET_IMPORT_EMPTY_FILE"});
   const extension = file.name.split(".").at(-1);
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();
     return importUnderWriterLock({sceneAssets, file, extension, selection, pending, confirmed});
@@ -380,7 +380,7 @@ export async function importSelectedAsset({sceneAssets, file, deletionGeneration
 }
 
 export async function withAssetImportJob(sceneAssets, deletionGeneration, signal, run, hashAsset = contentHash) {
-  return withLocks(["reorsg-data-write"], async () => {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     signal.throwIfAborted();
     await offlineTransaction((_state, control) => ({answer: deletionPolicy("guard", control, deletionGeneration)}));
     await recoverUnderWriterLock();

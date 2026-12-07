@@ -1,8 +1,8 @@
 import {opfsDirectory,writeFile,digest} from "../shared/io.js";
-import {deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
-const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party","reorsg-data-write"];
+const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const INVENTORY="settings/gacha/owned_characters.json";
 function deletionFailure(category,path,error) {
   return {category,path,ok:false,error:error.message,code:error.supportCode,

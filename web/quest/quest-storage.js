@@ -2,7 +2,7 @@ import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io
 
 import {rustCore} from "../shared/rust-core.js";
 
-import {offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
 function reduce(state, operation, ...args) {
   const result = JSON.parse(rustCore().quest_storage(JSON.stringify(state), operation, JSON.stringify(args)));
   if (!result.ok) return result;
@@ -127,7 +127,7 @@ class QuestStorage {
     if (this.#busy) return fail("Questの保存処理中です");
     this.#busy = true;
     try {
-      const result = await boundary(() => this.#lease.perform(()=>guardedWrite(this.#generation,work,["offline-economy-write","reorsg-data-write"])));
+      const result = await boundary(() => this.#lease.perform(()=>guardedWrite(this.#generation,work,["offline-economy-write",...ASSET_STORAGE_WRITE_LOCKS])));
       return result.ok ? result.value : result;
     }
     finally { this.#busy = false; }
