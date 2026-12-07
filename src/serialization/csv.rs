@@ -1,7 +1,10 @@
 //! Strict CSV decoding shared by the published numeric masters.
 
-pub fn positioned_rows(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> {
-    let mut rows = Vec::new();
+pub fn positioned_rows(
+    text: &str,
+    mut record: impl FnMut(usize, Vec<String>),
+) -> Result<(), String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut row = Vec::new();
     let mut field = String::new();
     let mut chars = text.chars().peekable();
@@ -38,7 +41,7 @@ pub fn positioned_rows(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> 
                     return Err("invalid_csv: bare carriage return".into());
                 }
                 row.push(std::mem::take(&mut field));
-                rows.push((record_line, std::mem::take(&mut row)));
+                record(record_line, std::mem::take(&mut row));
                 line += 1;
                 record_line = line;
                 closed = false;
@@ -54,13 +57,15 @@ pub fn positioned_rows(text: &str) -> Result<Vec<(usize, Vec<String>)>, String> 
     }
     if pending {
         row.push(field);
-        rows.push((record_line, row));
+        record(record_line, row);
     }
-    Ok(rows)
+    Ok(())
 }
 
 pub fn records<const N: usize>(text: &str, header: [&str; N]) -> Result<Vec<[String; N]>, String> {
-    let mut rows = positioned_rows(text)?.into_iter().map(|(_, row)| row);
+    let mut rows = Vec::new();
+    positioned_rows(text, |_, row| rows.push(row))?;
+    let mut rows = rows.into_iter();
     if rows.next().as_deref() != Some(header.map(str::to_owned).as_slice()) {
         return Err("invalid_csv: header or column order".into());
     }

@@ -35,11 +35,21 @@ pub const MASTER_KINDS: [&str; 6] = [
     "tactics_csv",
 ];
 
-pub fn duplicate_ids<'a>(
+#[derive(Serialize)]
+pub struct InvalidCsv<'a> {
+    code: &'static str,
+    master: &'static str,
+    pub(crate) path: &'a str,
+    sha256: &'a str,
+    reason: String,
+}
+
+pub fn inspect<'a>(
     manifest: &'a Manifest,
     files: &BTreeMap<String, String>,
-) -> Vec<DuplicateId<'a>> {
+) -> (Vec<DuplicateId<'a>>, Vec<InvalidCsv<'a>>) {
     let mut duplicates = Vec::new();
+    let mut invalid = Vec::new();
     for entry in &manifest.files {
         let (master, header): (_, &[_]) = match entry.kind.as_str() {
             "character_csv" => ("Character", &character_source::HEADER),
@@ -53,27 +63,30 @@ pub fn duplicate_ids<'a>(
         let Some(text) = files.get(&entry.path) else {
             continue;
         };
-        let Ok(rows) = csv::positioned_rows(text.strip_prefix('\u{feff}').unwrap_or(text)) else {
-            continue; // The ordinary parser reports invalid CSV without speculative positions.
-        };
-        let Some(((_, actual_header), rows)) = rows.split_first() else {
-            continue;
-        };
-        if !actual_header
-            .iter()
-            .map(String::as_str)
-            .eq(header.iter().copied())
-        {
-            continue;
-        }
         let mut ids = BTreeMap::<u32, Vec<Position<'_>>>::new();
-        for (line, row) in rows.iter().filter(|(_, row)| row.len() == header.len()) {
-            if let Some(id) = master_id(master, &row[0]) {
+        let mut header_valid = false;
+        // Complete records have reliable positions even if a later record is malformed.
+        let syntax = csv::positioned_rows(text, |line, row| {
+            if line == 1 {
+                header_valid = row.iter().map(String::as_str).eq(header.iter().copied());
+            } else if header_valid
+                && row.len() == header.len()
+                && let Some(id) = master_id(master, &row[0])
+            {
                 ids.entry(id).or_default().push(Position {
                     path: &entry.path,
-                    line: *line,
+                    line,
                 });
             }
+        });
+        if let Err(reason) = syntax {
+            invalid.push(InvalidCsv {
+                code: "invalid_csv",
+                master,
+                path: &entry.path,
+                sha256: &entry.sha256,
+                reason,
+            });
         }
         duplicates.extend(
             ids.into_iter()
@@ -90,7 +103,7 @@ pub fn duplicate_ids<'a>(
         );
     }
     duplicates.sort_by_key(|group| (group.master, group.id));
-    duplicates
+    (duplicates, invalid)
 }
 
 fn master_id(master: &str, raw: &str) -> Option<u32> {

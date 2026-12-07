@@ -14,14 +14,19 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             files.insert(entry.path.clone(), text);
         }
     }
-    let duplicates = master_diagnostics::duplicate_ids(&manifest, &files);
-    if duplicates.is_empty() {
+    let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
+    if duplicates.is_empty() && invalid_csv.is_empty() {
         return Ok(true);
     }
-    eprintln!("マスターデータに重複IDがあります。");
+    if duplicates.is_empty() {
+        eprintln!("マスターデータのCSV構文が不正です。");
+    } else {
+        eprintln!("マスターデータに重複IDがあります。");
+    }
     eprintln!(
         "{}",
-        json!({"code":"duplicate_id", "commit_sha":source["commit_sha"], "groups":duplicates})
+        json!({"code":if duplicates.is_empty() {"invalid_csv"} else {"duplicate_id"},
+            "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv})
     );
     Ok(false)
 }

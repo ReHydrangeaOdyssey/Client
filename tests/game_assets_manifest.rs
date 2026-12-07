@@ -99,17 +99,22 @@ fn numeric_masters_require_kind_directories() {
 
 #[test]
 fn duplicate_master_ids_report_all_physical_record_start_lines() {
-    use reorsg_client::assets::master_diagnostics::duplicate_ids;
+    use reorsg_client::assets::master_diagnostics::inspect;
     let path = "./assets/data/skill/skill_master.csv";
     let records = "\u{feff}ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\r\n\
         001,name,\"line one\r\nline two\",ENEMY_ONE_ATTACK,,1,0,0\r\n\
         1,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
         1,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
         0,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
-        0,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n";
+        0,name,,ENEMY_ONE_ATTACK,,1,0,0\r\n\
+        1,name,\"unterminated";
     let inventory = manifest(&entry("skill_csv", path)).unwrap();
     let files = std::collections::BTreeMap::from([(path.to_owned(), records.to_owned())]);
-    let groups = serde_json::to_value(duplicate_ids(&inventory, &files)).unwrap();
+    let (groups, invalid) = inspect(&inventory, &files);
+    let groups = serde_json::to_value(groups).unwrap();
+    let invalid = serde_json::to_value(invalid).unwrap();
+    assert_eq!(invalid[0]["code"], "invalid_csv");
+    assert!(invalid[0].get("line").is_none());
     assert_eq!(groups.as_array().unwrap().len(), 1);
     assert_eq!(groups[0]["id"], 1);
     assert_eq!(groups[0]["count"], 3);

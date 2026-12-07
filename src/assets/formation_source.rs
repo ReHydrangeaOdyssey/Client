@@ -88,7 +88,6 @@ impl QuestCorrection {
 
 pub fn parse(text: &str) -> Result<BTreeMap<u32, Formation>, String> {
     let mut result = BTreeMap::new();
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for row in crate::serialization::csv::records(text, HEADER)? {
         if !(1..=20).contains(&row[1].encode_utf16().count()) || row[2].encode_utf16().count() > 256
         {

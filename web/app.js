@@ -162,15 +162,19 @@ function gameDataError(failure, fallbackCode, fallbackMessage) {
 }
 
 function showMasterDiagnostics(container, failure) {
-  const groups = failure?.masterDiagnostics;
-  container.hidden = !groups?.length;
+  const groups = [...(failure?.masterDiagnostics ?? []), ...(failure?.invalidCsv ?? [])];
+  container.hidden = groups.length === 0;
   container.textContent = "";
   if (container.hidden) return;
   const details = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.textContent = "マスターの重複IDの詳細";
+  summary.textContent = "マスターデータの診断詳細";
   const text = document.createElement("pre");
-  const lines = group => [
+  const lines = group => group.code === "invalid_csv" ? [
+    group.code + " " + group.master,
+    group.path + " / SHA-256 " + group.sha256,
+    group.reason,
+  ].join("\n") : [
     group.code + " " + group.master + " ID " + group.id + "（" + group.count + "件）",
     group.path + " / SHA-256 " + group.sha256,
     group.positions.map(({line}) => line + "行目").join("、"),
@@ -182,8 +186,8 @@ function showMasterDiagnostics(container, failure) {
   const previous = document.createElement("button");
   const next = document.createElement("button");
   const copy = document.createElement("button");
-  previous.textContent = "前の重複ID";
-  next.textContent = "次の重複ID";
+  previous.textContent = "前の診断";
+  next.textContent = "次の診断";
   copy.textContent = "診断情報をコピー";
   let index = 0;
   const show = () => {

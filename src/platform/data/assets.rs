@@ -358,12 +358,20 @@ impl GameAssetsCore {
         if let Ok(manifest) = crate::assets::game_assets::manifest(manifest)
             && let Ok(files) = serde_json::from_str(files)
         {
-            let diagnostics = crate::assets::master_diagnostics::duplicate_ids(&manifest, &files);
+            let (diagnostics, invalid_csv) =
+                crate::assets::master_diagnostics::inspect(&manifest, &files);
             if let Some(first) = diagnostics.first() {
                 return serde_json::json!({
                     "ok": false, "error": "マスターデータに重複IDがあります。",
                     "kind": "corrupt", "dataType": "game_assets", "diagnostic": "duplicate_id",
-                    "path": first.path, "masterDiagnostics": diagnostics
+                    "path": first.path, "masterDiagnostics": diagnostics, "invalidCsv": invalid_csv
+                })
+                .to_string();
+            }
+            if let Some(first) = invalid_csv.first() {
+                return serde_json::json!({
+                    "ok": false, "kind": "corrupt", "dataType": "game_assets",
+                    "diagnostic": "invalid_csv", "path": first.path, "invalidCsv": invalid_csv
                 })
                 .to_string();
             }
