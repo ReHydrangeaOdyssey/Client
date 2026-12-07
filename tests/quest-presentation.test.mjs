@@ -2,6 +2,7 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
+import {presentNormalMotion} from "../web/quest/quest-normal-motion.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {enterQuestSession} from "../web/quest/quest-entry.js";
@@ -546,6 +547,38 @@ test("jump attack waits for MovementEvent, queue progression and landing", () =>
   assert.equal(view.movementEvent(1, 1, "landing", 1).value.completed, true);
   assert.equal(view.movementEvent(1, 1, "landing", 1).ok, false);
   assert.equal(view.character(1).value.motion, "wait");
+});
+
+test("Quest normal motion loads stages once and waits for the action gate", async () => {
+  const view = new QuestPresentation();
+  view.addCharacter(1, origin);
+  let time = 0;
+  view.advance(time);
+  const phases = [];
+  const visuals = {playMovement: async request => {
+    phases.push(request.name);
+    return view.completeMovement(request,1);
+  }};
+  let outboundReady = false;
+  const presented = await presentNormalMotion(view,visuals,{instance_id:1},
+    {bossType:1,type:2,trayType:5,targetless:true,hasTarget:true,gridAxis:1}, {
+      signal:new AbortController().signal,
+      async nextFrame() {
+        time += 100;
+        assert.ok(time <= 2_000);
+        assert.equal(view.advance(time).ok,true);
+      },
+      canContinue(phase) {
+        if (phase !== "await_attack" || outboundReady) return true;
+        outboundReady = true;
+        phases.push("waiting");
+        return false;
+      },
+      secondStage: () => { phases.push("second stage"); },
+    });
+  assert.equal(presented.ok,true,JSON.stringify(presented));
+  assert.deepEqual(phases,["attack_in","waiting","second stage","attack","attack_out","landing"]);
+  assert.equal(view.character(1).value.motion,"wait");
 });
 
 test("nonjump attack2 branch and stale generation remain separate", async () => {

@@ -504,6 +504,16 @@ impl Characters {
         c.display.lock_attack();
         Ok(Value::Null)
     }
+    pub fn start_normal_attack(&mut self, id: &Value, options: &Value) -> Outcome {
+        const MAX_SAFE_REQUEST: f64 = 9_007_199_254_740_991.0;
+        let request = self.last_request + 1.0;
+        if request > MAX_SAFE_REQUEST {
+            return Err("Motion request ID exhausted");
+        }
+        let request = json!(request);
+        self.begin_attack(id, &request, options)?;
+        Ok(request)
+    }
     pub fn cancel(&mut self, id: &Value, request: &Value) -> Outcome {
         let c = self
             .values

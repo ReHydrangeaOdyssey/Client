@@ -105,6 +105,7 @@ impl QuestPresentation {
             "fieldModels" => self.characters.field_models(&a[0], &a[1], &self.camera()),
             "setHome" => self.characters.set_home(&a[0], &a[1]),
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
+            "startNormalAttack" => self.characters.start_normal_attack(&a[0], &a[1]),
             "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),
             "cancel" => self.characters.cancel(&a[0], &a[1]),
             "movementEvent" => self.characters.movement_event(&a[0], &a[1], &a[2], &a[3]),
