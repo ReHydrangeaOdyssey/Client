@@ -288,7 +288,7 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     state["balances"]["4"] = json!(0);
     state["balances"]["2"] = json!(10);
     state["episode_pt_by_character_id"] = json!({"1001":75});
-    let args = json!([1,7,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
+    let args = json!([1,23,[{"item_id":4,"count":3},{"item_id":5,"count":4294967296u64}],[{"item_id":4,"count":2}],
         {"1001":125,"1002":100},{"item_id":2,"count":315}]);
     let finalized = apply(state, "finalize", &args).unwrap();
     let state = finalized["state"].clone();
@@ -315,6 +315,23 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
         json!({"1001":200,"1002":100})
     );
     assert_eq!(again["state"]["offline_balance_revision"], 1);
+    let cleanup = apply(again["state"].clone(), "recovery", &current).unwrap();
+    assert_eq!(cleanup["answer"]["kind"], "completed");
+    assert_eq!(cleanup["answer"]["result"]["reward_applied"], true);
+    assert_eq!(
+        cleanup["answer"]["result"]["reward_receipt_acknowledged"],
+        false
+    );
+    let mut inconsistent = snapshot.clone();
+    inconsistent["quest_id"] = json!(7);
+    assert!(
+        apply(
+            again["state"].clone(),
+            "recovery",
+            &json!([inconsistent.to_string()])
+        )
+        .is_err()
+    );
     let acknowledged = apply(again["state"].clone(), "acknowledge", &json!([1])).unwrap();
     assert_eq!(
         apply(acknowledged["state"].clone(), "allocateRun", &capacity).unwrap()["answer"],

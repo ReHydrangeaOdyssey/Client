@@ -126,16 +126,23 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
     if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
       return fail("このQuest報酬は既に更新されました。");
     if (acknowledge) return await storage.acknowledge(runId);
-    if (recovery.value.result.reward_applied === true) return await storage.receive(runId);
-    if (confirmedRecovery !== null) return await storage.receiveRecovered(runId, confirmedRecovery);
-    const plan = await storage.rewardRecoveryPlan(runId);
-    if (!plan.ok) return plan;
-    if (plan.value !== null) return {
-      ...fail("報酬を受け取るための空き容量が不足しています。"),
-      kind: "capacity",
-      plan: plan.value,
-    };
-    return await storage.receive(runId);
+    if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
+      const plan = await storage.rewardRecoveryPlan(runId);
+      if (!plan.ok) return plan;
+      if (plan.value !== null) return {
+        ...fail("報酬を受け取るための空き容量が不足しています。"),
+        kind: "capacity",
+        plan: plan.value,
+      };
+    }
+    const received = confirmedRecovery === null || recovery.value.result.reward_applied === true
+      ? await storage.receive(runId)
+      : await storage.receiveRecovered(runId, confirmedRecovery);
+    if (!received.ok) return received;
+    const checked = await storage.recoveryState();
+    return ok({...received.value, checkpointCleanupError: checked.ok
+      ? checked.value?.result?.checkpointCleanupError
+      : checked.error});
   } finally {
     await storage.release();
   }
@@ -199,7 +206,15 @@ class QuestStorage {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");
-      if (!pending.ok || pending.value !== null) return pending;
+      if (!pending.ok) return pending;
+      if (pending.value !== null) {
+        const result = pending.value.result;
+        if (result.reward_applied === true) {
+          const cleaned = await boundary(() => this.#clearReceivedCheckpoint(state.value, result));
+          if (!cleaned.ok) result.checkpointCleanupError = cleaned.error;
+        }
+        return pending;
+      }
       let directory, file;
       try {
         directory = await opfsDirectory([".cache"]);
@@ -221,6 +236,22 @@ class QuestStorage {
       await directory.removeEntry("quest.json");
       return ok({kind:"home"});
     });
+  }
+  async #clearReceivedCheckpoint(state, result) {
+    let directory, file;
+    try {
+      directory = await opfsDirectory([".cache"]);
+      file = await (await directory.getFileHandle("quest.json")).getFile();
+    } catch (error) {
+      if (error.name === "NotFoundError") return;
+      throw error;
+    }
+    const checked = reduce(state, "recovery", await file.text());
+    if (!checked.ok) throw new Error(checked.error);
+    if (checked.value.kind !== "completed" ||
+        checked.value.result.quest_run_id !== result.quest_run_id)
+      throw new Error("受取済みの報酬と再開データが一致しません。");
+    await directory.removeEntry("quest.json");
   }
   async savePreparedWave(wave, waveDigest, validate) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));

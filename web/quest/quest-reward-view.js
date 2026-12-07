@@ -19,6 +19,10 @@ export class QuestRewardView {
     const received = result.reward_applied === true;
     this.status.textContent = received ? "受取済み" : "受取待ち";
     this.button.textContent = received ? "閉じる" : "受け取る";
+    if (received && result.checkpointCleanupError) {
+      this.status.textContent = userError("QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED",
+        "報酬は受取済みです。再開データを削除できませんでした。", result.checkpointCleanupError);
+    }
     const items = [];
     for (const reward of result.fixed_rewards ?? [])
       items.push(`固定報酬 Item ID ${reward.item_id} × ${reward.count}`);
