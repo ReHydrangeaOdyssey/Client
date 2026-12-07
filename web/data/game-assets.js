@@ -6,7 +6,8 @@ import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
-import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision} from "./managed-asset-publication.js";
+import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets} from "./managed-asset-publication.js";
+import {managedAssetMarker} from "./managed-asset-paths.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -641,18 +642,54 @@ export class GameAssets {
   }
   async #prepare(redownload, onProgress, signal) {
     signal?.throwIfAborted();
+    const saved = !redownload || !this.#published ? await this.#local(onProgress) : null;
+    const activated = await this.#activateStagedRevision(onProgress, signal);
+    if (activated) return activated;
     if (!redownload) {
-      const saved = await this.#local(onProgress);
       // Only an absent local collection triggers initial acquisition. Corruption is explicit retry.
       if (saved.code !== "GAME_ASSET_CANDIDATE_NOT_STORED") return saved;
-    } else if (!this.#published) {
-      await this.#local(onProgress);
-      signal?.throwIfAborted();
     }
+    signal?.throwIfAborted();
     onProgress("ゲームデータの目録を確認中", 0, null);
     const received = await this.#distributionManifest(signal);
     if (!received.ok) return received;
     return this.#stageCandidate({source:this.#source, manifest:received.value, redownload, onProgress, signal});
+  }
+  async #activateStagedRevision(onProgress, signal) {
+    if (!this.#published || !this.#metadata?.manifest) return null;
+    const revision = await digest(this.#metadata.manifest);
+    const source = this.#source;
+    const previous = this.#published;
+    if (previous.revision === revision && previous.source.commit_sha === source.commit_sha &&
+        previous.source.release_tag === source.release_tag) return null;
+    const stage = await boundary(() => opfsDirectory(stagePath(source, revision)));
+    if (!stage.ok || (await managedAssetMarker(stage.value, "update-journal.json"))?.stage !== "verified")
+      return null;
+    const marker = {source, revision, build:this.#build, unavailable:[]};
+    const candidate = new this.#wasm.GameAssetsCore();
+    try {
+      const validated = await this.#readStage(marker, onProgress, candidate);
+      if (!validated.ok) return validated;
+      if (validated.failures?.length) return {...validated.failures[0], failures:validated.failures};
+      const ready = JSON.parse(candidate.revision_quest_status());
+      if (!ready.ok) return ready;
+      return await withLocks(["reorsg-quest-run"], async () => {
+        signal?.throwIfAborted();
+        if (await questBlocksDataSwitch())
+          return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"), kind:"deferred"};
+        await requireSettledAssetOperations();
+        const control = await opfsDirectory(["cache", "game_assets"]);
+        const result = await replaceVerifiedAssets(control, marker);
+        if (!result.ok) return result;
+        const previousCore = this.#core;
+        this.#core = candidate;
+        this.#published = {...marker, materialized:true};
+        previousCore.free();
+        return validated;
+      });
+    } finally {
+      if (this.#core !== candidate) candidate.free();
+    }
   }
   async #stageCandidate({source, manifest, redownload = false, onProgress, signal, stageOnly = false}) {
     const text = DECODER.decode(manifest);
@@ -857,7 +894,7 @@ export class GameAssets {
     const saved = await boundary(() => this.#readStage(marker, onProgress));
     return saved.ok ? saved.value : corruptData("game_assets", MANIFEST, "missing_file_or_invalid_encoding");
   }
-  async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress) {
+  async #readStage({source, revision, build, unavailable = [], materialized = false}, onProgress, candidate) {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
@@ -889,7 +926,7 @@ export class GameAssets {
       }
       onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
-    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total);
+    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total, candidate);
   }
   async #readInstalledEntry(entry, files) {
     return this.#readVerifiedEntry(entry, files, async () => {
@@ -898,14 +935,14 @@ export class GameAssets {
       return (await directory.getFileHandle(parts.at(-1))).getFile();
     });
   }
-  #validate(manifest, files, failures, marker, total) {
-    const result = JSON.parse(this.#core.validate(manifest, JSON.stringify(files)));
+  #validate(manifest, files, failures, marker, total, candidate = this.#core) {
+    const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
     if (result.kind !== "corrupt") {
       if (failures.length) result.failures = failures;
       if (marker.materialized) result.publication = {stored:total - failures.length, total};
-      this.#core.set_status(JSON.stringify(result));
-      this.#published = marker;
+      candidate.set_status(JSON.stringify(result));
+      if (candidate === this.#core) this.#published = marker;
     }
     return result;
   }

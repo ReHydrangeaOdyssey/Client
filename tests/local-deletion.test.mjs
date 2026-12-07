@@ -1522,6 +1522,19 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     available.delete(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);
     assert.equal(resumed.gachaReady("rare", 0).ok, true);
+    online = false;
+    const beforeSwitch = env.files.get(markerPath);
+    const newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
+      {manifest:new TextEncoder().encode(replacingManifest)});
+    env.files.set(".cache/quest.json","synthetic pending checkpoint");
+    assert.equal((await newBuild.prepare()).kind,"deferred");
+    assert.deepEqual(env.files.get(markerPath),beforeSwitch);
+    env.files.delete(".cache/quest.json");
+    const switched = await newBuild.prepare();
+    assert.equal(switched.ok,true,JSON.stringify(switched));
+    assert.equal(newBuild.questReady(1).ok,true);
+    assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
+    assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
   } finally {
     globalThis.fetch = originalFetch;
     if (imageDecoder) Object.defineProperty(globalThis,"createImageBitmap",imageDecoder);
