@@ -133,6 +133,15 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   homeDownload = bodies["assets/scene/home.json"];
   assert.equal((await repair()).ok, true);
   assert.equal((await ready.value.readScene("home")).ok, true);
+  homeCache = undefined;
+  const restarted = await start();
+  homeDownload = bodies["assets/scene/home.json"];
+  const invalid = await restarted.value.repairScene("home", () => ({ok: false, error: "invalid_scene"}));
+  assert.equal(invalid.kind, "invalid_published_data");
+  assert.equal((await restarted.value.readScene("home")).diagnostic, "invalid_scene");
+  homeDownload = undefined;
+  assert.equal(await restarted.value.repairScene("home", validate), invalid);
+  assert.equal((await restarted.value.readScene("title")).ok, true);
 });
 
 test("initial distribution resumes only digest-matching staged files", async t => {

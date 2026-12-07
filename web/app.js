@@ -106,7 +106,8 @@ const sceneDataMessages = {
   ASSET_DISTRIBUTION_UNCONFIGURED: "必要な素材の配信元が設定されていません。",
   SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
   SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
-  SCENE_DATA_INVALID: "画面のデータを利用できません。ゲームデータを再ダウンロードしてください。",
+  SCENE_DATA_INVALID: "画面のデータを利用できません。",
+  PUBLISHED_SCENE_INVALID: "配布元の画面データに不正があります。配布元の修正が必要です。",
   SCENE_INDEX_INVALID: "画面の一覧を読み込めませんでした。ゲームデータを再ダウンロードしてください。",
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
 };
@@ -783,7 +784,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
             JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
           if (activeRuntime !== runtime || request !== sceneRequest) return;
           if (!repaired.ok) {
-            showError(repaired.error, "画面のデータを再取得できませんでした。", "SCENE_DOWNLOAD_FAILED");
+            if (repaired.kind === "invalid_published_data") {
+              sceneRetry.hidden = true;
+              showSceneError(repaired.diagnostic, "PUBLISHED_SCENE_INVALID");
+            } else {
+              showError(repaired.error, "画面のデータを再取得できませんでした。", "SCENE_DOWNLOAD_FAILED");
+            }
             return;
           }
           const available = await prepareSceneDictionaries();

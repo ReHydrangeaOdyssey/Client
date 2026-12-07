@@ -1,5 +1,5 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
-import {corruptData, missingData} from "./data-validation.js";
+import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody, writeFile} from "../shared/io.js";
 
@@ -107,6 +107,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     async function repairScene(name, validateScene) {
       const path = "assets/scene/" + name + ".json";
       if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
+      const previousFailure = unavailable.get(path);
+      if (previousFailure?.kind === "invalid_published_data") return previousFailure;
       const index = manifest.files.findIndex(entry => entry.path === path);
       const entry = manifest.files[index];
       const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
@@ -118,7 +120,11 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
           return corruptData("scene", path, "size_or_hash_mismatch");
         const validated = validateScene(bytes.value, name);
-        if (!validated.ok) return corruptData("scene", path, validated.error);
+        if (!validated.ok) {
+          const failure = invalidPublishedData("scene", path, validated.error);
+          unavailable.set(path, failure);
+          return failure;
+        }
         const parts = planned.value.files[index].parts;
         const parent = await opfsDirectory(parts.slice(0, -1), true);
         const fileName = parts.at(-1);

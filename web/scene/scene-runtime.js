@@ -81,8 +81,11 @@ export class SceneRuntime {
     const ready = await this.#adapters.checkEntry(ticket.name);
     if (!ready.ok) return ready;
     const bytes = await this.#readScene(ticket.name);
-    if (!bytes.ok) return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
-      retryScene: ticket.name};
+    if (!bytes.ok) {
+      if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
+      return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
+        retryScene: ticket.name};
+    }
     const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
     if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
     const scene = result.value;
