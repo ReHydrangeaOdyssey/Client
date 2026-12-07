@@ -9,6 +9,32 @@ const PAYLOAD_ROOT = ["cache", "temp", "user_import"];
 const PART = "payload.part";
 const PAYLOAD = "payload";
 
+export function importPayloadPath(importId) {
+  if (!Number.isSafeInteger(importId) || importId < 1) throw new Error("不正な素材取込IDです。");
+  return "./" + [...PAYLOAD_ROOT, String(importId), PAYLOAD].join("/");
+}
+
+export async function readImportPayload(item) {
+  const path = importPayloadPath(item.import_id);
+  const parts = path.slice(2).split("/");
+  const directory = await opfsDirectory(parts.slice(0, -1));
+  const file = await (await directory.getFileHandle(PAYLOAD)).getFile();
+  if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
+    throw new Error("配置待ちの素材が検証記録と一致しません。");
+  return {name:item.original_filename, size:file.size, slice:file.slice.bind(file)};
+}
+
+export async function removeCommittedPayload(item) {
+  try {
+    await readImportPayload(item);
+  } catch (error) {
+    if (error.name === "NotFoundError") return;
+    throw error;
+  }
+  const directory = await opfsDirectory([...PAYLOAD_ROOT, String(item.import_id)]);
+  await removeIfPresent(directory, PAYLOAD);
+}
+
 async function removeIfPresent(directory, name) {
   try {
     await directory.removeEntry(name);

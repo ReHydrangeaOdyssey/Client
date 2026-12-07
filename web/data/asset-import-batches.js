@@ -21,7 +21,7 @@ function readPlacementItems(items, planned, handle, loaded) {
 
 function checkJob(job, jobId, attemptId) {
   if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
-      job.enumeration_complete !== true || job.placement_mode !== "immediate" ||
+      job.enumeration_complete !== true || !["immediate", "stage_only"].includes(job.placement_mode) ||
       !["planning", "importing"].includes(job.status))
     throw new Error("素材取込の試行状態が更新されました。");
 }
@@ -30,10 +30,10 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
   const batch = checkedBatch({
     schema_version: 1, operation_id: operationId, job_id: jobId, attempt_id: attemptId,
     dictionary_generation_id: generationId, phase: "prepared",
-    items: placements.map(({importId, path, size, approvedAt}) => ({
-      import_id: importId, mode: "direct", candidate_group_sha256: null, approved_at: approvedAt,
+    items: placements.map(({importId, path, size, approvedAt, payloadHash = null}) => ({
+      import_id: importId, mode: payloadHash === null ? "direct" : "payload", candidate_group_sha256: null, approved_at: approvedAt,
       result_on_commit: null, reason: null, entries: [{
-        destination_path: path, new_sha256: null, new_size_bytes: size,
+        destination_path: path, new_sha256: payloadHash, new_size_bytes: size,
         previous_existed: false, previous_sha256: null, backup_path: null, write_required: true,
       }],
     })),
@@ -46,8 +46,11 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
         for (const plan of batch.items) {
           const item = records.get(plan.import_id);
           const entry = plan.entries[0];
+          const ready = plan.mode === "payload";
           if (item?.schema_version !== 1 || item.import_id !== plan.import_id || item.job_id !== jobId ||
-              item.state !== "unread" || item.operation_id !== null || item.read_complete !== false ||
+              item.state !== (ready ? "ready" : "unread") || item.operation_id !== null ||
+              item.read_complete !== ready || (ready && item.content_sha256 !== entry.new_sha256) ||
+              (ready ? request.result.placement_mode !== "stage_only" : request.result.placement_mode !== "immediate") ||
               item.result !== null || item.size_bytes !== entry.new_size_bytes)
             throw new Error("配置対象の素材が未読込み状態と一致しません。");
           items.put({...item, state: "placing", operation_id: operationId,
@@ -63,19 +66,24 @@ export function prepareDirectImportBatch({operationId, jobId, attemptId, generat
 
 function commitDirectItem(record, batch, plan, outcome) {
   const entry = plan.entries[0];
-  if (plan.mode !== "direct" || record?.schema_version !== 1 || record.import_id !== plan.import_id ||
+  const ready = plan.mode === "payload";
+  if (plan.entries.length !== 1 || entry.previous_existed || !entry.write_required || plan.native_move ||
+      record?.schema_version !== 1 || record.import_id !== plan.import_id ||
       record.job_id !== batch.job_id || record.state !== "placing" ||
-      record.operation_id !== batch.operation_id || record.read_complete !== false || record.result !== null ||
+      record.operation_id !== batch.operation_id || record.read_complete !== ready || record.result !== null ||
+      (ready && record.content_sha256 !== entry.new_sha256) ||
       record.size_bytes !== entry.new_size_bytes || record.destination_paths?.length !== 1 ||
       record.destination_paths[0] !== entry.destination_path ||
       !outcome || ![null, "new_saved", "failed"].includes(outcome.result))
     throw new Error("直接配置の確定対象が耐久記録と一致しません。");
   const success = outcome.result === "new_saved";
-  const digest = success ? outcome.sha256 : null;
+  if (ready && success && outcome.sha256 !== entry.new_sha256)
+    throw new Error("配置した素材のSHA-256が配置待ち記録と一致しません。");
+  const digest = success ? outcome.sha256 : ready ? entry.new_sha256 : null;
   const reason = outcome.reason ?? null;
   const item = {
-    ...record, state: outcome.result === null ? "unread" : "finished",
-    content_sha256: digest, read_complete: success, result: outcome.result, reason,
+    ...record, state: outcome.result === null ? (ready ? "ready" : "unread") : "finished",
+    content_sha256: digest, read_complete: success || ready, result: outcome.result, reason,
   };
   if (!success) {
     item.operation_id = null;
@@ -143,10 +151,12 @@ export function readDirectRecoveryItems(batch) {
           }
           const entry = plan.entries[0];
           const success = plan.result_on_commit === "new_saved";
-          if (plan.mode !== "direct" || item?.schema_version !== 1 || item.import_id !== plan.import_id ||
+          const ready = plan.mode === "payload";
+          if (plan.entries.length !== 1 || entry.previous_existed || !entry.write_required || plan.native_move ||
+              item?.schema_version !== 1 || item.import_id !== plan.import_id ||
               item.job_id !== batch.job_id || item.result !== plan.result_on_commit ||
-              item.state !== (item.result === null ? "unread" : "finished") ||
-              item.read_complete !== success || item.content_sha256 !== entry.new_sha256 ||
+              item.state !== (item.result === null ? (ready ? "ready" : "unread") : "finished") ||
+              item.read_complete !== (success || ready) || item.content_sha256 !== entry.new_sha256 ||
               item.size_bytes !== entry.new_size_bytes ||
               item.operation_id !== (success ? batch.operation_id : null) ||
               item.destination_paths?.length !== (success ? 1 : 0) ||

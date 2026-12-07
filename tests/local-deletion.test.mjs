@@ -17,7 +17,7 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {importDirectFiles, resumeDirectFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
+import {importDirectFiles, placeReadyImports, resumeDirectFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites} from "../web/data/asset-writer-state.js";
@@ -476,6 +476,22 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   const [waiting] = await listWaitingImportJobs();
   assert.equal(waiting.status, "awaiting_placement");
   assert.equal(waiting.ready, 1);
+  const placedPath = "images/from-queue.png";
+  const changedDictionary = {
+    assetImportDictionaryGeneration:async () => 4,
+    importDictionary:async () => ({generationId:4, text:JSON.stringify({
+      [files[0].name]:{path:placedPath, paths:{}},
+    })}),
+  };
+  await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, preflight, place) => {
+    const results = await placeReadyImports({id:waiting.id, attemptId:waiting.attemptId, signal, preflight, place,
+      onResult:(_source, outcome) => assert.equal(outcome.result, "new_saved")});
+    assert.deepEqual(results, {placed:1, waiting:0});
+  });
+  assert.deepEqual(Buffer.from(env.files.get("assets/" + placedPath)), png);
+  assert.equal(env.files.has(payload), false);
+  assert.equal(env.imports.get("asset_import_items").get(staged[0].importId).result, "new_saved");
+  assert.equal(env.imports.get("asset_verification").get("./assets/" + placedPath).dictionary_generation_id, 4);
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {

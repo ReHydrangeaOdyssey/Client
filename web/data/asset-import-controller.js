@@ -1,7 +1,8 @@
 import {appendImportItems, completeImportEnumeration, createImportJob,
-  finishImportJob, MAX_BATCH_ITEMS, readResumableImport, startImportAttempt} from "./asset-import-records.js";
+  finishImportJob, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
+  startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../shared/io.js";
-import {stageImportPayloads} from "./asset-import-payloads.js";
+import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
   return Object.assign(new Error("元データまたは辞書の保存先が取込記録と一致しません。"),
@@ -153,4 +154,34 @@ export async function resumeDirectFiles({id, attemptId, sourceKind, label, move,
     const issues = await placeRegistered(job, entries, signal, place, onResult);
     return issues || saved.hasIssues;
   });
+}
+
+export async function placeReadyImports({id, attemptId, signal, preflight, place, onResult}) {
+  const saved = await readReadyPlacement(id, attemptId);
+  const names = new Map();
+  for (const item of saved.items) {
+    const key = item.original_filename.toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  const entries = [];
+  for (const item of saved.items) {
+    signal.throwIfAborted();
+    if (names.get(item.original_filename.toLowerCase()) !== 1) continue;
+    const result = await preflight(item.original_filename, item.size_bytes);
+    if (!result) continue;
+    const source = {name:item.original_filename, path:item.source_relative_path,
+      useFile:async use => use(await readImportPayload(item))};
+    entries.push({item, source, result});
+  }
+  if (!entries.length) return {placed:0, waiting:saved.items.length};
+  const job = await startReadyPlacement(saved.job);
+  let placed = 0;
+  await runAttempt(job, signal, async () => {
+    const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
+      if (outcome.result === "new_saved") placed++;
+      onResult(source, outcome);
+    });
+    return issues || saved.hasIssues;
+  }, issues => entries.length < saved.items.length ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));
+  return {placed, waiting:saved.items.length - entries.length};
 }

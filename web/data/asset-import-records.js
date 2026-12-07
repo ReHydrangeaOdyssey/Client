@@ -247,3 +247,47 @@ export function startImportAttempt(job) {
     });
   }, true);
 }
+
+function checkReadyJob(job, id, attemptId) {
+  if (job?.schema_version !== 1 || job.job_id !== id || job.attempt_id !== attemptId ||
+      job.placement_mode !== "stage_only" || job.enumeration_complete !== true ||
+      !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
+      !["awaiting_placement", "paused", "source_unavailable", "storage_failed"].includes(job.status))
+    throw new Error("この配置待ちの取込 Job は現在の状態から配置できません。");
+}
+
+export function readReadyPlacement(id, attemptId) {
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
+    const request = jobs.get(id);
+    request.onsuccess = handle(() => {
+      const job = request.result;
+      checkReadyJob(job, id, attemptId);
+      const listed = items.index("job").getAll(id);
+      listed.onsuccess = handle(() => {
+        const ready = listed.result.filter(item => item.state === "ready");
+        for (const item of ready) {
+          if (item.schema_version !== 1 || item.job_id !== id || item.read_complete !== true ||
+              item.operation_id !== null || item.result !== null ||
+              !Number.isSafeInteger(item.size_bytes) || item.size_bytes < 1 ||
+              typeof item.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(item.content_sha256))
+            throw new Error("配置待ちの素材記録が不正です。");
+        }
+        complete({job, items:ready.sort((left, right) => left.import_id - right.import_id),
+          unread:listed.result.some(item => item.state === "unread"),
+          hasIssues:listed.result.some(item => item.result === "failed")});
+      });
+    });
+  });
+}
+
+export function startReadyPlacement(job) {
+  return assetImportTransaction(({jobs, handle, complete}) => {
+    const request = jobs.get(job.job_id);
+    request.onsuccess = handle(() => {
+      checkReadyJob(request.result, job.job_id, job.attempt_id);
+      const next = {...request.result, attempt_id:job.attempt_id + 1, status:"planning"};
+      jobs.put(next, next.job_id);
+      complete(next);
+    });
+  }, true);
+}

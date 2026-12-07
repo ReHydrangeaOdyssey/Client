@@ -19,7 +19,7 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
-import {importDirectFiles, resumeDirectFiles, stageImportFiles} from "./data/asset-import-controller.js";
+import {importDirectFiles, placeReadyImports, resumeDirectFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -1247,6 +1247,13 @@ async function showPendingAssets() {
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
     row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
+    if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
+      const place = document.createElement("button");
+      place.type = "button";
+      place.textContent = "新規の保存先へ配置";
+      place.onclick = () => void placeWaitingAssets(job);
+      row.append(" ", place);
+    }
     if (job.placementMode === "immediate" && (!job.enumerated || job.unread > 0) &&
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
       const resume = document.createElement("button");
@@ -1283,6 +1290,35 @@ async function showPendingAssets() {
   }
   output.replaceChildren(...rows);
   if (rows.length === 0) output.textContent = "配置待ちや中断した取り込みはありません。";
+}
+
+async function placeWaitingAssets(job) {
+  if (!recoveryAssets || starting || importing) return;
+  importing = true;
+  const controller = new AbortController();
+  importJob = {controller};
+  importCancel.disabled = false;
+  importCancel.hidden = false;
+  importResult.hidden = false;
+  importResult.textContent = "配置待ちの素材を照合中…";
+  try {
+    let failed = 0;
+    const result = await withAssetImportJob(recoveryAssets, await deletionGeneration(), controller.signal,
+      (_importFile, _plan, preflight, place) => placeReadyImports({
+        id:job.id, attemptId:job.attemptId, signal:controller.signal, preflight, place,
+        onResult(_source, outcome) { if (outcome.result === "failed") failed++; },
+      }));
+    importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${failed} 件。`;
+  } catch (error) {
+    importResult.textContent = controller.signal.aborted ? "配置を中止しました。"
+      : importFailure({code:error.supportCode, reason:error.reason, error},
+        "ASSET_PLACEMENT_FAILED", "配置待ちの素材を配置できませんでした。");
+  } finally {
+    importing = false;
+    importJob = null;
+    importCancel.hidden = true;
+  }
+  await showPendingAssets();
 }
 
 async function resolveRecoveryPendingAsset(id, name) {

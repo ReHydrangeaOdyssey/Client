@@ -7,6 +7,7 @@ import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems} from "./asset-import-batches.js";
 import {trackDestinationWrites, verifyBatchWriterStopped} from "./asset-writer-state.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
+import {importPayloadPath, readImportPayload, removeCommittedPayload} from "./asset-import-payloads.js";
 
 function requireRecovery(cause) {
   return Object.assign(new Error("直接配置の耐久記録を確認してください。", {cause}), {
@@ -86,7 +87,8 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
   const batch = await prepareDirectImportBatch({
     operationId, jobId: job.job_id, attemptId: job.attempt_id, generationId,
     placements: targets.map(({item, path, approvedAt}) =>
-      ({importId: item.import_id, path, size: item.size_bytes, approvedAt})),
+      ({importId: item.import_id, path, size: item.size_bytes, approvedAt,
+        payloadHash: item.state === "ready" ? item.content_sha256 : null})),
   });
   const outcomes = [];
   let stopped;
@@ -100,12 +102,24 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
     }, job);
     await requireDictionary(generationId, targets);
     const committed = await commitDirectImportBatch(operationId, batch.attempt_id, outcomes);
+    await clearPlacedPayloads(committed, targets.map(target => target.item));
     await finishDirectImportBatch(committed);
     return {outcomes, stopped};
   } catch (error) {
     if (error.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED") throw error;
     throw requireRecovery(error);
   }
+}
+
+async function clearPlacedPayloads(batch, items) {
+  const placed = batch.items.flatMap((plan, index) =>
+    plan.mode === "payload" && plan.result_on_commit === "new_saved" ? [items[index]] : []);
+  if (!placed.length) return;
+  const paths = [...batch.items.map(item => item.entries[0].destination_path),
+    ...placed.map(item => importPayloadPath(item.import_id))];
+  await trackDestinationWrites(batch.operation_id, paths, async () => {
+    for (const item of placed) await removeCommittedPayload(item);
+  }, batch);
 }
 
 async function checkRecoveryDictionary(sceneAssets, batch, items, paths) {
@@ -153,8 +167,12 @@ export async function recoverDirectImportBatches(sceneAssets) {
             throw new Error("確定済みの素材が配置記録と一致しません。");
           await validateImportFormat(file, item.original_filename.split(".").at(-1));
         }
+        await clearPlacedPayloads(batch, items);
         await finishDirectImportBatch(batch);
       } else if (batch.phase === "prepared") {
+        for (const [index, plan] of batch.items.entries()) {
+          if (plan.mode === "payload") await readImportPayload(items[index]);
+        }
         if (destinations.some(Boolean)) {
           await trackDestinationWrites(batch.operation_id, paths, async () => {
             for (const destination of destinations) {
