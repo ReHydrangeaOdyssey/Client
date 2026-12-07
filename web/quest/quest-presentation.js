@@ -1,4 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
+import {fail} from "../shared/io.js";
 
 export function formationPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("formationPosition", JSON.stringify(args)));
@@ -77,6 +78,19 @@ export class QuestPresentation {
   continueAttack(...args) { return JSON.parse(this.#core.call("continueAttack", JSON.stringify(args))); }
   scheduleDamage(...args) { return JSON.parse(this.#core.call("scheduleDamage", JSON.stringify(args))); }
   scheduleNormalHit(...args) { return JSON.parse(this.#core.call("scheduleNormalHit", JSON.stringify(args))); }
+  applyNormalHit(gameAssets, wave, index, request, timing) {
+    const plan = gameAssets.prepareQuestNormalTargets(wave);
+    if (!plan.ok) return plan;
+    const target = plan.value.targets[index];
+    if (!target) return fail("通常攻撃のヒット番号が不正です。");
+    const id = target.target_instance;
+    const checked = JSON.parse(this.#core.call("validateNormalHitDisplay", JSON.stringify([id, request, timing])));
+    if (!checked.ok) return checked;
+    const hit = gameAssets.applyQuestNormalHit(wave, index);
+    if (!hit.ok || (hit.value.missed && !hit.value.evaded)) return hit;
+    const scheduled = this.scheduleNormalHit(id, request, timing, hit.value);
+    return scheduled.ok ? hit : scheduled;
+  }
   takeDamageRecord(...args) { return JSON.parse(this.#core.call("takeDamageRecord", JSON.stringify(args))); }
   takeDamage(...args) { return JSON.parse(this.#core.call("takeDamage", JSON.stringify(args))); }
   clear(...args) { JSON.parse(this.#core.call("clear", JSON.stringify(args))); }

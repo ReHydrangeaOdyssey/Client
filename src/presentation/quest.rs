@@ -107,6 +107,9 @@ impl QuestPresentation {
             "scheduleNormalHit" => self
                 .characters
                 .schedule_normal_hit(&a[0], &a[1], &a[2], &a[3]),
+            "validateNormalHitDisplay" => self
+                .characters
+                .validate_normal_hit_display(&a[0], &a[1], &a[2]),
             "takeDamageRecord" | "takeDamage" => {
                 let record = self.characters.take_damage_record(&a[0], &a[1], &a[2])?;
                 if !record["hit"].is_null() {

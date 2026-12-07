@@ -576,6 +576,21 @@ impl Characters {
         self.enqueue_damage(id, request, &Value::Object(timing), Some(hit.clone()))
     }
 
+    pub fn validate_normal_hit_display(
+        &self,
+        id: &Value,
+        request: &Value,
+        timing: &Value,
+    ) -> Outcome {
+        if !self.request_current(id, request) {
+            return Err("stale damage request");
+        }
+        let mut timing = timing.as_object().ok_or("damage timing required")?.clone();
+        timing.insert("options".into(), json!(0));
+        geometry::damage_timing(&Value::Object(timing))?;
+        Ok(Value::Null)
+    }
+
     fn enqueue_damage(
         &mut self,
         id: &Value,
