@@ -66,7 +66,7 @@ export class QuestSelectionView {
     this.revision.disabled = visit.busy;
     this.status.textContent = !entry ? "利用できるクエストデータがありません。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
-        : !visit.canStart ? "戦闘画面を準備できません。" : "";
+        : !visit.canStart ? "この配布にはクエスト戦闘画面の設定がありません。" : "";
   }
 
   async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true, questId = null) {

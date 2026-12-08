@@ -657,7 +657,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
       } else if (canEnter) {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
-        if (!prepareQuestBattle) questRecoveryStatus.textContent += " 戦闘画面を準備できません。";
+        if (!prepareQuestBattle) questRecoveryStatus.textContent += " この配布にはクエスト戦闘画面の設定がありません。";
       } else if (result.kind === "missing") {
         questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
           "クエストの再開に必要なゲームデータが不足しているか、確認できませんでした。", result);
@@ -732,7 +732,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (!sceneIndex.scenes.some(entry => entry.scene_name === scene))
       return {...fail("クエストの戦闘 Scene が配布目録にありません。"), code:"QUEST_BATTLE_SCENE_UNLISTED"};
     if (!layout || typeof fallbackNode !== "function" ||
-        !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
+        !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function" ||
+        typeof display?.clear !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     const adapter = {...display};
     adapter.retire = ids => runtime.presentQuestRetirement(ids);
@@ -849,7 +850,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (!started.ok && activeRuntime === runtime && (sameScreen || returned || started.sceneRecoveryError)) {
       const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
-          ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE", "QUEST_PUBLISHED_DATA_INVALID"].includes(started.code)
+          ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
+            "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。";
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}

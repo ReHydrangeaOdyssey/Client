@@ -50,7 +50,10 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
 
 export async function enterQuestSession({acquire, prepare, attach, current, canEnter, activateClock, detachClock, preflight,
   continueTransition}) {
-  if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
+  if (typeof prepare !== "function") return {
+    ...fail("この配布にはクエスト戦闘画面の設定がありません。"),
+    code:"QUEST_BATTLE_SCENE_NOT_CONFIGURED",
+  };
   if (preflight && canEnter()) {
     const checked = await boundary(preflight);
     const ready = checked.ok ? checked.value : checked;

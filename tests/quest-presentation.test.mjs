@@ -639,6 +639,9 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   const stale = await enterQuestSession({...entry, canEnter: () => false,
     acquire: () => assert.fail("Obsolete Quest entry must not acquire a run")});
   assert.equal(stale.ok,false);
+  const unconfigured = await enterQuestSession({...entry, prepare:null,
+    acquire:() => assert.fail("Missing battle configuration must not acquire a run")});
+  assert.equal(unconfigured.code,"QUEST_BATTLE_SCENE_NOT_CONFIGURED");
   const missingResult = {ok:false,error:"result Scene unavailable"};
   assert.equal(await enterQuestSession({...entry, preflight:async () => missingResult,
     acquire:() => assert.fail("Scene preflight must run before acquiring or saving a run")}),missingResult);
