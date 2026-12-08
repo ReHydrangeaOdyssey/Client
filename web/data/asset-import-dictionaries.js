@@ -30,7 +30,7 @@ export function createAssetImportDictionaries(sceneAssets, generation) {
         const dictionary = await readDictionary(file.name.split(".").at(-1));
         const match = item.state === "ready"
           ? dictionary && dictionaryPlan(dictionary, file, item.content_sha256, group)
-          : dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
+          : dictionary && dictionaryPreflight(dictionary, file.name, file.size);
         if (!match?.ok || match.value.status !== "matched" || (match.value.group ?? null) !== group ||
             match.value.paths.length !== paths.length ||
             paths.some(path => !match.value.paths.includes(path.slice("./assets/".length))))
@@ -47,4 +47,8 @@ export function dictionaryPlan(dictionary, file, hash, group) {
   return dictionary?.index
     ? JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, hash, group])))
     : assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
+}
+
+export function dictionaryPreflight(dictionary, name, size) {
+  return JSON.parse(dictionary.index.preflight(JSON.stringify([name, size])));
 }
