@@ -98,9 +98,10 @@ impl AttackDamage {
             damage::fixed(self.value, self.fixed_increase, 0, 0.0)?
         } else {
             let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
-            // RATE base = MinimumAdjust((ATK − DEF/3) × R) × Skill × affinity × ramp.
+            const DEF_COEFFICIENT: f32 = f32::from_bits(0x3eaa_aaab);
+            // RATE base = MinimumAdjust((ATK − DEF × DEF_COEFFICIENT) × R) × Skill × affinity × ramp.
             let adjusted = damage::minimum_adjust(
-                (attack - defense / 3.0) * damage::multiplier(random)?,
+                (attack - defense * DEF_COEFFICIENT) * damage::multiplier(random)?,
                 random,
             )?;
             let (affinity, ramp) = match self.modifier {
