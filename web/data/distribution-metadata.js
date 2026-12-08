@@ -3,7 +3,7 @@ import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_P
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
-import {manifestHashHeader, relativeManifestFiles} from "./distribution-files.js";
+import {manifestHashHeader, relativeManifestFiles, verifiedBytes} from "./distribution-files.js";
 
 export function readStagedDistributionMetadata(staged) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -47,18 +47,18 @@ export async function checkDistributionRevision(currentGameData) {
 }
 
 async function verifyRevisionMetadata(entry, jsonLimit) {
-  const {path, size_bytes: size, sha256} = entry;
+  const {path, size_bytes: size} = entry;
   const received = await fetchBytes(path, {networkOnly:true, limit:Math.min(size, jsonLimit)});
   if (received.diagnostic === "size_mismatch") return corruptData("game_assets", path, "size_mismatch");
   if (!received.ok) return received;
-  if (received.value.byteLength !== size) return corruptData("game_assets", path, "size_mismatch");
-  if (await digest(received.value) !== sha256) return corruptData("game_assets", path, "hash_mismatch");
-  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  const verified = await verifiedBytes(received.value, entry, "game_assets");
+  if (!verified.ok) return corruptData("game_assets", path, verified.diagnostic);
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(verified.value));
   if (!decoded.ok) return invalidPublishedData("game_assets", path, "invalid_utf8");
   const validated = path === GAME_ASSETS_MANIFEST_PATH
     ? JSON.parse(rustCore().validate_game_assets_manifest(decoded.value))
     : assetPolicy(path === GAME_ASSETS_SOURCE_PATH ? "sourceText" : "dictionaryDigests", decoded.value);
-  return validated.ok ? ok({metadata:validated.value, bytes:received.value})
+  return validated.ok ? ok({metadata:validated.value, bytes:verified.value})
     : invalidPublishedData("game_assets", path, validated.error);
 }
 
