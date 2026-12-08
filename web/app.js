@@ -761,9 +761,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       enterScene: (name, authorization, stage) =>
         runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, authorization, stage),
       currentScene: () => activeRuntime === runtime ? runtime.active : null,
-      mount: (id, wave) => runtime.prepareQuestFieldVisuals(id, wave, layout, fallbackNode, allyOrientation),
+      mount: (_id, wave) => runtime.prepareQuestFieldVisuals(wave, layout, fallbackNode, allyOrientation),
       stageField: (wave, target, current) =>
-        runtime.stageQuestField(wave, target, current, layout, fallbackNode, allyOrientation),
+        runtime.stageQuestField(wave, target, current, layout, fallbackNode, allyOrientation, true),
       fieldReadiness: () => runtime.questPresentation.waveEndReadiness(),
     }));
   };
@@ -983,7 +983,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       finally { enteringDefeatRetry = false; }
     },
     waveTransition: pending => {
-      if (pending) view.cancelPointer();
+      if (pending) runtime.cancelQuestInput();
       const status = document.querySelector("#quest-wave-status");
       status.textContent = pending ? "次の Wave を準備しています。" : "";
       status.hidden = !pending;
@@ -1130,6 +1130,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
   view.activate = async (reference, activationId) => {
+    if (runtime.questBattle?.waveTransitionPending) return fail("次の Wave を準備中です。");
     const request = ++sceneRequest;
     sceneRetry.hidden = true;
     const available = await prepareSceneDictionaries();
@@ -2136,7 +2137,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   let presentationSpeed = 1;
   let failedBattle = null;
   const questInputAvailable = () => runtime.gameAssets.questForeground &&
-    runtime.questBattle !== null && runtime.questBattle !== failedBattle;
+    runtime.questBattle?.acceptsInput && runtime.questBattle !== failedBattle;
   const renderQuestHud = now => {
     const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud(), questInputAvailable());
     if (speed === presentationSpeed) return;
@@ -2224,23 +2225,26 @@ function installLocalControllers(runtime,view,audio,showError) {
       return fail("Questの演出先が見つかりません。");
     return runtime.questPresentation.scheduleSkillHits(skill.hits, movements);
   };
-  runtime.prepareQuestFieldVisuals = async (questId, wave, layout, fallbackNode, allyOrientation) => {
+  runtime.prepareQuestFieldVisuals = async (wave, layout, fallbackNode, allyOrientation) => {
     const scene = view.current;
     if (!scene) return fail("Questの描画先が見つかりません。");
     const request = ++fieldRequest;
-    const field = new QuestFieldVisuals(view, scene, runtime.questPresentation, runtime.gameAssets,
-      layout, fallbackNode, allyOrientation);
-    const prepared = await field.prepare(questId, wave, () => view.current === scene && request === fieldRequest);
+    const current = () => view.current === scene && request === fieldRequest;
+    const prepared = await runtime.stageQuestField(wave, scene, current, layout, fallbackNode, allyOrientation);
     if (!prepared.ok) return prepared;
-    if (view.current !== scene || request !== fieldRequest) {
-      field.destroy();
-      return fail("Questの描画先が更新されました。");
+    let published = false;
+    try {
+      if (!current()) return fail("Questの描画先が更新されました。");
+      const drawn = view.setQuestField(scene, layout.layer, prepared.value.nodes);
+      if (!drawn.ok) return drawn;
+      prepared.value.publish();
+      published = true;
+      return ok(null);
+    } finally {
+      if (!published) prepared.value.dispose();
     }
-    questField?.destroy();
-    questField = field;
-    return prepared;
   };
-  runtime.stageQuestField = async (wave, target, current, layout, fallbackNode, allyOrientation) => {
+  runtime.stageQuestField = async (wave, target, current, layout, fallbackNode, allyOrientation, sceneEntry = false) => {
     if (!Number.isSafeInteger(layout.layer) || layout.layer < 0)
       return fail("Questの描画レイヤーが不正です。");
     const presentation = new QuestPresentation();
@@ -2256,12 +2260,14 @@ function installLocalControllers(runtime,view,audio,showError) {
       if (!prepared.ok) return prepared;
       const nodes = field.initialNodes();
       if (!nodes.ok) return nodes;
-      target.questField = {layer:layout.layer, nodes:nodes.value};
+      if (sceneEntry) target.questField = {layer:layout.layer, nodes:nodes.value};
       ready = true;
       return ok({
         dispose,
+        nodes:nodes.value,
         publish() {
-          delete target.questField;
+          if (sceneEntry) delete target.questField;
+          questField?.destroy(false);
           runtime.questPresentation.adopt(presentation);
           field.presentation = runtime.questPresentation;
           runtime.questPresentation.setForeground(!document.hidden);
@@ -2300,6 +2306,7 @@ function installLocalControllers(runtime,view,audio,showError) {
     }
   }, () => runtime.gameAssets.readCharacterFallbackImage());
   runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
+  runtime.cancelQuestInput = () => { view.cancelPointer(); questHud.cancelGestures(); };
   view.onCommit = name => {
     questDamage = null;
     disposeQuestField();
@@ -2323,7 +2330,6 @@ function installLocalControllers(runtime,view,audio,showError) {
       const updated = result.ok ? result.value : result;
       if (!updated.ok) {
         failedBattle = battle;
-        runtime.questResults?.waveTransition(false);
         waveRetry.hidden = !battle.canRetryWaveEnd;
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           showError({error:updated.error, backupPath:updated.backupPath},

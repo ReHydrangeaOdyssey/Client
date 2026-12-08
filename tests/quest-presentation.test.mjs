@@ -287,6 +287,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   };
   const storage = {};
   let saves = 0;
+  let resumes = 0;
   const assets = {
     questForeground:true,
     selectQuestAction: () => { calls.push("select"); return success(null); },
@@ -294,7 +295,10 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     prepareQuestNormalTargets: () => success({targets:[{target_instance:2}]}),
     applyQuestNormalHit: (_wave,index) => { calls.push(`hit ${index}`); return success(null); },
     detachQuestClock: () => { calls.push("pause"); },
-    activateQuestClock: () => { calls.push("resume"); return success(null); },
+    activateQuestClock: () => {
+      calls.push("resume");
+      return ++resumes === 1 ? {ok:false,error:"clock unavailable"} : success(null);
+    },
     advanceQuestWave: async (active,owner) => {
       assert.equal(active,wave);
       assert.equal(owner,storage);
@@ -333,13 +337,17 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   await battle.update();
   assert.equal((await battle.update()).ok,false);
   assert.equal(battle.canRetryWaveEnd,true);
+  assert.equal(battle.acceptsInput,false);
   assert.equal((await battle.update()).ok,false);
   assert.equal(battle.canRetryWaveEnd,true);
+  assert.equal((await battle.update()).error,"clock unavailable");
+  assert.equal(battle.waveTransitionPending,true);
   assert.equal((await battle.update()).value,"next_wave");
   assert.equal(battle.canRetryWaveEnd,false);
+  assert.equal(battle.acceptsInput,true);
   assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 7","heal 2 to 8","begin_preparation","boxes 8",
-    "wave pending","clear next_wave","pause","save","wave pending","pause","save","restart",
-    "wave pending","restart","resume","wave ready"]);
+    "pause","wave pending","clear next_wave","save","save","restart",
+    "restart","resume","resume","wave ready"]);
 });
 
 test("Quest stops before action completion if normal presentation reports a failure", async () => {

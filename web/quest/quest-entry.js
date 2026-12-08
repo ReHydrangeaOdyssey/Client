@@ -27,6 +27,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     }
     return ok({
       ...display,
+      replacesWaveField: Boolean(stageField),
       stageRetry: stageField && ((next, isCurrent) => (target, current) =>
         stageField(next, target, () => current() && isCurrent())),
       readiness() {

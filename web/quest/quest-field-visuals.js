@@ -239,11 +239,11 @@ export class QuestFieldVisuals {
     this.#retired.clear();
   }
 
-  destroy() {
+  destroy(clear = true) {
     if (this.#closed) return;
     this.#closed = true;
     this.#finishRetirement(fail("Questの退場表示が中断されました。"));
-    if (this.#mounted && this.view.current === this.scene) this.view.setQuestField(this.scene, this.layout.layer, []);
+    if (clear && this.#mounted && this.view.current === this.scene) this.view.setQuestField(this.scene, this.layout.layer, []);
     for (const {resource} of this.#visuals.values()) {
       if (resource.dispose) this.#retired.add(resource);
     }

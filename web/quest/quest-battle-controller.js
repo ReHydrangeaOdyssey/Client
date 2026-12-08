@@ -23,6 +23,7 @@ export class QuestBattleController {
   #retryPrepared = false;
   #retryFieldPrepared = false;
   #nextWaveSaved = false;
+  #nextWaveDisplayReady = false;
   #finalReward = null;
   #defeatSaved = false;
   #lifecycle = new AbortController();
@@ -118,6 +119,8 @@ export class QuestBattleController {
 
   get signal() { return this.#lifecycle.signal; }
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
+  get waveTransitionPending() { return this.#outcome === "next_wave"; }
+  get acceptsInput() { return !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted; }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
       (this.#outcome === "next_wave" || this.#outcome === "quest_clear" || this.#outcome === "defeat");
@@ -155,6 +158,10 @@ export class QuestBattleController {
     }
     if (decision !== "continue") {
       this.#outcome = decision;
+      if (this.waveTransitionPending) {
+        this.#assets.detachQuestClock(this.#wave);
+        this.#results?.waveTransition?.(true);
+      }
       return null;
     }
     if (select) value(this.#assets.selectQuestAction(this.#wave));
@@ -271,7 +278,6 @@ export class QuestBattleController {
       }
       if (this.#outcome !== "next_wave" && this.#outcome !== "quest_clear")
         return fail("Questの終了種別が不正です。");
-      if (this.#outcome === "next_wave") this.#results?.waveTransition?.(true);
       if (!this.#clearShown) {
         const shown = await this.#display.clear(this.#outcome);
         if (shown?.ok === false) return shown;
@@ -286,19 +292,22 @@ export class QuestBattleController {
       };
       if (this.#outcome === "next_wave") {
         if (!this.#nextWaveSaved) {
-          this.#assets.detachQuestClock(this.#wave);
           const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
           if (!saved.ok) return saved;
           this.#nextWaveSaved = true;
         }
         this.signal.throwIfAborted();
-        if (this.#results?.wave) value(this.#results.wave(this.#wave));
-        const restarted = await this.#display.restart(this.#wave);
-        if (restarted?.ok === false) return restarted;
+        if (!this.#nextWaveDisplayReady) {
+          if (!this.#display.replacesWaveField && this.#results?.wave) value(this.#results.wave(this.#wave));
+          const restarted = await this.#display.restart(this.#wave);
+          if (restarted?.ok === false) return restarted;
+          this.#nextWaveDisplayReady = true;
+        }
         this.signal.throwIfAborted();
         const activated = this.#assets.activateQuestClock(this.#wave);
         if (!activated.ok) return activated;
         this.#nextWaveSaved = false;
+        this.#nextWaveDisplayReady = false;
         this.#outcome = null;
         this.#clearShown = false;
         this.#results?.waveTransition?.(false);
