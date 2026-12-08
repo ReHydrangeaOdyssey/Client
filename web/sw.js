@@ -1,14 +1,20 @@
 const PREFIX = "reorsg-static-";
 const VERSION = /^[a-f0-9]{64}$/;
 const MANIFEST = "static_manifest.json";
+const CONTROL_CACHE = "reorsg-active";
+const ACTIVE_POINTER = "./active";
 const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
+
+function manifestUrl() {
+  return new URL("./" + MANIFEST, self.location);
+}
 async function sha256(bytes) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 async function cachedManifest(cache, name) {
   if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return null;
-  const marker = await cache.match(new URL("./" + MANIFEST, self.location).href);
+  const marker = await cache.match(manifestUrl().href);
   if (!marker) return null;
   const bytes = await marker.clone().arrayBuffer();
   if (await sha256(bytes) !== name.slice(PREFIX.length)) return null;
@@ -31,8 +37,8 @@ async function bootCacheVerified(cache, name) {
   return true;
 }
 async function activeCache() {
-  const control = await caches.open("reorsg-active");
-  const response = await control.match(new URL("./active", self.location).href);
+  const control = await caches.open(CONTROL_CACHE);
+  const response = await control.match(new URL(ACTIVE_POINTER, self.location).href);
   return response ? response.text() : null;
 }
 async function matchesActivation(control, {version, operationId, replacement}, active) {
@@ -58,7 +64,7 @@ async function activateDistribution(event) {
       !Number.isSafeInteger(deadline) || Date.now() >= deadline) return false;
   const name = PREFIX + version;
   const cache = await caches.open(name);
-  const control = await caches.open("reorsg-active");
+  const control = await caches.open(CONTROL_CACHE);
   const current = await activeCache();
   if (!await matchesActivation(control, event.data, current) ||
       !await bootCacheVerified(cache, name).catch(() => false)) return false;
@@ -70,7 +76,7 @@ async function activateDistribution(event) {
     if (!await matchesActivation(control, event.data, current) || await activeCache() !== current ||
         Date.now() >= deadline)
       return false;
-    await control.put(new URL("./active", self.location), new Response(name));
+    await control.put(new URL(ACTIVE_POINTER, self.location), new Response(name));
     return true;
   };
   if (!navigator.locks) return false;
@@ -86,15 +92,15 @@ self.addEventListener("fetch", event => {
       const cache = await caches.open(name);
       const url = new URL(event.request.url);
       if (url.pathname.endsWith("/")) url.pathname += "index.html";
-      const manifestUrl = new URL("./" + MANIFEST, self.location);
+      const manifestLocation = manifestUrl();
       const manifest = await cachedManifest(cache, name);
       // Boot cached recovery code even if its manifest needs to be downloaded again.
-      if (!manifest && url.pathname === manifestUrl.pathname) return Response.error();
+      if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
       const saved = await cache.match(url.href);
       if (saved) return saved;
       if (!manifest) return Response.error();
       const managed = manifest.files.some(entry => {
-        const expected = new URL(entry.path, manifestUrl);
+        const expected = new URL(entry.path, manifestLocation);
         return expected.origin === url.origin && expected.pathname === url.pathname;
       });
       // An absent Active file must not come from a newer deployment.
