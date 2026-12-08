@@ -322,15 +322,13 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut actor = target.battle.actor.clone();
         let before = actor.hp.current_hp;
-        let survived = super::damage_math::resolves_lethal_survival(
+        let resolved = super::damage_math::resolve_damage(
             &mut actor,
-            before,
             amount,
             sources,
             &mut self.controls.random,
         )?;
-        let hp_loss = super::damage_math::apply_resolved_damage(&mut actor.hp, amount, survived);
-        let remaining_hp = actor.hp.current_hp;
+        let remaining_hp = resolved.remaining_hp;
         let knocked_out = before > 0.0 && remaining_hp == 0.0;
         if knocked_out && side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
@@ -360,8 +358,8 @@ impl RestoredWave {
         Ok(AttackSkillHit {
             target_instance: cell.instance_id,
             formation_slot: cell.position.value(),
-            damage: super::damage_math::reported_damage(amount, hp_loss, survived).trunc(),
-            hp_loss,
+            damage: resolved.damage.trunc(),
+            hp_loss: resolved.hp_loss,
             remaining_hp,
             knocked_out,
             options: if timing.timing_gate == 0 {

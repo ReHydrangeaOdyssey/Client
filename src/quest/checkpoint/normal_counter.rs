@@ -145,16 +145,9 @@ impl RestoredWave {
         }
         let damage = super::damage_math::secondary(attack, defense, &mut random)?;
         let mut victim = attacker.battle.actor.clone();
-        let before = victim.hp.current_hp;
-        let survived = super::damage_math::resolves_lethal_survival(
-            &mut victim,
-            before,
-            damage,
-            sources,
-            &mut random,
-        )?;
-        let hp_loss = super::damage_math::apply_resolved_damage(&mut victim.hp, damage, survived);
-        let remaining_hp = victim.hp.current_hp;
+        let resolved =
+            super::damage_math::resolve_damage(&mut victim, damage, sources, &mut random)?;
+        let remaining_hp = resolved.remaining_hp;
         let knocked_out = remaining_hp == 0.0;
         if knocked_out && action.side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
@@ -198,8 +191,8 @@ impl RestoredWave {
         Ok(Some(NormalCounterResult {
             attacker_instance: defender_id,
             target_instance: action.instance_id,
-            damage: super::damage_math::reported_damage(damage, hp_loss, survived).trunc(),
-            hp_loss,
+            damage: resolved.damage.trunc(),
+            hp_loss: resolved.hp_loss,
             remaining_hp,
             knocked_out,
             formation_slot,

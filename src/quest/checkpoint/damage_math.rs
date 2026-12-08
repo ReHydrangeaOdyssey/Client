@@ -97,7 +97,7 @@ pub(super) fn resolves_lethal_survival(
     Ok(false)
 }
 
-pub(super) fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: bool) -> f32 {
+fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: bool) -> f32 {
     let before = hp.current_hp;
     // HP loss = previous HP − resulting HP, with lethal survival leaving min(previous HP, 1).
     if survived {
@@ -106,6 +106,28 @@ pub(super) fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: b
         hp.damage(damage);
     }
     before - hp.current_hp
+}
+
+pub(super) struct ResolvedDamage {
+    pub(super) damage: f32,
+    pub(super) hp_loss: f32,
+    pub(super) remaining_hp: f32,
+}
+
+pub(super) fn resolve_damage(
+    actor: &mut CharacterBattle,
+    damage: f32,
+    sources: &Sources,
+    random: &mut Random,
+) -> Result<ResolvedDamage, Error> {
+    let before = actor.hp.current_hp;
+    let survived = resolves_lethal_survival(actor, before, damage, sources, random)?;
+    let hp_loss = apply_resolved_damage(&mut actor.hp, damage, survived);
+    Ok(ResolvedDamage {
+        damage: reported_damage(damage, hp_loss, survived),
+        hp_loss,
+        remaining_hp: actor.hp.current_hp,
+    })
 }
 
 pub(super) fn reported_damage(damage: f32, hp_loss: f32, survived: bool) -> f32 {

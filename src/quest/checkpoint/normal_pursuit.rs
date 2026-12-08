@@ -59,15 +59,9 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut victim = recipient.battle.actor.clone();
         let previous_hp = victim.hp.current_hp;
-        let survived = super::damage_math::resolves_lethal_survival(
-            &mut victim,
-            previous_hp,
-            damage,
-            sources,
-            &mut random,
-        )?;
-        let hp_loss = super::damage_math::apply_resolved_damage(&mut victim.hp, damage, survived);
-        let remaining_hp = victim.hp.current_hp;
+        let resolved =
+            super::damage_math::resolve_damage(&mut victim, damage, sources, &mut random)?;
+        let remaining_hp = resolved.remaining_hp;
         let knocked_out = previous_hp > 0.0 && remaining_hp == 0.0;
         let covered = self.active_normal.as_ref().is_some_and(|active| {
             matches!(active.cover, super::normal_cover::Cover::Resolved(Some(_)))
@@ -111,8 +105,8 @@ impl RestoredWave {
         Ok(Some(SecondaryHitResult {
             attacker_instance: attacker_id,
             target_instance: recipient_id,
-            damage: super::damage_math::reported_damage(damage, hp_loss, survived).trunc(),
-            hp_loss,
+            damage: resolved.damage.trunc(),
+            hp_loss: resolved.hp_loss,
             remaining_hp,
             knocked_out: immediate_knockout,
             formation_slot,
