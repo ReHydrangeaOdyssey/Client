@@ -20,13 +20,10 @@ export async function importDirectFiles({sourceKind, label, move, entries, exclu
 
 export async function stageImportFiles({sourceKind, label, sources, excludedCount, signal, onResult}) {
   const job = await createImportJob(sourceKind, label, "copy", "stage_only");
-  let ready = false;
   return runAttempt(job, signal, async () => {
     const items = await registerEnumeration(job, [], sources.map(source => ({source})), signal, excludedCount);
-    const result = await stageRegistered(job, items, signal, onResult);
-    ready = result.ready;
-    return result.hasIssues;
-  }, hasIssues => ready ? "awaiting_placement" : completedStatus(hasIssues));
+    return stageRegistered(job, items, signal, onResult);
+  }, stagedStatus);
 }
 
 async function stageRegistered(job, items, signal, onResult) {
@@ -93,10 +90,14 @@ function completedStatus(hasIssues) {
   return hasIssues ? "completed_with_issues" : "completed";
 }
 
+function stagedStatus({ready, hasIssues}) {
+  return ready ? "awaiting_placement" : completedStatus(hasIssues);
+}
+
 async function runAttempt(job, signal, work, status = completedStatus) {
   try {
-    const hasIssues = await work();
-    await finishImportJob(job, status(hasIssues));
+    const outcome = await work();
+    await finishImportJob(job, status(outcome));
   } catch (error) {
     if (error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
       const status = signal.aborted ? "paused"
@@ -120,18 +121,16 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
   });
   signal.throwIfAborted();
   const job = await startImportAttempt(saved.job);
-  let hasReady = saved.hasReady;
   return runAttempt(job, signal, async () => {
     if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
     onTotal(entries.length);
     if (staging) {
       const staged = await stageRegistered(job, entries, signal, onResult);
-      hasReady ||= staged.ready;
-      return staged.hasIssues || saved.hasIssues;
+      return {ready: saved.hasReady || staged.ready, hasIssues: staged.hasIssues || saved.hasIssues};
     }
     const issues = await placeRegistered(job, entries, signal, place, onResult);
-    return issues || saved.hasIssues;
-  }, hasIssues => hasReady ? "awaiting_placement" : completedStatus(hasIssues));
+    return {ready: saved.hasReady, hasIssues: issues || saved.hasIssues};
+  }, stagedStatus);
 }
 
 async function prepareResumedEntries(items, sources, {staging, reenumerate, signal, plan, preflight}) {
