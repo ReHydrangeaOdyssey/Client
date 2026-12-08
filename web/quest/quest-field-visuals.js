@@ -8,6 +8,7 @@ export class QuestFieldVisuals {
   #models = new Map();
   #pending = new Map();
   #retired = new Set();
+  #retirement = null;
   #questId;
   #fallback = null;
   #closed = false;
@@ -137,9 +138,42 @@ export class QuestFieldVisuals {
     }
   }
 
+  retire(ids, signal) {
+    if (this.#closed || signal?.aborted) return Promise.resolve(fail("Questの退場表示が中断されました。"));
+    const visible = ids.filter(id => this.#visuals.has(id));
+    if (!visible.length) return Promise.resolve(ok(null));
+    const begun = this.presentation.beginRetirement(visible);
+    if (!begun.ok) return Promise.resolve(begun);
+    if (this.#retirement) return this.#retirement.promise;
+    let resolve;
+    const promise = new Promise(complete => { resolve = complete; });
+    const abort = () => this.#finishRetirement(fail("Questの退場表示が中断されました。"));
+    this.#retirement = {visible, promise, resolve, signal, abort};
+    signal?.addEventListener("abort", abort, {once:true});
+    return promise;
+  }
+
+  #finishRetirement(result) {
+    const retirement = this.#retirement;
+    if (!retirement) return;
+    this.#retirement = null;
+    retirement.signal?.removeEventListener("abort", retirement.abort);
+    if (result.ok) {
+      for (const id of retirement.visible) {
+        const resource = this.#visuals.get(id)?.resource;
+        if (resource?.dispose) this.#retired.add(resource);
+        this.#visuals.delete(id);
+      }
+    }
+    retirement.resolve(result);
+  }
+
   render(seconds) {
     if (this.#closed) return fail("Questの描画先が更新されました。");
-    if (this.#motionFailure) return this.#motionFailure;
+    if (this.#motionFailure) {
+      this.#finishRetirement(this.#motionFailure);
+      return this.#motionFailure;
+    }
     const completed = [];
     const rendered = this.presentation.renderField(this.view, this.scene, this.#actors, this.layout, id => {
       const visual = this.#visuals.get(id);
@@ -155,7 +189,11 @@ export class QuestFieldVisuals {
         completed.push({visual,event:frame.finished ? 1 : 2});
       return frame.nodes;
     });
-    if (!rendered.ok) return rendered;
+    if (!rendered.ok) {
+      this.#finishRetirement(rendered);
+      return rendered;
+    }
+    if (this.#retirement && !this.presentation.retirementPending()) this.#finishRetirement(ok(null));
     this.#mounted = true;
     this.#releaseRetired();
     for (const {visual,event} of completed) {
@@ -195,6 +233,7 @@ export class QuestFieldVisuals {
   destroy() {
     if (this.#closed) return;
     this.#closed = true;
+    this.#finishRetirement(fail("Questの退場表示が中断されました。"));
     if (this.#mounted && this.view.current === this.scene) this.view.setQuestField(this.scene, this.layout.layer, []);
     for (const {resource} of this.#visuals.values()) {
       if (resource.dispose) this.#retired.add(resource);

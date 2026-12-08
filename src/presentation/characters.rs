@@ -70,6 +70,9 @@ impl Attack {
         )
     }
 }
+const RETIREMENT_SECONDS: f64 = 0.25;
+const RETIREMENT_DRAW_STATE: u8 = 5;
+
 struct Character {
     base: Point,
     home: Point,
@@ -90,6 +93,7 @@ struct Character {
     previous_voice: i64,
     display: Motion,
     revival: Option<super::revival::Revival>,
+    retirement_remaining: Option<f64>,
 }
 
 #[derive(Default)]
@@ -100,6 +104,31 @@ pub struct Characters {
 }
 
 impl Characters {
+    pub fn begin_retirement(&mut self, ids: &Value) -> Outcome {
+        let ids = ids.as_array().ok_or("Invalid Quest retirement targets")?;
+        if ids
+            .iter()
+            .any(|id| !self.values.contains_key(&id.to_string()))
+        {
+            return Err("Invalid Quest retirement target");
+        }
+        for id in ids {
+            let actor = self
+                .values
+                .get_mut(&id.to_string())
+                .ok_or("Invalid Quest retirement target")?;
+            actor.movement = None;
+            actor.retirement_remaining.get_or_insert(RETIREMENT_SECONDS);
+        }
+        Ok(Value::Null)
+    }
+
+    pub fn retirement_pending(&self) -> bool {
+        self.values
+            .values()
+            .any(|actor| actor.retirement_remaining.is_some_and(|time| time > 0.0))
+    }
+
     pub fn wave_end_readiness(&self) -> Value {
         let mut actors = self.values.values();
         let action_idle = actors.clone().all(|actor| {
@@ -135,11 +164,15 @@ impl Characters {
                 .values
                 .get(&unit.instance_id.to_string())
                 .ok_or(error)?;
-            if !actor.display.visible() {
+            if !actor.display.visible() || actor.retirement_remaining == Some(0.0) {
                 continue;
             }
             let world = json!(actor.current);
-            let flags = json!({"sideFlag":unit.ally,"state":unit.state,"bossType":unit.boss_type.unwrap_or(0)});
+            let state = actor
+                .retirement_remaining
+                .map_or(unit.state, |_| RETIREMENT_DRAW_STATE);
+            let flags =
+                json!({"sideFlag":unit.ally,"state":state,"bossType":unit.boss_type.unwrap_or(0)});
             let Some(z) = number(&geometry::draw_order(&world, &flags)?) else {
                 continue;
             };
@@ -152,7 +185,14 @@ impl Characters {
             let s = scale * actor.scale;
             let matrix =
                 super::animation::multiply(layout.parent_matrix, [s, 0.0, 0.0, s, p.x, p.y]);
-            models.push((z, json!({"instance_id":unit.instance_id,"matrix":matrix})));
+            // Linear root alpha = remaining retirement time / total retirement time.
+            let alpha = actor
+                .retirement_remaining
+                .map_or(1.0, |remaining| remaining / RETIREMENT_SECONDS);
+            models.push((
+                z,
+                json!({"instance_id":unit.instance_id,"matrix":matrix,"alpha":alpha}),
+            ));
         }
         models.sort_by(|(a, _), (b, _)| a.total_cmp(b));
         Ok(json!(
@@ -249,6 +289,7 @@ impl Characters {
                 status_release_order: [0; 5],
                 heal_order: 0,
                 revival: None,
+                retirement_remaining: None,
             },
         );
         Ok(Value::Null)
@@ -1075,6 +1116,9 @@ impl Characters {
     }
     pub fn advance(&mut self, seconds: f64) -> Result<(), &'static str> {
         for c in self.values.values_mut() {
+            if let Some(remaining) = &mut c.retirement_remaining {
+                *remaining = (*remaining - seconds).max(0.0);
+            }
             if let Some(revival) = c.revival.as_mut() {
                 revival.advance(seconds);
             }

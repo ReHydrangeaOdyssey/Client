@@ -47,14 +47,17 @@ export class QuestPresentation {
   hitCharacter(...args) { return JSON.parse(this.#core.call("hitCharacter", JSON.stringify(args))); }
   drawOrder(...args) { return JSON.parse(this.#core.call("drawOrder", JSON.stringify(args))); }
   fieldModels(actors, layout) { return JSON.parse(this.#core.call("fieldModels", JSON.stringify([actors, layout]))); }
+  beginRetirement(ids) { return JSON.parse(this.#core.call("beginRetirement", JSON.stringify([ids]))); }
+  retirementPending() { return JSON.parse(this.#core.call("retirementPending", "[]")).value; }
   renderField(view, scene, actors, layout, localNodes) {
     const result = this.fieldModels(actors, layout);
     if (!result.ok) return result;
-    const nodes = result.value.flatMap(({instance_id, matrix}) =>
-      localNodes(instance_id).map((node, index) => ({
-        ...node, ref: `quest.${instance_id}.${index}`,
-        matrix: multiply(matrix, node.matrix), interactive: false,
-      })));
+    const nodes = result.value.flatMap(({instance_id, matrix, alpha}) =>
+      localNodes(instance_id).map((node, index) => {
+        const [r, g, b, opacity] = node.tint ?? [1, 1, 1, 1];
+        return {...node, ref: `quest.${instance_id}.${index}`, matrix: multiply(matrix, node.matrix),
+          ...(alpha === 1 ? {} : {tint:[r, g, b, opacity * alpha]}), interactive:false};
+      }));
     return view.setQuestField(scene, layout.layer, nodes);
   }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }

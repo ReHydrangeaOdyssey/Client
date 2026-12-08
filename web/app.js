@@ -694,6 +694,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         !["left", "right"].includes(allyOrientation) || typeof display?.readiness !== "function")
       return fail("クエストの戦闘画面を準備できません。");
     const adapter = {...display};
+    adapter.retire = ids => runtime.presentQuestRetirement(ids);
     if (typeof adapter.waitForForeground !== "function")
       adapter.waitForForeground = runtime.waitForQuestForeground;
     if (!adapter.poorBoxes) {
@@ -2066,6 +2067,8 @@ function installLocalControllers(runtime,view,audio,showError) {
     questField = null;
   };
   runtime.clearQuestFieldVisuals = disposeQuestField;
+  runtime.presentQuestRetirement = ids => questField
+    ? questField.retire(ids, runtime.questBattle?.signal) : Promise.resolve(ok(null));
   runtime.playQuestMovement = movement => questField
     ? questField.playMovement(movement) : Promise.resolve(fail("Questの描画先が見つかりません。"));
   runtime.presentQuestDamage = record => {

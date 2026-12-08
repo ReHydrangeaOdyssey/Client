@@ -559,6 +559,23 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
   }).ok,true);
   assert.equal(view.initializeWave({presentation_roster:() => JSON.stringify([roster[0],roster[0]])}).ok,false);
   assert.equal(view.character(2).ok,true);
+  const before = view.character(1).value.current;
+  view.advance(0);
+  assert.equal(view.beginRetirement([1]).ok,true);
+  assert.equal(view.retirementPending(),true);
+  view.advance(125);
+  assert.equal(view.fieldModels(actors,layout).value[0].alpha,0.5);
+  assert.deepEqual(view.character(1).value.current,before);
+  view.setForeground(false);
+  view.advance(1125);
+  assert.equal(view.fieldModels(actors,layout).value[0].alpha,0.5);
+  view.setForeground(true);
+  view.advance(1125);
+  view.advance(1250);
+  assert.equal(view.retirementPending(),false);
+  assert.deepEqual(view.fieldModels(actors,layout).value,[]);
+  assert.equal(view.beginRetirement([1]).ok,true);
+  assert.equal(view.retirementPending(),false);
 });
 
 test("Disposing a Quest rejects late hits and releases its lease before the old animation ends", async () => {

@@ -103,6 +103,8 @@ impl QuestPresentation {
             "hitCharacter" => self.characters.hit(&a[0], &a[1]),
             "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
             "fieldModels" => self.characters.field_models(&a[0], &a[1], &self.camera()),
+            "beginRetirement" => self.characters.begin_retirement(&a[0]),
+            "retirementPending" => Ok(json!(self.characters.retirement_pending())),
             "setHome" => self.characters.set_home(&a[0], &a[1]),
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
             "startNormalAttack" => self.characters.start_normal_attack(&a[0], &a[1]),
