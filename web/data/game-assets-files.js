@@ -109,6 +109,10 @@ export function readInstalledEntry(wasm, entry, files) {
   return readVerifiedEntry(wasm, entry, files, () => openInstalledEntry(entry));
 }
 
+export function readStagedEntry(wasm, stage, entry, files, checkLocalScene) {
+  return readVerifiedEntry(wasm, entry, files, () => readDirectoryFile(stage, entry.sha256), checkLocalScene);
+}
+
 export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocalScene) {
   const saved = await boundary(async () => {
     let file;
