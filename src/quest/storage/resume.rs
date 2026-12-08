@@ -9,6 +9,14 @@ pub(super) fn parse_checkpoint(text: &Value) -> Result<Value, &'static str> {
     crate::serialization::json::parse(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
+
+fn validate_current_checkpoint(snapshot: &Value, version: Option<u64>) -> Result<(), &'static str> {
+    if version != Some(u64::from(checkpoint::SCHEMA_VERSION)) {
+        return Err(UNSUPPORTED_CHECKPOINT_SCHEMA);
+    }
+    checkpoint::validate_scheduling(snapshot)
+}
+
 fn check_checkpoint_successor(
     text: &Value,
     next: &Value,
@@ -80,10 +88,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             if snapshot["resume_wave_index"] != result["wave_index"] {
                 return Err("確定した敗北結果と再開データのWaveが一致しません。".into());
             }
-            if snapshot["schema_version"] != json!(checkpoint::SCHEMA_VERSION) {
-                return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
-            }
-            checkpoint::validate_scheduling(&snapshot)?;
+            validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
             json!({"kind":"defeat_confirmation","result":result,"checkpoint":a[0],"party":{
                 "schema_version":party::SCHEMA_VERSION,"revision":snapshot["party_revision"],
                 "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
@@ -95,10 +100,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
         let version = snapshot["schema_version"]
             .as_u64()
             .ok_or("再開データが破損しています。保存データを保持しました。")?;
-        if version != u64::from(checkpoint::SCHEMA_VERSION) {
-            return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
-        }
-        checkpoint::validate_scheduling(&snapshot)?;
+        validate_current_checkpoint(&snapshot, Some(version))?;
         json!({"kind":"resume_confirmation","checkpoint":a[0]})
     };
     Ok(answer)
@@ -106,10 +108,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
 
 pub(super) fn can_save(state: &Value, a: &Value) -> Result<Value, String> {
     let snapshot = parse_checkpoint(&a[0])?;
-    if snapshot["schema_version"].as_u64() != Some(u64::from(checkpoint::SCHEMA_VERSION)) {
-        return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
-    }
-    checkpoint::validate_scheduling(&snapshot)?;
+    validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
     let run = count(&snapshot["quest_run_id"])
         .filter(|r| *r < integer(&state["next_run_id"]).unwrap_or(0))
         .ok_or("未採番のQuestRunIDです")?;
