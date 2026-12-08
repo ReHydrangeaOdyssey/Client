@@ -256,7 +256,11 @@ def main():
         web_root = ROOT / "web"
         web_files = sorted(path for path in web_root.rglob("*") if path.is_file())
         for path in web_files:
-            target = output / path.relative_to(web_root)
+            relative = path.relative_to(web_root)
+            root, _, name = relative.as_posix().partition("/")
+            if root.lower() == "assets" and managed_assets.local_collection_path(name):
+                raise ValueError("Character collection files must be imported locally: " + relative.as_posix())
+            target = output / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")

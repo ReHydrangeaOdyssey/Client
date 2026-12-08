@@ -257,6 +257,11 @@ fn schema_two_static_manifest_checks_build_id_and_root_paths() {
     input["client_build_id"] = json!(7);
     input["files"][0]["path"] = json!("./../app.js");
     assert!(validate(&input).is_err());
+    input["files"][0]["path"] = json!("./assets/memorial/json/collection/CUT.json");
+    assert_eq!(
+        validate(&input),
+        Err("local_character_collection_in_distribution")
+    );
     input["files"][0]["path"] = json!("./app.js");
     input["files"][0]["required_for"] = json!("quest");
     assert!(validate(&input).is_err());

@@ -10,6 +10,10 @@ DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
 CHARACTER_FALLBACK = "./assets/fallback_assets/character.png"
 
+def local_collection_path(path):
+    path = path.lower()
+    return path == "memorial/json/collection" or path.startswith("memorial/json/collection/")
+
 
 def add_character_fallback(source, files, manifest):
     raw = source.read_bytes()
@@ -72,7 +76,7 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
         raise ValueError("GameAssets に配布ファイルがありません。")
     for path, object_id in sorted(paths.items()):
         parts = path.split("/")
-        if path.lower() == "memorial/json/collection" or path.lower().startswith("memorial/json/collection/"):
+        if local_collection_path(path):
             raise ValueError("Character collection files must be imported locally: " + path)
         if (any(part.lower() in ("", ".", "..", ".git", ".env") or part.lower().startswith(".env.") for part in parts)
                 or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)

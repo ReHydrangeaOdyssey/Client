@@ -31,10 +31,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
     let mut masters = BTreeSet::new();
     for entry in &manifest.files {
         let path = entry.path.strip_prefix("./assets/").ok_or("invalid_path")?;
-        let folded_path = path.to_ascii_lowercase();
-        if folded_path == "memorial/json/collection"
-            || folded_path.starts_with("memorial/json/collection/")
-        {
+        if super::character_source::local_collection_path(path) {
             return Err("local_character_collection_in_distribution".into());
         }
         if path.is_empty()

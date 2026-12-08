@@ -7,6 +7,11 @@ use crate::{quest::data::CharacterLoadout, serialization::csv};
 const MAX_ATTRIBUTE: u8 = 3;
 const MAX_SPEED: u8 = 32;
 const MAX_BP: u8 = 99;
+pub(super) fn local_collection_path(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path == "memorial/json/collection" || path.starts_with("memorial/json/collection/")
+}
+
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) const COLLECTION_FILES: [&str; 4] = ["CUT.json", "STICK.json", "HIT.json", "SHOOT.json"];
 pub(super) const HEADER: [&str; 14] = [

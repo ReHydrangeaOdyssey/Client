@@ -709,6 +709,12 @@ fn static_manifest_v2(text: &str, active_game_data: &Value) -> Result<Value, &'s
             .path
             .strip_prefix("./")
             .ok_or("invalid_static_manifest_path")?;
+        if path.split_once('/').is_some_and(|(root, relative)| {
+            root.eq_ignore_ascii_case("assets")
+                && super::character_source::local_collection_path(relative)
+        }) {
+            return Err("local_character_collection_in_distribution");
+        }
         if !local_path(path)
             || path <= previous
             || entry.size_bytes > 9_007_199_254_740_991
