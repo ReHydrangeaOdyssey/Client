@@ -722,18 +722,22 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         return fail("通常攻撃の演出設定がありません。");
       adapter.normal = async (actor, plan, hit) => {
         const battle = runtime.questBattle;
-        const options = await normal.options(actor, plan);
+        const shown = runtime.questFieldActor(actor.instance_id);
+        if (!shown) return fail("通常攻撃の表示対象が見つかりません。");
+        const attacker = {...shown, ...actor};
+        const options = await normal.options(attacker, plan);
         if (!options.ok) return options;
         if (!battle || battle.signal.aborted || battle !== runtime.questBattle)
           return fail("Questの演出先が更新されました。");
-        return runtime.presentQuestNormalAction(actor, plan, hit, options.value, {
-          prepareEffect: (movement, targets) => normal.prepareEffect(actor, movement, targets),
-          canContinue: phase => normal.canContinue(actor, phase),
+        const motion = {...options.value, type:attacker.arms_type, trayType:actor.panel};
+        return runtime.presentQuestNormalAction(attacker, plan, hit, motion, {
+          prepareEffect: (movement, targets) => normal.prepareEffect(attacker, movement, targets),
+          canContinue: phase => normal.canContinue(attacker, phase),
           prepareReaction: async (reactor, targets, reaction) => {
             const prepared = await normal.options(reactor, targets, reaction);
             if (!prepared.ok) return prepared;
             return ok({
-              options:prepared.value,
+              options:{...prepared.value,type:reactor.arms_type},
               canContinue:phase => normal.canContinue(reactor, phase, reaction),
               prepareEffect:movement => normal.prepareEffect(reactor, movement, targets, reaction),
             });
@@ -2156,6 +2160,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
+  runtime.questFieldActor = instance => questField?.actor(instance);
   let fieldRequest = 0;
   let questDamage = null;
   runtime.bindQuestDamagePresentation = handler => {

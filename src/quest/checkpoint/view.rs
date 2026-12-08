@@ -55,10 +55,12 @@ impl RestoredWave {
                 let boss_type = wave.and_then(|plan| plan.enemies.iter()
                     .find(|entry| entry.identity.character_instance_id == placed.instance_id))
                     .and_then(|entry| entry.bosstype);
+                // Presentation weapon type = confirmed battle attribute + 1.
+                let arms_type = actor.attribute as u8 + 1;
                 json!({
                     "instance_id":placed.instance_id,"id":actor.id,"ally":ally,
                     "formation_slot":placed.formation_slot,"occupied_slots":placed.occupied_slots,
-                    "boss_type":boss_type,
+                    "boss_type":boss_type,"arms_type":arms_type,
                     "conditions":{
                         "hp":actor.hp.current_hp,"maxHp":actor.hp.max_hp,
                         "statuses":actor.status_abnormalities.iter().map(|state| state.status_id as u8).collect::<Vec<_>>(),

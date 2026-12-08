@@ -1924,6 +1924,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       try {
         assert.equal(wave.wave_index(),expectedWave);
         const ally = JSON.parse(wave.presentation_roster()).find(unit => unit.ally);
+        assert.equal(ally.arms_type,1);
         wave.advance_wait(60);
         const queued = newBuild.selectQuestAction(wave,{kind:"normal",instance_id:ally.instance_id});
         assert.equal(queued.ok,true,JSON.stringify(queued));
