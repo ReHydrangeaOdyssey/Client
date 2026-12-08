@@ -195,7 +195,7 @@ export class SceneView {
   commit(state) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
-    this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=null;
+    this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;this.questField=oldField;if(old)this.refresh();return fail(error.message);}
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     this.audio?.transition();

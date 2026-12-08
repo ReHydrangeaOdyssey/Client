@@ -12,6 +12,12 @@ export function viewOffset(...args) {
 export class QuestPresentation {
   #core = new (rustCore().QuestPresentationCore)();
   #initializedWave = null;
+  dispose() { this.#core.free(); }
+  adopt(prepared) {
+    [this.#core, prepared.#core] = [prepared.#core, this.#core];
+    this.#initializedWave = prepared.#initializedWave;
+    prepared.dispose();
+  }
   get camera() { return JSON.parse(this.#core.camera()); }
   elapsedSeconds() { return JSON.parse(this.#core.call("elapsedSeconds", "[]")).value; }
   project(...args) { return JSON.parse(this.#core.call("project", JSON.stringify(args))); }
@@ -50,6 +56,10 @@ export class QuestPresentation {
   beginRetirement(ids) { return JSON.parse(this.#core.call("beginRetirement", JSON.stringify([ids]))); }
   retirementPending() { return JSON.parse(this.#core.call("retirementPending", "[]")).value; }
   renderField(view, scene, actors, layout, localNodes) {
+    const result = this.fieldNodes(actors, layout, localNodes);
+    return result.ok ? view.setQuestField(scene, layout.layer, result.value) : result;
+  }
+  fieldNodes(actors, layout, localNodes) {
     const result = this.fieldModels(actors, layout);
     if (!result.ok) return result;
     const nodes = result.value.flatMap(({instance_id, matrix, alpha}) =>
@@ -58,7 +68,7 @@ export class QuestPresentation {
         return {...node, ref: `quest.${instance_id}.${index}`, matrix: multiply(matrix, node.matrix),
           ...(alpha === 1 ? {} : {tint:[r, g, b, opacity * alpha]}), interactive:false};
       }));
-    return view.setQuestField(scene, layout.layer, nodes);
+    return ok(nodes);
   }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }
   beginAttack(...args) { return JSON.parse(this.#core.call("beginAttack", JSON.stringify(args))); }

@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../shared/io.js";
 
-export function questBattleEntry({scene, enterScene, currentScene, mount, display, fieldReadiness}) {
+export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, display, fieldReadiness}) {
   async function prepareField(wave) {
     const target = currentScene();
     if (target?.scene !== scene) return fail("クエストの画面が更新されました。");
@@ -11,15 +11,20 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, displa
   return async ({wave}, canEnter, onFailure, continueTransition) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
     const origin = currentScene();
-    const entered = await (continueTransition ?? enterScene)(scene);
+    const stage = stageField && ((target, current) => stageField(wave, target, () => current() && canEnter()));
+    const entered = stage
+      ? await (continueTransition ?? enterScene)(scene, undefined, stage)
+      : await (continueTransition ?? enterScene)(scene);
     if (!entered.ok) return entered;
     if (continueTransition && entered.value === null) return {...ok(null), noRoute:true};
     const battle = currentScene();
     if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
-    const prepared = await prepareField(wave);
-    if (!prepared.ok) return prepared;
+    if (!stage) {
+      const prepared = await prepareField(wave);
+      if (!prepared.ok) return prepared;
+    }
     return ok({
       ...display,
       readiness() {

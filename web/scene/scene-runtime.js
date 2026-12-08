@@ -80,14 +80,14 @@ export class SceneRuntime {
     this.#conditions.set(name, evaluate);
     return ok(null);
   }
-  async transition(name, version, generation, authorization) {
+  async transition(name, version, generation, authorization, stage) {
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
     const started = this.#call("beginTransition", name, version, generation);
     if (!started.ok) return started;
     const ticket = started.value;
     this.#adapters.setLoading(true);
-    const prepared = await boundary(() => this.#prepare(ticket));
+    const prepared = await boundary(() => this.#prepare(ticket, stage));
     const finished = this.#call("finishTransition", ticket);
     if (!finished.ok) return finished;
     const result = prepared.ok ? prepared.value : prepared;
@@ -128,26 +128,39 @@ export class SceneRuntime {
     });
     return checked.ok ? checked.value : checked;
   }
-  async #prepare(ticket) {
+  async #prepare(ticket, stage) {
     const loaded = await this.#load(ticket.name);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
     const prepared = await this.#adapters.prepare(scene, ticket);
     if (!prepared.ok) return prepared;
-    if (!this.#flag("isPending", ticket) || !this.#adapters.isCurrent(ticket)) {
-      await this.#adapters.dispose(prepared.value);
-      return fail("Scene準備中に配布データが変更されました");
+    const current = () => this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
+    let staged;
+    let committed = false;
+    try {
+      if (!current()) return fail("Scene準備中に配布データが変更されました");
+      if (!scene.critical.every(reference => prepared.value.ready.has(reference)))
+        return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+      if (stage) {
+        const result = await stage(prepared.value, current);
+        if (!result.ok) return result;
+        staged = result.value;
+        if (!current()) return fail("Scene準備中に配布データが変更されました");
+      }
+      // The Scene and its prepared Controller resources become visible in the same commit.
+      const result = this.#adapters.commit(prepared.value, this.#active);
+      if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
+      if (!result.ok) return result;
+      committed = true;
+      this.#active = scene;
+      staged?.publish();
+      return ok(scene);
+    } finally {
+      if (!committed) {
+        try { staged?.dispose(); }
+        finally { await this.#adapters.dispose(prepared.value); }
+      }
     }
-    if (!scene.critical.every(reference => prepared.value.ready.has(reference))) {
-      await this.#adapters.dispose(prepared.value);
-      return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-    }
-    // commit is a synchronous display/audio swap; all I/O belongs to prepare.
-    const committed = this.#adapters.commit(prepared.value, this.#active);
-    if (typeof committed?.ok !== "boolean") return fail("invalid Scene commit adapter");
-    if (!committed.ok) { await this.#adapters.dispose(prepared.value); return committed; }
-    this.#active = scene;
-    return ok(scene);
   }
   async activate(reference, context) {
     const started = this.#call("beginActivation", context.activationId);
@@ -175,11 +188,11 @@ export class SceneRuntime {
   async #activateBinding(binding, scene, transition, context) {
     let delegated = false;
     let active = true;
-    const continueTransition = transition ? async (expectedScenes, authorization) => {
+    const continueTransition = transition ? async (expectedScenes, authorization, stage) => {
       if (!active || delegated || this.#active !== scene)
         return fail("Sceneの遷移要求が更新されました");
       delegated = true;
-      return this.#followTransition(transition, context, expectedScenes, authorization,
+      return this.#followTransition(transition, context, expectedScenes, authorization, stage,
         () => active && this.#active === scene);
     } : undefined;
     this.#call("setJsonOwnsTransition", Boolean(transition));
@@ -197,7 +210,7 @@ export class SceneRuntime {
       return fail("Controllerが画面遷移を許可していません");
     return this.#followTransition(transition, context);
   }
-  async #followTransition(transition, context, expectedScenes, authorization, pendingBinding) {
+  async #followTransition(transition, context, expectedScenes, authorization, stage, pendingBinding) {
     const values = Object.create(null);
     for (const route of transition.routes ?? []) {
       const evaluate = this.#conditions.get(route.condition);
@@ -215,7 +228,7 @@ export class SceneRuntime {
     if (pendingBinding && !pendingBinding()) return fail("Sceneの遷移要求が更新されました");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);
     try {
-      return await this.transition(destination.value, context.version, context.generation, authorization);
+      return await this.transition(destination.value, context.version, context.generation, authorization, stage);
     } finally {
       if (pendingBinding?.()) this.#call("setJsonOwnsTransition", true);
     }

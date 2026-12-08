@@ -712,7 +712,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
   }
 });
 
-test("a guarded Scene transition reads conditions after the action and commits once", async () => {
+test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
   const index = ["quest_select","battle_quest"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
@@ -723,6 +723,7 @@ test("a guarded Scene transition reads conditions after the action and commits o
     setLoading() {},
     isCurrent:() => true,
     prepare:async () => ({ok:true,value:{ready:new Set()}}),
+    dispose:async () => { events.push("dispose"); },
     commit:() => { events.push("commit"); return {ok:true}; },
     applyEvents:() => { events.push("events"); return {ok:true}; },
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
@@ -736,11 +737,20 @@ test("a guarded Scene transition reads conditions after the action and commits o
   assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
   events.length = 0;
   let captured;
+  let failField = false;
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
     events.push("saved");
     captured = continueTransition;
     assert.equal((await runtime.transition("battle_quest","version",1)).ok,false);
-    const entered = await continueTransition("battle_quest");
+    const entered = await continueTransition("battle_quest", undefined, async (_scene, current) => {
+      assert.equal(current(),true);
+      assert.equal(runtime.active.scene,"quest_select");
+      events.push("stage");
+      if (failField) return {ok:false,error:"field unavailable"};
+      return {ok:true,value:{publish() { events.push("publish"); },dispose() {
+        assert.fail("The committed field was disposed");
+      }}};
+    });
     assert.equal((await continueTransition("battle_quest")).ok,false);
     return entered;
   }).ok,true);
@@ -750,10 +760,17 @@ test("a guarded Scene transition reads conditions after the action and commits o
   assert.deepEqual(events,["events","saved","condition"]);
   events.length = 0;
   ready = true;
-  const started = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
+  failField = true;
+  const failed = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
+  assert.equal(failed.error,"field unavailable");
+  assert.equal(runtime.active.scene,"quest_select");
+  assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
+  events.length = 0;
+  failField = false;
+  const started = await runtime.activate("ui.button.begin",{activationId:3,version:"version",generation:1});
   assert.equal(started.ok,true);
   assert.equal(runtime.active.scene,"battle_quest");
-  assert.deepEqual(events,["events","saved","condition","commit"]);
+  assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
   assert.equal((await captured("battle_quest")).ok,false);
 });
 

@@ -758,9 +758,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     return runtime.registerQuestBattleEntry(questBattleEntry({
       scene, display:adapter,
-      enterScene: name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId),
+      enterScene: (name, authorization, stage) =>
+        runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, authorization, stage),
       currentScene: () => activeRuntime === runtime ? runtime.active : null,
       mount: (id, wave) => runtime.prepareQuestFieldVisuals(id, wave, layout, fallbackNode, allyOrientation),
+      stageField: (wave, target, current) =>
+        runtime.stageQuestField(wave, target, current, layout, fallbackNode, allyOrientation),
       fieldReadiness: () => runtime.questPresentation.waveEndReadiness(),
     }));
   };
@@ -2234,6 +2237,38 @@ function installLocalControllers(runtime,view,audio,showError) {
     questField?.destroy();
     questField = field;
     return prepared;
+  };
+  runtime.stageQuestField = async (wave, target, current, layout, fallbackNode, allyOrientation) => {
+    if (!Number.isSafeInteger(layout.layer) || layout.layer < 0)
+      return fail("Questの描画レイヤーが不正です。");
+    const presentation = new QuestPresentation();
+    const field = new QuestFieldVisuals(view, target, presentation, runtime.gameAssets,
+      layout, fallbackNode, allyOrientation);
+    const dispose = () => {
+      try { field.destroy(); }
+      finally { presentation.dispose(); }
+    };
+    let ready = false;
+    try {
+      const prepared = await field.prepare(wave.quest_id(), wave, current);
+      if (!prepared.ok) return prepared;
+      const nodes = field.initialNodes();
+      if (!nodes.ok) return nodes;
+      target.questField = {layer:layout.layer, nodes:nodes.value};
+      ready = true;
+      return ok({
+        dispose,
+        publish() {
+          delete target.questField;
+          runtime.questPresentation.adopt(presentation);
+          field.presentation = runtime.questPresentation;
+          runtime.questPresentation.setForeground(!document.hidden);
+          questField = field;
+        },
+      });
+    } finally {
+      if (!ready) dispose();
+    }
   };
   const disposeQuestBattle = () => {
     const battle = runtime.questBattle;

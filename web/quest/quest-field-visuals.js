@@ -46,6 +46,13 @@ export class QuestFieldVisuals {
     return prepared.ok ? ok(this) : prepared;
   }
 
+  initialNodes() {
+    return this.presentation.fieldNodes(this.#actors, this.layout, id => {
+      const resource = this.#visuals.get(id)?.resource;
+      return resource?.evaluate ? resource.evaluate(0).nodes : resource ? [resource] : [];
+    });
+  }
+
   async #resolve(questId, actor, current) {
     if (this.#models.has(actor.instance_id)) return this.#models.get(actor.instance_id);
     const resolved = await boundary(() => {
