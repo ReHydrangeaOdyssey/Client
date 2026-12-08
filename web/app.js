@@ -299,9 +299,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
   });
+  const sceneVersion = distribution.value.version;
+  const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
-    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), checkGameDataRevision,
+    returnHome, checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
@@ -350,14 +352,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
     id => runtime.gameAssets.offlineItemLabel(id), async () => {
-      if (!getHomeVisit())
-        return runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+      if (!getHomeVisit()) return returnHome();
       const restored = await restoreQuest();
       if (restored && activeRuntime === runtime) await prepareGameData(false);
       return ok(null);
     });
-  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), () =>
-    runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId));
+  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
   const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
     : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
@@ -384,7 +384,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     current: isCurrentRuntime, getHomeVisit,
     restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError,
   });
-  const sceneVersion = distribution.value.version;
   installSceneRetry(view, {
     runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
     current: isCurrentRuntime, showError, showSceneError,
