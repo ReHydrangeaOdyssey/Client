@@ -133,9 +133,9 @@ fn dictionary_destinations<'a>(
                 .iter()
                 .map(|path| path.as_str().unwrap())
                 .collect::<BTreeSet<_>>();
-            let group_index = groups.len();
-            let group = *groups.entry(paths.clone()).or_insert(group_index);
-            for path in paths {
+            let existing_group = groups.get(&paths).copied();
+            let group = existing_group.unwrap_or(groups.len());
+            for &path in &paths {
                 destinations.insert(
                     path,
                     DictionaryDestination {
@@ -143,6 +143,9 @@ fn dictionary_destinations<'a>(
                         group: Some(group),
                     },
                 );
+            }
+            if existing_group.is_none() {
+                groups.insert(paths, group);
             }
         }
     }
