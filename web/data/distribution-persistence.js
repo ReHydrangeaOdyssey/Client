@@ -1,7 +1,7 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {boundary, ok, readOpfsFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
-import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
+import {cacheDistributionManifest, cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
   writeStaticJournalStage} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
@@ -25,6 +25,15 @@ export async function reconcileActiveJournal(control, journalUrl, {manifest, man
     await writeStaticJournalStage(control, journalUrl, pending, "committed");
   }
   return ok(null);
+}
+
+export async function completeStagedRevision(cache, url, {bytes, manifestHash, identity, files}, unavailable) {
+  if (unavailable.size) return unavailable.values().next().value;
+  await cacheDistributionManifest(cache, url, bytes, manifestHash);
+  const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
+    (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
+     entry.path !== "./assets/scene/scene_index.json"));
+  return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
 }
 
 async function verifyPublishedFiles(manifest, planned, unavailable) {

@@ -1,10 +1,9 @@
-import {CHARACTER_FALLBACK} from "./asset-source.js";
-import {corruptData, missingData} from "./data-validation.js";
+import {corruptData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
-import {persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
+import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
@@ -17,15 +16,6 @@ let rejectedCandidate;
 export {activateStagedDistribution} from "./distribution-activation.js";
 export {readVerifiedScene} from "./distribution-files.js";
 export {checkDistributionRevision} from "./distribution-metadata.js";
-
-async function completeStagedRevision(cache, url, {bytes, manifestHash, identity, files}, unavailable) {
-  if (unavailable.size) return unavailable.values().next().value;
-  await cacheDistributionManifest(cache, url, bytes, manifestHash);
-  const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
-    (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
-     entry.path !== "./assets/scene/scene_index.json"));
-  return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
-}
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
