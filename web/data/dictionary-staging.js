@@ -198,41 +198,9 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
         (entry.relocation_source && (entry.relocation || !sourceSets.get(entry.relocation_source)?.has(entry.path))))
       throw new Error("素材退避の対象が新旧の辞書と一致しません。");
     if (entry.relocation) {
-      const {sources, targets: savedTargets, existing, group, original_filename, approved_at} = entry.relocation;
-      if (retainedSource !== savedTargets.includes(entry.path)) throw new Error("素材の再配置元が不正です。");
-      const evidence = await relocationEvidence(previous, next, extension, entry.path, entry.size_bytes, entry.sha256, group,
-        retainedSource ? existing?.[entry.path]?.receipt ?? null : undefined);
-      if (!evidence || evidence.original_filename !== original_filename ||
-          evidence.plan.status !== "matched" || (evidence.plan.group ?? null) !== group ||
-          JSON.stringify(savedTargets) !== JSON.stringify(evidence.plan.paths.map(path => "./assets/" + path)) ||
-          JSON.stringify(sources) !== JSON.stringify(evidence.source_paths.map(path => "./assets/" + path)) ||
-          !Number.isSafeInteger(approved_at) || approved_at < 0)
-        throw new Error("素材の再配置記録を確認できません。");
-      if (!existing || Array.isArray(existing) || typeof existing !== "object" ||
-          Object.entries(existing).some(([path, snapshot]) => !savedTargets.includes(path) ||
-            !validRelocationTargetSnapshot(path, snapshot)))
-        throw new Error("素材の上書き記録が不正です。");
-      const targetSet = new Set(savedTargets);
-      for (const target of savedTargets) {
-        const snapshot = existing[target];
-        if (snapshot && snapshot.sha256 !== entry.sha256) backups.push(obsoleteBackupPath(id, target));
-        if (requireAbsent) await verifyRelocationTarget(target, snapshot);
-      }
-      for (const source of sources) {
-        if (source === entry.path && !retainedSource) continue;
-        if (targetSet.has(source)) {
-          const snapshot = existing[source];
-          if (!snapshot || snapshot.size_bytes !== entry.size_bytes || snapshot.sha256 !== entry.sha256 ||
-              !matchesRelocationSource(snapshot.receipt, source, evidence))
-            throw new Error("保持する複製先が旧辞書・取込記録と一致しません。");
-          continue;
-        }
-        const member = byPath.get(source);
-        if (member?.relocation_source !== entry.path || member.size_bytes !== entry.size_bytes ||
-            member.sha256 !== entry.sha256 ||
-            !matchesRelocationSource(await readAssetVerification(source), source, evidence))
-          throw new Error("素材の複製先が旧辞書・取込記録と一致しません。");
-      }
+      await verifyRecordedRelocation(entry, {
+        previous, next, extension, retainedSource, id, requireAbsent, byPath, backups,
+      });
     }
   }
   if (requireAbsent) {
@@ -240,4 +208,44 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
       if (await dictionaryAssetFile(path)) throw new Error("素材の退避先が既に使用されています: " + path);
   }
   return [...paths, ...backups];
+}
+
+async function verifyRecordedRelocation(entry, {
+  previous, next, extension, retainedSource, id, requireAbsent, byPath, backups,
+}) {
+  const {sources, targets: savedTargets, existing, group, original_filename, approved_at} = entry.relocation;
+  if (retainedSource !== savedTargets.includes(entry.path)) throw new Error("素材の再配置元が不正です。");
+  const evidence = await relocationEvidence(previous, next, extension, entry.path, entry.size_bytes, entry.sha256, group,
+    retainedSource ? existing?.[entry.path]?.receipt ?? null : undefined);
+  if (!evidence || evidence.original_filename !== original_filename ||
+      evidence.plan.status !== "matched" || (evidence.plan.group ?? null) !== group ||
+      JSON.stringify(savedTargets) !== JSON.stringify(evidence.plan.paths.map(path => "./assets/" + path)) ||
+      JSON.stringify(sources) !== JSON.stringify(evidence.source_paths.map(path => "./assets/" + path)) ||
+      !Number.isSafeInteger(approved_at) || approved_at < 0)
+    throw new Error("素材の再配置記録を確認できません。");
+  if (!existing || Array.isArray(existing) || typeof existing !== "object" ||
+      Object.entries(existing).some(([path, snapshot]) => !savedTargets.includes(path) ||
+        !validRelocationTargetSnapshot(path, snapshot)))
+    throw new Error("素材の上書き記録が不正です。");
+  const targetSet = new Set(savedTargets);
+  for (const target of savedTargets) {
+    const snapshot = existing[target];
+    if (snapshot && snapshot.sha256 !== entry.sha256) backups.push(obsoleteBackupPath(id, target));
+    if (requireAbsent) await verifyRelocationTarget(target, snapshot);
+  }
+  for (const source of sources) {
+    if (source === entry.path && !retainedSource) continue;
+    if (targetSet.has(source)) {
+      const snapshot = existing[source];
+      if (!snapshot || snapshot.size_bytes !== entry.size_bytes || snapshot.sha256 !== entry.sha256 ||
+          !matchesRelocationSource(snapshot.receipt, source, evidence))
+        throw new Error("保持する複製先が旧辞書・取込記録と一致しません。");
+      continue;
+    }
+    const member = byPath.get(source);
+    if (member?.relocation_source !== entry.path || member.size_bytes !== entry.size_bytes ||
+        member.sha256 !== entry.sha256 ||
+        !matchesRelocationSource(await readAssetVerification(source), source, evidence))
+      throw new Error("素材の複製先が旧辞書・取込記録と一致しません。");
+  }
 }
