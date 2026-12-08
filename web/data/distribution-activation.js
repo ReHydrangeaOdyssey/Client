@@ -3,7 +3,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {cacheDistributionManifest, cacheFile, readActiveCacheName, readVerifiedScene, staticInventory,
-  storeCachedStaticFile} from "./distribution-files.js";
+  storeCachedStaticFile, writeStaticJournalStage} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
@@ -97,7 +97,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const destinations = entries.map(entry => "./" + entry.parts.join("/"));
   if (journal.dictionary)
     destinations.push(ACTIVE_DICTIONARY_PATH, ...await dictionaryObsoletePaths(journal.dictionary, operationId, true));
-  await control.put(journalUrl, Response.json({...journal, stage:"staging"}));
+  await writeStaticJournalStage(control, journalUrl, journal, "staging");
   let invalidTitle;
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
@@ -114,7 +114,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
         await switchStaticDictionary(journal.dictionary, true);
       }
     });
-    await control.put(journalUrl, Response.json({...journal, stage:"verified"}));
+    await writeStaticJournalStage(control, journalUrl, journal, "verified");
     const worker = (await navigator.serviceWorker.ready).active;
     if (!worker) throw new Error("オフライン起動の更新を確定できませんでした。");
     const activated = await requestActivation(worker, version, operationId, true);
@@ -125,6 +125,6 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     if (invalidTitle) return invalidTitle;
     throw error;
   }
-  await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
+  await writeStaticJournalStage(control, journalUrl, journal, "committed");
   return ok(null);
 }

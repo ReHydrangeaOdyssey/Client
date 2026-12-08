@@ -4,7 +4,7 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-s
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
 import {cacheFile, readActiveCacheName, staticFile, staticInventory, storeCachedStaticFile,
-  verifiedBytes} from "./distribution-files.js";
+  verifiedBytes, writeStaticJournalStage} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
 const staticActivationLock = "reorsg-static-activation";
@@ -110,5 +110,5 @@ async function recoverStaticReplacement(control, baseUrl, journalUrl, journal) {
     await applyDictionaryObsoleteFiles(journal.dictionary, journal.operation_id, "verify");
     await switchStaticDictionary(journal.dictionary, true, true);
   }
-  await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
+  await writeStaticJournalStage(control, journalUrl, journal, "committed");
 }

@@ -10,6 +10,10 @@ export async function readActiveCacheName(control, url) {
   return active ? active.text() : null;
 }
 
+export function writeStaticJournalStage(control, url, journal, stage) {
+  return control.put(url, Response.json({...journal, stage}));
+}
+
 export function cacheDistributionManifest(cache, url, bytes, sha256) {
   return cache.put(url, new Response(bytes, {
     headers:{"Content-Type":"application/json", [manifestHashHeader]:sha256},

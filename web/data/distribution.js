@@ -6,7 +6,7 @@ import {requestActivation, waitForWorker} from "./distribution-worker.js";
 import {readDistributionManifest} from "./distribution-metadata.js";
 import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
-import {cacheDistributionManifest, readActiveCacheName} from "./distribution-files.js";
+import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
@@ -69,7 +69,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       manifest_sha256: manifestHash,
       files: manifest.files,
     };
-    const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
+    const recordStage = stage => writeStaticJournalStage(control, journalUrl, journal, stage);
     if (journal) await recordStage("staging");
     const stagingName = stagingPrefix + manifestHash;
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
@@ -118,7 +118,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
           pending.manifest_sha256 === manifestHash) {
         const verified = await verifyPublishedFiles(manifest, planned, unavailable);
         if (!verified.ok) return verified;
-        await control.put(journalUrl, Response.json({...pending, stage: "committed"}));
+        await writeStaticJournalStage(control, journalUrl, pending, "committed");
       }
       return ok(distribution);
     }
