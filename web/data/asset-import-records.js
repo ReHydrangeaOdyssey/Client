@@ -1,5 +1,5 @@
 import {checkImportCandidate} from "./asset-import-directory.js";
-import {assetImportTransaction} from "./offline-store.js";
+import {assetImportTransaction, canReserveLocalIds} from "./offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
 const ACTIVE = ["scanning", "planning", "importing"];
@@ -26,8 +26,7 @@ function reserveIds(counters, kind, count, handle, reserved) {
   const request = counters.get(key);
   request.onsuccess = handle(() => {
     const previous = request.result === undefined ? 0 : request.result;
-    if (!Number.isSafeInteger(previous) || previous < 0 ||
-        previous > Number.MAX_SAFE_INTEGER - count)
+    if (!canReserveLocalIds(previous, count))
       throw new Error("素材取込IDの上限に達したか、記録が破損しています。");
     // Reserved IDs are previous + 1 through previous + count.
     counters.put(previous + count, key);

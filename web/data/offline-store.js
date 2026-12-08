@@ -111,6 +111,11 @@ export async function assetWriterTransaction(change, write = false) {
     tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材書込み記録の保存が中断されました。")); };
   });
 }
+export function canReserveLocalIds(previous, count) {
+  // The last reserved ID is previous + count and must remain a safe integer.
+  return Number.isSafeInteger(previous) && previous >= 0 && previous <= Number.MAX_SAFE_INTEGER - count;
+}
+
 export async function allocateLocalId(kind) {
   if (!["import_id", "operation_id", "generation_id"].includes(kind))
     throw new Error("Invalid local ID kind");
@@ -124,7 +129,7 @@ export async function allocateLocalId(kind) {
     let failure;
     read.onsuccess = () => {
       const previous = read.result === undefined ? 0 : read.result;
-      if (!Number.isSafeInteger(previous) || previous < 0 || previous === Number.MAX_SAFE_INTEGER) {
+      if (!canReserveLocalIds(previous, 1)) {
         failure = new Error("Invalid or exhausted local ID counter");
         tx.abort();
         return;
