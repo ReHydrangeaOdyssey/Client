@@ -86,7 +86,7 @@ pub fn canonical_u32(text: &str) -> Result<u32, String> {
 }
 
 // After unsigned parsing, only a leading plus or redundant zeros can make the spelling noncanonical.
-fn canonical_unsigned_spelling(text: &str) -> bool {
+pub(crate) fn canonical_unsigned_spelling(text: &str) -> bool {
     !text.starts_with('+') && (text.len() == 1 || !text.starts_with('0'))
 }
 

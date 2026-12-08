@@ -1,4 +1,5 @@
 //! Confirmed wire contracts; file locations and production records are supplied by the caller.
+use crate::serialization::{json::canonical_unsigned_spelling, valid_lower_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -201,11 +202,7 @@ impl Serialize for F32Bits {
 impl<'de> Deserialize<'de> for F32Bits {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
-        if text.len() != 8
-            || !text
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-        {
+        if !valid_lower_hex(&text, 8) {
             return Err(serde::de::Error::custom("invalid f32_bits"));
         }
         let bits = u32::from_str_radix(&text, 16).map_err(serde::de::Error::custom)?;
@@ -224,7 +221,7 @@ impl<'de> Deserialize<'de> for U64Decimal {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let text = String::deserialize(deserializer)?;
         let value = text.parse::<u64>().map_err(serde::de::Error::custom)?;
-        if text != value.to_string() {
+        if !canonical_unsigned_spelling(&text) {
             return Err(serde::de::Error::custom("non-canonical u64"));
         }
         Ok(Self(value))
