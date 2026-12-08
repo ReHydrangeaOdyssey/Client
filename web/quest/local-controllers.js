@@ -8,6 +8,7 @@ import {presentNormalAction, presentNormalMotion} from "./quest-normal-motion.js
 import {startNormalEffect} from "./quest-effect.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
 import {QuestVoiceController} from "./quest-voice.js";
+import {installQuestForeground} from "./quest-foreground.js";
 import {installLocalDataUI} from "../data/local-data-ui.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings}) {
@@ -18,29 +19,9 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
     (detail,code)=>showError(detail,audioErrorMessages[code]??"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
-  const lifecycle = new AbortController();
-  let foregroundSerial=0;
-  const foreground = async value => {
-    const serial=++foregroundSerial;
-    runtime.gameAssets.setQuestForeground(value);
-    runtime.questPresentation.setForeground(value);
-    if (!value) {
-      questHud.cancelGestures();
-      runtime.questVoice.setForeground(false);
-    }
-    try{await audio.setForeground(value);}catch(error){showError(error,"音声を再生できませんでした。","AUDIO_PLAYBACK_FAILED");}
-    if(serial===foregroundSerial)runtime.questVoice.setForeground(value);
-  };
-  let pagePresent = true;
-  document.addEventListener("visibilitychange", () => foreground(pagePresent && !document.hidden),{signal:lifecycle.signal});
-  window.addEventListener("pagehide", () => {
-    pagePresent = false;
-    foreground(false);
-  },{signal:lifecycle.signal});
-  window.addEventListener("pageshow", () => {
-    pagePresent = true;
-    foreground(!document.hidden);
-  },{signal:lifecycle.signal});
+  const disposeForeground = installQuestForeground(runtime, audio, {
+    cancelGestures: () => questHud.cancelGestures(), showError,
+  });
   const localDataUI = installLocalDataUI(view, {
     stopVoice: () => runtime.questVoice.stop(),
     itemBalances: state => runtime.gameAssets.itemBalances(state),
@@ -325,7 +306,7 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     runtime.gameAssets.detachQuestClock();
     questHud.destroy();
     cancelAnimationFrame(frame);
-    lifecycle.abort();
+    disposeForeground();
     localDataUI.dispose();
     runtime.questVoice.destroy();
     startSettings.setScene(null);
