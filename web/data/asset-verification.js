@@ -49,3 +49,8 @@ export function recordAssetVerification(metadata, entries) {
     }
   }, true, true);
 }
+
+export function verificationMetadata(importId, filename, generationId, group) {
+  return {import_id: importId, original_filename: filename, dictionary_generation_id: generationId,
+    candidate_group_sha256: group ?? null, approved_at: Date.now()};
+}
