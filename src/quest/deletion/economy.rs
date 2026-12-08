@@ -1,5 +1,6 @@
-use super::{MAX_SAFE, counter};
+use super::counter;
 use crate::assets::gacha_source::OWNERSHIP_LIMIT;
+use crate::serialization::value::{positive_safe_u64, safe_u64};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -66,11 +67,7 @@ fn applied(state: &Value) -> Result<BTreeSet<u64>, &'static str> {
         .ok_or("Invalid applied Run ledger")?;
     values
         .iter()
-        .map(|v| {
-            v.as_u64()
-                .filter(|v| *v > 0 && *v <= MAX_SAFE)
-                .ok_or("Invalid applied Run ID")
-        })
+        .map(|v| positive_safe_u64(v).ok_or("Invalid applied Run ID"))
         .collect()
 }
 pub(super) fn apply_economy(
@@ -82,10 +79,7 @@ pub(super) fn apply_economy(
     for &id in items {
         let key = id.to_string();
         let value = match state["balances"].get(&key) {
-            Some(value) => value
-                .as_u64()
-                .filter(|value| *value <= MAX_SAFE)
-                .ok_or("Invalid selected balance")?,
+            Some(value) => safe_u64(value).ok_or("Invalid selected balance")?,
             None if id > 4 => 0,
             None => return Err("Invalid selected balance"),
         };
@@ -99,8 +93,7 @@ pub(super) fn apply_economy(
             .as_object()
             .ok_or("Invalid Episode Pt")?;
         if points.iter().any(|(id, v)| {
-            crate::serialization::json::canonical_u32(id).is_err()
-                || v.as_u64().is_none_or(|v| v > MAX_SAFE)
+            crate::serialization::json::canonical_u32(id).is_err() || safe_u64(v).is_none()
         }) {
             return Err("Invalid Episode Pt entry");
         }
@@ -117,10 +110,8 @@ pub(super) fn apply_economy(
             .ok_or("Invalid ownership snapshot")?;
         let mut ids = BTreeSet::new();
         for item in owned.iter().filter(|v| !v.is_null()) {
-            let id = item["owned_instance_id"]
-                .as_u64()
-                .filter(|v| *v > 0 && *v <= MAX_SAFE)
-                .ok_or("Invalid owned instance")?;
+            let id =
+                positive_safe_u64(&item["owned_instance_id"]).ok_or("Invalid owned instance")?;
             if item["character_id"]
                 .as_u64()
                 .is_none_or(|v| v >= u64::from(u32::MAX))
@@ -144,12 +135,7 @@ pub(super) fn apply_economy(
             if result["reward_applied"] != true || result["reward_receipt_acknowledged"] != true {
                 return Err("Unconfirmed reward history");
             }
-            ids.insert(
-                result["quest_run_id"]
-                    .as_u64()
-                    .filter(|id| *id > 0 && *id <= MAX_SAFE)
-                    .ok_or("Invalid result Run ID")?,
-            );
+            ids.insert(positive_safe_u64(&result["quest_run_id"]).ok_or("Invalid result Run ID")?);
         }
         state["applied_runs"] = json!(ids);
         state["results"] = json!({});

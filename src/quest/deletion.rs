@@ -11,7 +11,7 @@ pub use journal::{finish, guard, initial_control, progress, resume};
 pub use paths::file_category;
 use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
-const MAX_SAFE: u64 = 9_007_199_254_740_991;
+const MAX_SAFE: u64 = crate::serialization::value::MAX_SAFE_INTEGER;
 const CATEGORIES: [&str; 14] = [
     "currency:1",
     "currency:2",

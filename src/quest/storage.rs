@@ -1,3 +1,4 @@
+use crate::serialization::value::{positive_safe_u64 as count, safe_u64 as integer};
 use serde_json::{Value, json};
 
 mod resume;
@@ -38,12 +39,6 @@ pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Va
         "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
         "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
     )
-}
-fn integer(v: &Value) -> Option<u64> {
-    v.as_u64().filter(|v| *v <= MAX_SAFE)
-}
-fn count(v: &Value) -> Option<u64> {
-    integer(v).filter(|v| *v > 0)
 }
 pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
     let error = "オフライン経済の保存データが不正です。";

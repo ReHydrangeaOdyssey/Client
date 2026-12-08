@@ -1,6 +1,6 @@
 use super::data::U64Decimal;
 use crate::assets::gacha_source::Currency;
-use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
+use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64, safe_u64};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -110,7 +110,7 @@ pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static s
 }
 
 pub(super) fn stored_time(value: &Value) -> Result<u64, &'static str> {
-    if let Some(value) = value.as_u64().filter(|value| *value <= MAX_SAFE_INTEGER) {
+    if let Some(value) = safe_u64(value) {
         return Ok(value);
     }
     serde_json::from_value::<U64Decimal>(value.clone())
