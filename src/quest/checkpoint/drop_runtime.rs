@@ -18,6 +18,11 @@ pub(super) fn is_guaranteed(probability: f32) -> bool {
     probability == 1.0
 }
 
+pub(super) fn drop_slot_limit(reserved: bool, claimed: bool) -> usize {
+    // The slot limit is the full capacity minus one while a reserved slot is unclaimed.
+    MAX_DROP_SLOTS - usize::from(reserved && !claimed)
+}
+
 pub(super) fn evaluate_enemy(
     history: &mut DropHistory,
     plans: &[WavePlan],
@@ -65,12 +70,10 @@ pub(super) fn evaluate_enemy(
         let guaranteed = history.final_wave_guaranteed_drop_reserved
             && eligible
             && is_guaranteed(drop.probability);
-        let limit = MAX_DROP_SLOTS
-            - usize::from(
-                history.final_wave_guaranteed_drop_reserved
-                    && !history.final_wave_guaranteed_drop_claimed
-                    && !guaranteed,
-            );
+        let limit = drop_slot_limit(
+            history.final_wave_guaranteed_drop_reserved,
+            history.final_wave_guaranteed_drop_claimed || guaranteed,
+        );
         if history.drop_results.len() < limit {
             history.drop_results.push(DropResult {
                 wave_index: wave,

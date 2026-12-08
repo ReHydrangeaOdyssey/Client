@@ -125,7 +125,7 @@ fn validate_results(
         }
         latest_wave = result.wave_index;
         claimed |= enemy.eligible_for_reservation && drop_runtime::is_guaranteed(drop.probability);
-        if reserved && !claimed && index == MAX_DROP_SLOTS - 1 {
+        if index >= drop_runtime::drop_slot_limit(reserved, claimed) {
             return Err("Quest checkpoint used the reserved slot for a general drop".into());
         }
     }
