@@ -869,7 +869,8 @@ async function checkCommittedImportRepair(t, provideFile) {
   env.files.delete("assets/images/last.png");
   env.files.set("assets/images/replica.png","unexpected bytes");
   await assert.rejects(recoverAssetOperations(dictionary),
-    {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED",reason:"committed_hash_mismatch"});
+    {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED",reason:"committed_hash_mismatch",
+      message:/素材操作 \d+[\s\S]+last\.png（欠落）[\s\S]+replica\.png（内容不一致）/});
   assert.equal(env.files.has("assets/images/last.png"),false);
   assert.equal(env.files.get("assets/images/replica.png"),"unexpected bytes");
   if (localDamaged) env.files.set("assets/images/last.png",png);

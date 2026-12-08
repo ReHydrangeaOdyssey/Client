@@ -406,6 +406,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   if (["committed_missing", "committed_hash_mismatch"].includes(localRecovery.reason)) repairAssets = localAssets;
   if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
     startupCode: localRecovery.reason, startupMessage: writerStopMessage};
+  if (repairAssets) return {...localRecovery, startupCode: localRecovery.code,
+    startupMessage: "保存した素材を修復する必要があります。"};
   if (!localRecovery.ok) return {...localRecovery,
     startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
     startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};

@@ -382,7 +382,12 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
       continue;
     }
     if (!sourcePath) {
-      unresolved ??= Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + paths[0]),
+      const details = paths.map(path => `${path}（${damaged.has(path) ? "内容不一致" : "欠落"}）`);
+      unresolved ??= Object.assign(new Error([
+        `「${item.original_filename}」を復元する正常なコピーがありません。`,
+        ...details,
+        "元の素材をファイル、フォルダー、またはZIPから選んで修復してください。",
+      ].join("\n")),
         {reason:damaged.size ? "committed_hash_mismatch" : "committed_missing"});
       continue;
     }
