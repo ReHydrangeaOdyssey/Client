@@ -1,11 +1,34 @@
 use super::utf;
+use serde::Serialize;
 use serde_json::{Value, json};
+
+#[derive(Serialize)]
+struct Packet {
+    start: u64,
+    end: u64,
+    time: u64,
+    rate: u64,
+}
+
+#[derive(Serialize)]
+struct Stream {
+    channel: u8,
+    metadata: Value,
+    packets: Vec<Packet>,
+}
+
+fn primary_stream(streams: &[Stream]) -> Option<&Stream> {
+    streams
+        .iter()
+        .find(|stream| stream.channel == 0)
+        .or_else(|| streams.first())
+}
 
 #[derive(Default)]
 pub struct Demux {
     at: u64,
-    videos: Vec<Value>,
-    audios: Vec<Value>,
+    videos: Vec<Stream>,
+    audios: Vec<Stream>,
     ignored: Vec<String>,
     pending: Option<(String, u8)>,
 }
@@ -43,13 +66,22 @@ impl Demux {
             };
             let index = streams
                 .iter()
-                .position(|s| s["channel"] == channel)
+                .position(|stream| stream.channel == channel)
                 .unwrap_or_else(|| {
-                    streams.push(json!({"channel":channel,"metadata":null,"packets":[]}));
+                    streams.push(Stream {
+                        channel,
+                        metadata: Value::Null,
+                        packets: Vec::new(),
+                    });
                     streams.len() - 1
                 });
             if kind == 0 {
-                streams[index]["packets"].as_array_mut().ok_or("Invalid stream packets")?.push(json!({"start":start,"end":end,"time":utf::be(data,16,4)?,"rate":utf::be(data,20,4)?}));
+                streams[index].packets.push(Packet {
+                    start,
+                    end,
+                    time: utf::be(data, 16, 4)?,
+                    rate: utf::be(data, 20, 4)?,
+                });
             }
             kind == 1
         } else if tag == "CRID" {
@@ -79,32 +111,24 @@ impl Demux {
         };
         let stream = streams
             .iter_mut()
-            .find(|s| s["channel"] == channel)
+            .find(|stream| stream.channel == channel)
             .ok_or("Unknown USM stream")?;
-        if !stream["metadata"].is_null() {
+        if !stream.metadata.is_null() {
             return Err("Duplicate USM stream header");
         }
-        stream["metadata"] = value;
+        stream.metadata = value;
         Ok(())
     }
     pub fn finish(&self, total: u64) -> Result<Value, &'static str> {
         if self.at != total || self.pending.is_some() {
             return Err("Truncated USM input");
         }
-        let select = |streams: &Vec<Value>| {
-            streams
-                .iter()
-                .find(|s| s["channel"] == 0)
-                .or_else(|| streams.first())
-                .cloned()
-                .unwrap_or(Value::Null)
-        };
-        let video = select(&self.videos);
-        let audio = select(&self.audios);
-        if video["metadata"].is_null() || video["packets"].as_array().is_none_or(|p| p.is_empty()) {
+        let video = primary_stream(&self.videos).ok_or("USM video stream unavailable")?;
+        let audio = primary_stream(&self.audios);
+        if video.metadata.is_null() || video.packets.is_empty() {
             return Err("USM video stream unavailable");
         }
-        let m = &video["metadata"];
+        let m = &video.metadata;
         if !matches!(m["mpeg_codec"].as_u64(), Some(5 | 9)) {
             return Err("Unsupported USM video codec");
         }
