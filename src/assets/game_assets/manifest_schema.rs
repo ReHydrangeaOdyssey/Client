@@ -22,6 +22,27 @@ pub struct Entry {
     pub sha256: String,
 }
 
+fn validated_manifest_path<'a>(
+    full_path: &'a str,
+    previous: Option<&str>,
+) -> Result<&'a str, &'static str> {
+    let path = full_path.strip_prefix("./assets/").ok_or("invalid_path")?;
+    if character_source::local_collection_path(path) {
+        return Err("local_character_collection_in_distribution");
+    }
+    if path.is_empty()
+        || path.chars().any(char::is_control)
+        || path.contains(['\\', ':', '?', '#', '%'])
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+        || previous.is_some_and(|value| value >= full_path)
+    {
+        return Err("invalid_path_or_order");
+    }
+    Ok(path)
+}
+
 pub fn manifest(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest = crate::serialization::json::parse(text)?;
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION || manifest.files.is_empty() {
@@ -30,20 +51,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
     let mut previous: Option<&str> = None;
     let mut masters = BTreeSet::new();
     for entry in &manifest.files {
-        let path = entry.path.strip_prefix("./assets/").ok_or("invalid_path")?;
-        if character_source::local_collection_path(path) {
-            return Err("local_character_collection_in_distribution".into());
-        }
-        if path.is_empty()
-            || path.chars().any(char::is_control)
-            || path.contains(['\\', ':', '?', '#', '%'])
-            || path
-                .split('/')
-                .any(|part| part.is_empty() || part == "." || part == "..")
-            || previous.is_some_and(|value| value >= entry.path.as_str())
-        {
-            return Err("invalid_path_or_order".into());
-        }
+        let path = validated_manifest_path(&entry.path, previous)?;
         previous = Some(&entry.path);
         let reserved_kind = if path.starts_with("data/quest_metadata/") {
             Some("quest_metadata_json")
