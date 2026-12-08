@@ -1179,6 +1179,8 @@ test("a confirmed counter on a miss uses its own effect and schedules damage onc
   });
   assert.equal(presented.ok,true,JSON.stringify(presented));
   assert.deepEqual(phases.filter(([id]) => id === 2), [[2,"attack_in"],[2,"attack"],[2,"attack_out"]]);
+  assert.ok(phases.findIndex(([id, phase]) => id === 1 && phase === "attack") <
+    phases.findIndex(([id]) => id === 2));
   assert.deepEqual(view.takeBattleDamage().value.map(record => record.hit), [pending,hit]);
   assert.deepEqual(view.takeBattleDamage().value, []);
 });

@@ -9,7 +9,7 @@ function value(result) {
 }
 
 export async function presentNormalMotion(presentation, visuals, actor, options, {
-  nextFrame, canContinue, secondStage, signal, reaction,
+  nextFrame, canContinue, secondStage, afterAttackStart, signal, reaction,
 }) {
   const presented = await boundary(async () => {
     signal.throwIfAborted();
@@ -28,13 +28,21 @@ export async function presentNormalMotion(presentation, visuals, actor, options,
         continue;
       }
       if (movements.has(phase) && playing !== phase) {
-        if (phase === "attack" || phase === "attack2") {
-          const struck = await secondStage({id, request, name:phase});
+        const movement = {id, request, name:phase};
+        const attacking = phase === "attack" || phase === "attack2";
+        let struck;
+        if (attacking) {
+          struck = await secondStage(movement);
           if (struck?.ok === false) value(struck);
           signal.throwIfAborted();
         }
-        value(await visuals.playMovement({id, request, name:phase}));
+        if (value(await visuals.playMovement(movement)) === false)
+          throw new Error("通常攻撃の描画先が更新されました。");
         playing = phase;
+        if (attacking && afterAttackStart) {
+          signal.throwIfAborted();
+          await afterAttackStart(struck);
+        }
       }
       await nextFrame(signal);
     }
@@ -52,7 +60,9 @@ export function presentNormalAction(presentation, visuals, actor, plan, applyHit
         {type:options.type, attackEffect:{effect:null}}));
       await nextFrame(signal);
       signal.throwIfAborted();
-      const hits = value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
+      return value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
+    },
+    async afterAttackStart(hits) {
       for (const {hit} of hits) {
         for (const kind of ["counter", "pursuit"]) {
           if (hit[kind]) await presentReaction(presentation, visuals, hit[kind], kind, {
