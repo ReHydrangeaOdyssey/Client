@@ -4,13 +4,25 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 #[test]
-fn scene_limits_bgm_and_chooses_the_first_true_route() {
+fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
     let mut scene = json!({"version":2,"scene":"title",
-        "assets":{"bgm":{"one":{}},"se":{},"background":{},"animation":{},
+        "assets":{"bgm":{"one":{"file":"./assets/audio/one.hca"}},"se":{},"background":{},"animation":{},
           "ui":{"image":{},"button":{},"toggle button":{},"window":{}}},
         "asset_order":[],"critical":[],"prefetch":[]});
     assert!(Scene::parse(&scene.to_string(), "title").is_ok());
-    scene["assets"]["bgm"]["two"] = json!({});
+    scene["assets"]["bgm"]["two"] = json!({"file":"./assets/audio/two.hca"});
+    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    let bgm = &scene["assets"]["bgm"];
+    assert_eq!(
+        reorsg_client::ui::scene::select_bgm(bgm, None).unwrap(),
+        json!(null)
+    );
+    assert_eq!(
+        reorsg_client::ui::scene::select_bgm(bgm, Some("two")).unwrap(),
+        "bgm.two"
+    );
+    assert!(reorsg_client::ui::scene::select_bgm(bgm, Some("unknown")).is_err());
+    scene["assets"]["bgm"]["two"]["file"] = json!("./assets/../two.hca");
     assert!(Scene::parse(&scene.to_string(), "title").is_err());
 
     let transition: Transition = serde_json::from_value(json!({"mode":"conditional","routes":[

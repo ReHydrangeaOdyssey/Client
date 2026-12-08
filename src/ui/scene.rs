@@ -87,8 +87,13 @@ impl Scene {
         entries
     }
     fn validate_references(&self) -> Result<(), String> {
-        if self.assets.bgm.len() > 1 {
-            return Err("a Scene can register at most one BGM".into());
+        for (name, entry) in &self.assets.bgm {
+            let path = entry["file"]
+                .as_str()
+                .and_then(|file| file.strip_prefix("./assets/"));
+            if !path.is_some_and(crate::assets::browser_policy::safe_asset) {
+                return Err(format!("Invalid Scene BGM path: bgm.{name}"));
+            }
         }
         let entries = self.entries();
         let order: BTreeSet<_> = self.asset_order.iter().collect();
@@ -126,6 +131,19 @@ impl Scene {
             }
         }
         Ok(())
+    }
+}
+
+pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'static str> {
+    let registry = registry.as_object().ok_or("Invalid Scene BGM registry")?;
+    match requested {
+        Some(name) if registry.contains_key(name) => Ok(serde_json::json!(format!("bgm.{name}"))),
+        Some(_) => Err("Unknown Scene BGM registration"),
+        None if registry.len() == 1 => Ok(serde_json::json!(format!(
+            "bgm.{}",
+            registry.keys().next().ok_or("Invalid Scene BGM registry")?
+        ))),
+        None => Ok(Value::Null),
     }
 }
 

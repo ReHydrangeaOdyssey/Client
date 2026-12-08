@@ -2,6 +2,16 @@ use crate::platform::response;
 use serde_json::json;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn select_scene_bgm(registry: &str, requested: Option<String>) -> String {
+    response(
+        serde_json::from_str(registry)
+            .map_err(|_| "Invalid Scene BGM registry")
+            .and_then(|registry| crate::ui::scene::select_bgm(&registry, requested.as_deref()))
+            .map_err(str::to_owned),
+    )
+}
 #[wasm_bindgen]
 pub fn validate_scene(text: &str, name: &str) -> String {
     response(
