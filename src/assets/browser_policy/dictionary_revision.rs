@@ -2,6 +2,7 @@ use super::import::dictionary_import_plan;
 use super::{DICTIONARY_EXTENSIONS, MAX_SAFE_INTEGER, dictionary, hash, safe_asset, valid_sha256};
 use crate::assets::release_source;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
@@ -108,19 +109,23 @@ pub(super) fn dictionary_matches_manifest(
     Ok(json!(matches))
 }
 
-struct DictionaryDestination {
-    name: String,
+struct DictionaryDestination<'a> {
+    name: Cow<'a, str>,
     group: Option<usize>,
 }
 
 fn dictionary_destinations<'a>(
     data: &'a Value,
     groups: &mut BTreeMap<BTreeSet<&'a str>, usize>,
-) -> BTreeMap<&'a str, DictionaryDestination> {
+) -> BTreeMap<&'a str, DictionaryDestination<'a>> {
     // Both dictionaries have passed path and group validation before topology is compared.
     let mut destinations = BTreeMap::new();
     for (original, entry) in data.as_object().unwrap() {
-        let name = original.to_ascii_lowercase();
+        let name = if original.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            Cow::Owned(original.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(original.as_str())
+        };
         let path = entry["path"].as_str().unwrap();
         if !path.is_empty() {
             destinations.insert(path, DictionaryDestination { name, group: None });
@@ -165,7 +170,7 @@ pub(super) fn dictionary_transition(
     let mut destinations_by_name = BTreeMap::<&str, Vec<&str>>::new();
     for (&path, destination) in &next {
         destinations_by_name
-            .entry(&destination.name)
+            .entry(destination.name.as_ref())
             .or_default()
             .push(path);
     }
@@ -188,10 +193,10 @@ pub(super) fn dictionary_transition(
             }
             None => removed.push(path),
         }
-        if let Some(destinations) = destinations_by_name.get(old.name.as_str()) {
-            relocated.insert(path, &old.name);
+        if let Some(destinations) = destinations_by_name.get(old.name.as_ref()) {
+            relocated.insert(path, old.name.as_ref());
             relocation_destinations
-                .entry(&old.name)
+                .entry(old.name.as_ref())
                 .or_insert(destinations);
         }
     }
