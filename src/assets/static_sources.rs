@@ -1,7 +1,13 @@
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+const SCENE_DIRECTORY: &str = "assets/scene/";
 const INDEX: &str = "assets/scene/scene_index.json";
+
+fn distributed_scene_name(path: &str) -> Option<&str> {
+    path.strip_prefix(SCENE_DIRECTORY)?.strip_suffix(".json")
+}
+
 fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
     json!({"ok":false,"dataType":kind,"path":path,"error":diagnostic})
 }
@@ -13,7 +19,7 @@ pub struct StaticSources {
 }
 impl StaticSources {
     pub fn declare_missing_scene(&mut self, path: &str) {
-        if path.starts_with("assets/scene/") && path.ends_with(".json") {
+        if distributed_scene_name(path).is_some() {
             self.files.insert(path.to_owned());
             self.decoded.remove(path);
         }
@@ -30,9 +36,7 @@ impl StaticSources {
         let Ok(value) = crate::serialization::json::parse::<Value>(text) else {
             return failure("static", path, "invalid_json_or_encoding");
         };
-        if let Some(name) = path
-            .strip_prefix("assets/scene/")
-            .and_then(|p| p.strip_suffix(".json"))
+        if let Some(name) = distributed_scene_name(path)
             && path != INDEX
             && let Err(error) = crate::ui::scene::Scene::parse(text, name)
         {
@@ -72,12 +76,12 @@ impl StaticSources {
         let scene_count = self
             .files
             .iter()
-            .filter(|path| path.starts_with("assets/scene/") && path.as_str() != INDEX)
+            .filter(|path| path.starts_with(SCENE_DIRECTORY) && path.as_str() != INDEX)
             .count();
         if scene_count != scenes.len()
             || scenes.iter().any(|s| {
                 !self.files.contains(&format!(
-                    "assets/scene/{}.json",
+                    "{SCENE_DIRECTORY}{}.json",
                     s["scene_name"].as_str().unwrap_or_default()
                 ))
             })
