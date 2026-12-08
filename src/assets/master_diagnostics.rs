@@ -80,9 +80,9 @@ pub fn inspect<'a>(
         let mut ids = BTreeMap::<u32, IdPositions<'_>>::new();
         let mut header_valid = false;
         // Complete records have reliable positions even if a later record is malformed.
-        let syntax = csv::positioned_rows(text, |line, row| {
+        let syntax = csv::scan_rows(text, |line, row| {
             if line == 1 {
-                header_valid = csv::matches_header(&row, header);
+                header_valid = csv::matches_header(row, header);
             } else if header_valid
                 && row.len() == header.len()
                 && let Some(id) = master_id(master, &row[0])

@@ -4,6 +4,13 @@ pub fn positioned_rows(
     text: &str,
     mut record: impl FnMut(usize, Vec<String>),
 ) -> Result<(), String> {
+    scan_rows(text, |line, row| record(line, std::mem::take(row)))
+}
+
+pub(crate) fn scan_rows(
+    text: &str,
+    mut record: impl FnMut(usize, &mut Vec<String>),
+) -> Result<(), String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut row = Vec::new();
     let mut field = String::new();
@@ -41,7 +48,8 @@ pub fn positioned_rows(
                     return Err("invalid_csv: bare carriage return".into());
                 }
                 row.push(std::mem::take(&mut field));
-                record(record_line, std::mem::take(&mut row));
+                record(record_line, &mut row);
+                row.clear();
                 line += 1;
                 record_line = line;
                 closed = false;
@@ -57,7 +65,7 @@ pub fn positioned_rows(
     }
     if pending {
         row.push(field);
-        record(record_line, row);
+        record(record_line, &mut row);
     }
     Ok(())
 }
@@ -67,15 +75,15 @@ pub fn records<const N: usize>(text: &str, header: [&str; N]) -> Result<Vec<[Str
     let mut seen_header = false;
     let mut record_error = None;
     // Finish scanning even after a structural error: CSV syntax errors take precedence.
-    positioned_rows(text, |_, row| {
+    scan_rows(text, |_, row| {
         if !seen_header {
             seen_header = true;
-            if !matches_header(&row, &header) {
+            if !matches_header(row, &header) {
                 record_error = Some("invalid_csv: header or column order");
             }
         } else if record_error.is_none() {
-            match row.try_into() {
-                Ok(row) => rows.push(row),
+            match <&mut [String; N]>::try_from(row.as_mut_slice()) {
+                Ok(fields) => rows.push(fields.each_mut().map(std::mem::take)),
                 Err(_) => record_error = Some("invalid_csv: column count"),
             }
         }
