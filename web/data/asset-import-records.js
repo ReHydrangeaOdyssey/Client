@@ -279,17 +279,22 @@ export function readReadyPlacement(id, attemptId) {
       checkReadyJob(job, id, attemptId);
       const listed = items.index("job").getAll(id);
       listed.onsuccess = handle(() => {
-        const ready = listed.result.filter(item => item.state === "ready");
-        for (const item of ready) {
+        const ready = [];
+        let unread = false;
+        let hasIssues = false;
+        for (const item of listed.result) {
+          unread ||= item.state === "unread";
+          hasIssues ||= item.result === "failed";
+          if (item.state !== "ready") continue;
           if (item.schema_version !== 1 || item.job_id !== id || item.read_complete !== true ||
               item.operation_id !== null || item.result !== null ||
               !Number.isSafeInteger(item.size_bytes) || item.size_bytes < 1 ||
               typeof item.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(item.content_sha256))
             throw new Error("配置待ちの素材記録が不正です。");
+          ready.push(item);
         }
-        complete({job, items:ready.sort((left, right) => left.import_id - right.import_id),
-          unread:listed.result.some(item => item.state === "unread"),
-          hasIssues:listed.result.some(item => item.result === "failed")});
+        ready.sort((left, right) => left.import_id - right.import_id);
+        complete({job, items:ready, unread, hasIssues});
       });
     });
   });
