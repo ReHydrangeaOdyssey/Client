@@ -55,7 +55,10 @@ impl RestoredWave {
             .ok_or("Missing Quest combatant")?;
         let (_, attack, defense) = formation_and_buff_stats(actor, formation)?;
         let (attack_ko, defense_ko) = super::ko_ability::correction(actor, &self.ko_abilities);
-        // Effective stat = Formation and buff-adjusted stat × (1 + accumulated KO correction).
-        Ok((attack * (1.0 + attack_ko), defense * (1.0 + defense_ko)))
+        // Effective stat = max(Formation and buff-adjusted stat × (1 + KO correction), 0).
+        Ok((
+            (attack * (1.0 + attack_ko)).max(0.0),
+            (defense * (1.0 + defense_ko)).max(0.0),
+        ))
     }
 }
