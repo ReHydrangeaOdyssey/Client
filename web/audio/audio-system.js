@@ -3,6 +3,9 @@ import {prepareDecodedAudio, validatePcm} from "./decoded-audio.js";
 
 export {HcaWorker} from "./decode-worker-client.js";
 
+const REFILL_POLL_MS = 25;
+const IDLE_POLL_MS = 50;
+
 export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
   #policy(method, ...args) {
@@ -52,21 +55,43 @@ export class AudioSystem {
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
       playback.worker=await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
-      playback.clock=new (rustCore().AudioClock)(context.currentTime);let eof=false;
-      const pump=async()=>{
-        if(playback.stopped)return;
-        try {
-          if(context.state!=="running"){playback.timer=setTimeout(pump,50);return;}
-          if(eof){if(!playback.nodes.size)playback.stop();else playback.timer=setTimeout(pump,50);return;}
-          // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
-          if(playback.clock.refill(context.currentTime)){const part=await playback.worker.request("pull");if(playback.stopped)return;validatePcm(part.pcm,resource.sampleRate);
-            if (part.pcm.length) schedulePcm(context, gain, playback, part.pcm, resource);
-            if(part.eof){if(kind==="bgm")await playback.worker.request("reset");else eof=true;}}
-          playback.timer=setTimeout(pump,25);
-        }catch(error){if(!playback.stopped)this.onError(error.message,error.supportCode??"audio_output_failed");playback.stop();}
-      };
-      await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
+      playback.clock = new (rustCore().AudioClock)(context.currentTime);
+      await this.#pumpPlayback(context, gain, playback, resource, kind);
+      return playback.stopped ? {ok: false, error: "audio_output_failed"} : {ok: true, playback};
     }catch(error){playback.stop();throw error;}
+  }
+  #pumpPlayback(context, gain, playback, resource, kind) {
+    let eof = false;
+    const pump = async () => {
+      if (playback.stopped) return;
+      try {
+        if (context.state !== "running") {
+          playback.timer = setTimeout(pump, IDLE_POLL_MS);
+          return;
+        }
+        if (eof) {
+          if (!playback.nodes.size) playback.stop();
+          else playback.timer = setTimeout(pump, IDLE_POLL_MS);
+          return;
+        }
+        // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
+        if (playback.clock.refill(context.currentTime)) {
+          const part = await playback.worker.request("pull");
+          if (playback.stopped) return;
+          validatePcm(part.pcm, resource.sampleRate);
+          if (part.pcm.length) schedulePcm(context, gain, playback, part.pcm, resource);
+          if (part.eof) {
+            if (kind === "bgm") await playback.worker.request("reset");
+            else eof = true;
+          }
+        }
+        playback.timer = setTimeout(pump, REFILL_POLL_MS);
+      } catch (error) {
+        if (!playback.stopped) this.onError(error.message, error.supportCode ?? "audio_output_failed");
+        playback.stop();
+      }
+    };
+    return pump();
   }
   #stopPlayback(playback, gain) {
     if (playback.stopped) return;
