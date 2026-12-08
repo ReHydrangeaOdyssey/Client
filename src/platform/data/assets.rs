@@ -492,8 +492,8 @@ impl GameAssetsCore {
     pub fn quest_checkpoint_inputs(&self, checkpoint: &str, manifest: &str) -> String {
         crate::platform::response(self.0.quest_checkpoint_inputs(checkpoint, manifest))
     }
-    pub fn revision_quest_status(&self) -> String {
-        self.0.revision_quest_status().to_string()
+    pub fn revision_feature_status(&self) -> String {
+        self.0.revision_feature_status().to_string()
     }
     pub fn verify_quest_resume(&self, checkpoint: &str, quest: &str, metadata: &str) -> String {
         match self.0.verify_quest_resume(checkpoint, quest, metadata) {

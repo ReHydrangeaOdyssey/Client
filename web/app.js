@@ -565,7 +565,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     return economyRefresh;
   };
   const drawControls = installOfflineDrawControls(
-    runtime, drawResult, refreshOfflineEconomy, () => activeRuntime === runtime,
+    runtime, drawResult, refreshOfflineEconomy, () => activeRuntime === runtime, () => checkGameDataRevision(),
   );
   inventoryRetry.onclick = async () => {
     const refreshed = await boundary(async () => {
@@ -1114,11 +1114,13 @@ async function showOfflineItemBalances(runtime) {
   }));
 }
 
-function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, current) {
+function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, current, checkRevision) {
   const panel = document.querySelector("#offline-draw");
   const status = panel.querySelector("[role=status]");
-  const buttons = [...panel.querySelectorAll("button")];
+  const buttons = [...panel.querySelectorAll("button[data-kind]")];
+  const check = panel.querySelector("#offline-draw-check-revision");
   let busy = false;
+  let checking = false;
   let revision = 0;
   panel.hidden = true;
   panel.open = false;
@@ -1126,13 +1128,16 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
   async function refresh() {
     const request = ++revision;
     for (const button of buttons) button.disabled = true;
-    if (!current() || !panel.open || busy) return;
+    check.disabled = busy || checking;
+    if (!current() || !panel.open || busy || checking) return;
     const tables = new Map(["rare", "normal"].map(kind => [kind, runtime.gameAssets.gachaReady(kind, 0)]));
     const storage = [...tables.values()].some(table => table.ok)
       ? await boundary(checkOfflineDrawStorage)
       : fail("検証済みの抽選データがありません。");
     if (!current() || revision !== request) return;
     const unavailable = [...tables].filter(([, table]) => !table.ok);
+    const invalid = unavailable.filter(([, table]) => table.kind === "invalid_published_data");
+    check.hidden = invalid.length === 0;
     if (unavailable.length === tables.size) {
       status.textContent = userError("GACHA_DATA_UNAVAILABLE", "ガチャに必要なデータを読み込めませんでした。", unavailable);
     } else if (!storage.ok) {
@@ -1143,10 +1148,25 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
         ? userError("GACHA_DATA_UNAVAILABLE", "一部のガチャに必要なデータを読み込めませんでした。", unavailable)
         : "";
     }
+    for (const [kind, table] of invalid) {
+      const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
+      status.textContent += `\n${currency}：${table.error}`;
+    }
     for (const button of buttons) button.disabled = !storage.ok || !tables.get(button.dataset.kind).ok;
   }
 
   panel.ontoggle = refresh;
+  check.onclick = async () => {
+    if (!current() || !panel.open || busy || checking || check.hidden) return;
+    checking = true;
+    await refresh();
+    const outcome = await boundary(checkRevision);
+    checking = false;
+    await refresh();
+    if (!current() || !panel.open) return;
+    const detail = outcome.ok ? outcome.value.userMessage : "修正版を確認できませんでした。";
+    if (detail) status.textContent += `\n${detail}`;
+  };
   for (const button of buttons) button.onclick = async () => {
     if (!current() || busy || button.disabled) return;
     busy = true;

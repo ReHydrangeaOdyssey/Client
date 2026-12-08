@@ -522,11 +522,44 @@ impl Catalog {
             return json!({"ok":false,"kind":"not_in_scope"});
         }
         let path = format!("./assets/gacha/gacha_{kind}_0.json");
+        let blockers = self
+            .candidate
+            .as_ref()
+            .and_then(|candidate| candidate.gacha_blockers.get(&path));
+        if let Some(blockers) = blockers
+            && self.candidate.as_ref().is_some_and(|candidate| {
+                candidate.blockers.iter().all(|reason| {
+                    !matches!(
+                        reason.as_str(),
+                        "missing_character_csv" | "missing_offline_item_csv"
+                    )
+                })
+            })
+            && !blockers.iter().any(|reason| reason.starts_with("missing_"))
+            && let Some(diagnostic) = blockers
+                .iter()
+                .find(|reason| reason.starts_with("invalid_gacha"))
+        {
+            return json!({"ok":false,"kind":"invalid_published_data","path":path,"diagnostic":diagnostic,"blockers":blockers,
+                "error":"配布元のガチャデータに不正があります。配布元の修正が必要です。"});
+        }
         match self.gacha_table(kind, id) {
             Ok(_) => json!({"ok":true,"path":path}),
             Err(error) => json!({"ok":false,"kind":"unavailable","path":path,"error":error,
-                "blockers":self.candidate.as_ref().and_then(|candidate| candidate.gacha_blockers.get(&path))}),
+                "blockers":blockers}),
         }
+    }
+
+    pub fn revision_feature_status(&self) -> Value {
+        let quest = self.revision_quest_status();
+        if quest["ok"] != true {
+            return quest;
+        }
+        ["normal", "rare"]
+            .into_iter()
+            .map(|kind| self.gacha_ready(kind, 0))
+            .find(|ready| ready["kind"] == "invalid_published_data")
+            .unwrap_or_else(|| json!({"ok":true}))
     }
     pub fn gacha_draw_input(
         &self,

@@ -267,6 +267,14 @@ pub(super) fn sources_with_invalid_text(
             continue;
         }
         if invalid_text.contains(&entry.path) {
+            if entry.kind == "gacha_json" {
+                result
+                    .gacha_blockers
+                    .entry(entry.path.clone())
+                    .or_default()
+                    .insert("invalid_gacha_table:invalid_utf8".into());
+                continue;
+            }
             let (id, reason) = match entry.kind.as_str() {
                 "quest_json" => {
                     let id = quest_id(&entry.path)?;

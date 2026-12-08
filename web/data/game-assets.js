@@ -679,7 +679,7 @@ export class GameAssets {
       const validated = await this.#readStage(marker, onProgress, candidate);
       if (!validated.ok) return validated;
       if (validated.failures?.length) return {...validated.failures[0], failures:validated.failures};
-      const ready = JSON.parse(candidate.revision_quest_status());
+      const ready = JSON.parse(candidate.revision_feature_status());
       if (!ready.ok) return ready;
       return await withLocks(["reorsg-quest-run"], async () => {
         signal?.throwIfAborted();
@@ -798,7 +798,7 @@ export class GameAssets {
       if (failures.length) result.failures = failures;
       if (stageOnly) {
         if (!result.ok) return result;
-        const ready = JSON.parse(candidate.revision_quest_status());
+        const ready = JSON.parse(candidate.revision_feature_status());
         if (!ready.ok) return ready;
         const control = await opfsDirectory(["cache", "game_assets"], true);
         const inspected = await inspectManagedRevision(control, parsed.value.files);
@@ -886,7 +886,7 @@ export class GameAssets {
       const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
       if (!checked.ok) return checked;
       const decoded = await decodeFile(this.#wasm, entry, checked.value, files, checkLocalScene);
-      if (decoded.diagnostic === "invalid_utf8" && ["quest_json", "quest_metadata_json"].includes(entry.kind)) {
+      if (decoded.diagnostic === "invalid_utf8" && FEATURE_FILES.has(entry.kind)) {
         files[entry.path] = null;
         return ok(null);
       }

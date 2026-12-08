@@ -1663,6 +1663,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(invalidEncodingRevision.diagnostic,"invalid_quest_definition:invalid_utf8");
     assert.deepEqual(env.files.get(markerPath),activeMarker);
     bodies.set(questPath,validQuest);
+    bodies.set(paths[0],invalidUtf8);
+    const invalidDrawManifest = manifestFor(newerEntries.map(row => row[0] === paths[0]
+      ? [paths[0], "gacha_json", invalidUtf8] : row));
+    const invalidDrawRevision = await original.stageRevision({source:newerSource,
+      manifest:new TextEncoder().encode(invalidDrawManifest)});
+    assert.equal(invalidDrawRevision.kind,"invalid_published_data");
+    assert.equal(invalidDrawRevision.path,paths[0]);
+    assert.equal(invalidDrawRevision.diagnostic,"invalid_gacha_table:invalid_utf8");
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
+    bodies.set(paths[0],distinctTables[0]);
     const newerManifest = manifestFor(newerEntries);
     requestedPaths.length = 0;
     const staged = await original.stageRevision({source:newerSource, manifest:new TextEncoder().encode(newerManifest)});
