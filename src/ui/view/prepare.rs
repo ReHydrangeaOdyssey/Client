@@ -185,25 +185,7 @@ impl View {
         }
         state.groups(scene)?;
         state.validate_events(scene)?;
-        let mut exclusive = BTreeMap::<&str, Vec<&Value>>::new();
-        for model in state
-            .models
-            .values()
-            .filter(|m| m["kind"] == "toggle button")
-        {
-            if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
-                if !model["parent"].is_null() {
-                    return Err("Exclusive child toggle is invalid");
-                }
-                exclusive.entry(group).or_default().push(model);
-            }
-        }
-        if exclusive
-            .values()
-            .any(|m| m.len() < 2 || m.iter().filter(|m| m["on"] == true).count() != 1)
-        {
-            return Err("Invalid exclusive toggle defaults");
-        }
+        state.validate_exclusive_toggles()?;
         state.order(scene)?;
         if let Some(background) = scene["assets"]["background"]
             .get("main")
@@ -219,5 +201,30 @@ impl View {
             )?;
         }
         Ok(state)
+    }
+
+    fn validate_exclusive_toggles(&self) -> Result<(), &'static str> {
+        let mut exclusive = BTreeMap::<&str, (usize, usize)>::new();
+        for model in self
+            .models
+            .values()
+            .filter(|m| m["kind"] == "toggle button")
+        {
+            if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
+                if !model["parent"].is_null() {
+                    return Err("Exclusive child toggle is invalid");
+                }
+                let (members, enabled) = exclusive.entry(group).or_default();
+                *members += 1;
+                *enabled += usize::from(model["on"] == true);
+            }
+        }
+        if exclusive
+            .values()
+            .any(|&(members, enabled)| members < 2 || enabled != 1)
+        {
+            return Err("Invalid exclusive toggle defaults");
+        }
+        Ok(())
     }
 }
