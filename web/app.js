@@ -957,8 +957,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     });
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), () =>
     runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId));
-  const enterQuestScene = name => runtime.active?.scene === name ? ok(null)
-    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition);
+  const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
+    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);
   let enteringDefeatRetry = false;
   runtime.questResults = {
     async defeat(choices) {
@@ -971,12 +971,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (entered.ok) rewardView.show(reward);
       return entered;
     },
-    async retryScene(continueTransition) {
+    async retryScene(continueTransition, stage) {
       enteringDefeatRetry = true;
       try {
-        if (continueTransition && runtime.active?.scene !== "battle_quest")
-          return await continueTransition("battle_quest", questSceneTransition);
-        return runtime.active?.scene === "battle_quest" ? ok(runtime.active) : await enterQuestScene("battle_quest");
+        if (runtime.active?.scene === "battle_quest") return ok(runtime.active);
+        const entered = continueTransition
+          ? await continueTransition("battle_quest", questSceneTransition, stage)
+          : await enterQuestScene("battle_quest", stage);
+        return entered.ok && entered.value && stage ? {...entered,fieldPrepared:true} : entered;
       }
       finally { enteringDefeatRetry = false; }
     },

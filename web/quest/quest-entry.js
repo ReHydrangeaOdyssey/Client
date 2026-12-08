@@ -27,6 +27,8 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     }
     return ok({
       ...display,
+      stageRetry: stageField && ((next, isCurrent) => (target, current) =>
+        stageField(next, target, () => current() && isCurrent())),
       readiness() {
         const readiness = display.readiness();
         const field = fieldReadiness();
@@ -36,8 +38,8 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
           living_units_idle:readiness.living_units_idle && field.living_units_idle,
         };
       },
-      async restart(next) {
-        const field = await prepareField(next);
+      async restart(next, fieldPrepared = false) {
+        const field = fieldPrepared ? ok(null) : await prepareField(next);
         if (!field.ok) return field;
         return display.restart ? display.restart(next) : field;
       },
