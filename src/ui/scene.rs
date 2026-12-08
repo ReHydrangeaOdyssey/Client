@@ -61,7 +61,14 @@ pub struct Route {
 
 impl Scene {
     pub fn parse(text: &str, expected_name: &str) -> Result<Self, String> {
-        let scene: Self = crate::serialization::json::parse(text)?;
+        Self::from_json_value(
+            crate::serialization::json::parse_value(text)?,
+            expected_name,
+        )
+    }
+
+    pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
+        let scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
         if scene.version != SCENE_VERSION
             || !valid_name(&scene.scene)
             || scene.scene != expected_name

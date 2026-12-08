@@ -38,13 +38,13 @@ impl StaticSources {
             return failure("static", path, "invalid_json_or_encoding");
         };
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        let Ok(value) = crate::serialization::json::parse::<Value>(text) else {
+        let Ok(value) = crate::serialization::json::parse_value(text) else {
             return failure("static", path, "invalid_json_or_encoding");
         };
         if let Some(name) = distributed_scene_name(path)
             && path != INDEX
         {
-            if let Err(error) = crate::ui::scene::Scene::parse(text, name) {
+            if let Err(error) = crate::ui::scene::Scene::from_json_value(value, name) {
                 return failure("scene", path, &error);
             }
             if path == TITLE {

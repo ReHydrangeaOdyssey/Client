@@ -65,11 +65,16 @@ impl<'de> Visitor<'de> for UniqueVisitor {
 }
 
 pub fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
+    serde_json::from_value(parse_value(text)?).map_err(|e| e.to_string())
+}
+
+pub(crate) fn parse_value(text: &str) -> Result<Value, String> {
     if text.len() > MAX_JSON_BYTES {
         return Err("JSON size limit exceeded".into());
     }
-    let value: Unique = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    serde_json::from_value(value.0).map_err(|e| e.to_string())
+    serde_json::from_str::<Unique>(text)
+        .map(|value| value.0)
+        .map_err(|e| e.to_string())
 }
 
 pub fn canonical_u32(text: &str) -> Result<u32, String> {
