@@ -13,7 +13,7 @@ import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, readFile, re
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
-import {download, expectedManifest, clientDataUrl} from "./asset-source.js";
+import {download, expectedManifest, clientDataUrl, sameAssetSource} from "./asset-source.js";
 
 
 const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
@@ -558,8 +558,7 @@ export class GameAssets {
     const revision = await digest(manifest);
     const rejected = GameAssets.#rejectedRevision;
     if (rejected?.revision === revision && rejected.build === this.#build
-        && rejected.source.commit_sha === source.commit_sha
-        && rejected.source.release_tag === source.release_tag)
+        && sameAssetSource(rejected.source, source))
       return {...rejected.failure, previousActive: this.#published !== null};
     await requireSettledAssetOperations();
     const stage = await opfsDirectory(stagePath(source, revision), true);

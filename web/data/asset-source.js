@@ -6,6 +6,10 @@ export const GAME_ASSETS_SOURCE_PATH = "game_assets_source.json";
 export const GAME_ASSETS_MANIFEST_PATH = "game_assets_manifest.json";
 export const DICTIONARY_DIGESTS_PATH = "asset_dictionary_sha256.json";
 
+export function sameAssetSource(stored, expected) {
+  return stored?.commit_sha === expected.commit_sha && stored?.release_tag === expected.release_tag;
+}
+
 export async function download(url,limit,{signal,onBytes}={}) {
   if (new URL(url,location.origin).origin !== location.origin)
     return fail("Client と同じ配布元の URL が必要です。");

@@ -1,5 +1,6 @@
 import {fail, ok, opfsDirectory, readFileIfPresent, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {sameAssetSource} from "./asset-source.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
@@ -9,8 +10,7 @@ async function destinationFile(path) {
 }
 
 export function sameInventory(left, right) {
-  return left?.revision === right.revision && left.source?.commit_sha === right.source.commit_sha &&
-    left.source?.release_tag === right.source.release_tag;
+  return left?.revision === right.revision && sameAssetSource(left.source, right.source);
 }
 
 async function matches(entry, file) {
