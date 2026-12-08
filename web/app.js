@@ -31,9 +31,8 @@ import {generation as deletionGeneration, offlineTransaction} from "./data/offli
 import {installOfflineEconomyUI} from "./data/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
-import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
-import {canDiscardQuestData, createQuestRecoveryUI} from "./quest/quest-recovery-ui.js";
+import {createQuestRecoveryUI, installQuestRecoveryActions} from "./quest/quest-recovery-ui.js";
 import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {placeWaitingAssetJob} from "./data/asset-ready-placement.js";
 import {readReadyPlacement} from "./data/asset-import-records.js";
@@ -421,7 +420,6 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {refreshOfflineEconomy} = economyUI;
   let homeVisit = null;
   let prepareQuestBattle = null;
-  let questRecoveryBusy = false;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
   const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
@@ -431,7 +429,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
   const showQuestRecovery = createQuestRecoveryUI(runtime, {
     questRecoveryPanel, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
-    getBattleEntry: () => prepareQuestBattle, isBusy: () => questRecoveryBusy,
+    getBattleEntry: () => prepareQuestBattle, isBusy: () => isQuestRecoveryBusy(),
   });
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
@@ -530,67 +528,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (restored) return verifyQuestResume();
     });
   };
-  const runQuestRecovery = async work => {
-    if (questRecoveryBusy || !homeVisit || activeRuntime !== runtime) return;
-    const visit = homeVisit;
-    questRecoveryBusy = true;
-    questRecoveryRetry.disabled = questRecoveryDelete.disabled = questResume.disabled = true;
-    try {
-      await work();
-    } catch (error) {
-      if (activeRuntime === runtime && homeVisit === visit) questRecoveryStatus.textContent = userError("QUEST_RECOVERY_FAILED",
-        "クエストの再開データを確認できませんでした。", error);
-    } finally {
-      questRecoveryBusy = false;
-      if (activeRuntime === runtime) {
-        questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
-        questResume.disabled = prepareQuestBattle === null;
-      }
-    }
-  };
-  questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
-    const recovery = runtime.questRecovery;
-    if (recovery?.kind === "reward_scene_pending") {
-      await restoreQuest();
-      return;
-    }
-    if (recovery?.kind === "invalid_published_data") {
-      const revision = await checkGameDataRevision();
-      if (activeRuntime !== runtime || runtime.questRecovery !== recovery) return;
-      showQuestRecovery(recovery);
-      if (revision.userMessage) questRecoveryStatus.textContent += "\n" + revision.userMessage;
-      return;
-    }
-    if (await restoreQuest()) await prepareGameData(recovery?.kind === "missing");
-  });
-  questResume.onclick = () => runQuestRecovery(async () => {
-    const visit = homeVisit;
-    const candidate = runtime.questRecovery;
-    if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !prepareQuestBattle) return;
-    const resumed = await enterQuest(() => candidate.kind === "defeat_verified"
-      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest)
-      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
-    if (!resumed.ok && activeRuntime === runtime && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
-      showError(resumed.sceneRecoveryError || resumed.questCleanupError
-        ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,
-        "クエストの続きを開始できませんでした。", "QUEST_RESUME_FAILED");
-    } else if (!resumed.ok && activeRuntime === runtime && homeVisit === visit) {
-      questRecoveryStatus.textContent = userError("QUEST_RESUME_FAILED",
-        "クエストの続きを開始できませんでした。", resumed.error);
-    }
-  });
-  questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
-    const visit = homeVisit;
-    const failed = runtime.questRecovery;
-    if (!canDiscardQuestData(failed) || !window.confirm("クエストの再開データを削除しますか？")) return;
-    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
-    if (activeRuntime !== runtime || homeVisit !== visit) return;
-    if (!removed.ok) {
-      questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",
-        "クエストの保存データを削除できませんでした。", removed.error);
-      return;
-    }
-    if (await restoreQuest()) await prepareGameData(false);
+  const isQuestRecoveryBusy = installQuestRecoveryActions(runtime, {
+    current: isCurrentRuntime, getHomeVisit: () => homeVisit, getBattleEntry: () => prepareQuestBattle,
+    questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
+    restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
   });
   const sceneRetry = document.querySelector("#scene-retry");
   const sceneVersion = distribution.value.version;

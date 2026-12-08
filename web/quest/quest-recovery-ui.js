@@ -1,4 +1,5 @@
 import {userError} from "../shared/user-error.js";
+import {discardUnavailableCheckpoint} from "./quest-storage.js";
 
 export const canDiscardQuestData = result =>
   ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
@@ -54,4 +55,75 @@ export function createQuestRecoveryUI(runtime, {
     }
     questRecoveryDelete.hidden = !canDiscardQuestData(result);
   };
+}
+
+export function installQuestRecoveryActions(runtime, {
+  current, getHomeVisit, getBattleEntry, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
+  restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
+}) {
+  let questRecoveryBusy = false;
+  const runQuestRecovery = async work => {
+    if (questRecoveryBusy || !getHomeVisit() || !current()) return;
+    const visit = getHomeVisit();
+    questRecoveryBusy = true;
+    questRecoveryRetry.disabled = questRecoveryDelete.disabled = questResume.disabled = true;
+    try {
+      await work();
+    } catch (error) {
+      if (current() && getHomeVisit() === visit) questRecoveryStatus.textContent = userError("QUEST_RECOVERY_FAILED",
+        "クエストの再開データを確認できませんでした。", error);
+    } finally {
+      questRecoveryBusy = false;
+      if (current()) {
+        questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+        questResume.disabled = getBattleEntry() === null;
+      }
+    }
+  };
+  questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
+    const recovery = runtime.questRecovery;
+    if (recovery?.kind === "reward_scene_pending") {
+      await restoreQuest();
+      return;
+    }
+    if (recovery?.kind === "invalid_published_data") {
+      const revision = await checkGameDataRevision();
+      if (!current() || runtime.questRecovery !== recovery) return;
+      showQuestRecovery(recovery);
+      if (revision.userMessage) questRecoveryStatus.textContent += "\n" + revision.userMessage;
+      return;
+    }
+    if (await restoreQuest()) await prepareGameData(recovery?.kind === "missing");
+  });
+  questResume.onclick = () => runQuestRecovery(async () => {
+    const visit = getHomeVisit();
+    const candidate = runtime.questRecovery;
+    if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !getBattleEntry()) return;
+    const resumed = await enterQuest(() => candidate.kind === "defeat_verified"
+      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest)
+      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
+    if (!resumed.ok && current() && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
+      showError(resumed.sceneRecoveryError || resumed.questCleanupError
+        ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,
+        "クエストの続きを開始できませんでした。", "QUEST_RESUME_FAILED");
+    } else if (!resumed.ok && current() && getHomeVisit() === visit) {
+      questRecoveryStatus.textContent = userError("QUEST_RESUME_FAILED",
+        "クエストの続きを開始できませんでした。", resumed.error);
+    }
+  });
+  questRecoveryDelete.onclick = () => runQuestRecovery(async () => {
+    const visit = getHomeVisit();
+    const failed = runtime.questRecovery;
+    if (!canDiscardQuestData(failed) || !window.confirm("クエストの再開データを削除しますか？")) return;
+    const removed = await discardUnavailableCheckpoint(failed.checkpointDigest);
+    if (!current() || getHomeVisit() !== visit) return;
+    if (!removed.ok) {
+      questRecoveryStatus.textContent = userError("QUEST_RESUME_DELETE_FAILED",
+        "クエストの保存データを削除できませんでした。", removed.error);
+      return;
+    }
+    if (await restoreQuest()) await prepareGameData(false);
+  });
+
+  return () => questRecoveryBusy;
 }
