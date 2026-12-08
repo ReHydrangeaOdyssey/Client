@@ -803,9 +803,13 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   assert.equal(waiting.ready, 2);
   const dictionary = {
     assetImportDictionaryGeneration:async () => 3,
-    importDictionary:async () => ({generationId:3, text:JSON.stringify(Object.fromEntries(
-      sources.map(source => [source.name, {path:"images/" + source.name, paths:{}}])))}),
+    importDictionary:async () => ({generationId:3, text:JSON.stringify({
+      "first.png": {path:"images/first.png",paths:{}},
+      "last.png": {path:"",paths:{[createHash("sha256").update(png).digest("hex")]:
+        ["images/last.png","images/replica.png"]}},
+    })}),
   };
+  const committedPayload = `cache/temp/user_import/${last.import_id}/payload`;
   await withAssetImportJob(dictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
     const options = {id:waiting.id, attemptId:waiting.attemptId, signal, place, readyPlan,
       onResult:(source, result) => {
@@ -814,8 +818,28 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
       }};
     await assert.rejects(placeReadyImports({...options, selectedIds:[last.import_id, last.import_id + 1]}));
     assert.equal(env.files.has("assets/images/last.png"), false);
-    assert.deepEqual(await placeReadyImports({...options, selectedIds:[last.import_id]}), {placed:1, waiting:1});
+    env.failures.add(committedPayload);
+    await assert.rejects(placeReadyImports({...options, selectedIds:[last.import_id]}),
+      {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
   });
+  const durable = structuredClone(store.get(last.import_id));
+  assert.equal(durable.result,"new_saved");
+  const batches = env.imports.get("asset_import_batches");
+  assert.equal([...batches.values()][0].phase,"committed");
+  env.failures.delete(committedPayload);
+  env.files.delete(committedPayload);
+  env.files.delete("assets/images/last.png");
+  env.files.set("assets/images/replica.png","unexpected bytes");
+  await assert.rejects(recoverAssetOperations(dictionary),
+    {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED",reason:"committed_hash_mismatch"});
+  assert.equal(env.files.has("assets/images/last.png"),false);
+  assert.equal(env.files.get("assets/images/replica.png"),"unexpected bytes");
+  env.files.set("assets/images/replica.png",png);
+  env.writes.length = 0;
+  await recoverAssetOperations(dictionary);
+  assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),["assets/images/last.png"]);
+  assert.deepEqual(store.get(last.import_id),durable);
+  assert.equal(batches.size,0);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.files.has("assets/images/first.png"), false);
   assert.equal(store.get(first.import_id).state, "ready");

@@ -10,9 +10,12 @@ import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js
 import {importPayloadPath, readImportPayload, removeCommittedPayload,
   restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
 
-function requireRecovery(cause) {
-  return Object.assign(new Error("直接配置の耐久記録を確認してください。", {cause}), {
+function requireRecovery(cause, operationId = null) {
+  const message = operationId === null ? "直接配置の耐久記録を確認してください。"
+    : `素材操作 ${operationId} の復旧が必要です。 ${cause.message}`;
+  return Object.assign(new Error(message, {cause}), {
     supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED",
+    reason: cause.reason,
   });
 }
 
@@ -294,6 +297,67 @@ async function checkRecoveryDictionary(sceneAssets, batch, items) {
   }
 }
 
+async function planCommittedRepairs(batch, items) {
+  const repairs = [];
+  for (const [index, item] of items.entries()) {
+    const plan = batch.items[index];
+    const successful = ["new_saved", "overwritten", "identical"].includes(item.result);
+    const extension = item.original_filename.split(".").at(-1);
+    const missing = [];
+    let source;
+    for (const entry of plan.entries) {
+      const path = entry.destination_path;
+      const destination = await readDestination(path);
+      if (!successful) {
+        if (entry.previous_existed) await verifyPrevious(entry);
+        else if (destination) throw new Error("確定対象外の保存先に素材が残っています。");
+        continue;
+      }
+      if (!destination) {
+        missing.push(path);
+        continue;
+      }
+      const file = await destination.handle.getFile();
+      if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
+        throw Object.assign(new Error("確定済みの素材が配置記録と一致しません: " + path),
+          {reason:"committed_hash_mismatch"});
+      await validateImportFormat(file, extension);
+      source ??= file;
+    }
+    if (!missing.length) continue;
+    if (plan.mode === "payload") {
+      try {
+        const payload = (await verifiedPayloadHandle(item)).file;
+        await validateImportFormat(payload, extension);
+        source = payload;
+      } catch (error) {
+        if (error.name !== "NotFoundError") throw error;
+      }
+    }
+    if (!source) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + missing[0]),
+      {reason:"committed_missing"});
+    repairs.push({paths:missing, source, sha256:item.content_sha256, size:item.size_bytes});
+  }
+  return repairs;
+}
+
+async function restoreMissingCommittedPath(path, repair) {
+  if (await readDestination(path)) throw new Error("復元先に別の素材があります: " + path);
+  const parts = path.slice(2).split("/");
+  const name = parts.pop();
+  const parent = await opfsDirectory(parts, true);
+  try {
+    await writeAssetBlob(parent, name, repair.source, undefined, repair.sha256);
+    await verifyRetainedPath(path, repair.size, repair.sha256);
+  } catch (error) {
+    if (error.ioStopUnconfirmed) throw error;
+    const destination = await readDestination(path);
+    if (destination && (await destination.handle.getFile()).size === 0)
+      await destination.directory.removeEntry(name);
+    throw error;
+  }
+}
+
 // Called during startup only, with both asset locks held.
 export async function recoverDirectImportBatches(sceneAssets) {
   for (let batch of await pendingImportBatches()) {
@@ -320,23 +384,14 @@ export async function recoverDirectImportBatches(sceneAssets) {
       if (mutated.length || items.some(item => ["new_saved", "overwritten"].includes(item.result)))
         await verifyBatchWriterStopped(batch, [...paths, ...nativePayloads]);
       if (batch.phase === "committed") {
-        for (const [index, item] of items.entries()) {
-          for (const entry of batch.items[index].entries) {
-            if (!entry.write_required) {
-              await verifyRetainedPath(entry.destination_path, entry.new_size_bytes, entry.previous_sha256);
-              continue;
-            }
-            const destination = destinations.get(entry.destination_path);
-            if (!["new_saved", "overwritten"].includes(item.result)) {
-              if (entry.previous_existed) await verifyPrevious(entry);
-              else if (destination) throw new Error("確定対象外の保存先に素材が残っています。");
-              continue;
-            }
-            const file = await destination?.handle.getFile();
-            if (file?.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
-              throw new Error("確定済みの素材が配置記録と一致しません。");
-            await validateImportFormat(file, item.original_filename.split(".").at(-1));
-          }
+        const repairs = await planCommittedRepairs(batch, items);
+        if (repairs.length) {
+          const repairPaths = [...paths, ...nativePayloads, ...repairs.flatMap(repair => repair.paths)];
+          await verifyBatchWriterStopped(batch, [...paths, ...nativePayloads]);
+          await trackDestinationWrites(batch.operation_id, repairPaths, async () => {
+            for (const repair of repairs)
+              for (const path of repair.paths) await restoreMissingCommittedPath(path, repair);
+          }, batch);
         }
         await cleanPlacement(batch, items);
         await finishDirectImportBatch(batch);
@@ -368,7 +423,7 @@ export async function recoverDirectImportBatches(sceneAssets) {
       }
     } catch (error) {
       if (error.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED") throw error;
-      throw requireRecovery(error);
+      throw requireRecovery(error, batch.operation_id);
     }
   }
 }
