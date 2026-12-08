@@ -8,15 +8,18 @@ import {staticPrefix} from "./distribution-cache-names.js";
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl}) {
   const unavailable = new Map();
+  const sceneFiles = new Map();
   const repairableScenes = new Map();
   manifest.files.forEach((entry, index) => {
-    if (entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
+    if (!entry.path.startsWith("assets/scene/") || !entry.path.endsWith(".json")) return;
+    if (!sceneFiles.has(entry.path)) sceneFiles.set(entry.path, entry);
+    if (entry.required_for === "scene" &&
         !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
       repairableScenes.set(entry.path, index);
   });
   const scenePaths = new Set(repairableScenes.keys());
   const readScene = name => unavailable.get(sceneDistributionPath(name))
-    ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
+    ?? readVerifiedScene(cache, sceneFiles, baseUrl, name);
   async function repairScene(name, validateScene) {
     const path = sceneDistributionPath(name);
     const index = repairableScenes.get(path);
@@ -43,7 +46,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         storeStaticFile(parts, bytes.value, entry, "scene"));
       if (!saved.ok) return saved;
       await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
-      const ready = await readVerifiedScene(cache, manifest.files, baseUrl, name);
+      const ready = await readVerifiedScene(cache, sceneFiles, baseUrl, name);
       if (!ready.ok) return ready;
       unavailable.delete(path);
       return ok(null);
