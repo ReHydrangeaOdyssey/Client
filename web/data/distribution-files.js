@@ -55,16 +55,6 @@ export async function staticInventory(cache, version, baseUrl) {
   return {files:new Map(files.map((entry, index) => [entry.path, {...entry, ...plan.value.files[index]}])), bytes};
 }
 
-export async function staticFile(parts) {
-  try {
-    const directory = await opfsDirectory(parts.slice(0, -1));
-    return await (await directory.getFileHandle(parts.at(-1))).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-}
-
 export async function cacheFile(cache, entry, baseUrl) {
   if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
   const response = await cache.match(new URL("./" + entry.path, baseUrl));

@@ -1,4 +1,4 @@
-import {assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
+import {assetPolicy, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 
@@ -6,14 +6,7 @@ export const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 export const JOURNAL = "journal.json";
 
 export async function readFile(path) {
-  const parts = path.slice(2).split("/");
-  try {
-    const parent = await opfsDirectory(parts.slice(0, -1));
-    return await (await parent.getFileHandle(parts.at(-1))).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
+  return readOpfsFileIfPresent(path.slice(2).split("/"));
 }
 
 export async function verifyDestinations(journal, committed) {

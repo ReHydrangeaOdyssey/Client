@@ -1,9 +1,9 @@
-import {opfsDirectory} from "../shared/io.js";
+import {opfsDirectory, readOpfsFileIfPresent} from "../shared/io.js";
 import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
-import {cacheFile, readActiveCacheName, staticFile, staticInventory, storeCachedStaticFile,
+import {cacheFile, readActiveCacheName, staticInventory, storeCachedStaticFile,
   verifiedBytes, writeStaticJournalStage} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
@@ -13,7 +13,7 @@ export async function staticChanges(previous, current) {
   const created = [];
   const replaced = [];
   for (const entry of current.values()) {
-    const file = await staticFile(entry.parts);
+    const file = await readOpfsFileIfPresent(entry.parts);
     if (!file) {
       created.push(entry.path);
       continue;
@@ -37,7 +37,7 @@ async function planStaticRestore(journal, previous, current, previousCache, base
   const remove = [];
   for (const path of changed) {
     const entry = current.get(path);
-    const file = await staticFile(entry.parts);
+    const file = await readOpfsFileIfPresent(entry.parts);
     if (replacedPaths.has(path)) {
       const old = previous.get(path);
       if (file && (await verifiedBytes(file, old, "static")).ok) continue;

@@ -1,18 +1,11 @@
-import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {fail, ok, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 async function destinationFile(path) {
-  const parts = path.slice(2).split("/");
-  try {
-    const directory = await opfsDirectory(parts.slice(0, -1));
-    return await (await directory.getFileHandle(parts.at(-1))).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
+  return readOpfsFileIfPresent(path.slice(2).split("/"));
 }
 
 export function sameInventory(left, right) {
