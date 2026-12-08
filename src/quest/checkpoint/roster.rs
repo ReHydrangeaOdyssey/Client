@@ -14,6 +14,16 @@ pub struct PlacedCombatant {
     pub battle: RestoredCombatant,
 }
 
+impl PlacedCombatant {
+    pub(super) fn first_occupied_slot(&self) -> u8 {
+        self.occupied_slots
+            .iter()
+            .copied()
+            .min()
+            .unwrap_or(self.formation_slot)
+    }
+}
+
 pub struct RestoredRoster {
     pub allies: Vec<PlacedCombatant>,
     pub enemies: Vec<PlacedCombatant>,

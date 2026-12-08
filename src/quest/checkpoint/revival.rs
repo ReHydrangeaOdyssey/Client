@@ -43,17 +43,7 @@ impl RestoredWave {
                     && !self.is_retired(target.instance_id)
                     && can_revive(target.instance_id)
             })
-            .map(|target| {
-                (
-                    target
-                        .occupied_slots
-                        .iter()
-                        .min()
-                        .copied()
-                        .unwrap_or(target.formation_slot),
-                    target.instance_id,
-                )
-            })
+            .map(|target| (target.first_occupied_slot(), target.instance_id))
             .collect();
         candidates.sort_by_key(|&(slot, _)| slot);
         let original_random = self.controls.random.clone();

@@ -202,14 +202,7 @@ impl RestoredWave {
             .iter_mut()
             .filter(|target| primary_candidate(main, caster, target))
             .collect();
-        candidates.sort_by_key(|target| {
-            target
-                .occupied_slots
-                .iter()
-                .min()
-                .copied()
-                .unwrap_or(target.formation_slot)
-        });
+        candidates.sort_by_key(|target| target.first_occupied_slot());
         let mut next_random = self.controls.random.clone();
         if skill.target_range == SkillTargetRange::Single {
             game_logic::pseudorandom::shuffle(&mut candidates, &mut next_random);
@@ -284,14 +277,7 @@ impl RestoredWave {
             .iter_mut()
             .filter(|target| primary_candidate(main, caster, target))
             .collect();
-        candidates.sort_by_key(|target| {
-            target
-                .occupied_slots
-                .iter()
-                .min()
-                .copied()
-                .unwrap_or(target.formation_slot)
-        });
+        candidates.sort_by_key(|target| target.first_occupied_slot());
         let mut applied = Vec::new();
         for target in candidates {
             let status = data.status_abnormality_id;
@@ -368,16 +354,7 @@ impl RestoredWave {
             .iter()
             .enumerate()
             .filter(|(_, target)| primary_candidate(main, caster, target))
-            .map(|(index, target)| {
-                (
-                    index,
-                    *target
-                        .occupied_slots
-                        .iter()
-                        .min()
-                        .unwrap_or(&target.formation_slot),
-                )
-            })
+            .map(|(index, target)| (index, target.first_occupied_slot()))
             .collect();
         candidates.sort_by_key(|(_, slot)| *slot);
         let mut next_random = self.controls.random.clone();
