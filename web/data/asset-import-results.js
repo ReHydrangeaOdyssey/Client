@@ -1,3 +1,6 @@
+import {userError} from "../shared/user-error.js";
+import {importFailure} from "./asset-import-errors.js";
+
 export function renderImportPage(importEntries, importPage) {
   const pageSize = 25;
   const start = importPage * pageSize;
@@ -16,6 +19,27 @@ export const importOutcomes = {
   skipped: ["スキップ", "保存を見送りました。"],
   override_disabled: ["スキップ", "素材の上書きが設定で許可されていません。"],
 };
+export function describeDirectImport(source, outcome) {
+  if (outcome.result === "new_saved") return describeSavedImport(source, "dictionary_matched");
+  return {path: source.path, kind: "失敗", description: saveFailure(outcome)};
+}
+
+export function describeStagedImport(source, outcome) {
+  const ready = outcome.state === "ready";
+  return {source, path: source.path, kind: ready ? "保留" : "失敗",
+    description: ready ? "配置待ちに保存しました。" : saveFailure(outcome)};
+}
+
+export function describeSavedImport(source, status) {
+  const [kind, description] = importOutcomes[status] ??
+    ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", status)];
+  return {source, path: source.path, kind, description};
+}
+
+function saveFailure({reason, error}) {
+  return importFailure({code: reason, error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
+}
+
 export const excludedReasons = {
   empty_file: "空のファイルです。",
   unsupported_extension: "対象外の形式です。",

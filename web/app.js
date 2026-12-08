@@ -25,7 +25,7 @@ import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui
 import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
-import {createImportProgress, excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
+import {createImportProgress, describeDirectImport, describeSavedImport, describeStagedImport, excludedReasons, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
@@ -500,22 +500,13 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       }, reader);
       signal.throwIfAborted();
       const onDirectResult = (source, outcome) => {
-        if (outcome.result === "new_saved") {
-          const [kind, description] = importOutcomes.dictionary_matched;
-          importEntries.push({source, path: source.path, kind, description});
-          if (move && source.removeFile) completed.push({source, receipt: {hash: outcome.sha256}});
-        } else {
-          importEntries.push({path: source.path, kind: "失敗",
-            description: importFailure({code: outcome.reason, error: outcome.error},
-              "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
-        }
+        importEntries.push(describeDirectImport(source, outcome));
+        if (outcome.result === "new_saved" && move && source.removeFile)
+          completed.push({source, receipt: {hash: outcome.sha256}});
         setCompleted(++processed);
       };
       const onStageResult = (source, outcome) => {
-        const ready = outcome.state === "ready";
-        importEntries.push({source, path: source.path, kind: ready ? "保留" : "失敗",
-          description: ready ? "配置待ちに保存しました。" :
-            importFailure({code: outcome.reason, error: outcome.error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
+        importEntries.push(describeStagedImport(source, outcome));
         setCompleted(++processed);
       };
       if (resume) {
@@ -586,9 +577,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
               return false;
             }
           } else {
-            const [kind, description] = importOutcomes[result.value.status] ??
-              ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", result.value.status)];
-            importEntries.push({source, path: source.path, kind, description});
+            importEntries.push(describeSavedImport(source, result.value.status));
             if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
           }
           setCompleted(++processed);
