@@ -4,7 +4,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy, offlineTrans
 import {confirmedImport, importReceipt, replacesExistingAsset, requireUserAssetDestinations} from "./asset-import-confirmation.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
-import {rustCore} from "../shared/rust-core.js";
+import {createAssetImportDictionaries, dictionaryGenerationChanged, dictionaryPlan} from "./asset-import-dictionaries.js";
 import {managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
@@ -167,21 +167,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     const generation = await sceneAssets.assetImportDictionaryGeneration();
     const managed = await managedAssetPathKeys();
     const allowOverwrite = (await assetPreferences()).allow_user_asset_override === true;
-    const indexes = new Map();
-    const readDictionary = async extension => {
-      const key = extension.toLowerCase();
-      if (!indexes.has(key)) {
-        const dictionary = await sceneAssets.importDictionary(key);
-        if ((dictionary?.generationId ?? null) !== generation)
-          throw Object.assign(new Error("Asset dictionary generation changed"),
-            {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
-        indexes.set(key, dictionary && {
-          generationId: dictionary.generationId,
-          index: new (rustCore().AssetImportIndex)(dictionary.text, key),
-        });
-      }
-      return indexes.get(key);
-    };
+    const {readDictionary, dispose} = createAssetImportDictionaries(sceneAssets, generation);
     const importFile = options => {
       signal.throwIfAborted();
       const extension = options.file.name.split(".").at(-1);
@@ -237,8 +223,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       job, targets, generationId: generation, signal,
       async requireDictionary(expected, entries) {
         if (expected !== await sceneAssets.assetImportDictionaryGeneration())
-          throw Object.assign(new Error("Asset dictionary generation changed"),
-            {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+          throw dictionaryGenerationChanged();
         for (const {file, item, paths, group} of entries) {
           const dictionary = await readDictionary(file.name.split(".").at(-1));
           const match = item.state === "ready"
@@ -253,15 +238,9 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     try {
       return await run(importFile, plan, preflight, direct, readyPlan);
     } finally {
-      for (const dictionary of indexes.values()) dictionary?.index.free();
+      dispose();
     }
   });
-}
-
-function dictionaryPlan(dictionary, file, hash, group) {
-  return dictionary?.index
-    ? JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, hash, group])))
-    : assetPolicy("dictionaryImportPlan", dictionary?.text ?? "{}", file.name, file.size, hash, group);
 }
 
 async function importUnderWriterLock({sceneAssets, file, extension, selection = null, pending = null,
@@ -281,7 +260,7 @@ async function importUnderWriterLock({sceneAssets, file, extension, selection = 
     const generationId = dictionary?.generationId ?? null;
     if (generation !== undefined && (generation !== generationId ||
         generation !== await sceneAssets.assetImportDictionaryGeneration()))
-      throw Object.assign(new Error("Asset dictionary generation changed"), {supportCode: "ASSET_IMPORT_DICTIONARY_CHANGED"});
+      throw dictionaryGenerationChanged();
     signal?.throwIfAborted();
     if (selection && (selection.generationId !== generationId || selection.hash !== hash))
       throw Object.assign(new Error("候補表示後に辞書または素材が変更されました。ファイルを再選択してください。"),
