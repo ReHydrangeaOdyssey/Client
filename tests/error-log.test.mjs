@@ -1,9 +1,63 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {File as NodeFile} from "node:buffer";
 import "./wasm-core.mjs";
 import {readDistributionManifest} from "../web/data/distribution-metadata.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
+import {installErrorLogExport} from "../web/shared/error-log-export.js";
+
+test("PWA error log sharing starts only from a second tap and keeps a download fallback", async t => {
+  if (!globalThis.File) {
+    Object.defineProperty(globalThis, "File", {configurable:true, value:NodeFile});
+    t.after(() => delete globalThis.File);
+  }
+  const result = {};
+  const actions = new Map();
+  const control = label => ({
+    hidden:true,
+    addEventListener(_event, handle) { actions.set(label, handle); },
+    removeAttribute() { delete this.href; },
+  });
+  const download = control("download"), save = control("save"), shareButton = control("share");
+  download.parentElement = {querySelector:selector => ({
+    "[data-error-log-result]":result, "[data-error-log-save]":save,
+    "[data-error-log-share]":shareButton,
+  })[selector]};
+  const revoked = [];
+  let calls = 0;
+  let shared;
+  const page = control("page");
+  installErrorLogExport(download, {
+    snapshot:async () => ({blob:new Blob(["diagnostic\n"])}),
+    onError:exception => assert.fail(exception),
+    share:{
+      canShare:() => true,
+      share(payload) {
+        calls++;
+        shared = payload.files[0];
+        throw new DOMException("dismissed", "AbortError");
+      },
+    },
+    urls:{createObjectURL:() => "blob:test", revokeObjectURL:url => revoked.push(url)},
+    page,
+  });
+  await actions.get("download")();
+  assert.equal(calls, 0);
+  assert.equal(save.href, "blob:test");
+  assert.equal(save.download, "error.log");
+  assert.equal(shareButton.hidden, false);
+  assert.deepEqual(revoked, []);
+  const sharing = actions.get("share")();
+  assert.equal(calls, 1);
+  await sharing;
+  assert.equal(shared.name, "error.log");
+  assert.equal(await shared.text(), "diagnostic\n");
+  assert.equal(save.hidden, false);
+  actions.get("page")();
+  assert.deepEqual(revoked, ["blob:test"]);
+  assert.equal(save.hidden, true);
+});
 
 test("redownload returns the HTTP and verification facts for mismatched Build IDs", async t => {
   const manifest = JSON.stringify({schema_version:2, client_build_id:2, files:[

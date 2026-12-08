@@ -3,6 +3,8 @@ const filename = "error.log";
 const snapshotLimit = 64 * 1024 * 1024;
 
 async function logFile(create) {
+  if (!navigator.storage?.getDirectory)
+    throw new DOMException("Origin-private storage unavailable", "SecurityError");
   const root = await navigator.storage.getDirectory();
   const directory = await root.getDirectoryHandle("log", {create});
   return directory.getFileHandle(filename, {create});

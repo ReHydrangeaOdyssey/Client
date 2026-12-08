@@ -1,3 +1,4 @@
+import {installErrorLogExport} from "./error-log-export.js";
 import {createErrorEvent} from "./error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "./error-log-storage.js";
 
@@ -76,34 +77,14 @@ export function startErrorLog() {
     });
   });
   document.querySelectorAll("[data-error-log-download]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const result = button.parentElement.querySelector("[data-error-log-result]");
-      button.disabled = true;
-      const accepted = pending;
-      try {
-        await accepted;
-        const snapshot = await snapshotLog();
-        if (snapshot.tooLarge) {
-          result.textContent = "エラーログが大きいため、一貫したコピーを取得できませんでした。";
-          return;
-        }
-        const url = URL.createObjectURL(snapshot.blob);
-        try {
-          const anchor = document.createElement("a");
-          anchor.href = url;
-          anchor.download = "error.log";
-          anchor.click();
-          result.textContent = "error.log のダウンロードを要求しました。" +
-            (snapshot.incomplete ? " ログに不完全な行が含まれています。" : "");
-        } finally {
-          setTimeout(() => URL.revokeObjectURL(url), 0);
-        }
-      } catch (exception) {
-        result.textContent = "確定済みのエラーログを取得できませんでした。";
-        reportError("ERROR_LOG_EXPORT_FAILED", {component:"error_log", operation:"export", exception});
-      } finally {
-        button.disabled = false;
-      }
+    installErrorLogExport(button, {
+      snapshot:async () => {
+        await pending;
+        return snapshotLog();
+      },
+      onError:exception => reportError("ERROR_LOG_EXPORT_FAILED", {
+        component:"error_log", operation:"export", exception,
+      }),
     });
   });
 }
