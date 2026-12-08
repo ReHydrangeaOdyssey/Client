@@ -17,7 +17,7 @@ import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {assetPreferences, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
-import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
+import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
@@ -33,7 +33,6 @@ import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {readReadyPlacement} from "./data/asset-import-records.js";
-import {streamZipEntry} from "./data/asset-import-zip.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {installQuestResults} from "./quest/quest-results.js";
@@ -1072,34 +1071,6 @@ async function resolveRecoveryPendingAsset(id, name) {
   }
 }
 
-async function selectRecoveryFolder() {
-  if (typeof window.showDirectoryPicker !== "function") {
-    recoveryFolderInput.click();
-    return;
-  }
-  try {
-    const directory = await window.showDirectoryPicker({mode: "read"});
-    const canMove = typeof directory.requestPermission === "function"
-      && typeof directory.queryPermission === "function" && typeof directory.removeEntry === "function";
-    stageAssetSelection({name: directory.name, kind: "folder",
-      requestMove: canMove ? () => directory.requestPermission({mode: "readwrite"}) : null,
-      async scan(signal, onFound) {
-      try {
-        return await countImportDirectory(directory, signal, onFound);
-      } catch (error) {
-        signal.throwIfAborted();
-        throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
-          {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
-      }
-    }});
-  } catch (error) {
-    if (error.name === "AbortError") return;
-    importResult.hidden = false;
-    importResult.textContent = userError("ASSET_IMPORT_FOLDER_OPEN_FAILED",
-      "フォルダーを開けませんでした。ファイルかZIPを追加することもできます。", error);
-  }
-}
-
 retry.addEventListener("click", () => initialize(false));
 installAssetRepairControls({
   message, repairPickers, repairFilePicker, repairFileInput, repairFolderPicker, repairFolderInput,
@@ -1115,38 +1086,9 @@ startupDownloadCancel.addEventListener("click", () => {
   startupDownload.abort();
   message.textContent = "中止処理中…";
 });
-recoveryFilePicker.addEventListener("click", () => recoveryFiles.click());
-recoveryFiles.addEventListener("change", () => {
-  const file = recoveryFiles.files[0];
-  if (file) stageAssetSelection({name: file.name, scan: () => selectedFiles([file])});
-  recoveryFiles.value = "";
-});
-recoveryFolder.addEventListener("click", () => void selectRecoveryFolder());
-recoveryFolderInput.addEventListener("change", () => {
-  const files = [...recoveryFolderInput.files];
-  if (files.length) stageAssetSelection({
-    name: files[0].webkitRelativePath.split("/")[0],
-    kind: "folder",
-    scan: () => selectedFiles(files),
-  });
-  recoveryFolderInput.value = "";
-});
-recoveryZip.addEventListener("click", () => recoveryZipInput.click());
-recoveryZipInput.addEventListener("change", () => {
-  const archive = recoveryZipInput.files[0];
-  if (archive) stageAssetSelection({name: archive.name, kind: "zip", async scan(signal, onFound, reader) {
-    const entries = await reader.zip(archive, signal, onFound);
-    return entries.map(location => {
-      const {path, uncompressed: size} = location.entry;
-      const name = path.split("/").at(-1);
-      return {
-        name, size, path, useFile: use => reader.withZipEntry(archive, location, signal, use),
-        openDirect: () => ({name, size,
-          streamChunks: (inputSignal, use) => streamZipEntry(archive, location, inputSignal, use)}),
-      };
-    });
-  }});
-  recoveryZipInput.value = "";
+installAssetImportInputs({
+  recoveryFilePicker, recoveryFiles, recoveryFolder, recoveryFolderInput,
+  recoveryZip, recoveryZipInput, importResult, stageAssetSelection,
 });
 document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
 document.querySelector("#recovery-import-stage").addEventListener("click", () => void importRecoveryFiles(false, null, true));
