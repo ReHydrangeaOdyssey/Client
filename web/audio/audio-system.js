@@ -108,7 +108,7 @@ export class AudioSystem {
     try{gain=context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
     catch(error){this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,worker:null,timer:null,clock:null,
-      stop:()=>{if(playback.stopped)return;playback.stopped=true;this.#policy("stop",playback.id);playback.clock?.free();playback.clock=null;clearTimeout(playback.timer);playback.worker?.close();for(const node of playback.nodes){node.onended=null;try{node.stop();}catch{}node.disconnect();}gain.disconnect();this.playbacks.delete(playback);if(this.bgm===playback)this.bgm=null;}};
+      stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
       playback.worker=await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
@@ -120,10 +120,7 @@ export class AudioSystem {
           if(eof){if(!playback.nodes.size)playback.stop();else playback.timer=setTimeout(pump,50);return;}
           // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
           if(playback.clock.refill(context.currentTime)){const part=await playback.worker.request("pull");if(playback.stopped)return;validatePcm(part.pcm,resource.sampleRate);
-            if(part.pcm.length){const pcm=new (rustCore().StereoPcm)(part.pcm,resource.sampleRate);let buffer,length;
-              try{length=pcm.frames();buffer=context.createBuffer(2,length,resource.sampleRate);for(let channel=0;channel<2;channel++)buffer.getChannelData(channel).set(pcm.channel(channel));}finally{pcm.free();}
-              const node=context.createBufferSource();node.buffer=buffer;node.connect(gain);playback.nodes.add(node);node.onended=()=>{playback.nodes.delete(node);node.disconnect();};
-              const start=playback.clock.schedule(context.currentTime,length,resource.sampleRate);playback.startedAt=playback.clock.started();node.start(start);}
+            if (part.pcm.length) schedulePcm(context, gain, playback, part.pcm, resource);
             if(part.eof){if(kind==="bgm")await playback.worker.request("reset");else eof=true;}}
           playback.timer=setTimeout(pump,25);
         }catch(error){if(!playback.stopped)this.onError(error.message,error.supportCode??"audio_output_failed");playback.stop();}
@@ -131,6 +128,48 @@ export class AudioSystem {
       await pump();return playback.stopped?{ok:false,error:"audio_output_failed"}:{ok:true,playback};
     }catch(error){playback.stop();throw error;}
   }
+  #stopPlayback(playback, gain) {
+    if (playback.stopped) return;
+    playback.stopped = true;
+    this.#policy("stop", playback.id);
+    playback.clock?.free();
+    playback.clock = null;
+    clearTimeout(playback.timer);
+    playback.worker?.close();
+    for (const node of playback.nodes) {
+      node.onended = null;
+      try { node.stop(); } catch {}
+      node.disconnect();
+    }
+    gain.disconnect();
+    this.playbacks.delete(playback);
+    if (this.bgm === playback) this.bgm = null;
+  }
   destroy(){if(!this.#core)return;this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
 }
+function schedulePcm(context, gain, playback, samples, resource) {
+  const pcm = new (rustCore().StereoPcm)(samples, resource.sampleRate);
+  let buffer, length;
+  try {
+    length = pcm.frames();
+    buffer = context.createBuffer(2, length, resource.sampleRate);
+    for (let channel = 0; channel < 2; channel++) {
+      buffer.getChannelData(channel).set(pcm.channel(channel));
+    }
+  } finally {
+    pcm.free();
+  }
+  const node = context.createBufferSource();
+  node.buffer = buffer;
+  node.connect(gain);
+  playback.nodes.add(node);
+  node.onended = () => {
+    playback.nodes.delete(node);
+    node.disconnect();
+  };
+  const start = playback.clock.schedule(context.currentTime, length, resource.sampleRate);
+  playback.startedAt = playback.clock.started();
+  node.start(start);
+}
+
 function validatePcm(pcm,rate){if(!(pcm instanceof Float32Array)||typeof rate!=="number"||!rustCore().validate_audio_pcm(pcm,rate))throw new Error("Invalid worker PCM");}
