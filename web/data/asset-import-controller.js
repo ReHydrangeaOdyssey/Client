@@ -114,6 +114,26 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
     throw sourceChanged();
   const reenumerate = !saved.job.enumeration_complete;
   if (reenumerate && saved.job.source_label !== label) throw sourceChanged();
+  const {entries, additions, excludedCount} = await prepareResumedEntries(saved.items, sources, {
+    staging, reenumerate, signal, plan, preflight,
+  });
+  signal.throwIfAborted();
+  const job = await startImportAttempt(saved.job);
+  let hasReady = saved.hasReady;
+  return runAttempt(job, signal, async () => {
+    if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
+    onTotal(entries.length);
+    if (staging) {
+      const staged = await stageRegistered(job, entries, signal, onResult);
+      hasReady ||= staged.ready;
+      return staged.hasIssues || saved.hasIssues;
+    }
+    const issues = await placeRegistered(job, entries, signal, place, onResult);
+    return issues || saved.hasIssues;
+  }, hasIssues => hasReady ? "awaiting_placement" : completedStatus(hasIssues));
+}
+
+async function prepareResumedEntries(items, sources, {staging, reenumerate, signal, plan, preflight}) {
   const byPath = new Map();
   const names = new Map();
   let excludedCount = 0;
@@ -130,7 +150,7 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
     names.set(key, (names.get(key) ?? 0) + 1);
   }
   const entries = [];
-  for (const item of saved.items) {
+  for (const item of items) {
     signal.throwIfAborted();
     const source = byPath.get(item.source_relative_path);
     if (!source || source.name !== item.original_filename || source.size !== item.size_bytes ||
@@ -153,20 +173,7 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
       if (staging || result) additions.push({source, result});
     }
   }
-  signal.throwIfAborted();
-  const job = await startImportAttempt(saved.job);
-  let hasReady = saved.hasReady;
-  return runAttempt(job, signal, async () => {
-    if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
-    onTotal(entries.length);
-    if (staging) {
-      const staged = await stageRegistered(job, entries, signal, onResult);
-      hasReady ||= staged.ready;
-      return staged.hasIssues || saved.hasIssues;
-    }
-    const issues = await placeRegistered(job, entries, signal, place, onResult);
-    return issues || saved.hasIssues;
-  }, hasIssues => hasReady ? "awaiting_placement" : completedStatus(hasIssues));
+  return {entries, additions, excludedCount};
 }
 
 export async function placeReadyImports({id, attemptId, selectedIds = null, signal, readyPlan, place, onResult,
