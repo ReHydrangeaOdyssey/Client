@@ -61,6 +61,17 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     kind:"deferred", code:"ASSET_DICTIONARY_REVISION_MISMATCH"};
 }
 
+async function prepareActivationCache(staging, next, version, baseUrl) {
+  const cache = await caches.open(staticPrefix + version);
+  for (const entry of next.files.values()) {
+    const bytes = await cacheFile(staging, entry, baseUrl);
+    await cache.put(new URL("./" + entry.path, baseUrl),
+      new Response(bytes, {headers:{"Content-Type":entry.content_type}}));
+  }
+  await cacheDistributionManifest(cache, new URL("./" + staticManifestPath, baseUrl), next.bytes, version);
+  return cache;
+}
+
 async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate) {
   if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
   const baseUrl = location.href;
@@ -82,12 +93,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const previous = await staticInventory(oldCache, oldName.slice(staticPrefix.length), baseUrl);
   const replacement = await staticChanges(previous.files, next.files);
   for (const path of replacement.replaced) await cacheFile(oldCache, previous.files.get(path), baseUrl);
-  const cache = await caches.open(staticPrefix + version);
-  for (const entry of next.files.values()) {
-    const bytes = await cacheFile(staging, entry, baseUrl);
-    await cache.put(new URL("./" + entry.path, baseUrl), new Response(bytes, {headers:{"Content-Type":entry.content_type}}));
-  }
-  await cacheDistributionManifest(cache, new URL("./" + staticManifestPath, baseUrl), next.bytes, version);
+  const cache = await prepareActivationCache(staging, next, version, baseUrl);
   const operationId = await allocateLocalId("operation_id");
   const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
   const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
