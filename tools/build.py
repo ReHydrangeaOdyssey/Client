@@ -142,6 +142,18 @@ def client_build_id(version):
     return identifier
 
 
+def static_file_entries(output, paths):
+    entries = []
+    for path in sorted(paths):
+        target = output / path
+        entries.append({
+            "path": path,
+            "size_bytes": target.stat().st_size,
+            "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
+        })
+    return entries
+
+
 def static_manifest(identifier, files):
     entries = []
     for entry in files:
@@ -296,9 +308,8 @@ def main():
         if args.client_version is not None:
             subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
                             "--", str(output)], cwd=ROOT, check=True)
-        manifest = [{"path": path, "size_bytes": (output / path).stat().st_size, "sha256": hashlib.sha256((output / path).read_bytes()).hexdigest()}
-                    for path in sorted(paths)]
-        version, candidate = finalize_static_manifest(args.client_version, manifest, output)
+        files = static_file_entries(output, paths)
+        version, candidate = finalize_static_manifest(args.client_version, files, output)
         marker = DIST / "static_manifest.json"
         existing = read_json(marker) if marker.is_file() else None
         verify_existing_build(existing, candidate)
