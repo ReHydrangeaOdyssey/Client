@@ -2,7 +2,7 @@ import {boundary} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
-export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, questRecoveryStatus}) {
+export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus}) {
   let resumeCandidate = null;
 
   const restoreQuest = async () => {
@@ -23,8 +23,8 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     const entered = await runtime.questResults.clear(recovery.value.result);
     if (!entered.ok && current() && getHomeVisit() === visit) {
       showQuestRecovery({...entered, kind:"reward_scene_pending"});
-      questRecoveryStatus.textContent = userError("QUEST_REWARD_SCENE_FAILED",
-        "クエスト報酬の画面を開けませんでした。", entered.error);
+      setStatus(userError("QUEST_REWARD_SCENE_FAILED",
+        "クエスト報酬の画面を開けませんでした。", entered.error));
     }
     return false;
   };

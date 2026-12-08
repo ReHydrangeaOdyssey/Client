@@ -294,7 +294,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const questRecoveryUI = mountQuestRecoveryUI(runtime, {
     getBattleEntry: () => prepareQuestBattle, isBusy: () => isQuestRecoveryBusy(),
   });
-  const {questRecoveryStatus, showQuestRecovery} = questRecoveryUI;
+  const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
@@ -340,7 +340,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),
   });
   const {restoreQuest, verifyQuestResume, clearCandidate} = createQuestRecovery(runtime, {
-    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError, questRecoveryStatus,
+    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError, setStatus,
   });
   const prepareGameData = createGameDataPreparation(runtime, {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,

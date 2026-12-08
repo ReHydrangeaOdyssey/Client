@@ -17,7 +17,7 @@ export function mountQuestRecoveryUI(runtime, {getBattleEntry, isBusy}) {
     ...controls, questRecoveryPanel, getBattleEntry, isBusy,
   });
   return {
-    questRecoveryStatus,
+    setStatus(message) { questRecoveryStatus.textContent = message; },
     showQuestRecovery,
     installActions: actions => installQuestRecoveryActions(runtime, {
       ...controls, ...actions, getBattleEntry, showQuestRecovery,
