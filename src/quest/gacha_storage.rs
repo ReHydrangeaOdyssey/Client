@@ -312,9 +312,15 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         || !crate::assets::browser_policy::hash(&data["table_sha256"])
         || !valid_table_origin(data, draw.currency)
         || draw.time_us.0 <= stored_time(&state["last_gacha_time_us"])?
-        || draw.character_ids.contains(&u32::MAX)
     {
         return Err("Invalid Gacha result identity");
+    }
+    if let Some(reason) = draw
+        .character_ids
+        .iter()
+        .find_map(|&id| crate::assets::character_source::character_id_error(id))
+    {
+        return Err(reason);
     }
     let draws = u32::try_from(draw.character_ids.len()).map_err(|_| "Invalid Gacha draw count")?;
     let DrawCapacity {

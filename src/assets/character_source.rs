@@ -91,20 +91,24 @@ fn character_flag(character_id: u32) -> u32 {
     (character_id / 10_000) % 10
 }
 
-pub(super) fn variant_error(id: u32, bp: u8) -> Option<&'static str> {
-    // The leading variant BP is ID / 100000 and must match the actual BP when nonzero.
-    let variant_bp = id / 100_000;
+pub(crate) fn character_id_error(id: u32) -> Option<&'static str> {
     match () {
-        _ if variant_bp > u32::from(MAX_BP) => {
+        _ if id / 100_000 > u32::from(MAX_BP) => {
             Some("CharacterID exceeds the supported digit range")
         }
         _ if character_flag(id) > 2 => Some("unsupported CharacterID flag"),
         _ if base_character_id(id) < 1_000 => Some("CharacterID base ID must have four digits"),
-        _ if variant_bp != 0 && variant_bp != u32::from(bp) => {
-            Some("CharacterID variant BP does not match BP")
-        }
         _ => None,
     }
+}
+
+pub(super) fn variant_error(id: u32, bp: u8) -> Option<&'static str> {
+    // The leading variant BP is ID / 100000 and must match the actual BP when nonzero.
+    let variant_bp = id / 100_000;
+    character_id_error(id).or_else(|| {
+        (variant_bp != 0 && variant_bp != u32::from(bp))
+            .then_some("CharacterID variant BP does not match BP")
+    })
 }
 
 fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {

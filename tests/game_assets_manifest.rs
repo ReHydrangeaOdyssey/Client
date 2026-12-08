@@ -98,18 +98,21 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     assert!(catalog.gacha_draw_input("rare", 0, None).is_err());
 
     let characters = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
-    let characters = (1001..=1004).fold(characters.to_owned(), |mut csv, id| {
-        use std::fmt::Write;
-        writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
-        csv
-    });
+    let characters =
+        [1001, 11001, 1003, 1004]
+            .into_iter()
+            .fold(characters.to_owned(), |mut csv, id| {
+                use std::fmt::Write;
+                writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
+                csv
+            });
     let rows = [
         ("./assets/data/character/character_master.csv", "character_csv", characters),
         ("./assets/data/items.csv", "offline_item_csv", format!("ID,Name,Description\n1,{},\n",
             reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
         ("./assets/data/skill/skill_master.csv", "skill_csv",
          "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
-        (path, "gacha_json", r#"{"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]}"#.into()),
+        (path, "gacha_json", r#"{"R":[1001],"SR":[11001],"SSR":[1003],"UR":[1004]}"#.into()),
     ];
     let manifest_text = json!({"schema_version":1,"files": rows.iter().map(|(path,kind,text)| {
         json!({"path":path,"kind":kind,"size_bytes":text.len(),"sha256":"a".repeat(64)})
@@ -125,7 +128,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
         )
         .unwrap();
     let input = catalog
-        .gacha_draw_input("rare", 0, Some(&[1002, 1002]))
+        .gacha_draw_input("rare", 0, Some(&[1001, 11001]))
         .unwrap();
     assert_eq!(input["table_sha256"], "a".repeat(64));
     assert_eq!(input["currency"], "HolyStone");
@@ -133,7 +136,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     let draw = catalog.gacha_draw("rare", 0, 10, 42).unwrap();
     assert_eq!(
         draw["character_ids"],
-        json!([1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1002])
+        json!([1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 11001])
     );
 }
 

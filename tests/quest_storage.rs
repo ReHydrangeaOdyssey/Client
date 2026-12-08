@@ -81,6 +81,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         ("seed", json!("43")),
         ("manifest_sha256", json!("bad")),
         ("gacha_id", json!(1)),
+        ("character_ids", json!([999])),
+        ("character_ids", json!([31001])),
     ] {
         let mut invalid_draw = draw.clone();
         invalid_draw[0][field] = invalid;
