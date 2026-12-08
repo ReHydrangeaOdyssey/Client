@@ -86,6 +86,14 @@ pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static s
         .and_then(|draws| u32::try_from(draws).ok())
         .ok_or("Invalid Gacha draw count")?;
     let capacity = capacity(state, currency, draws)?;
+    advance(&state["offline_balance_revision"]).map_err(|_| "Gacha balance revision exhausted")?;
+    advance(&state["inventory_revision"]).map_err(|_| "Gacha inventory revision exhausted")?;
+    if args[3].is_null() {
+        next_id(state, "next_gacha_operation_id")?.ok_or("Gacha operation IDs exhausted")?;
+    } else if !issued(state, args[3].as_u64().unwrap_or_default())? {
+        return Err("Gacha operation was not issued");
+    }
+    owned_ids(state, draws)?;
     let quote = json!({"currency_item":capacity.item,"cost":capacity.cost,
         "balance":capacity.available,"free_slots":capacity.free_slots});
     if !args[2].is_null() && args[2] != quote {
@@ -107,8 +115,7 @@ pub(super) fn next_time(state: &Value, milliseconds: &Value) -> Result<Value, &'
     let milliseconds = milliseconds.as_f64().ok_or("Invalid Gacha clock")?;
     // Observed epoch microseconds = floor(epoch milliseconds × 1,000).
     let observed = (milliseconds * 1_000.0).floor();
-    const U64_UPPER_BOUND: f64 = 18_446_744_073_709_551_616.0;
-    if milliseconds < 0.0 || !(0.0..U64_UPPER_BOUND).contains(&observed) {
+    if milliseconds < 0.0 || !(0.0..=MAX_SAFE_INTEGER as f64).contains(&observed) {
         return Err("Invalid Gacha clock");
     }
     let previous = stored_time(&state["last_gacha_time_us"])?;
@@ -214,26 +221,56 @@ fn advance(current: &Value) -> Result<u64, &'static str> {
         .ok_or("Gacha counter exhausted")
 }
 
+pub(super) fn next_id(state: &Value, key: &str) -> Result<Option<u64>, &'static str> {
+    match state.get(key) {
+        Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
+            .map(Some)
+            .ok_or("Invalid Gacha ID counter"),
+        None => Err("Missing Gacha ID counter"),
+    }
+}
+
+fn after_id(id: u64) -> Option<u64> {
+    // The successor of the last representable ID is the durable exhausted state.
+    (id < MAX_SAFE_INTEGER).then(|| id + 1)
+}
+
+fn owned_ids(state: &Value, draws: u32) -> Result<u64, &'static str> {
+    let next = next_id(state, "next_owned_instance_id")?.ok_or("Gacha owned IDs exhausted")?;
+    // Available IDs = MAX_SAFE_ID - next + 1, including the last valid ID.
+    if MAX_SAFE_INTEGER - next + 1 < u64::from(draws) {
+        return Err("Insufficient Gacha owned IDs");
+    }
+    Ok(next)
+}
+
+fn issued(state: &Value, id: u64) -> Result<bool, &'static str> {
+    Ok((1..=MAX_SAFE_INTEGER).contains(&id)
+        && next_id(state, "next_gacha_operation_id")?.is_none_or(|next| id < next))
+}
+
 pub(super) fn allocate(state: &mut Value) -> Result<Value, &'static str> {
     super::storage::economy_inventory(state)?;
-    let current = state["next_gacha_operation_id"].clone();
-    state["next_gacha_operation_id"] = json!(advance(&current)?);
-    Ok(current)
+    let current =
+        next_id(state, "next_gacha_operation_id")?.ok_or("Gacha operation IDs exhausted")?;
+    state["next_gacha_operation_id"] = json!(after_id(current));
+    Ok(json!(current))
 }
 
 pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static str> {
     super::storage::economy_inventory(state)?;
     let draw: DrawCommit =
         serde_json::from_value(data.clone()).map_err(|_| "Invalid Gacha result")?;
-    if draw.operation_id == 0
-        || draw.operation_id >= state["next_gacha_operation_id"].as_u64().unwrap_or(0)
-    {
-        return Err("Gacha operation was not issued");
-    }
     let key = draw.operation_id.to_string();
     if let Some(receipt) = state["gacha_receipts"].get(&key) {
         validate_receipt(&key, receipt)?;
         return Ok(receipt.clone());
+    }
+    if !issued(state, draw.operation_id)? {
+        return Err("Gacha operation was not issued");
     }
     if super::storage::pending(state)? {
         return Err("先にQuestの報酬を確認してください");
@@ -258,13 +295,14 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     } = capacity(state, draw.currency, draws)?;
     let balance_revision = advance(&state["offline_balance_revision"])?;
     let inventory_revision = advance(&state["inventory_revision"])?;
-    let mut next_instance = state["next_owned_instance_id"]
-        .as_u64()
-        .ok_or("Invalid Gacha inventory counter")?;
+    let mut instance_ids = (owned_ids(state, draws)?..=MAX_SAFE_INTEGER).take(draws as usize);
     let mut awarded = Vec::with_capacity(free.len());
-    for (index, character_id) in free.into_iter().zip(draw.character_ids) {
+    for ((index, character_id), next_instance) in free
+        .into_iter()
+        .zip(draw.character_ids)
+        .zip(instance_ids.by_ref())
+    {
         let instance = json!({"owned_instance_id":next_instance,"character_id":character_id});
-        next_instance = advance(&json!(next_instance))?;
         state["owned_characters"][index] = instance.clone();
         awarded.push(instance);
     }
@@ -276,7 +314,10 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     state["balances"][item] = json!(balance);
     state["offline_balance_revision"] = json!(balance_revision);
     state["inventory_revision"] = json!(inventory_revision);
-    state["next_owned_instance_id"] = json!(next_instance);
+    let last = awarded
+        .last()
+        .and_then(|award| award["owned_instance_id"].as_u64());
+    state["next_owned_instance_id"] = json!(last.and_then(after_id));
     state["last_gacha_time_us"] = json!(draw.time_us);
     state["gacha_receipts"][key] = receipt.clone();
     Ok(receipt)

@@ -49,7 +49,7 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
         || integer(&state["offline_balance_revision"]).is_none()
         || integer(&state["inventory_revision"]).is_none()
         || count(&state["next_run_id"]).is_none()
-        || count(&state["next_gacha_operation_id"]).is_none()
+        || super::gacha_storage::next_id(state, "next_gacha_operation_id").is_err()
         || super::gacha_storage::stored_time(&state["last_gacha_time_us"]).is_err()
         || !state["gacha_receipts"].is_object()
     {
@@ -58,7 +58,7 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
     results(state)?;
     applied(state, 0)?;
     episode_points(&state["episode_pt_by_character_id"])?;
-    let next = count(&state["next_owned_instance_id"]).ok_or(error)?;
+    let next = super::gacha_storage::next_id(state, "next_owned_instance_id")?;
     let inventory = &state["owned_characters"];
     let entries = inventory
         .as_array()
@@ -66,7 +66,8 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
         .ok_or(error)?;
     let mut ids = std::collections::BTreeSet::new();
     for entry in entries.iter().filter(|entry| !entry.is_null()) {
-        if count(&entry["owned_instance_id"]).is_none_or(|id| id >= next || !ids.insert(id))
+        if count(&entry["owned_instance_id"])
+            .is_none_or(|id| next.is_some_and(|next| id >= next) || !ids.insert(id))
             || entry["character_id"]
                 .as_u64()
                 .is_none_or(|id| id >= u64::from(u32::MAX))

@@ -1058,13 +1058,13 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     await assert.rejects(saveOfflineDraw({
       currency:"HolyStone",draws:1,prepareDraw({id}) {
         assert.equal(id,1);
-        assert.equal(env.records.get("state").next_gacha_operation_id, 1);
+        assert.equal(env.records.get("state").next_gacha_operation_id, 2);
         return {character_ids:[]};
       },
     }));
-    assert.deepEqual(env.records.get("state"),initial);
+    assert.deepEqual(env.records.get("state"),{...initial,next_gacha_operation_id:2});
     const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,quote,prepareDraw({id,timeUs}) {
-      assert.equal(id,1);
+      assert.equal(id,2);
       assert.match(timeUs,/^[1-9][0-9]+$/);
       env.failures.add(copy);
       return {seed:timeUs,player_id:"0",gacha_id:0,manifest_sha256:"b".repeat(64),
@@ -1075,12 +1075,12 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal(env.records.get("state").balances[1],0);
     env.failures.delete(copy);
     const afterRestart = await prepareOfflineEconomy(null);
-    assert.deepEqual(afterRestart.recoveredDraw,env.records.get("state").gacha_receipts["1"]);
+    assert.deepEqual(afterRestart.recoveredDraw,env.records.get("state").gacha_receipts["2"]);
     const alreadySynced = await prepareOfflineEconomy(noReinitialization);
     assert.equal(alreadySynced.recoveredDraw,null);
     assert.deepEqual(alreadySynced.latestDraw,afterRestart.recoveredDraw);
     const replayed = await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization});
-    assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["1"]);
+    assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
     assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
     env.records.delete("state");
     env.files.delete(copy);

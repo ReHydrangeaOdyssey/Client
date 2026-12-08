@@ -96,7 +96,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         apply(
             future.clone(),
             "gachaClock",
-            &json!([18_446_744_073_709_552f64])
+            &json!([9_007_199_254_740.992f64])
         )
         .is_err()
     );
@@ -119,6 +119,30 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert_eq!(committed["answer"]["gacha_id"], 0);
     assert_eq!(committed["answer"]["currency"], "HolyStone");
     assert_eq!(committed["state"]["balances"]["1"], 0);
+    let mut last_ids = issued["state"].clone();
+    const LAST_ID: u64 = 9_007_199_254_740_991;
+    last_ids["next_gacha_operation_id"] = json!(LAST_ID);
+    last_ids["next_owned_instance_id"] = json!(LAST_ID);
+    assert!(
+        apply(
+            last_ids.clone(),
+            "gachaPreflight",
+            &json!(["HolyStone", 10])
+        )
+        .is_err()
+    );
+    let last_ids = apply(last_ids, "allocateGacha", &json!([])).unwrap()["state"].clone();
+    assert!(last_ids["next_gacha_operation_id"].is_null());
+    let mut last_draw = draw.clone();
+    last_draw[0]["operation_id"] = json!(LAST_ID);
+    last_draw[0]["character_ids"] = json!([3]);
+    let last = apply(last_ids, "commitGacha", &last_draw).unwrap();
+    assert_eq!(last["answer"]["awarded"][0]["owned_instance_id"], LAST_ID);
+    assert!(last["state"]["next_owned_instance_id"].is_null());
+    assert_eq!(
+        apply(last["state"].clone(), "commitGacha", &last_draw).unwrap(),
+        last
+    );
     assert_eq!(
         committed["state"]["owned_characters"][2],
         json!({"owned_instance_id":3,"character_id":3})
