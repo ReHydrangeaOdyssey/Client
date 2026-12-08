@@ -593,9 +593,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
-    questRecoveryPanel.hidden = !interruptedWrite &&
+    const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
+    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup &&
       !["corrupt", "unsupported", "missing", "invalid_published_data", "resume_verified"].includes(result?.kind);
-    questRecoveryTitle.textContent = interruptedWrite ? "Quest の保存を復旧"
+    questRecoveryTitle.textContent = pendingCleanup ? "受取済み報酬の後処理"
+      : interruptedWrite ? "Quest の保存を復旧"
       : result?.kind === "resume_verified" ? "Quest の保存データ" : "Quest の再開データを利用できません";
     questRecoveryRetry.hidden = result?.kind === "resume_verified";
     questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
@@ -605,7 +607,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (interruptedWrite) {
+      if (pendingCleanup) {
+        questRecoveryStatus.textContent = userError(result.code,
+          "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
+      } else if (interruptedWrite) {
         questRecoveryStatus.textContent = userError(result.code,
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
       } else if (result.kind === "resume_verified") {
@@ -929,7 +934,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
-      if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" &&
+      if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && recovery.kind !== "checkpoint_cleanup_pending" &&
           !["corrupt", "unsupported"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;

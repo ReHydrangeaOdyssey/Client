@@ -348,7 +348,9 @@ class QuestStorage {
       const result = recovered.value.result;
       if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
         return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
-      await directory.removeEntry("quest.json");
+      const cleanup = await boundary(() => directory.removeEntry("quest.json"));
+      if (!cleanup.ok) return {...cleanup, kind:"checkpoint_cleanup_pending",
+        code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED"};
       return ok({kind:"home"});
     });
   }

@@ -1327,6 +1327,13 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal((await discardUnavailableCheckpoint(replacement.checkpointDigest)).ok,true);
     assert.equal(env.files.has(path),false);
     env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    env.failures.add(path);
+    const cleanup = await readQuestRecovery();
+    assert.equal(cleanup.kind,"checkpoint_cleanup_pending");
+    assert.equal(cleanup.code,"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED");
+    assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
+    assert.equal(env.files.has(path),true);
+    env.failures.delete(path);
     assert.deepEqual((await readQuestRecovery()).value,{kind:"home"});
     assert.equal(env.files.has(path),false);
     const lease = (await acquireQuestLease()).value;
