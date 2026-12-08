@@ -1,4 +1,7 @@
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Map, Value, json};
+
+const MAX_SAFE_SIGNED: i64 = MAX_SAFE_INTEGER as i64;
 
 pub fn be(data: &[u8], at: usize, size: usize) -> Result<u64, &'static str> {
     let bytes = data.get(at..at + size).ok_or("Invalid UTF value")?;
@@ -12,7 +15,7 @@ struct Table<'a> {
     end: usize,
 }
 impl Table<'_> {
-    fn string(&self, offset: usize) -> Result<String, &'static str> {
+    fn string(&self, offset: usize) -> Result<&str, &'static str> {
         let start = self
             .strings
             .checked_add(offset)
@@ -25,7 +28,7 @@ impl Table<'_> {
             .iter()
             .position(|b| *b == 0)
             .ok_or("Unterminated UTF string")?;
-        String::from_utf8(bytes[..end].to_vec()).map_err(|_| "Invalid UTF string encoding")
+        std::str::from_utf8(&bytes[..end]).map_err(|_| "Invalid UTF string encoding")
     }
     fn value(&self, kind: u8, cursor: usize, limit: usize) -> Result<(Value, usize), &'static str> {
         let size = *([1, 1, 2, 2, 4, 4, 8, 8, 4, 8, 4, 8]
@@ -37,7 +40,7 @@ impl Table<'_> {
         let bits = be(self.data, cursor, size)?;
         let value = match kind {
             0 | 2 | 4 | 6 => {
-                if bits > 9_007_199_254_740_991 {
+                if bits > MAX_SAFE_INTEGER {
                     return Err("UTF integer exceeds safe range");
                 }
                 json!(bits)
@@ -46,7 +49,7 @@ impl Table<'_> {
                 // Sign extension shifts the encoded high bit to i64's sign position and back.
                 let shift = 64 - size * 8;
                 let signed = ((bits << shift) as i64) >> shift;
-                if !(-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&signed) {
+                if !(-MAX_SAFE_SIGNED..=MAX_SAFE_SIGNED).contains(&signed) {
                     return Err("UTF integer exceeds safe range");
                 }
                 json!(signed)
@@ -62,7 +65,7 @@ impl Table<'_> {
                 }
                 json!(value)
             }
-            10 => json!(self.string(bits as usize)?),
+            10 => Value::String(self.string(bits as usize)?.to_owned()),
             11 => {
                 let start = self
                     .data_at
@@ -127,7 +130,7 @@ pub fn parse(data: &[u8]) -> Result<Value, &'static str> {
         let flags = data[schema];
         let name = table.string(be(data, schema + 1, 4)? as usize)?;
         schema += 5;
-        if result.contains_key(&name) {
+        if result.contains_key(name) {
             return Err("Duplicate UTF column");
         }
         let storage = flags & 240;
@@ -151,7 +154,7 @@ pub fn parse(data: &[u8]) -> Result<Value, &'static str> {
             }
             _ => return Err("Unsupported UTF storage"),
         };
-        result.insert(name, value);
+        result.insert(name.to_owned(), value);
     }
     Ok(Value::Object(result))
 }
