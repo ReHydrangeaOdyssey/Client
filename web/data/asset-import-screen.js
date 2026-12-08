@@ -1,3 +1,9 @@
+export function disableImportControls(controls) {
+  const wasDisabled = controls.map(control => control.disabled);
+  for (const control of controls) control.disabled = true;
+  return () => controls.forEach((control, index) => { control.disabled = wasDisabled[index]; });
+}
+
 export function createAssetImportScreen({
   recovery, assetRecoveryControls, assetRecoveryHelp, recoveryFiles, recoveryFilePicker, pendingList,
   recoveryZip, recoveryZipInput, recoveryFolder, recoveryFolderInput, recoveryDescription, recoveryRetryActions,

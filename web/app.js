@@ -15,7 +15,7 @@ import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
-import {createAssetImportScreen} from "./data/asset-import-screen.js";
+import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {describeImportInterruption, importFailure} from "./data/asset-import-errors.js";
@@ -463,10 +463,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   const job = {controller: new AbortController(), overwrite: "ask"};
   importJob = job;
   const signal = job.controller.signal;
-  const buttons = [recoveryFiles, recoveryFilePicker, recoveryFolder, recoveryFolderInput,
-    recoveryZip, recoveryZipInput, pendingList, retry, redownload, dictionaryUnverified, document.querySelector("#reload")];
-  const previouslyDisabled = buttons.map(button => button.disabled);
-  for (const button of buttons) button.disabled = true;
+  const restoreControls = disableImportControls([recoveryFiles, recoveryFilePicker, recoveryFolder, recoveryFolderInput,
+    recoveryZip, recoveryZipInput, pendingList, retry, redownload, dictionaryUnverified, document.querySelector("#reload")]);
   assetImportBack.disabled = true;
   importDetails.hidden = true;
   importEntries = [];
@@ -598,7 +596,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     importCancel.hidden = true;
     overwritePolicy.hidden = overwriteReset.hidden = true;
     importProgress.hidden = true;
-    buttons.forEach((button, index) => {button.disabled = previouslyDisabled[index];});
+    restoreControls();
     if (blockedRecovery) {
       assetRecoveryControls.hidden = true;
       recoveryRetryActions.hidden = false;
