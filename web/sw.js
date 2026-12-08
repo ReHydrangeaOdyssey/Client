@@ -82,30 +82,30 @@ async function activateDistribution(event) {
   if (!navigator.locks) return false;
   return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
 }
+async function fetchDistributionFile(request) {
+  if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
+  const name = await activeCache();
+  if (!name) return fetch(request);
+  if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return Response.error();
+  const cache = await caches.open(name);
+  const url = new URL(request.url);
+  if (url.pathname.endsWith("/")) url.pathname += "index.html";
+  const manifestLocation = manifestUrl();
+  const manifest = await cachedManifest(cache, name);
+  // Boot cached recovery code even if its manifest needs to be downloaded again.
+  if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
+  const saved = await cache.match(url.href);
+  if (saved) return saved;
+  if (!manifest) return Response.error();
+  const managed = manifest.files.some(entry => {
+    const expected = new URL(entry.path, manifestLocation);
+    return expected.origin === url.origin && expected.pathname === url.pathname;
+  });
+  // An absent Active file must not come from a newer deployment.
+  return managed ? Response.error() : fetch(request);
+}
+
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
-  event.respondWith((async () => {
-    if (event.request.headers.get("X-ReORSG-Redownload") === "1") return fetch(event.request);
-    const name = await activeCache();
-    if (name) {
-      if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return Response.error();
-      const cache = await caches.open(name);
-      const url = new URL(event.request.url);
-      if (url.pathname.endsWith("/")) url.pathname += "index.html";
-      const manifestLocation = manifestUrl();
-      const manifest = await cachedManifest(cache, name);
-      // Boot cached recovery code even if its manifest needs to be downloaded again.
-      if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
-      const saved = await cache.match(url.href);
-      if (saved) return saved;
-      if (!manifest) return Response.error();
-      const managed = manifest.files.some(entry => {
-        const expected = new URL(entry.path, manifestLocation);
-        return expected.origin === url.origin && expected.pathname === url.pathname;
-      });
-      // An absent Active file must not come from a newer deployment.
-      if (managed) return Response.error();
-    }
-    return fetch(event.request);
-  })());
+  event.respondWith(fetchDistributionFile(event.request));
 });
