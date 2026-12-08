@@ -129,12 +129,17 @@ pub(super) fn next_time(state: &Value, milliseconds: &Value) -> Result<Value, &'
     Ok(json!(U64Decimal(next)))
 }
 
-pub(super) fn seed(time: &Value, player: &Value) -> Result<Value, &'static str> {
-    let time = U64Decimal::deserialize(time).map_err(|_| "Invalid offline draw time")?;
+pub(super) fn player_id(player: &Value) -> Result<U64Decimal, &'static str> {
     let player = U64Decimal::deserialize(player).map_err(|_| "Invalid offline draw PlayerID")?;
     if player.0 == u64::MAX {
         return Err("Invalid offline draw PlayerID");
     }
+    Ok(player)
+}
+
+pub(crate) fn seed(time: &Value, player: &Value) -> Result<Value, &'static str> {
+    let time = U64Decimal::deserialize(time).map_err(|_| "Invalid offline draw time")?;
+    let player = player_id(player)?;
     // Draw seed = accepted epoch microseconds XOR the captured PlayerID.
     Ok(json!(U64Decimal(time.0 ^ player.0)))
 }

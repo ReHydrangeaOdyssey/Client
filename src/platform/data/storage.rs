@@ -1,6 +1,14 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn offline_gacha_seed(time: &str, player: &str) -> String {
+    crate::serialization::value::response(crate::quest::gacha_storage::seed(
+        &serde_json::Value::String(time.into()),
+        &serde_json::Value::String(player.into()),
+    ))
+}
+
+#[wasm_bindgen]
 pub fn local_deletion(method: &str, input: &str) -> String {
     let result = serde_json::from_str::<serde_json::Value>(input)
         .map_err(|_| "Invalid deletion input")

@@ -1087,9 +1087,15 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       else delete globalThis.performance;
     }
     await assert.rejects(saveOfflineDraw({
-      currency:"HolyStone",draws:1,prepareDraw({id}) {
+      currency:"HolyStone", draws:1, playerId:"18446744073709551615",
+      prepareDraw:noReinitialization,
+    }), /Invalid offline draw PlayerID/);
+    assert.deepEqual(env.records.get("state"), initial);
+    await assert.rejects(saveOfflineDraw({
+      currency:"HolyStone",draws:1,playerId:"7",prepareDraw({id,timeUs,seed}) {
         assert.equal(id,1);
         assert.equal(env.records.get("state").next_gacha_operation_id, 2);
+        assert.equal(BigInt(seed), BigInt(timeUs) ^ 7n);
         return {character_ids:[]};
       },
     }));

@@ -526,7 +526,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         }
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
-        "gachaSeed" => super::gacha_storage::seed(&a[0], &a[1])?,
+        "gachaPlayerId" => json!(super::gacha_storage::player_id(&a[0])?),
         "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
         "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,

@@ -316,7 +316,7 @@ pub mod checkpoint;
 pub mod data;
 pub mod deletion;
 pub mod enemy_display;
-mod gacha_storage;
+pub(crate) mod gacha_storage;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use gacha_storage::error_code as gacha_error_code;
 pub mod metadata;
