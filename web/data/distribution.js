@@ -4,7 +4,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
-import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
+import {persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
@@ -25,21 +25,6 @@ async function completeStagedRevision(cache, url, {bytes, manifestHash, identity
     (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
      entry.path !== "./assets/scene/scene_index.json"));
   return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
-}
-
-async function reconcileActiveJournal(control, journalUrl, {manifest, manifestHash, planned}, unavailable) {
-  const record = await control.match(journalUrl);
-  const pending = record ? await record.json().catch(() => null) : null;
-  if (pending?.stage === "verified" &&
-      Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
-      pending.target_identity?.unit === "client" &&
-      pending.target_identity.version === manifest.version &&
-      pending.manifest_sha256 === manifestHash) {
-    const verified = await verifyPublishedFiles(manifest, planned, unavailable);
-    if (!verified.ok) return verified;
-    await writeStaticJournalStage(control, journalUrl, pending, "committed");
-  }
-  return ok(null);
 }
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,

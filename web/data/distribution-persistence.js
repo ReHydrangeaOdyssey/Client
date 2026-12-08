@@ -1,7 +1,8 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {boundary, ok, readOpfsFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
-import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
+  writeStaticJournalStage} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
@@ -11,7 +12,22 @@ function writesToOpfs(path, unavailable) {
   return !unavailable.has(path) && path !== separatelyVerifiedFallbackPath;
 }
 
-export async function verifyPublishedFiles(manifest, planned, unavailable) {
+export async function reconcileActiveJournal(control, journalUrl, {manifest, manifestHash, planned}, unavailable) {
+  const record = await control.match(journalUrl);
+  const pending = record ? await record.json().catch(() => null) : null;
+  if (pending?.stage === "verified" &&
+      Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
+      pending.target_identity?.unit === "client" &&
+      pending.target_identity.version === manifest.version &&
+      pending.manifest_sha256 === manifestHash) {
+    const verified = await verifyPublishedFiles(manifest, planned, unavailable);
+    if (!verified.ok) return verified;
+    await writeStaticJournalStage(control, journalUrl, pending, "committed");
+  }
+  return ok(null);
+}
+
+async function verifyPublishedFiles(manifest, planned, unavailable) {
   await verifyAssetWriterStopped();
   for (const [index, entry] of manifest.files.entries()) {
     if (!writesToOpfs(entry.path, unavailable)) continue;
