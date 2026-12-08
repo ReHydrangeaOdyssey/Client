@@ -1384,7 +1384,14 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
       env.files.set(path, '{"quest_run_id":2,"resume_wave_index":1}');
       assert.equal((await finalize(() => ({ok:false, error:"Old Wave"}))).ok, false);
       assert.deepEqual(env.records.get("state"), before);
-      const finalized = await finalize(text => ({ok:JSON.parse(text).quest_run_id === 2}));
+      const journal = ".cache/quest.write.json";
+      env.files.set(journal, "invalid journal");
+      const blocked = await finalize(() => assert.fail("Unrecovered checkpoint reached validation"));
+      assert.equal(blocked.code, "QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+      assert.deepEqual(env.records.get("state"), before);
+      assert.equal(env.files.get(journal), "invalid journal");
+      env.files.delete(journal);
+      const finalized = await finalize(async text => ({ok:JSON.parse(text).quest_run_id === 2}));
       assert.equal(finalized.ok, true);
       assert.deepEqual(finalized.value.gold_breakdown,rewards.gold_breakdown);
       env.files.delete(path);

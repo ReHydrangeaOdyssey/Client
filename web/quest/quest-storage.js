@@ -270,8 +270,10 @@ class QuestStorage {
       if (!existing.ok) return existing;
       if (!existing.value) {
         const directory = await opfsDirectory([".cache"]);
-        const file = await (await directory.getFileHandle("quest.json")).getFile();
-        const verified = matchesCheckpoint(await readCheckpointText(file));
+        const restored = await recoverCheckpointWrite(directory);
+        if (!restored.ok) return restored;
+        const text = checkpointDecoder.decode(await readCheckpointBytes(directory, checkpointName));
+        const verified = await matchesCheckpoint(text);
         if (!verified.ok) return verified;
       }
       return transaction(state => reduce(state, "finalize", runId, questId, rewards.fixed_rewards,
