@@ -15,6 +15,11 @@ def local_collection_path(path):
     return path == "memorial/json/collection" or path.startswith("memorial/json/collection/")
 
 
+def inventory_entry(path, kind, raw):
+    return {"path": "./" + path, "kind": kind,
+            "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+
+
 def add_character_fallback(source, files, manifest):
     raw = source.read_bytes()
     if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -26,8 +31,7 @@ def add_character_fallback(source, files, manifest):
                 raise ValueError("指定した代替画像が GameAssets の固定パスにある画像と一致しません。")
             return
     files.append((path, raw))
-    manifest["files"].append({"path": CHARACTER_FALLBACK, "kind": "fallback_asset",
-                              "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+    manifest["files"].append(inventory_entry(path, "fallback_asset", raw))
     manifest["files"].sort(key=lambda entry: entry["path"])
 
 
@@ -115,13 +119,14 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
             kind = classify_repository_data(path, raw, unique_object)
         if not raw and kind != "repository_data":
             raise ValueError("GameAssets の必須形式ファイルが空です: " + path)
-        sha256 = hashlib.sha256(raw).hexdigest()
+        output_path = "assets/" + path
+        entry = inventory_entry(output_path, kind, raw)
         if kind == "asset_dictionary":
             entries = validate_dictionary_names(raw, path[5:], unique_object)
             dictionary_destinations.update(dictionary_paths(entries))
-            dictionaries.append({"path": path[5:], "sha256": sha256})
-        files.append(("assets/" + path, raw))
-        manifest.append({"path": "./assets/" + path, "kind": kind, "size_bytes": len(raw), "sha256": sha256})
+            dictionaries.append({"path": path[5:], "sha256": entry["sha256"]})
+        files.append((output_path, raw))
+        manifest.append(entry)
     if {row["path"] for row in dictionaries} != DICTIONARY_PATHS:
         raise ValueError("GameAssets に必須の素材辞書6種が揃っていません。")
     collision = dictionary_destinations.intersection(map(path_key, paths))
