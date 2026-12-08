@@ -42,6 +42,22 @@ def repository_kind(path, classifications):
     return classifications.get("./assets/" + path, "repository_data")
 
 
+def publication_kind(path, classifications):
+    if local_collection_path(path):
+        raise ValueError("Character collection files must be imported locally: " + path)
+    parts = path.lower().split("/")
+    if (any(part in ("", ".", "..", ".git", ".env") or part.startswith(".env.") for part in parts)
+            or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
+            or path == "dict/active.json" or path.startswith("dict/generations/")):
+        raise ValueError("GameAssets に配布できないパスがあります: " + path)
+    kind = repository_kind(path, classifications)
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    if suffix in {".hca", ".usm", ".plist", ".exportjson", ".pem", ".key"} or (
+            suffix in {".png", ".jpg", ".jpeg"} and kind != "fallback_asset"):
+        raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
+    return kind
+
+
 def prepare_repository(client_root, root, classification_path, tag, unique_object):
     def git(directory, *args):
         return subprocess.check_output(["git", "-C", str(directory), *args])
@@ -75,17 +91,7 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
     if not paths:
         raise ValueError("GameAssets に配布ファイルがありません。")
     for path, object_id in sorted(paths.items()):
-        parts = path.split("/")
-        if local_collection_path(path):
-            raise ValueError("Character collection files must be imported locally: " + path)
-        if (any(part.lower() in ("", ".", "..", ".git", ".env") or part.lower().startswith(".env.") for part in parts)
-                or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
-                or path == "dict/active.json" or path.startswith("dict/generations/")):
-            raise ValueError("GameAssets に配布できないパスがあります: " + path)
-        kind = repository_kind(path, classifications)
-        if pathlib.PurePosixPath(path).suffix.lower() in {".hca", ".usm", ".plist", ".exportjson", ".pem", ".key"} or (
-                pathlib.PurePosixPath(path).suffix.lower() in {".png", ".jpg", ".jpeg"} and kind != "fallback_asset"):
-            raise ValueError("GameAssets に配布できない素材または鍵があります: " + path)
+        kind = publication_kind(path, classifications)
         raw = git(root, "cat-file", "blob", object_id)
         if kind == "repository_data" and path.startswith("data/") and path.endswith(".csv"):
             if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
