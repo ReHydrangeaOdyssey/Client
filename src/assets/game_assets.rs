@@ -125,23 +125,26 @@ pub(super) fn sources_with_invalid_text(
         .collect::<Result<_, _>>()?;
     validate_references(&mut result, files)?;
     for entry in &manifest.files {
-        let ids = match entry.kind.as_str() {
+        match entry.kind.as_str() {
             super::skill_quest_logic::KIND => {
                 result.skill_quest_logic =
                     super::skill_quest_logic::parse(&files[&entry.path], &result.skills)
                         .map_err(|error| format!("{}: {error}", entry.path))?;
                 result.skill_quest_logic_fingerprint_sha256 = Some(entry.sha256.clone());
-                continue;
             }
-            "character_quest_display_json" => result.characters.keys().copied().collect(),
-            "skill_quest_display_json" => result.skills.keys().copied().collect(),
-            _ => continue,
-        };
-        let records = validate_display_dictionary(entry, &files[&entry.path], &ids)?;
-        if entry.kind == "skill_quest_display_json" {
-            result.skill_voices = records;
-        } else {
-            result.character_attack_effects = records;
+            "character_quest_display_json" => {
+                result.character_attack_effects =
+                    validate_display_dictionary(false, &files[&entry.path], |id| {
+                        result.characters.contains_key(id)
+                    })?;
+            }
+            "skill_quest_display_json" => {
+                result.skill_voices =
+                    validate_display_dictionary(true, &files[&entry.path], |id| {
+                        result.skills.contains_key(id)
+                    })?;
+            }
+            _ => {}
         }
     }
     for (&id, enemies) in &result.quest_enemies {

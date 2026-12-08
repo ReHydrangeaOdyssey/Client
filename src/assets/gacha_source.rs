@@ -101,6 +101,13 @@ impl Table {
     }
 
     pub fn validate(&self, characters: &BTreeSet<u32>) -> Result<(), String> {
+        self.validate_character_ids(|id| characters.contains(id))
+    }
+
+    pub(super) fn validate_character_ids(
+        &self,
+        contains_id: impl Fn(&u32) -> bool,
+    ) -> Result<(), String> {
         let mut seen = BTreeSet::new();
         for entries in [
             &self.rare,
@@ -112,7 +119,7 @@ impl Table {
                 return Err("invalid_gacha: empty rarity".into());
             }
             for id in entries {
-                if !characters.contains(id) {
+                if !contains_id(id) {
                     return Err("invalid_gacha: unknown CharacterID".into());
                 }
                 // Input duplicates are not authorization to invent weighted or cross-rarity rules.

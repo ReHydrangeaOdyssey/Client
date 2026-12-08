@@ -1,12 +1,11 @@
-use super::{Entry, Sources};
+use super::Sources;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn validate_display_dictionary(
-    entry: &Entry,
+    skill: bool,
     text: &str,
-    ids: &BTreeSet<u32>,
+    contains_id: impl Fn(&u32) -> bool,
 ) -> Result<BTreeMap<u32, Option<i32>>, String> {
-    let skill = entry.kind == "skill_quest_display_json";
     let (section, fields): (&str, &[&str]) = if skill {
         ("skills", &["voice", "skillcost"])
     } else {
@@ -23,7 +22,7 @@ pub(super) fn validate_display_dictionary(
     let mut effects = BTreeMap::new();
     for (id, record) in records {
         let id = crate::serialization::json::canonical_u32(id)?;
-        if (skill && id == 0) || !ids.contains(&id) {
+        if (skill && id == 0) || !contains_id(&id) {
             return Err("invalid_display_reference".into());
         }
         let record = record.as_object().ok_or("invalid_display_record")?;
@@ -159,11 +158,10 @@ pub(super) fn validate_references(
 }
 
 fn validate_gacha_references(result: &mut Sources) -> Result<(), String> {
-    let character_ids = result.characters.keys().copied().collect();
     for (path, table) in &result.gacha_tables {
         let (kind, id) = crate::assets::gacha_source::identity(path)?;
         let mut blockers = BTreeSet::new();
-        if let Err(error) = table.validate(&character_ids) {
+        if let Err(error) = table.validate_character_ids(|id| result.characters.contains_key(id)) {
             blockers.insert(error);
         }
         let (item, _) = kind.cost(1)?;
