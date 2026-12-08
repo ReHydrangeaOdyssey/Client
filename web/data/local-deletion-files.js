@@ -1,13 +1,16 @@
-import {digest, opfsDirectory} from "../shared/io.js";
+import {digest, opfsDirectory, writeFile} from "../shared/io.js";
 import {assetHash} from "./asset-blob.js";
-import {deletionPolicy} from "./offline-store.js";
+import {trackDestinationWrites} from "./asset-writer-state.js";
+import {allocateLocalId, deletionPolicy} from "./offline-store.js";
+
+export const INVENTORY = "settings/gacha/owned_characters.json";
 
 export async function file(path) {
   const parts=path.split('/');
   try{return await(await(await opfsDirectory(parts.slice(0,-1))).getFileHandle(parts.at(-1))).getFile();}
   catch(error){if(error.name==="NotFoundError")return null;throw error;}
 }
-export async function fingerprint(path,blob) {
+async function fingerprint(path,blob) {
   const hash = path.startsWith("cache/temp/user_import/") ? await assetHash(blob) : await digest(await blob.arrayBuffer());
   return {path,size:blob.size,sha256:hash};
 }
@@ -32,4 +35,26 @@ export async function inspectDeletionFiles(allowed, onUserPath) {
   }
   await visit(await opfsDirectory([]));
   return files;
+}
+
+export async function removeConfirmedFile(item) {
+  const current=await file(item.path);
+  if(current){
+    const checked=await fingerprint(item.path,current);
+    if(checked.sha256!==item.sha256||checked.size!==item.size)
+      throw Object.assign(new Error("The confirmed file fingerprint changed"),{supportCode:"LOCAL_DELETION_FILE_CHANGED"});
+    const parts=item.path.split('/');
+    const remove = async () => (await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
+    if (item.category === "queued_imports")
+      await trackDestinationWrites(await allocateLocalId("operation_id"), ["./" + item.path], remove);
+    else await remove();
+  }
+  if(await file(item.path))throw new Error("削除後もファイルが存在します。");
+}
+
+export async function syncClearedInventory(state) {
+  if(!Array.isArray(state?.owned_characters)||state.owned_characters.length!==1000||state.owned_characters.some(item=>item!==null))throw new Error("削除後の所持正本が不正です。");
+  const expected=JSON.stringify(state.owned_characters);
+  await writeFile(await opfsDirectory(["settings","gacha"],true),"owned_characters.json",expected);
+  if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
 }

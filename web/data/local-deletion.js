@@ -1,16 +1,14 @@
-import {opfsDirectory,writeFile} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../quest/quest-storage.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {forgetAssetVerification} from "./asset-verification.js";
 import {importPayloadPath} from "./asset-import-payloads.js";
 import {markQueuedPayloadDiscarded, queuedDeletionRecord, queuedPayloadChoices} from "./asset-import-records.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {file, fingerprint, inspectDeletionFiles} from "./local-deletion-files.js";
+import {verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {INVENTORY, file, inspectDeletionFiles, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
-const INVENTORY="settings/gacha/owned_characters.json";
 function deletionFailure(category,path,error) {
   return {category,path,ok:false,error:error.message,code:error.supportCode,
     kind:error.name==="QuotaExceededError"?"storage_full":undefined};
@@ -108,10 +106,7 @@ export class LocalDeletion {
     if(journal.inventory_synced&&journal.categories.includes("ownership"))results.push({category:"ownership",path:INVENTORY,ok:true});
     if(!journal.inventory_synced){
       try{
-        if(!Array.isArray(state?.owned_characters)||state.owned_characters.length!==1000||state.owned_characters.some(item=>item!==null))throw new Error("削除後の所持正本が不正です。");
-        const expected=JSON.stringify(state.owned_characters);
-        await writeFile(await opfsDirectory(["settings","gacha"],true),"owned_characters.json",expected);
-        if(await(await file(INVENTORY)).text()!==expected)throw new Error("所持コピーの読戻しが一致しません。");
+        await syncClearedInventory(state);
         await this.#mark(INVENTORY);results.push({category:"ownership",path:INVENTORY,ok:true});
       }catch(error){results.push(deletionFailure("ownership",INVENTORY,error));}
     }
@@ -119,18 +114,7 @@ export class LocalDeletion {
     for(const item of journal.files){
       if(completed.has(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
       try{
-        const current=await file(item.path);
-        if(current){
-          const checked=await fingerprint(item.path,current);
-          if(checked.sha256!==item.sha256||checked.size!==item.size)
-            throw Object.assign(new Error("The confirmed file fingerprint changed"),{supportCode:"LOCAL_DELETION_FILE_CHANGED"});
-          const parts=item.path.split('/');
-          const remove = async () => (await opfsDirectory(parts.slice(0,-1))).removeEntry(parts.at(-1));
-          if (item.category === "queued_imports")
-            await trackDestinationWrites(await allocateLocalId("operation_id"), ["./" + item.path], remove);
-          else await remove();
-        }
-        if(await file(item.path))throw new Error("削除後もファイルが存在します。");
+        await removeConfirmedFile(item);
         if(item.category==="assets")await forgetAssetVerification(["./"+item.path]);
         if(item.category==="queued_imports")await markQueuedPayloadDiscarded(queued.get(item.path));
         await this.#mark(item.path);results.push({category:item.category,path:item.path,ok:true});
