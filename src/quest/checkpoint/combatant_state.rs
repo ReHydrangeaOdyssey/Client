@@ -1,8 +1,8 @@
 use crate::assets::{game_assets::Sources, skill_code::MainEffect};
 use crate::quest::data::{F32Bits, present_option};
 use game_logic::model::{
-    AbilityBattleState, BuffDebuffEffectState, BuffDebuffState, CharacterBattle, SkillBattleState,
-    StatusAbnormalityID, StatusAbnormalityState,
+    AbilityBattleState, AbilityEffectID, BuffDebuffEffectState, BuffDebuffState, CharacterBattle,
+    SkillBattleState, StatusAbnormalityID, StatusAbnormalityState,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -27,6 +27,7 @@ pub struct CombatantState {
     uf_skill_state: Option<SkillState>,
     ability_states: Vec<AbilityState>,
     skill_temporary_effects: Vec<SavedTemporarySkill>,
+    skill_reaction_used_effects: Vec<u32>,
     skill_next_attack_damage: Vec<SavedNextAttack>,
 }
 
@@ -93,6 +94,7 @@ pub struct RestoredCombatant {
     pub individual_turn_count: u32,
     pub skill_gauge: u16,
     pub temporary_skills: Vec<SavedTemporarySkill>,
+    pub skill_reaction_used_effects: BTreeSet<AbilityEffectID>,
     pub next_normal_attack: Vec<SavedNextAttack>,
 }
 
@@ -162,12 +164,19 @@ impl CombatantState {
             score: state.order_score.value(),
             enabled: state.act_time_enabled,
         };
+        let skill_reaction_used_effects = state
+            .skill_reaction_used_effects
+            .into_iter()
+            .map(AbilityEffectID::try_from)
+            .collect::<Result<_, _>>()
+            .map_err(|error| error.to_string())?;
         Ok(RestoredCombatant {
             actor,
             timing,
             individual_turn_count: state.individual_turn_count,
             skill_gauge: state.skill_gauge,
             temporary_skills: state.skill_temporary_effects,
+            skill_reaction_used_effects,
             next_normal_attack: state.skill_next_attack_damage,
         })
     }
@@ -310,6 +319,21 @@ impl CombatantState {
     }
 
     fn validate_skill_effects(&self) -> Result<(), &'static str> {
+        if self
+            .skill_reaction_used_effects
+            .windows(2)
+            .any(|pair| pair[0] >= pair[1])
+            || self.skill_reaction_used_effects.iter().any(|&id| {
+                !matches!(
+                    AbilityEffectID::try_from(id),
+                    Ok(AbilityEffectID::Counter
+                        | AbilityEffectID::DrawAggro
+                        | AbilityEffectID::Pursuit)
+                )
+            })
+        {
+            return Err("Invalid saved Quest Skill reaction usage");
+        }
         let owns = |id| {
             id != 0
                 && (id == self.skill_state.skill_id

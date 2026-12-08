@@ -260,6 +260,7 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
                     individual_turn_count: 0,
                     skill_gauge: 0,
                     temporary_skills: vec![],
+                    skill_reaction_used_effects: Default::default(),
                     next_normal_attack: vec![],
                 },
             })

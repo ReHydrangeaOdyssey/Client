@@ -66,6 +66,7 @@ impl RestoredWave {
             .iter_mut()
             .chain(&mut self.roster.enemies)
         {
+            placed.battle.skill_reaction_used_effects.clear();
             for state in &mut placed.battle.actor.ability_states {
                 state.activated_this_turn = false;
             }

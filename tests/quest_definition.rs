@@ -97,7 +97,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "buff_debuff_state":0,"buff_debuff_effect":{"attack_buff":"00000000","attack_debuff":"00000000",
                 "defense_buff":"00000000","defense_debuff":"00000000"},
             "status_abnormalities":[],"skill_state":{"skill_id":skill_id,"activation_count":0},
-            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_next_attack_damage":[]
+            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_reaction_used_effects":[],"skill_next_attack_damage":[]
         })
     };
     let snapshot = json!({
@@ -596,7 +596,17 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let state = &mut restored.roster.allies[0].battle.actor.ability_states[0];
     state.activated_this_turn = true;
     let previous_count = state.activation_count;
+    restored.roster.allies[0]
+        .battle
+        .skill_reaction_used_effects
+        .insert(game_logic::model::AbilityEffectID::Counter);
     let action = restored.take_normal_action().unwrap().unwrap();
+    assert!(
+        restored.roster.allies[0]
+            .battle
+            .skill_reaction_used_effects
+            .is_empty()
+    );
     let state = &mut restored.roster.allies[0].battle.actor.ability_states[0];
     assert!(!state.activated_this_turn);
     assert_eq!(state.activation_count, previous_count);
@@ -2683,7 +2693,7 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
         "buff_debuff_state":1,"buff_debuff_effect":{"attack_buff":"3f000000",
         "attack_debuff":"00000000","defense_buff":"00000000","defense_debuff":"00000000"},
         "status_abnormalities":[],"skill_state":{"skill_id":1,"activation_count":0},
-        "uf_skill_state":null,"ability_states":[],"skill_temporary_effects":[],
+        "uf_skill_state":null,"ability_states":[],"skill_temporary_effects":[],"skill_reaction_used_effects":[3,12],
         "skill_next_attack_damage":[{"source_skill_id":1,"damage_multiplier":"3f800000"}]
     });
     let mut ally = state.clone();
@@ -2710,6 +2720,14 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
     assert_eq!(restored.individual_turn_count, 0);
     assert_eq!(restored.skill_gauge, 0);
     assert_eq!(
+        restored
+            .skill_reaction_used_effects
+            .into_iter()
+            .map(|effect| effect as u32)
+            .collect::<Vec<_>>(),
+        [3, 12]
+    );
+    assert_eq!(
         restored.next_normal_attack[0].damage_multiplier.value(),
         1.0
     );
@@ -2723,6 +2741,16 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
     let mut removed = state.clone();
     removed["transient_flags"] = json!({});
     assert!(validate_combatant_states(&both(removed)).is_err());
+    let mut old = state.clone();
+    old.as_object_mut()
+        .unwrap()
+        .remove("skill_reaction_used_effects");
+    assert!(validate_combatant_states(&both(old)).is_err());
+    for invalid in [json!([12, 3]), json!([3, 3]), json!([0]), json!(["3"])] {
+        let mut corrupt = state.clone();
+        corrupt["skill_reaction_used_effects"] = invalid;
+        assert!(validate_combatant_states(&both(corrupt)).is_err());
+    }
     let mut wrong_flags = state;
     wrong_flags["buff_debuff_state"] = json!(0);
     assert!(validate_combatant_states(&both(wrong_flags)).is_err());

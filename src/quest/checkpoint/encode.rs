@@ -38,6 +38,7 @@ fn combatant(placed: &PlacedCombatant, ally: bool) -> Result<Value, String> {
                 "activated_this_turn":ability.activated_this_turn,"ally_ko_stack_count":ability.ally_ko_stack_count
             })).collect::<Vec<_>>(),
             "skill_temporary_effects":battle.temporary_skills,
+            "skill_reaction_used_effects":battle.skill_reaction_used_effects.iter().map(|effect| *effect as u32).collect::<Vec<_>>(),
             "skill_next_attack_damage":battle.next_normal_attack
         }
     });

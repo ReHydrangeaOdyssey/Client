@@ -126,6 +126,7 @@ pub(super) fn build_wave_enemies(
                 individual_turn_count: 0,
                 skill_gauge: 0,
                 temporary_skills: Vec::new(),
+                skill_reaction_used_effects: Default::default(),
                 next_normal_attack: Vec::new(),
             },
         });
