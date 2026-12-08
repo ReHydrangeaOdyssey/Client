@@ -82,13 +82,15 @@ export async function chooseConflictingSources(planned, signal, chooseSource) {
   const placements = new Map();
   for (const item of planned) {
     for (const path of item.result.paths ?? []) {
-      if (!placements.has(path)) placements.set(path, []);
-      placements.get(path).push(item);
+      const items = placements.get(path);
+      if (items) items.push(item);
+      else placements.set(path, [item]);
     }
   }
   const skipped = new Set();
   for (const [path, items] of placements) {
     signal.throwIfAborted();
+    if (items.length < 2) continue;
     const conflicts = items.filter(item => !skipped.has(item));
     if (new Set(conflicts.map(item => item.result.hash)).size < 2) continue;
     const selected = await chooseSource(path, conflicts.map(item => ({
