@@ -13,6 +13,11 @@ pub struct SecondaryHitResult {
     pub hp_loss: f32,
     pub remaining_hp: f32,
     pub knocked_out: bool,
+    pub formation_slot: u8,
+    pub gx: u8,
+    pub gy: u8,
+    pub side_flag: bool,
+    pub options: u32,
 }
 pub type NormalCounterResult = SecondaryHitResult;
 
@@ -186,6 +191,10 @@ impl RestoredWave {
         active.counter_used = true;
         active.counter_knocked_out_attacker = knocked_out;
         self.controls.random = random;
+        let formation_slot = attacker.formation_slot;
+        let (gx, gy) = crate::presentation::geometry::formation_grid(
+            game_logic::formation::Position::new(formation_slot)?,
+        );
         if knocked_out {
             self.record_ally_ko(action.instance_id, action.side);
             self.evaluate_knockout_abilities(action.instance_id, action.side);
@@ -201,6 +210,11 @@ impl RestoredWave {
             hp_loss,
             remaining_hp,
             knocked_out,
+            formation_slot,
+            gx,
+            gy,
+            side_flag: action.side == Side::Ally,
+            options: 0,
         }))
     }
 }

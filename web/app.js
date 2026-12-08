@@ -721,6 +721,15 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         return runtime.presentQuestNormalAction(actor, plan, hit, options.value, {
           prepareEffect: (movement, targets) => normal.prepareEffect(actor, movement, targets),
           canContinue: phase => normal.canContinue(actor, phase),
+          prepareReaction: async (reactor, targets, reaction) => {
+            const prepared = await normal.options(reactor, targets, reaction);
+            if (!prepared.ok) return prepared;
+            return ok({
+              options:prepared.value,
+              canContinue:phase => normal.canContinue(reactor, phase, reaction),
+              prepareEffect:movement => normal.prepareEffect(reactor, movement, targets, reaction),
+            });
+          },
           onConfirmedHits: normal.onConfirmedHits,
         });
       };

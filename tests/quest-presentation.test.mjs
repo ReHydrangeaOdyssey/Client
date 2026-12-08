@@ -1001,6 +1001,55 @@ test("Quest normal motion loads stages once and waits for the action gate", asyn
   assert.equal(view.character(1).value.motion,"wait");
 });
 
+test("a confirmed counter on a miss uses its own effect and schedules damage once", async () => {
+  const view = new QuestPresentation();
+  view.addCharacter(1, origin);
+  view.addCharacter(2, origin);
+  let time = 0;
+  view.advance(time);
+  const phases = [];
+  const attacker = {instance_id:1};
+  const reactor = {instance_id:2, ally:false};
+  const options = {bossType:1,type:1,trayType:5,targetless:true,hasTarget:false};
+  const hit = {attacker_instance:2,target_instance:1,formation_slot:0,gx:0,gy:0,
+    side_flag:true,damage:3,remaining_hp:7,knocked_out:false,options:0};
+  const pending = {target_instance:2,damage:2,remaining_hp:8,knocked_out:false,options:0};
+  assert.equal(view.beginRequest(2,1).ok,true);
+  assert.equal(view.scheduleNormalHit(2,1,{
+    type:1,gx:0,sideFlag:false,start:0,span:0,spanFlip:0,
+  },pending).ok,true);
+  const presented = await presentNormalAction(view, {
+    actor: id => id === 2 ? reactor : undefined,
+    async playMovement(movement) {
+      phases.push([movement.id,movement.name]);
+      return view.completeMovement(movement,1);
+    },
+  }, attacker, {targets:[{target_instance:2,gx:0,gy:0,side_flag:false}]},
+  () => ({ok:true,value:{missed:true,evaded:false,counter:hit}}), options, {
+    signal:new AbortController().signal,
+    async nextFrame() {
+      time += 100;
+      assert.ok(time <= 3_000);
+      assert.equal(view.advance(time).ok,true);
+    },
+    canContinue: () => true,
+    prepareEffect: () => ({ok:true,value:{type:1,start:99,span:0,spanFlip:0}}),
+    async prepareReaction(actor, plan, selection) {
+      assert.equal(actor, reactor);
+      assert.equal(plan.targets[0].target_instance, 1);
+      assert.deepEqual(selection,{kind:"counter",trayType:0});
+      return {ok:true,value:{
+        options, canContinue:() => true,
+        prepareEffect:() => ({ok:true,value:{type:1,attackEffect:{effect:null}}}),
+      }};
+    },
+  });
+  assert.equal(presented.ok,true,JSON.stringify(presented));
+  assert.deepEqual(phases.filter(([id]) => id === 2), [[2,"attack_in"],[2,"attack"],[2,"attack_out"]]);
+  assert.deepEqual(view.takeBattleDamage().value.map(record => record.hit), [pending,hit]);
+  assert.deepEqual(view.takeBattleDamage().value, []);
+});
+
 test("nonjump attack2 branch and stale generation remain separate", async () => {
   const view = new QuestPresentation(); view.addCharacter(1, origin);
   view.beginAttack(1, 1, {bossType: 2, type: 1, trayType: 5, targetless: true});

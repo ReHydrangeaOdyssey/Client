@@ -65,6 +65,12 @@ export class QuestPresentation {
   startNormalAttack(id, options) {
     return JSON.parse(this.#core.call("startNormalAttack", JSON.stringify([id, options])));
   }
+  startReactionAttack(id, options, kind) {
+    return JSON.parse(this.#core.call("startReactionAttack", JSON.stringify([id, options, kind])));
+  }
+  scheduleReactionHit(movement, timing, hit) {
+    return JSON.parse(this.#core.call("scheduleReactionHit", JSON.stringify([movement.id, movement.request, timing, hit])));
+  }
   normalAttackVoice(...args) { return JSON.parse(this.#core.call("normalAttackVoice", JSON.stringify(args))); }
   voiceEvent(method,...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
   cancel(...args) { return JSON.parse(this.#core.call("cancel", JSON.stringify(args))); }

@@ -104,6 +104,10 @@ impl RestoredWave {
             recipient.battle.timing.enabled = false;
         }
         recipient.battle.actor = victim;
+        let formation_slot = recipient.formation_slot;
+        let (gx, gy) = crate::presentation::geometry::formation_grid(
+            game_logic::formation::Position::new(formation_slot)?,
+        );
         origin.mark(&mut holder.battle, effect);
         self.controls.random = random;
         if immediate_knockout {
@@ -123,6 +127,11 @@ impl RestoredWave {
             hp_loss,
             remaining_hp,
             knocked_out: immediate_knockout,
+            formation_slot,
+            gx,
+            gy,
+            side_flag: action.side == Side::Enemy,
+            options: 0,
         }))
     }
 }

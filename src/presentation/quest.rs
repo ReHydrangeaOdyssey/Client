@@ -108,6 +108,10 @@ impl QuestPresentation {
             "setHome" => self.characters.set_home(&a[0], &a[1]),
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
             "startNormalAttack" => self.characters.start_normal_attack(&a[0], &a[1]),
+            "startReactionAttack" => self.characters.start_reaction_attack(&a[0], &a[1], &a[2]),
+            "scheduleReactionHit" => self
+                .characters
+                .schedule_reaction_hit(&a[0], &a[1], &a[2], &a[3]),
             "damageRequest" => self.characters.damage_request(&a[0]),
             "normalAttackVoice" => self.characters.normal_attack_voice(&a[0], &a[1], &a[2]),
             "cancel" => self.characters.cancel(&a[0], &a[1]),

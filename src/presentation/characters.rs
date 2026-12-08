@@ -60,6 +60,7 @@ struct Attack {
     destination: Option<Point>,
     remaining: f64,
     missing_movement: bool,
+    reaction_hit_pending: bool,
 }
 
 impl Attack {
@@ -295,6 +296,9 @@ impl Characters {
         Ok(Value::Null)
     }
     pub fn begin_request(&mut self, id: &Value, request: &Value) -> Outcome {
+        self.replace_request(id, request, false)
+    }
+    fn replace_request(&mut self, id: &Value, request: &Value, preserve_damage: bool) -> Outcome {
         let error = "stale motion request";
         let request = safe_integer(request)
             .filter(|v| *v > self.last_request)
@@ -305,7 +309,9 @@ impl Characters {
         character.consumed = false;
         character.movement = None;
         character.attack = None;
-        character.damage.clear();
+        if !preserve_damage {
+            character.damage.clear();
+        }
         character.revival = None;
         character.display.cancel();
         Ok(Value::Null)
@@ -521,6 +527,15 @@ impl Characters {
         Ok(Value::Null)
     }
     pub fn begin_attack(&mut self, id: &Value, request: &Value, options: &Value) -> Outcome {
+        self.begin_attack_motion(id, request, options, None)
+    }
+    fn begin_attack_motion(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        options: &Value,
+        reaction: Option<&str>,
+    ) -> Outcome {
         let error = "attack display inputs required";
         if !options.is_object() {
             return Err(error);
@@ -548,14 +563,21 @@ impl Characters {
         } else {
             options["special"].as_bool().ok_or(error)?
         };
-        let jumping = boss < 2.0 && kind != 4.0;
+        let jumping = reaction != Some("counter") && boss < 2.0 && kind != 4.0;
         let destination = if jumping {
-            Some(point(&geometry::attack_destination(options)?).ok_or(error)?)
+            let mut jump_options = options.clone();
+            if reaction == Some("pursuit") {
+                jump_options["followUp"] = json!(true);
+            }
+            Some(point(&geometry::attack_destination(&jump_options)?).ok_or(error)?)
         } else {
             None
         };
-        self.begin_request(id, request)?;
-        let second = if targetless {
+        // A reaction can start while a confirmed hit on its attacker is pending.
+        self.replace_request(id, request, reaction.is_some())?;
+        let second = if reaction.is_some() {
+            false
+        } else if targetless {
             boss > 1.0 && tray > 4.0
         } else {
             special
@@ -571,6 +593,7 @@ impl Characters {
             destination,
             remaining: 0.0,
             missing_movement: false,
+            reaction_hit_pending: reaction.is_some(),
         });
         c.display.lock_attack();
         Ok(Value::Null)
@@ -578,6 +601,15 @@ impl Characters {
     pub fn start_normal_attack(&mut self, id: &Value, options: &Value) -> Outcome {
         let request = self.next_request()?;
         self.begin_attack(id, &request, options)?;
+        Ok(request)
+    }
+    pub fn start_reaction_attack(&mut self, id: &Value, options: &Value, kind: &Value) -> Outcome {
+        let kind = kind
+            .as_str()
+            .filter(|kind| matches!(*kind, "counter" | "pursuit"))
+            .ok_or("Invalid normal reaction kind")?;
+        let request = self.next_request()?;
+        self.begin_attack_motion(id, &request, options, Some(kind))?;
         Ok(request)
     }
     fn next_request(&self) -> Outcome {
@@ -787,6 +819,43 @@ impl Characters {
         let mut timing = timing.as_object().ok_or("damage timing required")?.clone();
         timing.insert("options".into(), json!(0));
         geometry::damage_timing(&Value::Object(timing))?;
+        Ok(Value::Null)
+    }
+
+    pub fn schedule_reaction_hit(
+        &mut self,
+        id: &Value,
+        request: &Value,
+        timing: &Value,
+        hit: &Value,
+    ) -> Outcome {
+        let key = id.to_string();
+        if hit["attacker_instance"] != *id
+            || hit["target_instance"] == *id
+            || !self.movement_current(id, request, &json!("attack"), &Value::Null)
+            || !self.values[&key]
+                .attack
+                .as_ref()
+                .is_some_and(|attack| attack.reaction_hit_pending)
+        {
+            return Err("stale reaction attack");
+        }
+        let target = &hit["target_instance"];
+        let mut timing = timing.as_object().ok_or("damage timing required")?.clone();
+        for (input, field) in [("gx", "gx"), ("gy", "gy"), ("sideFlag", "side_flag")] {
+            timing.insert(input.into(), hit[field].clone());
+        }
+        timing.insert("options".into(), hit["options"].clone());
+        let (delay, options) = geometry::damage_timing(&Value::Object(timing))?;
+        let target_request = self.damage_request(target)?;
+        self.enqueue_timed_damage(target, &target_request, delay, options, Some(hit.clone()))?;
+        if let Some(attack) = self
+            .values
+            .get_mut(&key)
+            .and_then(|actor| actor.attack.as_mut())
+        {
+            attack.reaction_hit_pending = false;
+        }
         Ok(Value::Null)
     }
 

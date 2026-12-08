@@ -101,7 +101,7 @@ export class QuestFieldVisuals {
   }
 
   async playMovement(movement) {
-    const actor = this.#actors.find(actor => actor.instance_id === movement.id);
+    const actor = this.actor(movement.id);
     if (!actor || this.#closed) return fail("Questの描画先が更新されました。");
     if (!this.presentation.movementCurrent(movement)) return ok(false);
     const token = Symbol();
@@ -115,6 +115,8 @@ export class QuestFieldVisuals {
       if (this.#pending.get(movement.id) === token) this.#pending.delete(movement.id);
     }
   }
+
+  actor(id) { return this.#closed ? undefined : this.#actors.find(actor => actor.instance_id === id); }
 
   presentDamage(record) {
     if (this.#closed) return Promise.resolve(ok(false));

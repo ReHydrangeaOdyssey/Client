@@ -8,12 +8,14 @@ function value(result) {
 }
 
 export async function presentNormalMotion(presentation, visuals, actor, options, {
-  nextFrame, canContinue, secondStage, signal,
+  nextFrame, canContinue, secondStage, signal, reaction,
 }) {
   const presented = await boundary(async () => {
     signal.throwIfAborted();
     const id = actor.instance_id;
-    const request = value(presentation.startNormalAttack(id, options));
+    const request = value(reaction
+      ? presentation.startReactionAttack(id, options, reaction)
+      : presentation.startNormalAttack(id, options));
     let playing = null;
     for (;;) {
       signal.throwIfAborted();
@@ -40,7 +42,7 @@ export async function presentNormalMotion(presentation, visuals, actor, options,
 }
 
 export function presentNormalAction(presentation, visuals, actor, plan, applyHit, options, {
-  nextFrame, canContinue, prepareEffect, onConfirmedHits, signal,
+  nextFrame, canContinue, prepareEffect, prepareReaction, onConfirmedHits, signal,
 }) {
   return presentNormalMotion(presentation, visuals, actor, options, {
     nextFrame, canContinue, signal,
@@ -49,7 +51,32 @@ export function presentNormalAction(presentation, visuals, actor, plan, applyHit
       await nextFrame(signal);
       signal.throwIfAborted();
       const hits = value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
+      for (const {hit} of hits) {
+        for (const kind of ["counter", "pursuit"]) {
+          if (hit[kind]) await presentReaction(presentation, visuals, hit[kind], kind, {
+            nextFrame, prepareReaction, signal,
+          });
+        }
+      }
       onConfirmedHits?.(hits);
     },
   });
+}
+
+async function presentReaction(presentation, visuals, hit, kind, {nextFrame, prepareReaction, signal}) {
+  signal.throwIfAborted();
+  const actor = visuals.actor(hit.attacker_instance);
+  if (!actor || !prepareReaction) throw new Error("確定した反撃・追撃の表示を準備できません。");
+  const plan = {cover_instance_id:null, targets:[{...hit, original_target_instance:hit.target_instance}]};
+  const selection = {kind, trayType:0};
+  const adapter = value(await prepareReaction(actor, plan, selection));
+  const options = {...adapter.options, trayType:selection.trayType};
+  value(await presentNormalMotion(presentation, visuals, actor, options, {
+    nextFrame, signal, reaction:kind, canContinue:adapter.canContinue,
+    async secondStage(movement) {
+      const timing = value(await adapter.prepareEffect(movement));
+      signal.throwIfAborted();
+      return presentation.scheduleReactionHit(movement, timing, hit);
+    },
+  }));
 }
