@@ -134,6 +134,12 @@ fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
     }
     Ok(found)
 }
+
+fn allocatable_run_id(state: &Value) -> Option<u64> {
+    // Allocating a run also stores its successor, so the final value is reserved.
+    count(&state["next_run_id"]).filter(|&id| id < MAX_SAFE)
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
@@ -161,9 +167,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
-            let id = count(&state["next_run_id"])
-                .filter(|v| *v < MAX_SAFE)
-                .ok_or("QuestRunIDの上限です")?;
+            let id = allocatable_run_id(&state).ok_or("QuestRunIDの上限です")?;
             state["next_run_id"] = json!(id + 1);
             json!(id)
         }
@@ -174,8 +178,8 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
             super::checkpoint::validate_scheduling(&snapshot)?;
             let run = count(&snapshot["quest_run_id"]).ok_or("Invalid saved Quest run")?;
-            let next_run = count(&state["next_run_id"])
-                .filter(|next| run < *next && *next < MAX_SAFE)
+            let next_run = allocatable_run_id(&state)
+                .filter(|next| run < *next)
                 .ok_or("Invalid Quest run counter")?;
             let defeated = &state["results"][run.to_string()];
             if snapshot["quest_run_id"] != a[1]["quest_run_id"]
