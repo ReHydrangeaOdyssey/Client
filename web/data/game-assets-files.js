@@ -1,10 +1,12 @@
-import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
+import {assetPolicy, boundary, digest, ok, opfsDirectory} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
+export const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
+
 const SCENE_INDEX = "./assets/scene/scene_index.json";
 
 export function stagePath(source, revision) {
@@ -68,4 +70,26 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
     return invalidPublishedData("game_assets", entry.path, "invalid_utf8");
   }
   return ok(null);
+}
+
+export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocalScene) {
+  const saved = await boundary(async () => {
+    let file;
+    try {
+      file = await openFile();
+    } catch (error) {
+      if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "missing_saved_file");
+      throw error;
+    }
+    if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+    const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
+    if (!checked.ok) return checked;
+    const decoded = await decodeFile(wasm, entry, checked.value, files, checkLocalScene);
+    if (decoded.diagnostic === "invalid_utf8" && FEATURE_FILES.has(entry.kind)) {
+      files[entry.path] = null;
+      return ok(null);
+    }
+    return decoded;
+  });
+  return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
 }

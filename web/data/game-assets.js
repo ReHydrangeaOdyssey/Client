@@ -8,14 +8,13 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
-import {DECODER, checkedBytes, commonFile, decodeFile, readFile, readQuestInput, stagePath} from "./game-assets-files.js";
+import {DECODER, FEATURE_FILES, checkedBytes, commonFile, readFile, readQuestInput, readVerifiedEntry, stagePath} from "./game-assets-files.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 import {download, expectedManifest, clientDataUrl} from "./asset-source.js";
 
 const MANIFEST = "game_assets_manifest.json";
-const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
 export class GameAssets {
   #wasm;
@@ -731,7 +730,7 @@ export class GameAssets {
   }
   async #reusePublishedEntry(previousStage, stage, entry, files, checkLocalScene) {
     let file;
-    const verified = await this.#readVerifiedEntry(entry, files, async () => {
+    const verified = await readVerifiedEntry(this.#wasm, entry, files, async () => {
       file = await (await previousStage.getFileHandle(entry.sha256)).getFile();
       return file;
     }, checkLocalScene);
@@ -760,29 +759,8 @@ export class GameAssets {
     return this.#readEntry(stage, entry, files, checkLocalScene);
   }
   async #readEntry(stage, entry, files, checkLocalScene) {
-    return this.#readVerifiedEntry(entry, files, async () =>
+    return readVerifiedEntry(this.#wasm, entry, files, async () =>
       (await stage.getFileHandle(entry.sha256)).getFile(), checkLocalScene);
-  }
-  async #readVerifiedEntry(entry, files, openFile, checkLocalScene) {
-    const saved = await boundary(async () => {
-      let file;
-      try {
-        file = await openFile();
-      } catch (error) {
-        if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "missing_saved_file");
-        throw error;
-      }
-      if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
-      const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
-      if (!checked.ok) return checked;
-      const decoded = await decodeFile(this.#wasm, entry, checked.value, files, checkLocalScene);
-      if (decoded.diagnostic === "invalid_utf8" && FEATURE_FILES.has(entry.kind)) {
-        files[entry.path] = null;
-        return ok(null);
-      }
-      return decoded;
-    });
-    return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }
   async #local(onProgress) {
     onProgress("保存済みゲームデータの目録を確認中", 0, null);
@@ -837,7 +815,7 @@ export class GameAssets {
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total, candidate);
   }
   async #readInstalledEntry(entry, files) {
-    return this.#readVerifiedEntry(entry, files, async () => {
+    return readVerifiedEntry(this.#wasm, entry, files, async () => {
       const parts = entry.path.slice(2).split("/");
       const directory = await opfsDirectory(parts.slice(0, -1));
       return (await directory.getFileHandle(parts.at(-1))).getFile();
