@@ -601,7 +601,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       : result?.kind === "resume_verified" ? "Quest の保存データ" : "Quest の再開データを利用できません";
     questRecoveryRetry.hidden = result?.kind === "resume_verified";
     questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
-      : result?.kind === "invalid_published_data" ? "修正版を確認" : "再試行";
+      : result?.kind === "invalid_published_data" ? "修正版を確認"
+        : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
     questResume.hidden = result?.kind !== "resume_verified";
     questResume.disabled = prepareQuestBattle === null || questRecoveryBusy;
     questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
@@ -982,7 +983,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (revision.userMessage) questRecoveryStatus.textContent += "\n" + revision.userMessage;
       return;
     }
-    if (await restoreQuest()) await prepareGameData(false);
+    if (await restoreQuest()) await prepareGameData(recovery?.kind === "missing");
   });
   questResume.onclick = () => runQuestRecovery(async () => {
     const visit = homeVisit;

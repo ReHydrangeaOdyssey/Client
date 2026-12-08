@@ -6,7 +6,7 @@ import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
-import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets} from "./managed-asset-publication.js";
+import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
@@ -809,12 +809,15 @@ export class GameAssets {
       if (stageOnly) return {...result, staged:true, stagedRevision:{source,revision}};
       return await withLocks(["reorsg-quest-run"], async () => {
         signal?.throwIfAborted();
-        if (await questBlocksDataSwitch())
+        const control = await opfsDirectory(["cache", "game_assets"], true);
+        const marker = {revision, source, build: this.#build, unavailable};
+        const active = await managedAssetMarker(control, "candidate.json");
+        // Restoring the same bytes does not change the checkpoint's input fingerprints.
+        const sameRevision = sameInventory(active, marker) && active.build === marker.build;
+        if (!sameRevision && await questBlocksDataSwitch())
           return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
             kind: "deferred"};
         await requireSettledAssetOperations();
-        const control = await opfsDirectory(["cache", "game_assets"], true);
-        const marker = {revision, source, build: this.#build, unavailable};
         const published = await publishVerifiedAssets(control, stage, marker, parsed.value.files);
         if (!published.ok) return published;
         result.publication = {stored: total - unavailable.length, total};

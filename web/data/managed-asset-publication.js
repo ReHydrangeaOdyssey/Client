@@ -15,7 +15,7 @@ async function destinationFile(path) {
   }
 }
 
-function sameInventory(left, right) {
+export function sameInventory(left, right) {
   return left?.revision === right.revision && left.source?.commit_sha === right.source.commit_sha &&
     left.source?.release_tag === right.source.release_tag;
 }
