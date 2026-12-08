@@ -1,9 +1,11 @@
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 const SCENE_DIRECTORY: &str = "assets/scene/";
 const INDEX: &str = "assets/scene/scene_index.json";
 const TITLE: &str = "assets/scene/title.json";
+const CONFIG: &str = "runtime_config.json";
+const GAME_ASSETS_SOURCE: &str = "game_assets_source.json";
 
 fn distributed_scene_name(path: &str) -> Option<&str> {
     path.strip_prefix(SCENE_DIRECTORY)?.strip_suffix(".json")
@@ -16,16 +18,19 @@ fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
 #[derive(Default)]
 pub struct StaticSources {
     files: BTreeSet<String>,
-    decoded: BTreeMap<String, Value>,
+    config: Option<Value>,
+    scene_index: Option<Value>,
+    game_assets_source: Option<Value>,
     title_validated: bool,
 }
 impl StaticSources {
     pub fn declare_missing_scene(&mut self, path: &str) {
         if distributed_scene_name(path).is_some() {
             self.files.insert(path.to_owned());
-            self.decoded.remove(path);
             if path == TITLE {
                 self.title_validated = false;
+            } else if path == INDEX {
+                self.scene_index = None;
             }
         }
     }
@@ -51,27 +56,28 @@ impl StaticSources {
                 self.title_validated = true;
             }
         } else {
-            self.decoded.insert(path.to_owned(), value);
+            match path {
+                CONFIG => self.config = Some(value),
+                INDEX => self.scene_index = Some(value),
+                GAME_ASSETS_SOURCE => self.game_assets_source = Some(value),
+                _ => {}
+            }
         }
         json!({"ok":true})
     }
     pub fn finish(&self) -> Value {
-        let Some(config) = self.decoded.get("runtime_config.json") else {
-            return failure("static", "runtime_config.json", "missing_required_file");
+        let Some(config) = self.config.as_ref() else {
+            return failure("static", CONFIG, "missing_required_file");
         };
-        let Some(index) = self.decoded.get(INDEX) else {
+        let Some(index) = self.scene_index.as_ref() else {
             return failure("scene", INDEX, "missing_required_file");
         };
-        let invalid_source = match self.decoded.get("game_assets_source.json") {
+        let invalid_source = match self.game_assets_source.as_ref() {
             Some(value) => super::release_source::validate_source(value).is_err(),
             None => config["game_assets"] == true,
         };
         if invalid_source {
-            return failure(
-                "static",
-                "game_assets_source.json",
-                "invalid_release_source",
-            );
+            return failure("static", GAME_ASSETS_SOURCE, "invalid_release_source");
         }
         self.validate_scene_index(config, index)
     }
@@ -99,7 +105,7 @@ impl StaticSources {
             || !scenes.iter().any(|s| s["scene_name"] == "title")
             || !self.title_validated
         {
-            return failure("scene", "runtime_config.json", "unresolved_scene");
+            return failure("scene", CONFIG, "unresolved_scene");
         }
         json!({"ok":true,"value":index})
     }
