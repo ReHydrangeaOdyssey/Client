@@ -24,6 +24,10 @@ impl Catalog {
         else {
             return json!({"ok":false,"kind":"missing","error":"指定されたQuestデータがありません。"});
         };
+        Self::known_quest_readiness(candidate, id)
+    }
+
+    fn known_quest_readiness(candidate: &Sources, id: u32) -> Value {
         let blockers: std::collections::BTreeSet<_> = candidate
             .blockers
             .iter()
@@ -74,8 +78,8 @@ impl Catalog {
             candidate
                 .quest_paths
                 .keys()
-                .map(|id| {
-                    let readiness = self.quest_ready(&json!(id));
+                .map(|&id| {
+                    let readiness = Self::known_quest_readiness(candidate, id);
                     json!({"quest_id":id,"readiness":readiness})
                 })
                 .collect(),
@@ -87,7 +91,7 @@ impl Catalog {
             return self.status();
         };
         for (&id, path) in &candidate.quest_paths {
-            let mut readiness = self.quest_ready(&json!(id));
+            let mut readiness = Self::known_quest_readiness(candidate, id);
             if readiness["ok"] != true {
                 readiness["quest_id"] = json!(id);
                 readiness["path"] = json!(path);
