@@ -238,13 +238,25 @@ pub fn is_catalog_text(kind: &str) -> bool {
 }
 
 pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<Sources, String> {
+    sources_with_invalid_text(manifest, files, &BTreeSet::new())
+}
+
+pub(super) fn sources_with_invalid_text(
+    manifest: &Manifest,
+    files: &BTreeMap<String, String>,
+    invalid_text: &BTreeSet<String>,
+) -> Result<Sources, String> {
     let declared: BTreeSet<_> = manifest
         .files
         .iter()
         .filter(|entry| is_catalog_text(&entry.kind))
         .map(|entry| &entry.path)
         .collect();
-    if files.keys().any(|path| !declared.contains(path)) {
+    if files
+        .keys()
+        .chain(invalid_text)
+        .any(|path| !declared.contains(path))
+    {
         return Err("file_set_mismatch".into());
     }
     let mut result = Sources::default();
@@ -252,6 +264,27 @@ pub fn sources(manifest: &Manifest, files: &BTreeMap<String, String>) -> Result<
     for entry in &manifest.files {
         // Binary images are checked at the byte/decoder boundary, outside the text catalog.
         if !is_catalog_text(&entry.kind) {
+            continue;
+        }
+        if invalid_text.contains(&entry.path) {
+            let (id, reason) = match entry.kind.as_str() {
+                "quest_json" => {
+                    let id = quest_id(&entry.path)?;
+                    result.quest_paths.insert(id, entry.path.clone());
+                    (id, "invalid_quest_definition:invalid_utf8")
+                }
+                "quest_metadata_json" => (
+                    quest_metadata_id(&entry.path)?,
+                    "invalid_quest_metadata:invalid_utf8",
+                ),
+                _ => return Err(format!("{}: invalid_utf8", entry.path)),
+            };
+            kinds.insert(entry.kind.as_str());
+            result
+                .quest_blockers
+                .entry(id)
+                .or_default()
+                .insert(reason.into());
             continue;
         }
         let Some(text) = files.get(&entry.path) else {
@@ -576,7 +609,9 @@ fn validate_references(
         let metadata_path = format!("./assets/data/quest_metadata/{id}.json");
         match files.get(&metadata_path) {
             None => {
-                if !blockers.contains("unavailable_quest_metadata") {
+                if !blockers.contains("unavailable_quest_metadata")
+                    && !blockers.contains("invalid_quest_metadata:invalid_utf8")
+                {
                     blockers.insert("missing_quest_metadata".into());
                 }
             }

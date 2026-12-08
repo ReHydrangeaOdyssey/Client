@@ -2364,6 +2364,29 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(revision["quest_id"], 1);
     assert_eq!(revision["path"], path);
     assert_eq!(revision["diagnostic"], invalid_quest["diagnostic"]);
+    for path in [
+        "./assets/quest/2.json",
+        "./assets/data/quest_metadata/2.json",
+    ] {
+        let mut undecodable = serde_json::to_value(&complete_files).unwrap();
+        undecodable[path] = Value::Null;
+        let mut catalog = reorsg_client::assets::catalog::Catalog::default();
+        catalog
+            .validate(
+                &json!({"schema_version":1,"files":complete_entries}).to_string(),
+                &undecodable.to_string(),
+            )
+            .unwrap();
+        assert_eq!(catalog.quest_ready(&json!(1))["kind"], "missing");
+        let invalid = catalog.quest_ready(&json!(2));
+        assert_eq!(invalid["kind"], "invalid_published_data");
+        assert!(
+            invalid["diagnostic"]
+                .as_str()
+                .unwrap()
+                .ends_with(":invalid_utf8")
+        );
+    }
     let invalid_manifest = json!({"schema_version":1,"files":invalid_entries}).to_string();
     let checkpoint = json!({"quest_id":1}).to_string();
     assert_eq!(

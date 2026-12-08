@@ -620,8 +620,13 @@ impl GameAssetsCore {
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
         if let Ok(manifest) = crate::assets::game_assets::manifest(manifest)
-            && let Ok(files) = serde_json::from_str(files)
+            && let Ok(files) =
+                serde_json::from_str::<std::collections::BTreeMap<String, Option<String>>>(files)
         {
+            let files = files
+                .into_iter()
+                .filter_map(|(path, text)| text.map(|text| (path, text)))
+                .collect();
             let (diagnostics, invalid_csv) =
                 crate::assets::master_diagnostics::inspect(&manifest, &files);
             if let Some(first) = diagnostics.first() {

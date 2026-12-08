@@ -587,9 +587,20 @@ impl Catalog {
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> Result<Value, String> {
         let manifest = game_assets::manifest(manifest)?;
-        let files: BTreeMap<String, String> =
+        let inputs: BTreeMap<String, Option<String>> =
             serde_json::from_str(files).map_err(|e| e.to_string())?;
-        let sources = game_assets::sources(&manifest, &files)?;
+        let mut invalid_text = std::collections::BTreeSet::new();
+        let files = inputs
+            .into_iter()
+            .filter_map(|(path, text)| match text {
+                Some(text) => Some((path, text)),
+                None => {
+                    invalid_text.insert(path);
+                    None
+                }
+            })
+            .collect();
+        let sources = game_assets::sources_with_invalid_text(&manifest, &files, &invalid_text)?;
         self.party_ready = ["character_csv", "ability_csv", "formation_csv"]
             .iter()
             .all(|kind| manifest.files.iter().any(|e| e.kind == *kind));

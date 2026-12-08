@@ -885,7 +885,12 @@ export class GameAssets {
       if (file.size !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
       const checked = await checkedBytes(entry, new Uint8Array(await file.arrayBuffer()));
       if (!checked.ok) return checked;
-      return decodeFile(this.#wasm, entry, checked.value, files, checkLocalScene);
+      const decoded = await decodeFile(this.#wasm, entry, checked.value, files, checkLocalScene);
+      if (decoded.diagnostic === "invalid_utf8" && ["quest_json", "quest_metadata_json"].includes(entry.kind)) {
+        files[entry.path] = null;
+        return ok(null);
+      }
+      return decoded;
     });
     return saved.ok ? saved.value : corruptData("game_assets", entry.path, saved.error);
   }

@@ -1653,6 +1653,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(invalidRevision.kind,"invalid_published_data");
     assert.equal(invalidRevision.path,questPath);
     assert.deepEqual(env.files.get(markerPath),activeMarker);
+    bodies.set(questPath,invalidUtf8);
+    const invalidEncodingManifest = manifestFor(newerEntries.map(row => row[0] === questPath
+      ? [questPath, "quest_json", invalidUtf8] : row));
+    const invalidEncodingRevision = await original.stageRevision({source:newerSource,
+      manifest:new TextEncoder().encode(invalidEncodingManifest)});
+    assert.equal(invalidEncodingRevision.kind,"invalid_published_data");
+    assert.equal(invalidEncodingRevision.quest_id,1);
+    assert.equal(invalidEncodingRevision.diagnostic,"invalid_quest_definition:invalid_utf8");
+    assert.deepEqual(env.files.get(markerPath),activeMarker);
     bodies.set(questPath,validQuest);
     const newerManifest = manifestFor(newerEntries);
     requestedPaths.length = 0;
