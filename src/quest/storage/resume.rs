@@ -1,11 +1,11 @@
-use super::{applied, count, integer, pending};
+use super::{allocatable_run_id, applied, count, integer, pending};
 use crate::quest::{checkpoint, party};
 use serde_json::{Value, json};
 
 pub(crate) const UNSUPPORTED_CHECKPOINT_SCHEMA: &str =
     "Unsupported checkpoint schema; saved data was preserved";
 
-pub(super) fn parse_checkpoint(text: &Value) -> Result<Value, &'static str> {
+fn parse_checkpoint(text: &Value) -> Result<Value, &'static str> {
     crate::serialization::json::parse(text.as_str().ok_or("不正な再開データです")?)
         .map_err(|_| "再開データが破損しています。保存データを保持しました。")
 }
@@ -15,6 +15,33 @@ fn validate_current_checkpoint(snapshot: &Value, version: Option<u64>) -> Result
         return Err(UNSUPPORTED_CHECKPOINT_SCHEMA);
     }
     checkpoint::validate_scheduling(snapshot)
+}
+
+pub(super) fn retry_snapshot(
+    state: &Value,
+    text: &Value,
+    target: &Value,
+) -> Result<(Value, u64), &'static str> {
+    let snapshot = parse_checkpoint(text)?;
+    validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
+    let run = count(&snapshot["quest_run_id"]).ok_or("Invalid saved Quest run")?;
+    let next_run = allocatable_run_id(state)
+        .filter(|next| run < *next)
+        .ok_or("Invalid Quest run counter")?;
+    let defeated = &state["results"][run.to_string()];
+    if snapshot["quest_run_id"] != target["quest_run_id"]
+        || snapshot["quest_id"] != target["quest_id"]
+        || snapshot["resume_wave_index"] != target["wave_index"]
+        || pending(state)?
+        || applied(state, run)?
+        || defeated["result_finalized"] != true
+        || defeated["outcome"] != "defeat"
+        || defeated["quest_id"] != target["quest_id"]
+        || defeated["wave_index"] != target["wave_index"]
+    {
+        return Err("保存したWaveが再挑戦対象と一致しません。");
+    }
+    Ok((snapshot, next_run))
 }
 
 fn check_checkpoint_successor(

@@ -8,6 +8,7 @@ mod resume;
 mod reward_capacity;
 mod rewards;
 
+#[cfg(target_arch = "wasm32")]
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
 
 const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
@@ -172,28 +173,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             json!(id)
         }
         "retryCheckpoint" => {
-            let mut snapshot = resume::parse_checkpoint(&a[0])?;
-            if snapshot["schema_version"] != json!(super::checkpoint::SCHEMA_VERSION) {
-                return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
-            }
-            super::checkpoint::validate_scheduling(&snapshot)?;
-            let run = count(&snapshot["quest_run_id"]).ok_or("Invalid saved Quest run")?;
-            let next_run = allocatable_run_id(&state)
-                .filter(|next| run < *next)
-                .ok_or("Invalid Quest run counter")?;
-            let defeated = &state["results"][run.to_string()];
-            if snapshot["quest_run_id"] != a[1]["quest_run_id"]
-                || snapshot["quest_id"] != a[1]["quest_id"]
-                || snapshot["resume_wave_index"] != a[1]["wave_index"]
-                || pending(&state)?
-                || applied(&state, run)?
-                || defeated["result_finalized"] != true
-                || defeated["outcome"] != "defeat"
-                || defeated["quest_id"] != a[1]["quest_id"]
-                || defeated["wave_index"] != a[1]["wave_index"]
-            {
-                return Err("保存したWaveが再挑戦対象と一致しません。".into());
-            }
+            let (mut snapshot, next_run) = resume::retry_snapshot(&state, &a[0], &a[1])?;
             if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[2])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
