@@ -39,8 +39,23 @@ export async function appendLogLine(line) {
   });
 }
 
+function hasIncompleteRecord(bytes) {
+  const text = new TextDecoder().decode(bytes);
+  for (let start = 0; start < text.length;) {
+    const end = text.indexOf("\n", start);
+    if (end < 0) return true;
+    try {
+      if (JSON.parse(text.slice(start, end))?.level !== "ERROR") return true;
+    } catch {
+      return true;
+    }
+    start = end + 1;
+  }
+  return false;
+}
+
 export async function snapshotLog() {
-  return withLogLock(async () => {
+  const bytes = await withLogLock(async () => {
     let handle;
     try {
       handle = await logFile(false);
@@ -49,16 +64,13 @@ export async function snapshotLog() {
       handle = await logFile(true);
     }
     const file = await handle.getFile();
-    if (file.size > snapshotLimit) return {tooLarge:true};
+    if (file.size > snapshotLimit) return null;
     // Materialize a bounded snapshot while the lock protects the source File.
-    const bytes = await file.arrayBuffer();
-    const text = new TextDecoder().decode(bytes);
-    const lines = text.split("\n");
-    let incomplete = lines.pop() !== "";
-    for (const line of lines) {
-      try { if (JSON.parse(line)?.level !== "ERROR") incomplete = true; }
-      catch { incomplete = true; }
-    }
-    return {blob:new Blob([bytes], {type:"text/plain;charset=utf-8"}), incomplete};
+    return file.arrayBuffer();
   });
+  if (bytes === null) return {tooLarge:true};
+  return {
+    blob:new Blob([bytes], {type:"text/plain;charset=utf-8"}),
+    incomplete:hasIncompleteRecord(bytes),
+  };
 }
