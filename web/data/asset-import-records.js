@@ -11,6 +11,10 @@ function matchesJobAttempt(job, id, attemptId) {
   return job?.schema_version === 1 && job.job_id === id && job.attempt_id === attemptId;
 }
 
+function canAdvanceAttempt(attemptId) {
+  return Number.isSafeInteger(attemptId) && attemptId >= 1 && attemptId < Number.MAX_SAFE_INTEGER;
+}
+
 function requireScanningJob(job, id, attemptId) {
   if (!matchesJobAttempt(job, id, attemptId) || job.status !== "scanning" ||
       job.enumeration_complete !== false)
@@ -212,36 +216,40 @@ function finishWaitingSummary(jobs, items, handle, complete) {
 
 function checkResumable(job, id, attemptId) {
   if (!matchesJobAttempt(job, id, attemptId) ||
-      !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
+      !canAdvanceAttempt(attemptId) ||
       !RESUMABLE.includes(job.status) || typeof job.enumeration_complete !== "boolean" ||
       !["immediate", "stage_only"].includes(job.placement_mode))
     throw new Error("この素材取込は現在の状態から再開できません。");
 }
 
 export function readResumableImport(id, attemptId) {
+  return readImportAttemptItems(id, attemptId, checkResumable, (job, items) => {
+    const records = items.sort((left, right) => left.source_index - right.source_index);
+    const unread = [];
+    let hasIssues = false;
+    let hasReady = false;
+    for (const [index, item] of records.entries()) {
+      if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
+          !ITEM_STATES.includes(item.state) ||
+          (item.state === "ready" && job.placement_mode !== "stage_only") ||
+          (!job.enumeration_complete && item.state !== "unread"))
+        throw new Error("再開する素材の記録を確認できません。");
+      if (item.state === "unread") unread.push(item);
+      hasIssues ||= item.result === "failed";
+      hasReady ||= item.state === "ready";
+    }
+    return {job, items:unread, hasIssues, hasReady};
+  });
+}
+
+function readImportAttemptItems(id, attemptId, validate, summarize) {
   return assetImportTransaction(({jobs, items, handle, complete}) => {
     const request = jobs.get(id);
     request.onsuccess = handle(() => {
       const job = request.result;
-      checkResumable(job, id, attemptId);
+      validate(job, id, attemptId);
       const all = items.index("job").getAll(id);
-      all.onsuccess = handle(() => {
-        const records = all.result.sort((left, right) => left.source_index - right.source_index);
-        const unread = [];
-        let hasIssues = false;
-        let hasReady = false;
-        for (const [index, item] of records.entries()) {
-          if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
-              !ITEM_STATES.includes(item.state) ||
-              (item.state === "ready" && job.placement_mode !== "stage_only") ||
-              (!job.enumeration_complete && item.state !== "unread"))
-            throw new Error("再開する素材の記録を確認できません。");
-          if (item.state === "unread") unread.push(item);
-          hasIssues ||= item.result === "failed";
-          hasReady ||= item.state === "ready";
-        }
-        complete({job, items:unread, hasIssues, hasReady});
-      });
+      all.onsuccess = handle(() => complete(summarize(job, all.result)));
     });
   });
 }
@@ -268,37 +276,29 @@ function startValidatedAttempt(job, validate) {
 function checkReadyJob(job, id, attemptId) {
   if (!matchesJobAttempt(job, id, attemptId) ||
       job.placement_mode !== "stage_only" || job.enumeration_complete !== true ||
-      !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
-      !["awaiting_placement", "paused", "source_unavailable", "storage_failed"].includes(job.status))
+      !canAdvanceAttempt(attemptId) ||
+      (job.status !== "awaiting_placement" && !RESUMABLE.includes(job.status)))
     throw new Error("この配置待ちの取込 Job は現在の状態から配置できません。");
 }
 
 export function readReadyPlacement(id, attemptId) {
-  return assetImportTransaction(({jobs, items, handle, complete}) => {
-    const request = jobs.get(id);
-    request.onsuccess = handle(() => {
-      const job = request.result;
-      checkReadyJob(job, id, attemptId);
-      const listed = items.index("job").getAll(id);
-      listed.onsuccess = handle(() => {
-        const ready = [];
-        let unread = false;
-        let hasIssues = false;
-        for (const item of listed.result) {
-          unread ||= item.state === "unread";
-          hasIssues ||= item.result === "failed";
-          if (item.state !== "ready") continue;
-          if (item.schema_version !== 1 || item.job_id !== id || item.read_complete !== true ||
-              item.operation_id !== null || item.result !== null ||
-              !Number.isSafeInteger(item.size_bytes) || item.size_bytes < 1 ||
-              typeof item.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(item.content_sha256))
-            throw new Error("配置待ちの素材記録が不正です。");
-          ready.push(item);
-        }
-        ready.sort((left, right) => left.import_id - right.import_id);
-        complete({job, items:ready, unread, hasIssues});
-      });
-    });
+  return readImportAttemptItems(id, attemptId, checkReadyJob, (job, items) => {
+    const ready = [];
+    let unread = false;
+    let hasIssues = false;
+    for (const item of items) {
+      unread ||= item.state === "unread";
+      hasIssues ||= item.result === "failed";
+      if (item.state !== "ready") continue;
+      if (item.schema_version !== 1 || item.job_id !== id || item.read_complete !== true ||
+          item.operation_id !== null || item.result !== null ||
+          !Number.isSafeInteger(item.size_bytes) || item.size_bytes < 1 ||
+          typeof item.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(item.content_sha256))
+        throw new Error("配置待ちの素材記録が不正です。");
+      ready.push(item);
+    }
+    ready.sort((left, right) => left.import_id - right.import_id);
+    return {job, items:ready, unread, hasIssues};
   });
 }
 
