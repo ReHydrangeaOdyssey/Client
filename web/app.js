@@ -33,6 +33,7 @@ import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
+import {canDiscardQuestData, createQuestRecoveryUI} from "./quest/quest-recovery-ui.js";
 import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {placeWaitingAssetJob} from "./data/asset-ready-placement.js";
 import {readReadyPlacement} from "./data/asset-import-records.js";
@@ -422,62 +423,16 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   let prepareQuestBattle = null;
   let questRecoveryBusy = false;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
-  const questRecoveryTitle = document.querySelector("#offline-quest-recovery-title");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
   const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
   const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
   const questResume = document.querySelector("#offline-quest-resume");
   questRecoveryPanel.hidden = true;
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
-  const canDiscardQuestData = result =>
-    ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
-  const showQuestRecovery = result => {
-    runtime.questRecovery = result;
-    const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
-    const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
-    const pendingRewardScene = result?.kind === "reward_scene_pending";
-    const defeated = result?.kind === "defeat_verified";
-    const canEnter = defeated || result?.kind === "resume_verified";
-    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup && !pendingRewardScene &&
-      !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
-    questRecoveryTitle.textContent = pendingRewardScene ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
-      : interruptedWrite ? "Quest の保存を復旧"
-      : defeated ? "クエスト失敗"
-      : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
-    questRecoveryRetry.hidden = canEnter;
-    questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
-      : result?.kind === "invalid_published_data" ? "修正版を確認"
-        : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
-    questResume.hidden = !canEnter;
-    questResume.textContent = defeated ? "再挑戦" : "再開";
-    questResume.disabled = prepareQuestBattle === null || questRecoveryBusy;
-    questRecoveryDelete.textContent = defeated ? "再挑戦しない" : canEnter ? "再開しない" : "保存データを削除";
-    questRecoveryStatus.textContent = "";
-    if (!questRecoveryPanel.hidden) {
-      if (pendingCleanup) {
-        questRecoveryStatus.textContent = userError(result.code,
-          "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
-      } else if (interruptedWrite) {
-        questRecoveryStatus.textContent = userError(result.code,
-          "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
-      } else if (canEnter) {
-        questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
-        if (!prepareQuestBattle) questRecoveryStatus.textContent += " この配布にはクエスト戦闘画面の設定がありません。";
-      } else if (result.kind === "missing") {
-        questRecoveryStatus.textContent = userError("QUEST_RESUME_DATA_MISSING",
-          "クエストの再開に必要なゲームデータが不足しているか、確認できませんでした。", result);
-      } else if (result.kind === "invalid_published_data") {
-        questRecoveryStatus.textContent = [result.error, result.diagnostic].filter(Boolean).join("\n");
-      } else if (result.kind === "unsupported") {
-        questRecoveryStatus.textContent = userError("QUEST_RESUME_UNSUPPORTED",
-          "この形式のクエスト再開データには対応していません。", result.error);
-      } else {
-        questRecoveryStatus.textContent = userError("QUEST_RESUME_UNAVAILABLE",
-          "再開データを利用できません。", result.error);
-      }
-    }
-    questRecoveryDelete.hidden = !canDiscardQuestData(result);
-  };
+  const showQuestRecovery = createQuestRecoveryUI(runtime, {
+    questRecoveryPanel, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
+    getBattleEntry: () => prepareQuestBattle, isBusy: () => questRecoveryBusy,
+  });
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
