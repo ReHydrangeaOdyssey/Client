@@ -9,13 +9,12 @@ import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batc
 import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
 import {recordAssetVerification} from "./asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
-import {staticUpdateJournalKey, activeCacheName} from "./distribution-cache-names.js";
+import {recoveryRequired, requireSettledAssetOperations, requireSettledDictionaryReplacement,
+  requireSettledImportBatches} from "./asset-operation-guard.js";
 import {JOURNAL, OPERATION_ROOT, applyCommittedVerification, operationRoot, readFile,
-  readOperationJournal, recoverOperation, verifyDestinations} from "./asset-operation-journal.js";
+  recoverOperation, verifyDestinations} from "./asset-operation-journal.js";
 
-function recoveryRequired(error) {
-  return Object.assign(error, {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED"});
-}
+export {requireSettledAssetOperations} from "./asset-operation-guard.js";
 
 export async function assetPreferences() {
   const file = await readFile("./config.cnf");
@@ -58,54 +57,6 @@ async function recoverUnderWriterLock(sceneAssets = null) {
     } catch (error) {
       if (error.reason === "writer_stop_unconfirmed") throw error;
       throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
-    }
-  }
-}
-
-async function requireSettledImportBatches(path = null) {
-  try {
-    const batches = await pendingImportBatches();
-    if (batches.some(batch => path === null ||
-        batch.items.some(item => item.entries.some(entry => entry.destination_path === path))))
-      throw new Error("未処理の素材配置バッチがあります。");
-  } catch (error) {
-    throw recoveryRequired(error);
-  }
-}
-
-async function requireSettledDictionaryReplacement(path) {
-  if (!globalThis.caches || !globalThis.location?.href) return;
-  try {
-    const control = await caches.open(activeCacheName);
-    const response = await control.match(new URL(staticUpdateJournalKey, location.href));
-    if (!response) return;
-    const journal = await response.json();
-    if (journal.stage === "committed" || !journal.dictionary) return;
-    if (path === null || (journal.dictionary.obsolete ?? []).some(entry =>
-      entry.path === path || entry.relocation?.targets?.includes(path)))
-      throw new Error("素材辞書の切り替えを復元する必要があります。");
-  } catch (error) {
-    throw recoveryRequired(error);
-  }
-}
-
-// The caller holds the shared or exclusive data writer lock.
-export async function requireSettledAssetOperations(path = null) {
-  await verifyAssetWriterStopped(path);
-  await requireSettledImportBatches(path);
-  await requireSettledDictionaryReplacement(path);
-  const root = await operationRoot();
-  if (!root) return;
-  for await (const [name, directory] of root.entries()) {
-    let journal;
-    try {
-      journal = await readOperationJournal(name, directory);
-    } catch (error) {
-      throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）: ${error.message}`, {cause: error}));
-    }
-    if (path === null || journal.entries.some(entry => entry.destination_path === path)) {
-      const detail = path === null ? "" : `: ${path}`;
-      throw recoveryRequired(new Error(`素材操作 ${name} の復元が必要です（recovery_required）${detail}`));
     }
   }
 }
