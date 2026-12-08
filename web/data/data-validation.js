@@ -27,7 +27,8 @@ export async function validateStaticSources(wasm, files, unavailable = new Map()
   const core = new wasm.StaticSourcesCore();
   try {
     for (const [path, bytes] of files) {
-      const result=JSON.parse(core.insert(path,new Uint8Array(bytes)));
+      const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const result = JSON.parse(core.insert(path, input));
       if (!result.ok) {
         const error = invalidPublishedData(result.dataType, result.path, result.error);
         if (!scenePaths.has(path)) return error;
