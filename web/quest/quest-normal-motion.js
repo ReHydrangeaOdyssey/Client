@@ -1,4 +1,5 @@
 import {boundary, ok} from "../shared/io.js";
+import {prepareQuestEffect} from "./quest-effect.js";
 
 const movements = new Set(["attack_in", "attack", "attack2", "attack_out", "landing"]);
 
@@ -47,7 +48,8 @@ export function presentNormalAction(presentation, visuals, actor, plan, applyHit
   return presentNormalMotion(presentation, visuals, actor, options, {
     nextFrame, canContinue, signal,
     async secondStage(movement) {
-      const timing = value(await prepareEffect(movement, plan));
+      const timing = value(await prepareQuestEffect(() => prepareEffect(movement, plan),
+        {type:options.type, attackEffect:{effect:null}}));
       await nextFrame(signal);
       signal.throwIfAborted();
       const hits = value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
@@ -74,7 +76,8 @@ async function presentReaction(presentation, visuals, hit, kind, {nextFrame, pre
   value(await presentNormalMotion(presentation, visuals, actor, options, {
     nextFrame, signal, reaction:kind, canContinue:adapter.canContinue,
     async secondStage(movement) {
-      const timing = value(await adapter.prepareEffect(movement));
+      const timing = value(await prepareQuestEffect(() => adapter.prepareEffect(movement),
+        {type:options.type, attackEffect:{effect:null}}));
       signal.throwIfAborted();
       return presentation.scheduleReactionHit(movement, timing, hit);
     },

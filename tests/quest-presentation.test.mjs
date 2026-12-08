@@ -141,27 +141,47 @@ test("Quest Skill schedules confirmed hits after its effect is prepared", async 
   assert.equal((await presentQuestSkill(cast,callbacks)).ok,true);
   assert.deepEqual(seen,[[cast,movements],"finish"]);
   seen.length = 0;
-  let resume;
-  const hiddenSkill = presentQuestSkill(cast,{...callbacks,waitForForeground:() =>
-    new Promise(resolve => { resume = resolve; })});
-  await Promise.resolve();
+  function hideSkill() {
+    let entered;
+    let resume;
+    const waiting = new Promise(resolve => { entered = resolve; });
+    const foreground = new Promise(resolve => { resume = resolve; });
+    const presented = presentQuestSkill(cast,{...callbacks,waitForForeground:() => {
+      entered();
+      return foreground;
+    }});
+    return {waiting,resume,presented};
+  }
+  const hiddenSkill = hideSkill();
+  await hiddenSkill.waiting;
   assert.deepEqual(seen,[]);
-  resume();
-  assert.equal((await hiddenSkill).ok,true);
+  hiddenSkill.resume();
+  assert.equal((await hiddenSkill.presented).ok,true);
   assert.deepEqual(seen,[[cast,movements],"finish"]);
   seen.length = 0;
-  const replacedWhileHidden = presentQuestSkill(cast,{...callbacks,waitForForeground:() =>
-    new Promise(resolve => { resume = resolve; })});
-  await Promise.resolve();
+  const replacedWhileHidden = hideSkill();
+  await replacedWhileHidden.waiting;
   current = false;
-  resume();
-  assert.equal((await replacedWhileHidden).ok,false);
+  replacedWhileHidden.resume();
+  assert.equal((await replacedWhileHidden.presented).ok,false);
   assert.deepEqual(seen,[]);
   current = true;
   assert.equal((await presentQuestSkill(cast,{...callbacks,prepareEffect:async () => {
     current = false;
     return {ok:true,value:movements};
   }})).ok,false);
+  assert.deepEqual(seen,[]);
+  current = true;
+  const absent = await presentQuestSkill(cast,{
+    ...callbacks,
+    prepareEffect:async () => { throw Object.assign(new Error("No movement"),{name:"MissingMovementError"}); },
+    finish:async (_skill, {effectMissing}) => { seen.push(effectMissing); return {ok:true}; },
+  });
+  assert.equal(absent.ok,true);
+  assert.deepEqual(seen,[[cast,[]],true]);
+  seen.length = 0;
+  const damaged = {ok:false,kind:"invalid_published_data",error:"Broken movement"};
+  assert.equal(await presentQuestSkill(cast,{...callbacks,prepareEffect:async () => damaged}),damaged);
   assert.deepEqual(seen,[]);
 });
 
@@ -1153,7 +1173,7 @@ test("a confirmed counter on a miss uses its own effect and schedules damage onc
       assert.deepEqual(selection,{kind:"counter",trayType:0});
       return {ok:true,value:{
         options, canContinue:() => true,
-        prepareEffect:() => ({ok:true,value:{type:1,attackEffect:{effect:null}}}),
+        prepareEffect:() => ({ok:false,kind:"missing",error:"No counter effect"}),
       }};
     },
   });

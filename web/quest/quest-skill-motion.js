@@ -1,8 +1,9 @@
 import {fail} from "../shared/io.js";
+import {prepareQuestEffect} from "./quest-effect.js";
 
 export async function presentQuestSkill(skill, {prepareEffect, scheduleHits, finish, current, waitForForeground}) {
   if (!current()) return fail("Questの演出先が更新されました。");
-  const prepared = await prepareEffect(skill);
+  const prepared = await prepareQuestEffect(() => prepareEffect(skill), []);
   if (!prepared.ok) return prepared;
   if (!current()) return fail("Questの演出先が更新されました。");
   if (waitForForeground) await waitForForeground();
@@ -11,5 +12,5 @@ export async function presentQuestSkill(skill, {prepareEffect, scheduleHits, fin
     const scheduled = scheduleHits(skill, prepared.value);
     if (!scheduled.ok) return scheduled;
   }
-  return finish(skill);
+  return finish(skill, {effectMissing:prepared.effectMissing === true});
 }
