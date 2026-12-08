@@ -1,6 +1,6 @@
 import {boundary} from "../shared/io.js";
 import {storageError} from "../shared/user-error.js";
-import {assetPreferences, saveAssetPreference} from "./asset-operation-recovery.js";
+import {assetPreferences, saveAssetPreference} from "./asset-preferences.js";
 
 export function installAssetSettingsUI({
   assetSettings, allowAssetOverwrite, assetSettingsStatus, dictionaryUnverified, message, onUnverified,

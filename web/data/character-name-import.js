@@ -1,6 +1,7 @@
 import {digest, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {assetPreferences} from "./asset-preferences.js";
+import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {generation, guardedWrite} from "./offline-store.js";
 
 const DIRECTORY = ["assets", "memorial", "json", "collection"];

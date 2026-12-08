@@ -7,7 +7,8 @@ import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {assetPreferences} from "./asset-preferences.js";
+import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";

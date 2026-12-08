@@ -1,6 +1,6 @@
 import {assetPolicy, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {assetPreferences} from "./asset-operation-recovery.js";
+import {assetPreferences} from "./asset-preferences.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
 
 export async function prepareStartupDictionaries({
