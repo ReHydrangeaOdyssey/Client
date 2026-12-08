@@ -7,7 +7,7 @@ import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
-import {storageError, userError} from "./shared/user-error.js";
+import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {audioErrorMessages, gameDataError, sceneDataMessages, showMasterDiagnostics} from "./data/game-data-diagnostics.js";
@@ -17,10 +17,11 @@ import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
-import {assetPreferences, recoverAssetOperations, saveAssetPreference,
+import {recoverAssetOperations,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen} from "./data/asset-import-screen.js";
+import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
@@ -811,26 +812,9 @@ assetImportBack.addEventListener("click", () => {
   stageAssetSelection(null);
   document.querySelector("#startup").hidden = true;
 });
-assetSettings.addEventListener("toggle", async () => {
-  if (!assetSettings.open) return;
-  allowAssetOverwrite.disabled = true;
-  const result = await boundary(assetPreferences);
-  if (result.ok) allowAssetOverwrite.checked = result.value.allow_user_asset_override === true;
-  else assetSettingsStatus.textContent = storageError(result, "ASSET_SETTINGS_READ_FAILED", "素材の設定を読み込めませんでした。");
-  allowAssetOverwrite.disabled = !result.ok;
-});
-allowAssetOverwrite.addEventListener("change", async () => {
-  const allow = allowAssetOverwrite.checked;
-  if (allow && !window.confirm("上書きした素材は元に戻せません。既存の素材の上書きを許可しますか？")) {
-    allowAssetOverwrite.checked = false;
-    return;
-  }
-  allowAssetOverwrite.disabled = true;
-  const result = await boundary(() => saveAssetPreference("allow_user_asset_override", allow));
-  if (!result.ok) allowAssetOverwrite.checked = !allow;
-  assetSettingsStatus.textContent = result.ok ? "保存しました。" :
-    storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
-  allowAssetOverwrite.disabled = false;
+installAssetSettingsUI({
+  assetSettings, allowAssetOverwrite, assetSettingsStatus, dictionaryUnverified, message,
+  onUnverified: () => initialize(false, true),
 });
 overwriteReset.addEventListener("click", () => {
   if (!importJob) return;
@@ -839,14 +823,5 @@ overwriteReset.addEventListener("click", () => {
 });
 pendingList.addEventListener("click", () => void showPendingAssets());
 redownload.addEventListener("click", () => initialize(true));
-dictionaryUnverified.addEventListener("click", async () => {
-  if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {
-    dictionaryUnverified.disabled = true;
-    const result = await boundary(() => saveAssetPreference("verify_asset_dictionary_sha256", false));
-    dictionaryUnverified.disabled = false;
-    if (result.ok) void initialize(false, true);
-    else message.textContent = storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
-  }
-});
 document.querySelector("#reload").addEventListener("click", () => location.reload());
 initialize();
