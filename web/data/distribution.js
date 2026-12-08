@@ -1,9 +1,10 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
-import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
+import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory} from "../shared/io.js";
 import {storeStaticFile, verifiedBytes} from "./distribution-files.js";
 import {requestActivation, waitForWorker} from "./distribution-worker.js";
+import {readDistributionManifest} from "./distribution-metadata.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
@@ -42,42 +43,12 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
     return corruptData("manifest", manifestPath, "invalid_active_reference");
   const reuseActive = activeName !== null && !networkOnly;
-  let downloaded;
-  let savedManifestHash;
-  if (reuseActive) {
-    const activeCache = await caches.open(activeName);
-    const saved = await activeCache.match(manifestUrl);
-    if (!saved) return missingData("manifest", manifestPath, "missing_cached_file");
-    savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
-    downloaded = await readBoundedBody(saved, limit.value);
-  } else {
-    downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit.value, signal});
-    signal?.throwIfAborted();
-  }
-  if (!reuseActive && downloaded.kind === "missing")
-    return {...downloaded, code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
-      startupMessage: "起動に必要な配布目録がサーバーにありません。テスト配信をビルドし直し、最初のページから開いてください。"};
-  if (downloaded.diagnostic === "size_mismatch")
-    return corruptData("manifest", manifestPath, "json_size_limit_exceeded");
-  if (!downloaded.ok) return downloaded;
-  const manifestHash = await digest(downloaded.value);
-  if (stageRevision && expectedRevision !== manifestHash)
-    return fail("確認中に配布目録が更新されました。もう一度修正版を確認してください。");
-  if (reuseActive && savedManifestHash !== manifestHash)
-    return corruptData("manifest", manifestPath, "raw_manifest_hash_mismatch");
-  const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
-  if (!parsed.ok) return corruptData("manifest", manifestPath, "invalid_json");
-  const identity = assetPolicy("staticManifestV2", parsed.value);
-  if (!identity.ok) return corruptData("manifest", manifestPath, identity.error);
-  if (!stageRevision && String(identity.value.client_build_id) !== clientBuildId)
-    return corruptData("manifest", manifestPath, "client_build_id_mismatch");
-  const {files} = JSON.parse(parsed.value);
-  const manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
-  if (manifest.files.some(entry => entry.path === manifestPath))
-    return corruptData("manifest", manifestPath, "invalid_manifest_entry");
-  const planned = assetPolicy("manifest", JSON.stringify(manifest));
-  if (!planned.ok) return corruptData("manifest", manifestPath, planned.error);
-  if (planned.value.invalid_path) return corruptData("manifest", planned.value.invalid_path, "unmanaged_asset_path");
+  const verified = await readDistributionManifest({
+    activeName, reuseActive, manifestPath, manifestUrl, networkOnly, limit: limit.value,
+    signal, stageRevision, expectedRevision, clientBuildId,
+  });
+  if (!verified.ok) return verified;
+  const {bytes: manifestBytes, manifestHash, identity, manifest, planned, files} = verified.value;
   if (!reuseActive && rejectedCandidate?.manifestUrl === manifestUrl.href &&
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
@@ -86,7 +57,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
     const cache = await caches.open("reorsg-static-" + manifest.version);
     const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
-      cache, manifest, plannedFiles: planned.value.files, baseUrl, control, activeUrl,
+      cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl,
     });
     const journalUrl = new URL("./static-update-journal", baseUrl);
     const journal = reuseActive || stageRevision ? null : {
@@ -161,13 +132,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     }
     if (stageRevision) {
       if (unavailable.size) return unavailable.values().next().value;
-      await stagingCache.put(manifestUrl, new Response(downloaded.value, {
+      await stagingCache.put(manifestUrl, new Response(manifestBytes, {
         headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256":manifestHash},
       }));
       const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
         (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
          entry.path !== "./assets/scene/scene_index.json"));
-      return ok({version:manifestHash, clientBuildId:identity.value.client_build_id, sharedAssets});
+      return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
     }
     const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
     const runtimeConfig = readJson("runtime_config.json");
@@ -179,7 +150,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       dictionaryDigests: staged.get("asset_dictionary_sha256.json"),
     };
     const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, gameAssetsMetadata,
-      gameDataIdentity:identity.value.game_data, readScene, repairScene};
+      gameDataIdentity:identity.game_data, readScene, repairScene};
     if (reuseActive) {
       const record = await control.match(journalUrl);
       const pending = record ? await record.json().catch(() => null) : null;
@@ -191,7 +162,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         await verifyAssetWriterStopped();
         for (const [index, entry] of manifest.files.entries()) {
           if (unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath) continue;
-          const parts = planned.value.files[index].parts;
+          const parts = planned.files[index].parts;
           const readback = await boundary(async () => {
             const parent = await opfsDirectory(parts.slice(0, -1));
             const handle = await parent.getFileHandle(parts.at(-1));
@@ -208,7 +179,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     // Once publication starts, finish its existing readback and activation boundary.
     const destinations = manifest.files.flatMap((entry, index) =>
       unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath
-        ? [] : ["./" + planned.value.files[index].parts.join("/")]);
+        ? [] : ["./" + planned.files[index].parts.join("/")]);
     onProgress("配布ファイルを保存中", 0, manifest.files.length);
     const written = await trackDestinationWrites(journal.operation_id, destinations, async () => {
       for (const [index, entry] of manifest.files.entries()) {
@@ -216,13 +187,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
         let bytes = staged.get(entry.path);
         // The GameAssets loader validates the shared fallback before writing it to OPFS.
         if (entry.path !== separatelyVerifiedFallbackPath) {
-          const parts = planned.value.files[index].parts;
+          const parts = planned.files[index].parts;
           const saved = await storeStaticFile(parts, bytes, entry, "static");
           if (!saved.ok) return saved;
           bytes = saved.value;
         }
         const url = new URL("./" + entry.path, location.href);
-        const type = planned.value.files[index].content_type;
+        const type = planned.files[index].content_type;
         await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
         const cached = await cache.match(url);
         if (!cached) return missingData("static", entry.path, "missing_cached_file");
@@ -234,7 +205,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     });
     if (!written.ok) return written;
     // The completion marker is published only after the entire immutable set is verified.
-    await cache.put(manifestUrl, new Response(downloaded.value, {
+    await cache.put(manifestUrl, new Response(manifestBytes, {
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
     await recordStage("verified");
