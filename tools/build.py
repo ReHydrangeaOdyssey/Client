@@ -56,9 +56,20 @@ def scenes(source, *, write=True, destination=DIST):
             continue
         assets = data.get("assets")
         bgm = assets.get("bgm") if isinstance(assets, dict) else None
-        if not isinstance(bgm, dict) or len(bgm) > 1:
-            raise SceneInputError("BUILD_SCENE_BGM_INVALID",
-                                  f"{path.name}: assets.bgm must register zero or one BGM.")
+        if not isinstance(bgm, dict):
+            raise SceneInputError(
+                "BUILD_SCENE_BGM_INVALID",
+                f"{path.name}: assets.bgm をJSONオブジェクトで指定してください。"
+                "BGM指定がない場合は空のオブジェクト {} を指定してください。"
+                "\nこの検査はScene JSONの設定が対象です。音源ファイルは不要です。",
+            )
+        if len(bgm) > 1:
+            raise SceneInputError(
+                "BUILD_SCENE_BGM_INVALID",
+                f"{path.name}: assets.bgm にBGM参照が{len(bgm)}件あります。"
+                "Sceneごとに0件または1件にしてください。"
+                "\nこの検査はScene JSONの設定が対象です。音源ファイルは不要です。",
+            )
         # SceneID = big-endian integer of SHA-256(UTF-8(name))[0:6].
         scene_id = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:6], "big")
         if scene_id == 0 or scene_id in ids:
