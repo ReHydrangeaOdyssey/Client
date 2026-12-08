@@ -1,4 +1,4 @@
-import {boundary} from "../shared/io.js";
+import {boundary, fail} from "../shared/io.js";
 
 export class QuestSelectionView {
   #visit = null;
@@ -11,11 +11,7 @@ export class QuestSelectionView {
     this.back = panel.querySelector("#offline-quest-selection-back");
     this.revision = panel.querySelector("#offline-quest-check-revision");
     this.list.onchange = () => this.#renderSelection();
-    this.start.onclick = () => {
-      const entry = this.#selected();
-      if (!this.#visit?.canStart || !entry?.readiness.ok) return;
-      return this.#run(() => start(entry.quest_id), undefined, true, entry.quest_id);
-    };
+    this.start.onclick = () => this.startSelected(start);
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
     this.revision.onclick = () => {
       if (this.revision.hidden) return;
@@ -51,6 +47,12 @@ export class QuestSelectionView {
 
   #selected() { return this.#visit?.entries[this.list.selectedIndex]; }
 
+  startSelected(start) {
+    const entry = this.#selected();
+    if (!this.#visit?.canStart || !entry?.readiness.ok) return fail("開始できるクエストを選んでください。");
+    return this.#run(() => start(entry.quest_id), undefined, true, entry.quest_id);
+  }
+
   #renderSelection() {
     const visit = this.#visit;
     if (!visit) return;
@@ -69,12 +71,13 @@ export class QuestSelectionView {
 
   async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true, questId = null) {
     const visit = this.#visit;
-    if (!visit || visit.busy) return;
+    if (!visit || visit.busy) return fail("クエスト選択を操作できません。");
     visit.busy = true;
     this.#renderSelection();
     const outcome = await boundary(action);
-    if (this.#visit !== visit) return;
-    if (outcome.ok && outcome.value.ok && closeOnSuccess) this.close();
+    const result = outcome.ok ? outcome.value : outcome;
+    if (this.#visit !== visit) return result;
+    if (result.ok && closeOnSuccess && (questId === null || result.value !== null)) this.close();
     else {
       visit.busy = false;
       const failure = outcome.ok && outcome.value;
@@ -88,6 +91,7 @@ export class QuestSelectionView {
         this.status.textContent = closeOnSuccess ? message : [this.status.textContent, message].filter(Boolean).join("\n");
       }
     }
+    return result;
   }
 
   close() {

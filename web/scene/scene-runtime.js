@@ -168,19 +168,37 @@ export class SceneRuntime {
     if (!events.ok) return events;
     const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
     if (binding) {
-      this.#call("setJsonOwnsTransition", Boolean(button.transition));
-      let action;
-      try { action = await boundary(() => binding({...context, sceneOwnsTransition: this.#flag("jsonOwnsTransition")})); }
-      finally { this.#call("setJsonOwnsTransition", false); }
-      if (!action.ok) return action;
-      if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
-      if (!action.value.ok) return action.value;
-      if (button.transition && action.value.allowTransition !== true)
-        return fail("Controllerが画面遷移を許可していません");
+      return this.#activateBinding(binding, scene, button.transition, context);
     }
-    if (!button.transition) return ok(null);
+    return button.transition ? this.#followTransition(button.transition, context) : ok(null);
+  }
+  async #activateBinding(binding, scene, transition, context) {
+    let delegated = false;
+    let active = true;
+    const continueTransition = transition ? async expectedScene => {
+      if (!active || delegated || this.#active !== scene)
+        return fail("Sceneの遷移要求が更新されました");
+      delegated = true;
+      return this.#followTransition(transition, context, expectedScene, () => active && this.#active === scene);
+    } : undefined;
+    this.#call("setJsonOwnsTransition", Boolean(transition));
+    let action;
+    try {
+      action = await boundary(() => binding({...context, sceneOwnsTransition:Boolean(transition), continueTransition}));
+    } finally {
+      active = false;
+      this.#call("setJsonOwnsTransition", false);
+    }
+    if (!action.ok) return action;
+    if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
+    if (!action.value.ok || delegated || !transition) return action.value;
+    if (action.value.allowTransition !== true)
+      return fail("Controllerが画面遷移を許可していません");
+    return this.#followTransition(transition, context);
+  }
+  async #followTransition(transition, context, expectedScene, pendingBinding) {
     const values = Object.create(null);
-    for (const route of button.transition.routes ?? []) {
+    for (const route of transition.routes ?? []) {
       const evaluate = this.#conditions.get(route.condition);
       if (!evaluate) return fail("未結線の遷移条件: " + route.condition);
       const evaluated = await boundary(() => evaluate(context));
@@ -189,9 +207,17 @@ export class SceneRuntime {
       values[route.condition] = evaluated.value;
       if (evaluated.value) break;
     }
-    const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(button.transition), JSON.stringify(values)));
+    const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(transition), JSON.stringify(values)));
     if (!destination.ok || destination.value === null) return destination;
-    return this.transition(destination.value, context.version, context.generation);
+    if (expectedScene !== undefined && expectedScene !== destination.value)
+      return fail("Controllerが要求したSceneと遷移先が一致しません");
+    if (pendingBinding && !pendingBinding()) return fail("Sceneの遷移要求が更新されました");
+    if (pendingBinding) this.#call("setJsonOwnsTransition", false);
+    try {
+      return await this.transition(destination.value, context.version, context.generation);
+    } finally {
+      if (pendingBinding?.()) this.#call("setJsonOwnsTransition", true);
+    }
   }
   async #activateToggle(scene, reference, context) {
     // The view also owns validated event-created toggles; only fixed UI has Registry bindings.

@@ -764,8 +764,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       fieldReadiness: () => runtime.questPresentation.waveEndReadiness(),
     }));
   };
-  const enterQuest = (acquire, visit, from = runtime.active) => enterQuestSession({
+  const enterQuest = (acquire, visit, from = runtime.active, continueTransition) => enterQuestSession({
     acquire,
+    continueTransition,
     preflight: async () => {
       const generation = sceneAssets.dictionaryGenerationId;
       for (const name of ["battle_quest", "result_quest"]) {
@@ -784,7 +785,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     },
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
   });
-  runtime.startOfflineQuest = async questId => {
+  runtime.startOfflineQuest = async (questId, continueTransition) => {
     if (partyView.editing) return {...fail("編成の編集中です。"), userMessage:"先に編成を保存するか、編成画面を閉じてください。"};
     const scene = runtime.active;
     const visit = homeVisit;
@@ -795,7 +796,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
       return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
-    }), visit, scene);
+    }), visit, scene, continueTransition);
     const sameScreen = runtime.active === scene && homeVisit === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && activeRuntime === runtime && (sameScreen || returned || started.sceneRecoveryError)) {
@@ -833,17 +834,19 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     };
     const sameScene = execute => context => context.sceneOwnsTransition
       ? fail("この操作にはScene遷移を設定できません。") : execute();
-    const navigate = name => async ({sceneOwnsTransition}) => {
-      if (!sceneOwnsTransition) return enterQuestScene(name);
+    const navigate = name => async ({continueTransition}) => {
+      if (!continueTransition) return enterQuestScene(name);
       const ready = await runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-      return ready.ok ? {...ready, allowTransition:true} : ready;
+      return ready.ok ? continueTransition(name) : ready;
     };
     const handlers = [
       ["start_game", "title", navigate("home")],
       ["open_asset_import", "title", sameScene(openTitleAssetImport)],
-      ["open_quest_select", "home", runtime.openOfflineQuestSelection],
+      ["open_quest_select", "home", navigate("quest_select")],
       ["open_quest_party", "quest_select", sameScene(() => partyView.open())],
       ["save_quest_party", "quest_select", sameScene(() => partyView.saveParty())],
+      ["start_quest", "quest_select", ({continueTransition}) =>
+        questSelection.startSelected(questId => runtime.startOfflineQuest(questId, continueTransition))],
       ["return_home", "quest_select", navigate("home")],
     ];
     for (const [action, scene, execute] of handlers) {

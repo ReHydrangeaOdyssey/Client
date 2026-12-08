@@ -712,6 +712,51 @@ test("Rust Scene state releases failed transitions and validates binding identit
   }
 });
 
+test("a guarded Scene transition reads conditions after the action and commits once", async () => {
+  const events = [];
+  const index = ["quest_select","battle_quest"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+  }));
+  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"battle_quest"}]}};
+  const runtime = new SceneRuntime(core,{
+    checkEntry:() => ({ok:true}),
+    setLoading() {},
+    isCurrent:() => true,
+    prepare:async () => ({ok:true,value:{ready:new Set()}}),
+    commit:() => { events.push("commit"); return {ok:true}; },
+    applyEvents:() => { events.push("events"); return {ok:true}; },
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:scene === "quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest_select" ? ["ui.button.begin"] : [],critical:[],prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  let ready = false;
+  assert.equal(runtime.registerCondition("ready", () => { events.push("condition"); return ready; }).ok,true);
+  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  events.length = 0;
+  let captured;
+  assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
+    events.push("saved");
+    captured = continueTransition;
+    assert.equal((await runtime.transition("battle_quest","version",1)).ok,false);
+    const entered = await continueTransition("battle_quest");
+    assert.equal((await continueTransition("battle_quest")).ok,false);
+    return entered;
+  }).ok,true);
+  const deferred = await runtime.activate("ui.button.begin",{activationId:1,version:"version",generation:1});
+  assert.deepEqual(deferred,{ok:true,value:null});
+  assert.equal(runtime.active.scene,"quest_select");
+  assert.deepEqual(events,["events","saved","condition"]);
+  events.length = 0;
+  ready = true;
+  const started = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
+  assert.equal(started.ok,true);
+  assert.equal(runtime.active.scene,"battle_quest");
+  assert.deepEqual(events,["events","saved","condition","commit"]);
+  assert.equal((await captured("battle_quest")).ok,false);
+});
+
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
   const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};

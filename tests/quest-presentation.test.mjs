@@ -566,6 +566,11 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["detach","free","release","restore scene"]);
   session.storage.release = release;
   calls.length = 0;
+  const deferred = await enterQuestSession({...entry,
+    prepare:async () => ({...ok(null),noRoute:true})});
+  assert.deepEqual(deferred,ok(null));
+  assert.deepEqual(calls,["detach","free","release"]);
+  calls.length = 0;
   entry.prepare = async () => ok({});
   assert.equal((await enterQuestSession(entry)).value,"controller");
   assert.deepEqual(calls,["activate","attach"]);
