@@ -8,18 +8,21 @@ import {staticPrefix} from "./distribution-cache-names.js";
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl}) {
   const unavailable = new Map();
-  const scenePaths = new Set(manifest.files.filter(entry =>
-    entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
-    !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
-    .map(entry => entry.path));
+  const repairableScenes = new Map();
+  manifest.files.forEach((entry, index) => {
+    if (entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
+        !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
+      repairableScenes.set(entry.path, index);
+  });
+  const scenePaths = new Set(repairableScenes.keys());
   const readScene = name => unavailable.get(sceneDistributionPath(name))
     ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
   async function repairScene(name, validateScene) {
     const path = sceneDistributionPath(name);
-    if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
+    const index = repairableScenes.get(path);
+    if (index === undefined) return fail("このSceneは個別に再取得できません。");
     const previousFailure = unavailable.get(path);
     if (previousFailure?.kind === "invalid_published_data") return previousFailure;
-    const index = manifest.files.findIndex(entry => entry.path === path);
     const entry = manifest.files[index];
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       if (await readActiveCacheName(control, activeUrl) !== staticPrefix + manifest.version)
