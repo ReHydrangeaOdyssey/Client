@@ -659,8 +659,17 @@ impl GameAssetsCore {
             Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),
         }.to_string()
     }
-    pub fn party_character_abilities(&self) -> String {
-        crate::platform::response(self.0.party_character_abilities())
+    pub fn party_character_abilities(&self, collections: Vec<String>) -> String {
+        let collections = ["CUT", "STICK", "HIT", "SHOOT"]
+            .into_iter()
+            .zip(collections)
+            .filter_map(|(name, text)| {
+                serde_json::from_str(&text)
+                    .ok()
+                    .map(|value| (name.into(), value))
+            })
+            .collect::<serde_json::Map<String, serde_json::Value>>();
+        crate::platform::response(self.0.party_choices(&collections.into()))
     }
     pub fn party(&self, text: &str) -> String {
         match self.0.party(text) {

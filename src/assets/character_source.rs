@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 use crate::{quest::data::CharacterLoadout, serialization::csv};
@@ -49,6 +50,43 @@ impl CharacterSource {
             defense: f32::from(self.defense),
             speed: SpeedRank::try_from(u32::from(self.speed))?,
         })
+    }
+}
+
+pub(super) fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
+    // Display lookup: base = ID % 10000; file = base / 1000; index = (base % 1000) - 1.
+    let base = character_id % 10_000;
+    let file = match base / 1_000 {
+        1 => "CUT",
+        2 => "STICK",
+        3 => "HIT",
+        4 => "SHOOT",
+        _ => return None,
+    };
+    let index = base.rem_euclid(1_000).checked_sub(1)? as usize;
+    collections[file]["unitList"]
+        .as_array()?
+        .get(index)?
+        .get("charaName")?
+        .as_str()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::collection_name;
+    use serde_json::json;
+
+    #[test]
+    fn names_use_only_the_base_id_and_the_matching_collection() {
+        let collections = json!({
+            "CUT": {"unitList": [{"charaName": "Cut name"}]},
+            "STICK": {"unitList": [{"charaName": "Stick name"}, {"charaName": 42}]},
+        });
+        assert_eq!(collection_name(1_311_001, &collections), Some("Cut name"));
+        assert_eq!(collection_name(12_001, &collections), Some("Stick name"));
+        for id in [1_000, 1_002, 2_002, 3_001] {
+            assert_eq!(collection_name(id, &collections), None);
+        }
     }
 }
 

@@ -682,6 +682,10 @@ impl Catalog {
     }
 
     pub fn party_character_abilities(&self) -> Result<Value, String> {
+        self.party_choices(&Value::Null)
+    }
+
+    pub fn party_choices(&self, collections: &Value) -> Result<Value, String> {
         let sources = self
             .candidate
             .as_ref()
@@ -690,7 +694,14 @@ impl Catalog {
         let characters = sources
             .characters
             .values()
-            .map(|character| json!({"character_id":character.id,"attribute":character.attribute}))
+            .map(|character| {
+                let name = super::character_source::collection_name(character.id, collections);
+                let label = name.map_or_else(
+                    || format!("Character ID {}", character.id),
+                    |name| format!("{name} (BP {}, ID {})", character.bp, character.id),
+                );
+                json!({"character_id":character.id,"attribute":character.attribute,"label":label})
+            })
             .collect::<Vec<_>>();
         let abilities = sources.abilities.iter()
             .map(|(id, ability)| json!({

@@ -43,7 +43,9 @@ export class QuestPartyView {
     this.replace.hidden = true;
     this.members.replaceChildren();
     this.status.textContent = "";
-    const catalog = this.sources();
+    const loaded = await boundary(() => this.sources());
+    const catalog = loaded.ok ? loaded.value : loaded;
+    if (this.#edit !== edit) return fail("編成の編集画面が変わりました。");
     const opened = catalog.ok ? replace ? await this.storage.beginUnsupportedPartyEdit()
       : await this.storage.beginEdit() : catalog;
     if (this.#edit !== edit) return fail("編成の編集画面が変わりました。");
@@ -81,7 +83,7 @@ export class QuestPartyView {
       };
       const character = field("キャラクター");
       const equipment = [field("Ability 1"), field("Ability 2")];
-      options(character, characters.map(item => [item.character_id, `Character ID ${item.character_id}`]),
+      options(character, characters.map(item => [item.character_id, item.label]),
         previous?.character_id, {value:"",label:"配置なし"});
       const refresh = selected => {
         const actor = characters.find(item => String(item.character_id) === character.value);

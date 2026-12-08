@@ -122,7 +122,17 @@ export class GameAssets {
   get questIds() { return JSON.parse(this.#core.ids(true)); }
   get questEntries() { return this.#published ? JSON.parse(this.#core.quest_entries()) : []; }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
-  questPartyCharacterAbilities() { return JSON.parse(this.#core.party_character_abilities()); }
+  async questPartyCharacterAbilities() {
+    const collections = await navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
+      const directory = await opfsDirectory(["assets", "memorial", "json", "collection"]).catch(() => null);
+      return Promise.all(["CUT", "STICK", "HIT", "SHOOT"].map(async name => {
+        if (!directory) return "";
+        try { return DECODER.decode(await readFile(directory, name + ".json")); }
+        catch { return ""; }
+      }));
+    });
+    return JSON.parse(this.#core.party_character_abilities(collections));
+  }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {
     return JSON.parse(this.#core.quest_attack_effect(
