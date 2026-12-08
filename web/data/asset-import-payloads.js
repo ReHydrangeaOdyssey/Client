@@ -8,9 +8,13 @@ import {recordStagedImportItems} from "./asset-import-records.js";
 const PAYLOAD_ROOT = ["cache", "temp", "user_import"];
 const PAYLOAD = "payload";
 
-export function importPayloadPath(importId) {
+function checkedImportId(importId) {
   if (!Number.isSafeInteger(importId) || importId < 1) throw new Error("不正な素材取込IDです。");
-  return "./" + [...PAYLOAD_ROOT, String(importId), PAYLOAD].join("/");
+  return String(importId);
+}
+
+export function importPayloadPath(importId) {
+  return "./" + [...PAYLOAD_ROOT, checkedImportId(importId), PAYLOAD].join("/");
 }
 
 export async function readImportPayload(item) {
@@ -19,9 +23,7 @@ export async function readImportPayload(item) {
 }
 
 export async function verifiedPayloadHandle(item) {
-  const path = importPayloadPath(item.import_id);
-  const parts = path.slice(2).split("/");
-  const directory = await opfsDirectory(parts.slice(0, -1));
+  const directory = await opfsDirectory([...PAYLOAD_ROOT, checkedImportId(item.import_id)]);
   const handle = await directory.getFileHandle(PAYLOAD);
   const file = await handle.getFile();
   if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
