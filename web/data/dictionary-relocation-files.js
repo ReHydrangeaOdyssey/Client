@@ -116,20 +116,7 @@ export async function applyDictionaryObsoleteFiles(replacement, id, action) {
     const backupPath = obsoleteBackupPath(id, entry.path);
     const current = await dictionaryAssetFile(entry.path);
     const backup = await dictionaryAssetFile(backupPath);
-    if (action === "verify") {
-      if (current || !await matchesObsoleteFile(backup, entry))
-        throw new Error("確定した退避素材を確認できません: " + entry.path);
-      if (entry.relocation) await applyDictionaryRelocation(entry, id, replacement.next.generation_id, backup, action);
-    } else if (action === "restore") {
-      if (!current) {
-        if (!await matchesObsoleteFile(backup, entry)) throw new Error("退避素材を復元できません: " + entry.path);
-        await storeObsoleteFile(entry.path, backup, entry);
-      } else if (!await matchesObsoleteFile(current, entry)) {
-        throw new Error("復元先の素材が変更されています: " + entry.path);
-      }
-      if (entry.relocation) await applyDictionaryRelocation(entry, id, replacement.next.generation_id, backup, action);
-      if (backup) await removeObsoleteFile(backupPath);
-    } else if (action === "archive") {
+    if (action === "archive") {
       if (backup || !await matchesObsoleteFile(current, entry)) throw new Error("退避対象が変更されています: " + entry.path);
       await storeObsoleteFile(backupPath, current, entry);
       if (entry.relocation) {
@@ -137,8 +124,22 @@ export async function applyDictionaryObsoleteFiles(replacement, id, action) {
         await applyDictionaryRelocation(entry, id, replacement.next.generation_id, copied, action);
       }
       await removeObsoleteFile(entry.path);
+      continue;
+    }
+    if (action === "verify") {
+      if (current || !await matchesObsoleteFile(backup, entry))
+        throw new Error("確定した退避素材を確認できません: " + entry.path);
+    } else if (action === "restore") {
+      if (!current) {
+        if (!await matchesObsoleteFile(backup, entry)) throw new Error("退避素材を復元できません: " + entry.path);
+        await storeObsoleteFile(entry.path, backup, entry);
+      } else if (!await matchesObsoleteFile(current, entry)) {
+        throw new Error("復元先の素材が変更されています: " + entry.path);
+      }
     } else {
       throw new Error("素材退避の操作が不正です。");
     }
+    if (entry.relocation) await applyDictionaryRelocation(entry, id, replacement.next.generation_id, backup, action);
+    if (action === "restore" && backup) await removeObsoleteFile(backupPath);
   }
 }
