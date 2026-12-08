@@ -88,6 +88,21 @@ impl Mixer {
         }
         Ok(json!({"id":id,"epoch":self.epoch,"volume":volume,"stop":stop}))
     }
+    fn transition(&mut self, next_bgm: &Value, silence: bool) -> Result<Vec<u64>, &'static str> {
+        self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
+        let changes_bgm =
+            |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
+        if changes_bgm(self.pending.as_ref()) {
+            self.pending = None;
+        }
+        Ok(self
+            .active
+            .iter()
+            .filter(|(_, playback)| playback.kind != "bgm" || changes_bgm(Some(&playback.hash)))
+            .map(|(id, _)| *id)
+            .collect())
+    }
+
     pub fn call(&mut self, method: &str, a: &Value) -> Result<Value, &'static str> {
         let id = a[0].as_u64().unwrap_or_default();
         match method {
@@ -105,25 +120,7 @@ impl Mixer {
                 *self.volumes.get_mut(kind).ok_or("Invalid audio volume")? = volume;
                 Ok(json!(volume))
             }
-            "transition" => {
-                self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
-                let next_bgm = &a[0];
-                let silence = a[1] == true;
-                if silence || (!next_bgm.is_null() && self.pending.as_ref() != Some(next_bgm)) {
-                    self.pending = None;
-                }
-                Ok(json!(
-                    self.active
-                        .iter()
-                        .filter(|(_, p)| {
-                            p.kind != "bgm"
-                                || silence
-                                || (!next_bgm.is_null() && p.hash != *next_bgm)
-                        })
-                        .map(|(id, _)| *id)
-                        .collect::<Vec<_>>()
-                ))
-            }
+            "transition" => Ok(json!(self.transition(&a[0], a[1] == true)?)),
             "current" => {
                 Ok(json!(self.active.get(&id).is_some_and(
                     |p| p.kind == "bgm" || a[1].as_u64() == Some(self.epoch)
