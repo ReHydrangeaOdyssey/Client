@@ -6,6 +6,45 @@ fn entry(kind: &str, path: &str) -> String {
 }
 
 #[test]
+fn quest_skill_logic_requires_exact_effect_types_and_master_ids() {
+    use reorsg_client::assets::{master_source, skill_quest_logic as logic};
+    let skills = master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "1,,,FLAT_RND_3,,1,0,0\n2,,,SELF_COUNTER,,,,\n3,,,ENEMY_ONE_ATTACK,,1,0,0\n",
+    )).unwrap().into_iter().map(|skill| (skill.id, skill)).collect();
+    assert!(manifest(&entry(logic::KIND, logic::PATH)).is_ok());
+    assert!(manifest(&entry("repository_data", logic::PATH)).is_err());
+    assert!(manifest(&entry(logic::KIND, "./assets/other.json")).is_err());
+    let fixed = r#""1":{"main_effect":"FLAT_RND_3","fixed_damage_ability_enabled":false}"#;
+    let reaction = r#""2":{"main_effect":"SELF_COUNTER","reaction_rate_permille":0}"#;
+    let parse = |entries| {
+        logic::parse(
+            &format!(r#"{{"schema_version":1,"skills":{{{entries}}}}}"#),
+            &skills,
+        )
+    };
+    let values = parse(format!("{fixed},{reaction}")).unwrap();
+    assert_eq!(
+        values[&1],
+        logic::CalculationInput::FixedDamageAbility(false)
+    );
+    assert_eq!(values[&2], logic::CalculationInput::ReactionRatePermille(0));
+    for invalid in [
+        format!("{fixed},{fixed}"),
+        fixed.replace("false", "null"),
+        fixed.replace("\"1\"", "\"01\""),
+        fixed.replace("\"1\"", "\"9\""),
+        fixed.replace("FLAT_RND_3", "FLAT_RND_4"),
+        fixed.replace("false", "false,\"extra\":0"),
+        reaction.replace(":0", ":1001"),
+        reaction.replace(":0", ":0.0"),
+        r#""3":{"main_effect":"ENEMY_ONE_ATTACK","fixed_damage_ability_enabled":true}"#.into(),
+    ] {
+        assert!(parse(invalid.clone()).is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     use reorsg_client::assets::catalog::Catalog;
     use reorsg_client::assets::game_assets::sources;

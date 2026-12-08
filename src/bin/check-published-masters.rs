@@ -1,4 +1,6 @@
-use reorsg_client::assets::{gacha_source, game_assets, master_diagnostics, release_source};
+use reorsg_client::assets::{
+    gacha_source, game_assets, master_diagnostics, release_source, skill_quest_logic,
+};
 use reorsg_client::serialization;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -32,6 +34,18 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
     if duplicates.is_empty() && invalid_csv.is_empty() {
         let catalog = game_assets::sources(&manifest, &files)?;
+        if catalog.skill_quest_logic_fingerprint_sha256.is_none() {
+            return Err(format!("{}: missing_skill_quest_logic", skill_quest_logic::PATH).into());
+        }
+        let missing_skill_logic: Vec<_> = catalog
+            .skills
+            .values()
+            .filter(|skill| {
+                skill_quest_logic::required(skill)
+                    && !catalog.skill_quest_logic.contains_key(&skill.id)
+            })
+            .map(|skill| skill.id)
+            .collect();
         let quest: BTreeMap<_, _> = catalog
             .quest_blockers
             .iter()
@@ -47,14 +61,18 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
                 gacha.insert(&entry.path, blockers);
             }
         }
-        if catalog.blockers.is_empty() && quest.is_empty() && gacha.is_empty() {
+        if catalog.blockers.is_empty()
+            && quest.is_empty()
+            && gacha.is_empty()
+            && missing_skill_logic.is_empty()
+        {
             return Ok(true);
         }
         eprintln!("ビルドに含めるオフライン機能の配布データを検証できませんでした。");
         eprintln!(
             "{}",
             json!({"code":"offline_sources_invalid","commit_sha":source["commit_sha"],
-            "shared":catalog.blockers,"quests":quest,"gacha":gacha})
+            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_skill_quest_logic_ids":missing_skill_logic})
         );
         return Ok(false);
     }
