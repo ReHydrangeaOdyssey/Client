@@ -1,17 +1,9 @@
-import {opfsDirectory} from "../shared/io.js";
+import {opfsDirectory, readOpfsFileIfPresent} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {readAssetVerification, recordAssetVerification, restoreAssetVerification} from "./asset-verification.js";
 
 export async function dictionaryAssetFile(path) {
-  const parts = path.slice(2).split("/");
-  const name = parts.pop();
-  try {
-    const parent = await opfsDirectory(parts);
-    return await (await parent.getFileHandle(name)).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
+  return readOpfsFileIfPresent(path.slice(2).split("/"));
 }
 
 export function obsoleteBackupPath(id, path) {

@@ -1,4 +1,4 @@
-import {digest, opfsDirectory, writeFile} from "../shared/io.js";
+import {digest, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetHash} from "./asset-blob.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {allocateLocalId, deletionPolicy} from "./offline-store.js";
@@ -6,9 +6,7 @@ import {allocateLocalId, deletionPolicy} from "./offline-store.js";
 export const INVENTORY = "settings/gacha/owned_characters.json";
 
 export async function file(path) {
-  const parts=path.split('/');
-  try{return await(await(await opfsDirectory(parts.slice(0,-1))).getFileHandle(parts.at(-1))).getFile();}
-  catch(error){if(error.name==="NotFoundError")return null;throw error;}
+  return readOpfsFileIfPresent(path.split("/"));
 }
 async function fingerprint(path,blob) {
   const hash = path.startsWith("cache/temp/user_import/") ? await assetHash(blob) : await digest(await blob.arrayBuffer());
