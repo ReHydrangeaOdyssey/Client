@@ -55,61 +55,72 @@ impl QuestPartyData {
         if self.schema_version != SCHEMA_VERSION || !(1..=MAX_REVISION).contains(&self.revision) {
             return Err("invalid Quest party schema or revision".into());
         }
-        self.snapshot().validate(sources)
+        validate_members(self.formation_id, &self.members, sources)
     }
 }
 
 impl Snapshot {
     pub fn validate_structure(&self) -> Result<(), String> {
-        if !(1..=game_logic::formation::MAX_PARTY_SIZE).contains(&self.members.len()) {
-            return Err("invalid Quest party member count".into());
-        }
-        let mut characters = BTreeSet::new();
-        let mut positions = BTreeSet::new();
-        for member in &self.members {
-            if member.character_id == u32::MAX
-                || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&member.position_no)
-                || !positions.insert(member.position_no)
-                || member.ability_ids.contains(&u32::MAX)
-                || (member.ability_ids[0] != 0 && member.ability_ids[0] == member.ability_ids[1])
-            {
-                return Err("invalid Quest party member or equipment".into());
-            }
-            if !characters.insert(crate::assets::character_source::base_character_id(
-                member.character_id,
-            )) {
-                return Err("同じキャラクターは、別バージョンを含めて1体だけ配置できます。".into());
-            }
-        }
-        Ok(())
+        validate_member_structure(&self.members)
     }
 
     pub fn validate(&self, sources: &crate::assets::game_assets::Sources) -> Result<(), String> {
-        self.validate_structure()?;
-        let formation = sources
-            .formations
-            .get(&self.formation_id)
-            .ok_or("unknown Quest Formation")?;
-        for member in &self.members {
-            let character = sources
-                .characters
-                .get(&member.character_id)
-                .ok_or("unknown Quest Character")?;
-            if !formation.positions.contains_key(&member.position_no) {
-                return Err("unoccupied Quest Formation position".into());
-            }
-            let mut groups = BTreeSet::new();
-            for id in member.ability_ids.iter().filter(|id| **id != 0) {
-                let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
-                if !ability.allowed_attributes.contains(&character.attribute)
-                    || !groups.insert(effect_group(ability)?)
-                {
-                    return Err("invalid Quest Ability attribute or duplicate effect".into());
-                }
+        validate_members(self.formation_id, &self.members, sources)
+    }
+}
+
+fn validate_member_structure(members: &[Member]) -> Result<(), String> {
+    if !(1..=game_logic::formation::MAX_PARTY_SIZE).contains(&members.len()) {
+        return Err("invalid Quest party member count".into());
+    }
+    let mut characters = BTreeSet::new();
+    let mut positions = super::placement::OccupiedSlots::default();
+    for member in members {
+        if member.character_id == u32::MAX
+            || !positions.insert(member.position_no)
+            || member.ability_ids.contains(&u32::MAX)
+            || (member.ability_ids[0] != 0 && member.ability_ids[0] == member.ability_ids[1])
+        {
+            return Err("invalid Quest party member or equipment".into());
+        }
+        if !characters.insert(crate::assets::character_source::base_character_id(
+            member.character_id,
+        )) {
+            return Err("同じキャラクターは、別バージョンを含めて1体だけ配置できます。".into());
+        }
+    }
+    Ok(())
+}
+
+fn validate_members(
+    formation_id: u32,
+    members: &[Member],
+    sources: &crate::assets::game_assets::Sources,
+) -> Result<(), String> {
+    validate_member_structure(members)?;
+    let formation = sources
+        .formations
+        .get(&formation_id)
+        .ok_or("unknown Quest Formation")?;
+    for member in members {
+        let character = sources
+            .characters
+            .get(&member.character_id)
+            .ok_or("unknown Quest Character")?;
+        if !formation.positions.contains_key(&member.position_no) {
+            return Err("unoccupied Quest Formation position".into());
+        }
+        let mut groups = BTreeSet::new();
+        for id in member.ability_ids.iter().filter(|id| **id != 0) {
+            let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
+            if !ability.allowed_attributes.contains(&character.attribute)
+                || !groups.insert(effect_group(ability)?)
+            {
+                return Err("invalid Quest Ability attribute or duplicate effect".into());
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 fn effect_group(ability: &crate::assets::ability_source::AbilitySource) -> Result<&str, String> {
