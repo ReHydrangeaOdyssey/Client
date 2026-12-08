@@ -1,7 +1,9 @@
+use crate::assets::game_assets::Sources;
 use game_logic::{
     Error,
     damage::{self, Normal, Samples},
-    model::HitPoints,
+    model::{CharacterBattle, HitPoints},
+    pseudorandom::Random,
 };
 
 const DEF_COEFFICIENT: f32 = f32::from_bits(0x3eaa_aaab);
@@ -55,6 +57,38 @@ pub(super) fn secondary(
     // D = min(MinimumAdjust((ATK − F) × R), cap) for Quest's unmodified reactions.
     let base = rolled_base(attack, defense, samples)?;
     Ok(damage::minimum_adjust(base, samples)?.min(damage::MAX_DAMAGE))
+}
+
+pub(super) fn resolves_lethal_survival(
+    actor: &mut CharacterBattle,
+    sources: &Sources,
+    random: &mut Random,
+) -> Result<bool, Error> {
+    for state in &mut actor.ability_states {
+        if state.ability_id == 0 || state.activation_count != 0 || state.activated_this_turn {
+            continue;
+        }
+        let source = sources
+            .abilities
+            .get(&state.ability_id)
+            .ok_or(Error::InvalidValue("missing Quest Ability"))?;
+        if source.effect != "SELF_SURVIVE_HP1" || source.condition != "ON_LETHAL_DAMAGE" {
+            continue;
+        }
+        let rate = source
+            .battle_values()
+            .and_then(|values| values.probability_if_required)
+            .ok_or(Error::InvalidValue(
+                "missing Quest lethal survival probability",
+            ))?;
+        let activated = random.probability(rate);
+        if activated {
+            state.activation_count = 1;
+            state.activated_this_turn = true;
+        }
+        return Ok(activated);
+    }
+    Ok(false)
 }
 
 pub(super) fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: bool) -> f32 {

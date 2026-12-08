@@ -324,7 +324,7 @@ impl RestoredWave {
         let before = actor.hp.current_hp;
         let survived = before > 0.0
             && amount >= before
-            && super::normal_hit::resolves_lethal_survival(
+            && super::damage_math::resolves_lethal_survival(
                 &mut actor,
                 sources,
                 &mut self.controls.random,
