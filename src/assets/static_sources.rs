@@ -59,6 +59,10 @@ impl StaticSources {
                 "invalid_release_source",
             );
         }
+        self.validate_scene_index(config, index)
+    }
+
+    fn validate_scene_index(&self, config: &Value, index: &Value) -> Value {
         let Some(scenes) = index["scenes"]
             .as_array()
             .filter(|scenes| scenes.iter().all(|s| s["scene_name"].is_string()))
