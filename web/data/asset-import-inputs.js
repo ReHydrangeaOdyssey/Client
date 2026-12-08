@@ -2,6 +2,42 @@ import {userError} from "../shared/user-error.js";
 import {countImportDirectory, selectedFiles} from "./asset-import-directory.js";
 import {streamZipEntry} from "./asset-import-zip.js";
 
+function folderSelection(directory) {
+  const canMove = typeof directory.requestPermission === "function"
+    && typeof directory.queryPermission === "function" && typeof directory.removeEntry === "function";
+  return {
+    name: directory.name, kind: "folder",
+    requestMove: canMove ? () => directory.requestPermission({mode: "readwrite"}) : null,
+    async scan(signal, onFound) {
+      try {
+        return await countImportDirectory(directory, signal, onFound);
+      } catch (error) {
+        signal.throwIfAborted();
+        throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
+          {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
+      }
+    },
+  };
+}
+
+function zipSelection(archive) {
+  return {
+    name: archive.name, kind: "zip",
+    async scan(signal, onFound, reader) {
+      const entries = await reader.zip(archive, signal, onFound);
+      return entries.map(location => {
+        const {path, uncompressed: size} = location.entry;
+        const name = path.split("/").at(-1);
+        return {
+          name, size, path, useFile: use => reader.withZipEntry(archive, location, signal, use),
+          openDirect: () => ({name, size,
+            streamChunks: (inputSignal, use) => streamZipEntry(archive, location, inputSignal, use)}),
+        };
+      });
+    },
+  };
+}
+
 export function installAssetImportInputs({
   recoveryFilePicker, recoveryFiles, recoveryFolder, recoveryFolderInput,
   recoveryZip, recoveryZipInput, importResult, stageAssetSelection,
@@ -13,19 +49,7 @@ export function installAssetImportInputs({
     }
     try {
       const directory = await window.showDirectoryPicker({mode: "read"});
-      const canMove = typeof directory.requestPermission === "function"
-        && typeof directory.queryPermission === "function" && typeof directory.removeEntry === "function";
-      stageAssetSelection({name: directory.name, kind: "folder",
-        requestMove: canMove ? () => directory.requestPermission({mode: "readwrite"}) : null,
-        async scan(signal, onFound) {
-        try {
-          return await countImportDirectory(directory, signal, onFound);
-        } catch (error) {
-          signal.throwIfAborted();
-          throw Object.assign(new Error("Could not enumerate files in the selected folder", {cause: error}),
-            {supportCode: "ASSET_IMPORT_FOLDER_READ_FAILED"});
-        }
-      }});
+      stageAssetSelection(folderSelection(directory));
     } catch (error) {
       if (error.name === "AbortError") return;
       importResult.hidden = false;
@@ -53,18 +77,7 @@ export function installAssetImportInputs({
   recoveryZip.addEventListener("click", () => recoveryZipInput.click());
   recoveryZipInput.addEventListener("change", () => {
     const archive = recoveryZipInput.files[0];
-    if (archive) stageAssetSelection({name: archive.name, kind: "zip", async scan(signal, onFound, reader) {
-      const entries = await reader.zip(archive, signal, onFound);
-      return entries.map(location => {
-        const {path, uncompressed: size} = location.entry;
-        const name = path.split("/").at(-1);
-        return {
-          name, size, path, useFile: use => reader.withZipEntry(archive, location, signal, use),
-          openDirect: () => ({name, size,
-            streamChunks: (inputSignal, use) => streamZipEntry(archive, location, inputSignal, use)}),
-        };
-      });
-    }});
+    if (archive) stageAssetSelection(zipSelection(archive));
     recoveryZipInput.value = "";
   });
 }
