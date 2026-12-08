@@ -21,6 +21,10 @@ pub struct AttackSkillTargets {
 }
 
 impl AttackSkillTargets {
+    pub(super) fn random_hits_remaining(&self) -> u32 {
+        self.remaining_random
+    }
+
     /// Pull one target immediately before resolving its hit, keeping target and damage draws interleaved.
     pub fn next_target(&mut self, random: &mut Random) -> Option<SkillTargetCell> {
         if self.remaining_random > 0 {

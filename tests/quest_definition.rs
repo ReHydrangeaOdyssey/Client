@@ -1530,6 +1530,12 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             (3, 1500.0, 0.0, false, 0)
         ]
     );
+    for (index, hit) in hits.iter().enumerate() {
+        let timing = serde_json::to_value(&hit.timing).unwrap();
+        assert_eq!(timing["recordIndex"], index);
+        assert_eq!(timing["hitGroupIndex"], index);
+        assert_eq!(timing["repeatCount"], 3);
+    }
     assert!(
         attack_wave
             .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, 1.0, &sources)

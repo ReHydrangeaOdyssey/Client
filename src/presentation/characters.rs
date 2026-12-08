@@ -767,22 +767,12 @@ impl Characters {
         }
         let mut planned = Vec::new();
         let mut new_requests = std::collections::BTreeSet::new();
-        let mut deferred = 0;
         for hit in hits {
             let id = &hit["target_instance"];
             let actor = self
                 .values
                 .get(&id.to_string())
                 .ok_or("unknown damage target")?;
-            let timing = &hit["timing"];
-            // The Battle leaves both group fields unset when the RND display grouping is unresolved.
-            if timing["timingGate"] == 1
-                && timing.get("hitGroupIndex").is_some_and(Value::is_null)
-                && timing.get("repeatCount").is_some_and(Value::is_null)
-            {
-                deferred += 1;
-                continue;
-            }
             let (remaining, options) =
                 geometry::damage_timing(&Self::skill_damage_timing(movements, hit)?)?;
             if actor.request == 0.0 {
@@ -810,7 +800,7 @@ impl Characters {
             });
             self.next_damage += 1;
         }
-        Ok(json!({"scheduled":scheduled,"deferred":deferred}))
+        Ok(json!({"scheduled":scheduled}))
     }
 
     fn skill_damage_timing(movements: &Value, hit: &Value) -> Outcome {

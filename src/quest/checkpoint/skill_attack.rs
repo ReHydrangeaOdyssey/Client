@@ -37,8 +37,8 @@ pub struct SkillHitTiming {
     representative_gy: u8,
     side_flag: bool,
     record_index: usize,
-    hit_group_index: Option<u32>,
-    repeat_count: Option<u32>,
+    hit_group_index: u32,
+    repeat_count: u32,
 }
 
 impl SkillHitTiming {
@@ -48,6 +48,7 @@ impl SkillHitTiming {
         side: Side,
         range: SkillTargetRange,
         index: usize,
+        (hit_group_index, repeat_count): (u32, u32),
     ) -> Self {
         let random = range == SkillTargetRange::Random;
         let (gx, gy) = crate::presentation::geometry::formation_grid(hit);
@@ -68,8 +69,8 @@ impl SkillHitTiming {
             representative_gy,
             side_flag: side == Side::Ally,
             record_index: index,
-            hit_group_index: (!random).then_some(0),
-            repeat_count: (!random).then_some(1),
+            hit_group_index,
+            repeat_count,
         }
     }
 }
@@ -200,8 +201,20 @@ impl RestoredWave {
             .effective_stats(caster, side, sources)
             .map_err(|_| Error::InvalidValue("Quest Skill attacker stats"))?;
         let mut targets = self.prepare_attack_skill_targets(caster, side, &component)?;
+        let random = component.effect.target_range == SkillTargetRange::Random;
+        let repeat_count = if random {
+            targets.random_hits_remaining()
+        } else {
+            1
+        };
         let mut hits = Vec::new();
         while let Some(target) = targets.next_target(&mut self.controls.random) {
+            // Zero-based repetition = confirmed count − remaining attempts − 1.
+            let hit_group_index = if random {
+                repeat_count - targets.random_hits_remaining() - 1
+            } else {
+                0
+            };
             let (_, defense) = self
                 .effective_stats(target.instance_id, target_side, sources)
                 .map_err(|_| Error::InvalidValue("Quest Skill defender stats"))?;
@@ -219,6 +232,7 @@ impl RestoredWave {
                 target_side,
                 component.effect.target_range,
                 hits.len(),
+                (hit_group_index, repeat_count),
             );
             let amount = plan.amount(
                 (attack, defense),

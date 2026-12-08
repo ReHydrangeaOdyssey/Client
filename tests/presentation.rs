@@ -110,6 +110,7 @@ fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
     single.as_object_mut().unwrap().remove("movements");
     single["timingGate"] = json!(0);
     single["repeatCount"] = json!(1);
+    single["hitGroupIndex"] = json!(0);
     let hit = json!({"target_instance":1,"damage":7,"options":0,"timing":single});
     let mut invalid = hit.clone();
     invalid["target_instance"] = json!(99);
@@ -127,14 +128,22 @@ fn attack_skill_delay_uses_hit_group_and_mirrored_target_position() {
     deferred["timing"]["timingGate"] = json!(1);
     deferred["timing"]["repeatCount"] = json!(null);
     deferred["timing"]["hitGroupIndex"] = json!(null);
-    assert_eq!(
+    assert!(
         view.call("scheduleSkillHits", &json!([[hit, deferred], []]))
+            .is_err()
+    );
+    let mut repeated = hit.clone();
+    repeated["timing"]["timingGate"] = json!(1);
+    repeated["timing"]["repeatCount"] = json!(3);
+    repeated["timing"]["hitGroupIndex"] = json!(2);
+    assert_eq!(
+        view.call("scheduleSkillHits", &json!([[hit, repeated], []]))
             .unwrap(),
-        json!({"scheduled":1,"deferred":1})
+        json!({"scheduled":2})
     );
     view.call("advance", &json!([6])).unwrap();
     let records = view.call("takeBattleDamage", &json!([])).unwrap();
-    assert_eq!(records.as_array().unwrap().len(), 1);
+    assert_eq!(records.as_array().unwrap().len(), 2);
     assert_eq!(records[0]["hit"], hit);
 }
 
