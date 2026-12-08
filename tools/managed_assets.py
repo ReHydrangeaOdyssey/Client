@@ -58,6 +58,22 @@ def publication_kind(path, classifications):
     return kind
 
 
+def committed_files(tree):
+    paths = {}
+    for row in tree.split(b"\0"):
+        if not row:
+            continue
+        metadata, encoded = row.split(b"\t", 1)
+        mode, object_type, object_id = metadata.split(b" ")
+        path = encoded.decode("utf-8")
+        if object_type != b"blob" or mode not in (b"100644", b"100755"):
+            raise ValueError("GameAssets に通常ファイル以外の項目があります: " + path)
+        paths[path] = object_id.decode("ascii")
+    if not paths:
+        raise ValueError("GameAssets に配布ファイルがありません。")
+    return paths
+
+
 def prepare_repository(client_root, root, classification_path, tag, unique_object):
     def git(directory, *args):
         return subprocess.check_output(["git", "-C", str(directory), *args])
@@ -77,19 +93,7 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
             classifications[path] = kind
     files, manifest, dictionaries = [], [], []
     dictionary_destinations = set()
-    tree = git(root, "ls-tree", "-rz", commit)
-    paths = {}
-    for row in tree.split(b"\0"):
-        if not row:
-            continue
-        metadata, encoded = row.split(b"\t", 1)
-        mode, object_type, object_id = metadata.split(b" ")
-        path = encoded.decode("utf-8")
-        if object_type != b"blob" or mode not in (b"100644", b"100755"):
-            raise ValueError("GameAssets に通常ファイル以外の項目があります: " + path)
-        paths[path] = object_id.decode("ascii")
-    if not paths:
-        raise ValueError("GameAssets に配布ファイルがありません。")
+    paths = committed_files(git(root, "ls-tree", "-rz", commit))
     for path, object_id in sorted(paths.items()):
         kind = publication_kind(path, classifications)
         raw = git(root, "cat-file", "blob", object_id)
