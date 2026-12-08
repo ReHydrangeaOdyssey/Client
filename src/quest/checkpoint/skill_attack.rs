@@ -88,7 +88,7 @@ struct AttackDamage {
 impl AttackDamage {
     fn amount(
         &self,
-        stats: (f32, f32),
+        stats: Option<(f32, f32)>,
         weapon: CharacterAttribute,
         index: usize,
         random: &mut Random,
@@ -97,7 +97,7 @@ impl AttackDamage {
             // Fixed base = Formation-adjusted value × fixed Skill Ability multiplier.
             damage::fixed(self.value, self.fixed_increase, 0, 0.0)?
         } else {
-            let (attack, defense) = stats;
+            let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
             // RATE base = MinimumAdjust((ATK − DEF/3) × R) × Skill × affinity × ramp.
             let adjusted = damage::minimum_adjust(
                 (attack - defense / 3.0) * damage::multiplier(random)?,
@@ -250,9 +250,14 @@ impl RestoredWave {
             Side::Ally => Side::Enemy,
             Side::Enemy => Side::Ally,
         };
-        let (attack, _) = self
-            .effective_stats(caster, side, sources)
-            .map_err(|_| Error::InvalidValue("Quest Skill attacker stats"))?;
+        let attack = if plan.fixed {
+            None
+        } else {
+            let (attack, _) = self
+                .effective_stats(caster, side, sources)
+                .map_err(|_| Error::InvalidValue("Quest Skill attacker stats"))?;
+            Some(attack)
+        };
         let mut targets = self.prepare_attack_skill_targets(caster, side, &component)?;
         let random = component.effect.target_range == SkillTargetRange::Random;
         let repeat_count = if random {
@@ -268,9 +273,14 @@ impl RestoredWave {
             } else {
                 0
             };
-            let (_, defense) = self
-                .effective_stats(target.instance_id, target_side, sources)
-                .map_err(|_| Error::InvalidValue("Quest Skill defender stats"))?;
+            let stats = if let Some(attack) = attack {
+                let (_, defense) = self
+                    .effective_stats(target.instance_id, target_side, sources)
+                    .map_err(|_| Error::InvalidValue("Quest Skill defender stats"))?;
+                Some((attack, defense))
+            } else {
+                None
+            };
             let defenders = match target_side {
                 Side::Ally => &self.roster.allies,
                 Side::Enemy => &self.roster.enemies,
@@ -288,7 +298,7 @@ impl RestoredWave {
                 (hit_group_index, repeat_count),
             );
             let amount = plan.amount(
-                (attack, defense),
+                stats,
                 defender.battle.actor.attribute,
                 hits.len(),
                 &mut self.controls.random,
