@@ -215,39 +215,23 @@ export class QuestBattleController {
 
   async #reactions(reactions) {
     if (reactions.length === 0) return;
-    const pending = reactions.filter(reaction => reaction.wake || reaction.poison);
-    const hasWake = pending.some(reaction => reaction.wake);
-    const hasPoison = pending.some(reaction => reaction.poison);
-    if (hasWake && hasPoison && !this.#display.turnReactions)
-      throw new Error("昏睡解除と毒が同時に保留された場合の処理順を確認できません。");
-    let current = true;
-    const available = () => current && !this.signal.aborted && this.#assets.questForeground;
-    const resolve = {
-      wake: id => {
-        if (!available()) return fail("ターン反応を処理できません。");
-        return ok(this.#wave.resolve_turn_wake(id));
-      },
-      poison: id => {
-        if (!available()) return fail("ターン反応を処理できません。");
-        const resolved = JSON.parse(this.#wave.resolve_turn_poison(id));
-        if (resolved.ok && resolved.value !== null && this.#results?.poison)
-          value(this.#results.poison(resolved.value));
-        return resolved;
-      },
-    };
-    try {
-      if (pending.length && this.#display.turnReactions) {
-        const shown = await this.#display.turnReactions(pending, resolve);
-        if (shown?.ok === false) value(shown);
-      } else {
-        const process = hasWake ? resolve.wake : resolve.poison;
-        for (const reaction of pending) value(process(reaction.instance_id));
-      }
-    } finally {
-      current = false;
+    await this.#display.waitForForeground?.(this.signal);
+    this.signal.throwIfAborted();
+    if (!this.#assets.questForeground) throw new Error("ターン反応を処理できません。");
+    const poisonHits = [];
+    for (const {instance_id, poison} of reactions) {
+      if (!poison) continue;
+      const hit = value(JSON.parse(this.#wave.resolve_turn_poison(instance_id)));
+      if (hit !== null) poisonHits.push(hit);
+    }
+    for (const {instance_id, wake} of reactions) {
+      if (wake) this.#wave.resolve_turn_wake(instance_id);
     }
     if (!this.signal.aborted && JSON.parse(this.#wave.battle_view()).turn_reactions_pending)
       throw new Error("未処理のターン反応があります。");
+    if (this.#results?.poison) {
+      for (const hit of poisonHits) value(this.#results.poison(hit));
+    }
     for (const {instance_id, released_statuses} of reactions) {
       this.signal.throwIfAborted();
       if (released_statuses?.length && this.#results?.statusRelease)

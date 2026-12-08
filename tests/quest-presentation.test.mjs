@@ -318,30 +318,24 @@ test("Quest stops before action completion if normal presentation reports a fail
   assert.deepEqual(await controller.update({select:false}), failed);
 });
 
-test("Quest handles single-kind turn reactions without a Scene handler in confirmed order", async () => {
+test("Quest resolves poison before wake reactions without a Scene handler", async () => {
   const ok = value => ({ok:true,value});
   const processed = [];
-  const reactions = [{instance_id:2,poison:true},{instance_id:8,poison:true}];
+  const reactions = [{instance_id:1,wake:true},{instance_id:2,poison:true},{instance_id:8,poison:true,wake:true}];
   const wave = {
     evaluate_wave_end: () => JSON.stringify(ok("continue")),
-    battle_view: () => JSON.stringify({turn_reactions_pending:processed.length < 2}),
+    battle_view: () => JSON.stringify({turn_reactions_pending:processed.length < 4}),
     resolve_turn_poison: id => {
-      processed.push(id);
+      processed.push(["poison",id]);
       return JSON.stringify(ok(null));
     },
+    resolve_turn_wake: id => processed.push(["wake",id]),
   };
   const assets = {questForeground:true,
     beginQuestStep: () => ok({kind:"forced_turn",reactions})};
   const controller = new QuestBattleController(assets,{wave},{readiness:() => ({})});
   assert.equal((await controller.update({select:false})).value,"forced_turn");
-  assert.deepEqual(processed,[2,8]);
-
-  processed.length = 0;
-  const unresolved = new QuestBattleController({...assets,beginQuestStep: () =>
-    ok({kind:"forced_turn",reactions:[...reactions,{instance_id:9,wake:true}]})},
-  {wave},{readiness:() => ({})});
-  assert.equal((await unresolved.update({select:false})).ok,false);
-  assert.deepEqual(processed,[]);
+  assert.deepEqual(processed,[["poison",2],["poison",8],["wake",1],["wake",8]]);
 });
 
 test("Quest retry shares the saved Wave when restarting the display fails", async () => {

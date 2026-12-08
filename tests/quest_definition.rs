@@ -1233,6 +1233,30 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             });
     }
     let turn_before = defeated.battle_view()["current_turn"].as_u64().unwrap();
+    for target in defeated
+        .roster
+        .allies
+        .iter_mut()
+        .chain(&mut defeated.roster.enemies)
+    {
+        target
+            .battle
+            .actor
+            .status_abnormalities
+            .push(game_logic::model::StatusAbnormalityState {
+                status_id: game_logic::model::StatusAbnormalityID::Coma,
+                elapsed_turns: 24,
+                poison_cycle_turns: 0,
+            });
+    }
+    defeated.roster.enemies[0].battle.actor.hp.current_hp = 0.01;
+    defeated.controls.random = (0..100)
+        .map(game_logic::pseudorandom::Random::new)
+        .find(|random| {
+            let mut trial = random.clone();
+            trial.next_bounded(100) < 50 && trial.next_bounded(100) < 50
+        })
+        .unwrap();
     let mut pending = defeated.begin_turn_update(None).unwrap();
     assert_eq!(
         pending
@@ -1241,6 +1265,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .collect::<Vec<_>>(),
         [1, 2]
     );
+    assert!(pending.iter().all(|reaction| reaction.woke));
+    assert!(defeated.resolve_turn_wake(&mut pending[0]).is_err());
     assert!(
         defeated
             .resolve_turn_poison(&mut pending[1], false)
@@ -1259,7 +1285,30 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         .resolve_turn_poison(&mut pending[1], false)
         .unwrap()
         .unwrap();
+    assert_eq!(defeated.battle_view()["current_turn"], turn_before);
+    let mut expected_random = defeated.controls.random.clone();
+    let ally = &defeated.roster.allies[0].battle;
+    assert!(ally.actor.hp.current_hp > 0.0);
+    assert_eq!(defeated.roster.enemies[0].battle.actor.hp.current_hp, 0.0);
+    let expected_wait = game_logic::quest::order::rewait(
+        ally.timing.speed_current,
+        1,
+        ally.actor.attack,
+        &mut expected_random,
+    )
+    .unwrap();
+    assert!(defeated.resolve_turn_wake(&mut pending[0]).unwrap());
+    assert_eq!(
+        defeated.roster.allies[0].battle.timing.remaining,
+        expected_wait
+    );
+    assert!(!defeated.resolve_turn_wake(&mut pending[1]).unwrap());
+    assert_eq!(defeated.controls.random.state(), expected_random.state());
     assert_eq!(defeated.battle_view()["current_turn"], turn_before + 1);
+    let mut defeated = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable, definition, metadata, &sources, 11, 22,
+    )
+    .unwrap();
     defeated.roster.allies[0].battle.actor.hp.current_hp = 0.0;
     assert_eq!(
         defeated.evaluate_wave_end(readiness(false)).unwrap(),

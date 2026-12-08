@@ -4,8 +4,8 @@ use game_logic::{Error, model::StatusAbnormalityID, status_abnormality};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ReactionKind {
-    Wake,
     Poison,
+    Wake,
 }
 
 pub struct PendingTurnReaction {
@@ -44,14 +44,11 @@ impl PoisonOutcome {
 }
 
 impl RestoredWave {
-    fn turn_reaction_index(&self, instance: u32, kind: ReactionKind) -> Result<usize, Error> {
-        self.pending_turn_reactions
-            .iter()
-            .enumerate()
-            .find(|(_, (_, queued_kind))| *queued_kind == kind)
-            .filter(|(_, (queued_instance, _))| *queued_instance == instance)
-            .map(|(index, _)| index)
-            .ok_or(Error::InvalidValue("Quest turn reaction is out of order"))
+    fn require_next_turn_reaction(&self, instance: u32, kind: ReactionKind) -> Result<(), Error> {
+        if self.pending_turn_reactions.first() != Some(&(instance, kind)) {
+            return Err(Error::InvalidValue("Quest turn reaction is out of order"));
+        }
+        Ok(())
     }
 
     fn finish_turn_update_if_ready(&mut self) {
@@ -105,14 +102,18 @@ impl RestoredWave {
         if !reaction.woke {
             return Ok(false);
         }
-        let index = self.turn_reaction_index(reaction.instance_id, ReactionKind::Wake)?;
+        self.require_next_turn_reaction(reaction.instance_id, ReactionKind::Wake)?;
         let updated = self.apply_turn_wake(reaction)?;
-        self.pending_turn_reactions.remove(index);
+        self.pending_turn_reactions.remove(0);
         self.finish_turn_update_if_ready();
         Ok(updated)
     }
 
     fn apply_turn_wake(&mut self, reaction: &mut PendingTurnReaction) -> Result<bool, Error> {
+        if self.is_retired(reaction.instance_id) {
+            reaction.woke = false;
+            return Ok(false);
+        }
         let living = self
             .roster
             .allies
@@ -157,9 +158,9 @@ impl RestoredWave {
         if reaction.poison_damage == 0.0 {
             return Ok(None);
         }
-        let index = self.turn_reaction_index(reaction.instance_id, ReactionKind::Poison)?;
+        self.require_next_turn_reaction(reaction.instance_id, ReactionKind::Poison)?;
         let outcome = self.apply_turn_poison(reaction, retired)?;
-        self.pending_turn_reactions.remove(index);
+        self.pending_turn_reactions.remove(0);
         self.finish_turn_update_if_ready();
         Ok(outcome)
     }
@@ -349,6 +350,9 @@ impl RestoredWave {
             }
         }
         self.controls.random = random;
+        // Stable partition keeps ally/enemy management order within each phase.
+        self.pending_turn_reactions
+            .sort_by_key(|(_, kind)| *kind == ReactionKind::Wake);
         if forced {
             self.reset_turn_ability_flags();
         }
