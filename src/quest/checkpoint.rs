@@ -469,8 +469,8 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
                 }
                 let slots = actor
                     .occupied_slots
-                    .clone()
-                    .unwrap_or_else(|| vec![actor.formation_slot_id]);
+                    .as_deref()
+                    .unwrap_or_else(|| std::slice::from_ref(&actor.formation_slot_id));
                 if !slots.contains(&actor.formation_slot_id)
                     || slots.iter().any(|slot| {
                         !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(slot)
@@ -496,13 +496,8 @@ impl<State, WavePlan> Checkpoint<State, WavePlan> {
                 .iter()
                 .find(|actor| actor.character_id == member.character_id)
                 .ok_or("missing party combatant")?;
-            let expected: Vec<_> = member
-                .ability_ids
-                .iter()
-                .copied()
-                .filter(|id| *id != 0)
-                .collect();
-            if ability_ids(&actor.state) != expected {
+            let expected = member.ability_ids.iter().copied().filter(|id| *id != 0);
+            if !ability_ids(&actor.state).into_iter().eq(expected) {
                 return Err("checkpoint Ability state/slot order mismatch".into());
             }
         }
