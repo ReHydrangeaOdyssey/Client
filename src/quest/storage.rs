@@ -126,10 +126,13 @@ fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
     let ledger = state["applied_runs"]
         .as_array()
         .ok_or("Invalid applied Run ledger")?;
-    if ledger.iter().any(|v| count(v).is_none()) {
-        return Err("Invalid applied Run ledger");
+    let mut found = false;
+    // A matching run must not hide a corrupt record later in the ledger.
+    for value in ledger {
+        let id = count(value).ok_or("Invalid applied Run ledger")?;
+        found |= id == run;
     }
-    Ok(ledger.contains(&json!(run)))
+    Ok(found)
 }
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
