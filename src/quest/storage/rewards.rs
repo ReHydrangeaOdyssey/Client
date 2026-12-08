@@ -3,7 +3,7 @@ use super::{MAX_SAFE, applied, count, episode_points, integer, results};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 fn reward_totals(
     fixed: &Value,
@@ -118,6 +118,21 @@ fn finalized_reward_totals(
     )
 }
 
+fn finalized_episode_points<'a>(
+    result: &'a Value,
+    state: &Value,
+) -> Result<Option<&'a Map<String, Value>>, &'static str> {
+    let Some(points) = result.get("episode_pt_by_character_id") else {
+        return Ok(None);
+    };
+    let awarded = episode_points(points)?;
+    if awarded.is_empty() {
+        return Ok(None);
+    }
+    episode_points(&state["episode_pt_by_character_id"])?;
+    Ok(Some(awarded))
+}
+
 fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'static str> {
     for (item_id, amount) in finalized_reward_totals(result)? {
         let id = item_id.to_string();
@@ -126,24 +141,24 @@ fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'st
         let balance = checked_reward_sum(before, amount).ok_or("所持数の上限です")?;
         state["balances"][&id] = json!(balance);
     }
-    if let Some(points) = result.get("episode_pt_by_character_id") {
-        let awarded = episode_points(points)?;
-        if !awarded.is_empty() {
-            episode_points(&state["episode_pt_by_character_id"])?;
-            for (id, amount) in awarded {
-                let before = state["episode_pt_by_character_id"]
-                    .get(id)
-                    .and_then(integer)
-                    .unwrap_or(0);
-                // Character total = previous Episode Pt + this run's finalized Episode Pt.
-                let amount = integer(amount).ok_or("Invalid Episode Pt details")?;
-                let total = checked_reward_sum(before, amount)
-                    .ok_or("Episode Pt exceeds the safe integer limit")?;
-                state["episode_pt_by_character_id"][id] = json!(total);
-            }
+    if let Some(awarded) = finalized_episode_points(result, state)? {
+        for (id, amount) in awarded {
+            let before = saved_episode_points(state, id);
+            // Character total = previous Episode Pt + this run's finalized Episode Pt.
+            let amount = integer(amount).ok_or("Invalid Episode Pt details")?;
+            let total = checked_reward_sum(before, amount)
+                .ok_or("Episode Pt exceeds the safe integer limit")?;
+            state["episode_pt_by_character_id"][id] = json!(total);
         }
     }
     Ok(())
+}
+
+fn saved_episode_points(state: &Value, id: &str) -> u64 {
+    state["episode_pt_by_character_id"]
+        .get(id)
+        .and_then(integer)
+        .unwrap_or(0)
 }
 
 pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
@@ -205,18 +220,16 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
         }
     }
     let mut episode = Vec::new();
-    if let Some(points) = result.get("episode_pt_by_character_id") {
-        let points = episode_points(points)?;
-        if !points.is_empty() {
-            let saved = episode_points(&state["episode_pt_by_character_id"])?;
-            for (id, delta) in points {
-                let before = saved.get(id).and_then(integer).unwrap_or(0);
-                let reduction =
-                    amount_shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
-                if reduction > 0 {
-                    episode.push(json!({"character_id":id.parse::<u32>().map_err(|_| "Invalid Character ID")?,
-                        "before":before,"reduction":reduction}));
-                }
+    if let Some(points) = finalized_episode_points(result, state)? {
+        for (id, delta) in points {
+            let before = saved_episode_points(state, id);
+            let reduction =
+                amount_shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
+            if reduction > 0 {
+                episode.push(
+                    json!({"character_id":id.parse::<u32>().map_err(|_| "Invalid Character ID")?,
+                        "before":before,"reduction":reduction}),
+                );
             }
         }
     }
