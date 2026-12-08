@@ -55,13 +55,14 @@ export class PublicApi {
     if (!registered.ok) return registered;
     const abort = () => controller.abort();
     const timer = setTimeout(abort, this.timeoutMs);
+    const clearHeaderTimeout = () => clearTimeout(timer);
     signal?.addEventListener("abort", abort, {once: true});
     if (signal?.aborted) controller.abort();
     return ok({
       controller,
-      clearHeaderTimeout: () => clearTimeout(timer),
+      clearHeaderTimeout,
       dispose: () => {
-        clearTimeout(timer);
+        clearHeaderTimeout();
         signal?.removeEventListener("abort", abort);
         registered.value();
         controller.abort();
