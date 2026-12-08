@@ -368,13 +368,13 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
       repairs.push({paths, damaged, plan, item});
       continue;
     }
-    if (plan.mode === "payload") {
+    if (!sourcePath && plan.mode === "payload") {
       try {
         const payload = (await verifiedPayloadHandle(item)).file;
         await validateImportFormat(payload, extension);
         sourcePath = importPayloadPath(item.import_id);
       } catch (error) {
-        if (error.name !== "NotFoundError") throw error;
+        if (error.name !== "NotFoundError" && error.supportCode !== "ASSET_PAYLOAD_INVALID") throw error;
       }
     }
     if (!sourcePath && offered) {

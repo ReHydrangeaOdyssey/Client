@@ -863,7 +863,9 @@ async function checkCommittedImportRepair(t, provideFile) {
     assert.equal(repairs.size,0);
     return;
   }
-  env.files.delete(committedPayload);
+  const damagedPayload = localDamaged || damaged;
+  if (damagedPayload) env.files.set(committedPayload, "unexpected staging bytes");
+  else env.files.delete(committedPayload);
   env.files.delete("assets/images/last.png");
   env.files.set("assets/images/replica.png","unexpected bytes");
   await assert.rejects(recoverAssetOperations(dictionary),
@@ -926,6 +928,7 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.deepEqual(store.get(last.import_id),durable);
   assert.equal(batches.size,0);
   assert.equal(repairRecords.size,0);
+  if (damagedPayload) assert.equal(env.files.get(committedPayload),"unexpected staging bytes");
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.files.has("assets/images/first.png"), false);
   assert.equal(store.get(first.import_id).state, "ready");

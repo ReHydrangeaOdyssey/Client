@@ -40,6 +40,9 @@ export async function removeCommittedPayload(item) {
     await readImportPayload(item);
   } catch (error) {
     if (error.name === "NotFoundError") return;
+    // Keep damaged input at its original path as evidence. The committed
+    // destinations are verified independently before recovery is released.
+    if (error.supportCode === "ASSET_PAYLOAD_INVALID") return;
     throw error;
   }
   const directory = await opfsDirectory([...PAYLOAD_ROOT, String(item.import_id)]);
