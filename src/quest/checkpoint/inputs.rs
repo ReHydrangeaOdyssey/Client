@@ -1,5 +1,5 @@
-use crate::assets::browser_policy::valid_sha256;
 use crate::assets::game_assets::{Entry, Manifest, QuestRewardSource};
+use crate::serialization::valid_sha256;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;

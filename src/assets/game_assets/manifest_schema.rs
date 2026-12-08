@@ -1,10 +1,10 @@
 use crate::assets::{character_source, skill_quest_logic};
+use crate::serialization::valid_sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MANIFEST_SCHEMA_VERSION: u8 = 1;
-const SHA256_HEX_LENGTH: usize = 64;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -62,11 +62,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
         }
         if (entry.size_bytes == 0 && entry.kind != "repository_data")
             || entry.size_bytes > MAX_SAFE_INTEGER
-            || entry.sha256.len() != SHA256_HEX_LENGTH
-            || !entry
-                .sha256
-                .bytes()
-                .all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch))
+            || !valid_sha256(&entry.sha256)
         {
             return Err("invalid_size_or_hash".into());
         }

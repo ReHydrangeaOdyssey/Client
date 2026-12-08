@@ -1,5 +1,5 @@
 use super::Selections;
-use crate::assets::browser_policy::valid_sha256;
+use crate::serialization::valid_sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 

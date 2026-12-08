@@ -1,8 +1,8 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
-use crate::assets::browser_policy::valid_sha256;
 use crate::quest::data::{F32Bits, U64Decimal};
 use crate::quest::runtime::{PANEL_COUNT, Panel};
+use crate::serialization::valid_sha256;
 use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 

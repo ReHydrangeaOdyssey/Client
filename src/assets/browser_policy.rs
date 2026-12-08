@@ -1,3 +1,4 @@
+use crate::serialization::valid_sha256;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -35,13 +36,6 @@ pub fn local_path(path: &str) -> bool {
 
 pub fn hash(value: &Value) -> bool {
     value.as_str().is_some_and(valid_sha256)
-}
-
-pub(crate) fn valid_sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value, &'static str> {

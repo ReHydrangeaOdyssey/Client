@@ -1,6 +1,6 @@
 use super::character_display::RegisteredModel;
-use crate::assets::browser_policy::valid_sha256;
 use crate::assets::game_assets::Sources;
+use crate::serialization::valid_sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
