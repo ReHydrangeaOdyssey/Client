@@ -2,6 +2,7 @@ import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {assetPreferences} from "./asset-preferences.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
+import {DECODER} from "./game-assets-files.js";
 
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
@@ -33,19 +34,9 @@ async function prepareDictionaries({
   onDownload();
   let options = {validationLevel: "schema_only"};
   if (!allowSchemaOnly && (await assetPreferences()).verify_asset_dictionary_sha256 !== false) {
-    if (!metadata.dictionaryDigests)
-      return {...fail("素材辞書の検証情報が見つかりません。"), code:"ASSET_DICTIONARY_DIGESTS_MISSING"};
-    options = {
-      validationLevel: "digest_verified",
-      digestListText: new TextDecoder("utf-8", {fatal:true}).decode(metadata.dictionaryDigests),
-    };
-    const manifest = metadata.manifest && JSON.parse(rustCore().validate_game_assets_manifest(
-      new TextDecoder("utf-8", {fatal:true}).decode(metadata.manifest)));
-    const digests = assetPolicy("dictionaryDigests", options.digestListText);
-    const entries = manifest?.value?.files.filter(entry => entry.kind === "asset_dictionary") ?? [];
-    if (!manifest?.ok || !digests.ok || entries.length !== Object.keys(digests.value).length ||
-        entries.some(entry => digests.value[entry.path.split("/")[3]] !== entry.sha256))
-      return {...fail("素材辞書の検証情報が一致しません。"), code:"ASSET_DICTIONARY_DIGESTS_MISMATCH"};
+    const verified = verifiedDictionaryOptions(metadata);
+    if (!verified.ok) return verified;
+    options = verified.value;
   }
   const generation = await prepareDictionaryGeneration({...options, signal, onProgress});
   const activated = await activateDictionaryGeneration(generation, {
@@ -61,4 +52,18 @@ async function prepareDictionaries({
   await sceneAssets.prepareDictionaries();
   onReady();
   return ok(null);
+}
+
+function verifiedDictionaryOptions(metadata) {
+  if (!metadata.dictionaryDigests)
+    return {...fail("素材辞書の検証情報が見つかりません。"), code:"ASSET_DICTIONARY_DIGESTS_MISSING"};
+  const digestListText = DECODER.decode(metadata.dictionaryDigests);
+  const manifest = metadata.manifest && JSON.parse(rustCore().validate_game_assets_manifest(
+    DECODER.decode(metadata.manifest)));
+  const digests = assetPolicy("dictionaryDigests", digestListText);
+  const entries = manifest?.value?.files.filter(entry => entry.kind === "asset_dictionary") ?? [];
+  if (!manifest?.ok || !digests.ok || entries.length !== Object.keys(digests.value).length ||
+      entries.some(entry => digests.value[entry.path.split("/")[3]] !== entry.sha256))
+    return {...fail("素材辞書の検証情報が一致しません。"), code:"ASSET_DICTIONARY_DIGESTS_MISMATCH"};
+  return ok({validationLevel: "digest_verified", digestListText});
 }
