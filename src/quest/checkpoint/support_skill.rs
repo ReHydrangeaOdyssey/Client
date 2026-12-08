@@ -53,7 +53,6 @@ pub struct SupportSkillUpdate {
     pub statuses: Vec<u8>,
 }
 
-#[derive(PartialEq)]
 struct SupportDisplayState {
     instance_id: u32,
     hp: f32,
@@ -185,13 +184,26 @@ impl RestoredWave {
     ) -> Vec<SupportSkillUpdate> {
         previous
             .into_iter()
-            .zip(self.support_display_state())
+            .zip(self.roster.allies.iter().chain(&self.roster.enemies))
             .filter_map(|(before, after)| {
-                (before != after).then_some(SupportSkillUpdate {
+                let actor = &after.battle.actor;
+                let statuses = || {
+                    actor
+                        .status_abnormalities
+                        .iter()
+                        .map(|status| status.status_id as u8)
+                };
+                if before.instance_id == after.instance_id
+                    && before.hp == actor.hp.current_hp
+                    && before.statuses.iter().copied().eq(statuses())
+                {
+                    return None;
+                }
+                Some(SupportSkillUpdate {
                     instance_id: after.instance_id,
                     previous_hp: before.hp,
-                    hp: after.hp,
-                    statuses: after.statuses,
+                    hp: actor.hp.current_hp,
+                    statuses: statuses().collect(),
                 })
             })
             .collect()
