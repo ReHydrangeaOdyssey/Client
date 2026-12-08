@@ -32,26 +32,30 @@ pub fn payload(contract: &Value, snapshot: &Value, input: &Value) -> Result<Valu
     }
     Ok(Value::Object(payload))
 }
-pub fn headers(method: &str, status: u16, encoding: &Value, content_type: &Value) -> Value {
-    let failure = if method == "GuildBattleSortie" && !encoding.is_null() && encoding != "identity"
-    {
-        Some("invalid_response_format")
-    } else if status == 401 {
-        Some("unauthenticated")
-    } else if !content_type
-        .as_str()
-        .unwrap_or_default()
-        .split(';')
-        .next()
-        .unwrap_or_default()
+fn header_failure(
+    method: &str,
+    status: u16,
+    encoding: &Value,
+    content_type: &Value,
+) -> Option<&'static str> {
+    if method == "GuildBattleSortie" && !encoding.is_null() && encoding != "identity" {
+        return Some("invalid_response_format");
+    }
+    if status == 401 {
+        return Some("unauthenticated");
+    }
+    let content_type = content_type.as_str().unwrap_or_default();
+    let media_type = content_type
+        .split_once(';')
+        .map_or(content_type, |(media_type, _)| media_type);
+    (!media_type
         .trim()
-        .eq_ignore_ascii_case("application/x-protobuf")
-    {
-        Some("invalid_response_format")
-    } else {
-        None
-    };
-    if let Some(kind) = failure {
+        .eq_ignore_ascii_case("application/x-protobuf"))
+    .then_some("invalid_response_format")
+}
+
+pub fn headers(method: &str, status: u16, encoding: &Value, content_type: &Value) -> Value {
+    if let Some(kind) = header_failure(method, status, encoding, content_type) {
         let mut error = result(Err(kind));
         error["sent"] = json!(true);
         error["status"] = json!(status);
