@@ -65,6 +65,11 @@
 <button id="recovery-repair-zip" type="button" hidden>ZIPで修復</button>
 <button id="retry">タイトルを再試行</button>
 <button id="redownload">配布データを再ダウンロード</button>
+<div>
+<button type="button" data-error-log-download>エラーログをダウンロード</button>
+<p role="status" data-error-log-status></p>
+<p role="status" data-error-log-result></p>
+</div>
 <button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>
 <button id="reload">ページを再読込</button>
 </div>
@@ -150,6 +155,11 @@
 <summary>素材の設定</summary>
 <label><input id="allow-asset-overwrite" type="checkbox">既存の素材の上書きを許可する</label>
 <p id="asset-settings-status" role="status"></p>
+<div>
+<button type="button" data-error-log-download>エラーログをダウンロード</button>
+<p role="status" data-error-log-status></p>
+<p role="status" data-error-log-result></p>
+</div>
 </details>
 <p id="game-data-task" hidden></p>
 <progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>

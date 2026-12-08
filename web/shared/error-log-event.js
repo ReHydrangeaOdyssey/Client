@@ -1,0 +1,118 @@
+const diagnosticToken = /^[a-z][a-z0-9_]{0,63}$/;
+const errorCode = /^[A-Z][A-Z0-9_]{0,79}$/;
+const exceptionNames = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "RuntimeError",
+  "CompileError", "LinkError", "DOMException", "AbortError", "NotAllowedError", "NotFoundError",
+  "NotSupportedError", "QuotaExceededError", "SecurityError", "InvalidStateError",
+  "NetworkError", "DataError", "OperationError", "UnknownError", "ConstraintError",
+  "InvalidModificationError", "NoModificationAllowedError", "TransactionInactiveError"]);
+const hash = /^[0-9a-f]{64}$/;
+const hexCommit = /^[0-9a-f]{40}$/;
+const messages = {
+  client_build_id_mismatch:"The startup document Build ID differs from the static distribution manifest Build ID.",
+  raw_manifest_hash_mismatch:"The stored manifest bytes do not match the SHA-256 recorded for the active distribution.",
+  invalid_active_reference:"The saved active distribution reference has an invalid format.",
+  missing_published_manifest:"The server did not provide the startup distribution manifest.",
+  revision_changed_during_download:"The candidate manifest changed between discovery and download.",
+  invalid_json:"Distribution data could not be decoded or parsed as valid JSON.",
+  invalid_static_manifest_identity:"The static manifest schema, Build ID, or file list is invalid.",
+  invalid_static_manifest_entry:"A static manifest file entry failed validation or is out of order.",
+  invalid_static_manifest_path:"A static manifest path is invalid.",
+  missing_cached_file:"A required file is missing from the active distribution cache.",
+  size_mismatch:"The received file size differs from its expected size.",
+  hash_mismatch:"The received file SHA-256 differs from its expected digest.",
+  size_or_hash_mismatch:"The size or SHA-256 of the file differs from its published metadata.",
+  json_size_limit_exceeded:"The static manifest exceeds the permitted size.",
+  duplicate_id:"A Master record ID occurs more than once.",
+};
+
+function safePath(value) {
+  if (typeof value !== "string") return undefined;
+  const relative = value.replace(/^\.\//, "");
+  if (relative.length > 260 || !/^[a-zA-Z0-9_./ -]+$/.test(relative) ||
+      relative.split("/").some(part => !part || part.startsWith("."))) return undefined;
+  // Only distribution and validated application paths are eligible.
+  return /^(?:assets\/(?:scene|data|quest|gacha|dict|fallback_assets)\/|pkg\/|game\/)/.test(relative) ||
+    /^(?:index\.html|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
+    ? relative : undefined;
+}
+
+function contextOf(detail) {
+  const context = {};
+  const path = safePath(detail?.path);
+  if (path) context.path = path;
+  for (const key of ["diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind"]) {
+    if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
+  }
+  for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
+    "quest_id", "wave", "run_id", "operation_id", "id", "line", "count", "quota", "usage"]) {
+    if (Number.isSafeInteger(detail?.[key]) && detail[key] >= 0) context[key] = detail[key];
+  }
+  for (const key of ["expected_sha256", "actual_sha256", "manifest_sha256", "active_revision"]) {
+    if (typeof detail?.[key] === "string" && hash.test(detail[key])) context[key] = detail[key];
+  }
+  if (typeof detail?.game_assets_commit === "string" && hexCommit.test(detail.game_assets_commit))
+    context.game_assets_commit = detail.game_assets_commit;
+  for (const key of ["has_active", "old_active_usable", "redownload"]) {
+    if (typeof detail?.[key] === "boolean") context[key] = detail[key];
+  }
+  if (Array.isArray(detail?.occurrences)) {
+    context.occurrences = detail.occurrences.flatMap(position => {
+      const relative = safePath(position?.path);
+      return relative && Number.isSafeInteger(position.line) && position.line > 0
+        ? [{path:relative, line:position.line}] : [];
+    });
+  }
+  if (Array.isArray(detail?.master_diagnostics)) {
+    context.master_diagnostics = detail.master_diagnostics.flatMap(group => {
+      if (!["duplicate_id", "invalid_csv"].includes(group?.code)) return [];
+      return [contextOf({diagnostic:group.code, master_kind:group.master?.toLowerCase(),
+        path:group.path, id:group.id, count:group.count, actual_sha256:group.sha256,
+        occurrences:group.positions?.map(position => ({path:position.path ?? group.path, line:position.line}))})];
+    });
+  }
+  return context;
+}
+
+function exceptionKind(error) {
+  return exceptionNames.has(error?.name) ? error.name : "Error";
+}
+
+function safeStack(stack, origin) {
+  if (typeof stack !== "string" || !origin) return null;
+  const frames = [];
+  for (const match of stack.matchAll(/https?:\/\/[^\s()]+/g)) {
+    if (frames.length === 20) break;
+    const frame = /^(.*):(\d+):(\d+)$/.exec(match[0]);
+    if (!frame) continue;
+    try {
+      const url = new URL(frame[1]);
+      const module = /(?:^|\/)(((?:api|audio|data|graphics|pkg|quest|scene|shared|video)\/[a-z0-9_/.-]+\.js)|(?:app|startup|sw)\.js)$/.exec(url.pathname);
+      if (url.origin === origin && module)
+        frames.push(`${module[1]}:${frame[2]}:${frame[3]}`);
+    } catch { /* No diagnostic location can be verified. */ }
+  }
+  return frames.length ? frames.join("\n") : null;
+}
+
+export function createErrorEvent(code, {component, operation, detail, exception, document, origin}) {
+  const context = contextOf(detail);
+  const kind = exceptionKind(exception);
+  const causes = [];
+  for (let cause = exception; cause != null && causes.length < 8; cause = cause.cause) {
+    const name = exceptionKind(cause);
+    causes.push({type:name, message:`${name} reported by the runtime`});
+  }
+  const rawId = document?.querySelector('meta[name="client-build-id"]')?.content;
+  const buildId = Number(rawId);
+  const supportCode = errorCode.test(code ?? "") ? code : undefined;
+  if (supportCode) context.support_code = supportCode;
+  const internalCode = context.diagnostic ?? supportCode ?? kind;
+  return {
+    schema_version:1, timestamp_utc:new Date().toJSON(), level:"ERROR", event_id:crypto.randomUUID(),
+    client_version:null, client_build_id:Number.isSafeInteger(buildId) && buildId > 0 ? buildId : null,
+    component, operation, error_code:internalCode,
+    message:Object.hasOwn(messages, context.diagnostic) ? messages[context.diagnostic]
+      : `${component} / ${operation}: ${context.diagnostic ?? internalCode}`,
+    context, causes, stack:safeStack(exception?.stack, origin),
+  };
+}
