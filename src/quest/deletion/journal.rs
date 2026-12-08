@@ -1,4 +1,5 @@
-use super::{categories, counter, file_category};
+use super::paths::{category, parse_asset_allowlist, safe_deletion_path};
+use super::{categories, counter};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -26,15 +27,24 @@ pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
     }
     let selected = categories(&journal["categories"])?;
     let mut paths = BTreeSet::new();
+    let mut allowlist = None;
     for item in journal["files"]
         .as_array()
         .ok_or("Invalid deletion journal files")?
     {
         let path = item["path"].as_str().ok_or("Invalid deletion path")?;
-        let kind = file_category(path, allowed)?;
-        if kind.is_null()
-            || kind != item["category"]
-            || !selected.contains(kind.as_str().ok_or("Invalid category")?)
+        if !safe_deletion_path(path) {
+            return Err("Unsafe deletion path");
+        }
+        let allowed = allowlist
+            .get_or_insert_with(|| parse_asset_allowlist(allowed))
+            .as_ref()
+            .map_err(|&error| error)?;
+        let Some(kind) = category(path, allowed) else {
+            return Err("Invalid confirmed deletion file");
+        };
+        if item["category"].as_str() != Some(kind)
+            || !selected.contains(kind)
             || !paths.insert(path)
             || !crate::assets::browser_policy::hash(&item["sha256"])
             || item["size"].as_u64().is_none()

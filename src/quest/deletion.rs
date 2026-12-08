@@ -9,7 +9,7 @@ mod paths;
 use economy::{apply_economy, currency_id, selected_items};
 pub use journal::{finish, guard, initial_control, progress, resume};
 pub use paths::file_category;
-use paths::{category, safe_deletion_path};
+use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const CATEGORIES: [&str; 14] = [
@@ -98,8 +98,7 @@ pub fn prepare(
     }
     let generation = counter(&control["generation"])?;
     let selected = categories(&selection["categories"])?;
-    let allowed: BTreeSet<String> =
-        serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")?;
+    let allowed = parse_asset_allowlist(allowed)?;
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
     if paths.iter().any(|p| {

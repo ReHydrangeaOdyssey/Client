@@ -54,10 +54,14 @@ pub fn file_category(path: &str, allowed: &Value) -> Result<Value, &'static str>
     if !safe_deletion_path(path) {
         return Err("Unsafe deletion path");
     }
-    let allowed = serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")?;
+    let allowed = parse_asset_allowlist(allowed)?;
     Ok(json!(category(path, &allowed)))
 }
 
 pub(super) fn safe_deletion_path(path: &str) -> bool {
     crate::assets::browser_policy::local_path(path) && !path.chars().any(char::is_control)
+}
+
+pub(super) fn parse_asset_allowlist(allowed: &Value) -> Result<BTreeSet<String>, &'static str> {
+    serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")
 }
