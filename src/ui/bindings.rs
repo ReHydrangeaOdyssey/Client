@@ -17,13 +17,13 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
         let entries = entries
             .as_object()
             .ok_or("不正なSceneIDまたはAction対応表です")?;
-        let name = index
+        let scene_name = index
             .iter()
             .find(|pair| pair[1].as_u64() == Some(id))
             .and_then(|p| p[0].as_str())
             .ok_or("Action対応表のSceneがありません")?;
-        let scene = &scenes[name];
-        if scene["scene"] != name {
+        let scene = &scenes[scene_name];
+        if scene["scene"] != scene_name {
             return Err("Action対応表のSceneがありません");
         }
         for (name, entry) in entries {
@@ -38,6 +38,16 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
             let handler = &handlers[action];
             if kinds.len() != 1 || handler["kind"] != kinds[0] || handler["executable"] != true {
                 return Err("ActionのUI参照・種別・Controllerが未結線です");
+            }
+            if !handler["scene"].is_null() && handler["scene"] != scene_name {
+                return Err("Actionの実行先Sceneと登録先Sceneが一致しません。");
+            }
+            if handler["sameScene"] == true
+                && scene["assets"]["ui"][kinds[0]][name]
+                    .get("transition")
+                    .is_some()
+            {
+                return Err("このActionのボタンにはScene遷移を設定できません。");
             }
             bindings.push(json!([format!("{key}/ui.{}.{name}", kinds[0]), action]));
         }

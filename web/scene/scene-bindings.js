@@ -6,7 +6,8 @@ export function resolveBindings(registry, scenes, index, handlers) {
     return fail("不正なAction対応表です");
   const input = {registry,scenes:Object.fromEntries(scenes),index:[...index],
     handlers:Object.fromEntries([...handlers].map(([name,handler]) => [name,
-      {kind:handler?.kind,executable:typeof handler?.execute === "function"}]))};
+      {kind:handler?.kind,executable:typeof handler?.execute === "function",
+        scene:handler?.scene,sameScene:handler?.sameScene}]))};
   const result = JSON.parse(rustCore().scene_bindings(JSON.stringify(input)));
   return result.ok ? ok(new Map(result.value.map(([key,action]) => [key,handlers.get(action).execute]))) : result;
 }

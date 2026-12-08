@@ -890,21 +890,22 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     };
     const handlers = [
       ["start_game", "title", navigate("home")],
-      ["open_asset_import", "title", sameScene(openTitleAssetImport)],
+      ["open_asset_import", "title", openTitleAssetImport, true],
       ["open_quest_select", "home", navigate("quest_select")],
-      ["open_quest_party", "quest_select", sameScene(() => partyView.open())],
-      ["save_quest_party", "quest_select", sameScene(() => partyView.saveParty())],
+      ["open_quest_party", "quest_select", () => partyView.open(), true],
+      ["save_quest_party", "quest_select", () => partyView.saveParty(), true],
       ["start_quest", "quest_select", ({continueTransition}) =>
         questSelection.startSelected(questId => runtime.startOfflineQuest(questId, continueTransition))],
       ["return_home", "quest_select", navigate("home")],
-      ["receive_quest_rewards", "result_quest", sameScene(() => rewardView.receive())],
+      ["receive_quest_rewards", "result_quest", () => rewardView.receive(), true],
       ["close_quest_result", "result_quest", ({continueTransition}) => rewardView.visible
         ? rewardView.close(continueTransition) : defeatView.close(continueTransition)],
       ["retry_quest", "result_quest", ({continueTransition}) => defeatView.chooseRetry(continueTransition)],
     ];
-    for (const [action, scene, execute] of handlers) {
+    for (const [action, scene, execute, staysOnScene] of handlers) {
       if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));
-      actions.set(action, {kind:"button",execute:displayed(scene, execute)});
+      actions.set(action, {kind:"button",scene,sameScene:staysOnScene,
+        execute:displayed(scene, staysOnScene ? sameScene(execute) : execute)});
     }
     return runtime.loadBindings(registry, actions);
   };
