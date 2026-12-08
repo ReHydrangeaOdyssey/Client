@@ -3,9 +3,11 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 mod economy;
+mod journal;
 mod paths;
 
 use economy::{apply_economy, currency_id, selected_items};
+pub use journal::{finish, guard, initial_control, progress, resume};
 pub use paths::file_category;
 use paths::{category, safe_deletion_path};
 
@@ -43,20 +45,6 @@ pub fn options() -> Value {
         {"id":"cache","label":"通常キャッシュ","after":"保留素材・派生物・一時ファイルを削除する"},
         {"id":"queued_imports","label":"配置待ちの取り込み","after":"未配置の保存済み素材を破棄する。再取込には元データの選択が必要"}
     ])
-}
-pub fn initial_control() -> Value {
-    json!({"generation":0,"next_operation_id":1,"pending":null})
-}
-pub fn guard(control: &Value, expected: &Value) -> Result<Value, &'static str> {
-    let generation = counter(&control["generation"])?;
-    counter(&control["next_operation_id"])?;
-    if !control["pending"].is_null() {
-        return Err("Local deletion recovery is required");
-    }
-    if !expected.is_null() && expected.as_u64() != Some(generation) {
-        return Err("Local data was deleted; reload this editor");
-    }
-    Ok(json!(generation))
 }
 fn counter(v: &Value) -> Result<u64, &'static str> {
     v.as_u64()
@@ -233,94 +221,4 @@ pub fn commit(
     control["next_operation_id"] = json!(id + 1);
     control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
     Ok(json!({"state":state,"control":control}))
-}
-pub fn resume(control: &Value, allowed: &Value) -> Result<Value, &'static str> {
-    let generation = counter(&control["generation"])?;
-    let next = counter(&control["next_operation_id"])?;
-    let journal = &control["pending"];
-    let id = counter(&journal["id"])?;
-    if id == 0 || id >= next || generation == 0 {
-        return Err("Invalid deletion journal ID");
-    }
-    let selected = categories(&journal["categories"])?;
-    let mut paths = BTreeSet::new();
-    for item in journal["files"]
-        .as_array()
-        .ok_or("Invalid deletion journal files")?
-    {
-        let path = item["path"].as_str().ok_or("Invalid deletion path")?;
-        let kind = file_category(path, allowed)?;
-        if kind.is_null()
-            || kind != item["category"]
-            || !selected.contains(kind.as_str().ok_or("Invalid category")?)
-            || !paths.insert(path)
-            || !crate::assets::browser_policy::hash(&item["sha256"])
-            || item["size"].as_u64().is_none()
-        {
-            return Err("Invalid confirmed deletion file");
-        }
-    }
-    let mut completed = BTreeSet::new();
-    for item in journal["completed"]
-        .as_array()
-        .ok_or("Invalid deletion progress")?
-    {
-        let path = item.as_str().ok_or("Invalid completed path")?;
-        if !paths.contains(path) || !completed.insert(path) {
-            return Err("Invalid deletion progress");
-        }
-    }
-    let synced = journal["inventory_synced"]
-        .as_bool()
-        .ok_or("Invalid inventory sync state")?;
-    if !synced && !selected.contains("ownership") {
-        return Err("Unconfirmed inventory sync");
-    }
-    Ok(journal.clone())
-}
-pub fn progress(mut control: Value, path: &str) -> Result<Value, &'static str> {
-    let journal = &mut control["pending"];
-    if !journal.is_object() {
-        return Err("Missing deletion journal");
-    }
-    if path == "settings/gacha/owned_characters.json" {
-        if !journal["categories"]
-            .as_array()
-            .is_some_and(|a| a.contains(&json!("ownership")))
-        {
-            return Err("Unconfirmed inventory sync");
-        }
-        journal["inventory_synced"] = json!(true);
-    } else {
-        if !journal["files"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|f| f["path"] == path))
-        {
-            return Err("Unconfirmed deletion path");
-        }
-        let done = journal["completed"]
-            .as_array_mut()
-            .ok_or("Invalid deletion journal")?;
-        if !done.contains(&json!(path)) {
-            done.push(json!(path));
-        }
-    }
-    Ok(control)
-}
-pub fn finish(mut control: Value) -> Result<Value, &'static str> {
-    let pending = &control["pending"];
-    let done = pending["completed"]
-        .as_array()
-        .ok_or("Invalid deletion journal")?;
-    if pending["inventory_synced"] != true
-        || pending["files"]
-            .as_array()
-            .ok_or("Invalid deletion files")?
-            .iter()
-            .any(|f| !done.contains(&f["path"]))
-    {
-        return Err("Deletion has unfinished categories");
-    }
-    control["pending"] = Value::Null;
-    Ok(control)
 }
