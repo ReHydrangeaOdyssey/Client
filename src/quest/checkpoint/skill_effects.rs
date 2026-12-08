@@ -1,4 +1,4 @@
-use super::{PlacedCombatant, RestoredWave, SkillReservation, skill_targets::primary_candidate};
+use super::{PlacedCombatant, RestoredWave, skill_targets::primary_candidate};
 use crate::assets::{
     master_source::{AdditionalEffect, QuestMainComponent},
     skill_code::Stats,
@@ -47,104 +47,6 @@ fn stat_correction(
 }
 
 impl RestoredWave {
-    /// Executes a confirmed ally support Skill once, then releases the Skill queue.
-    pub fn execute_ally_support_skill(
-        &mut self,
-        reservation: SkillReservation,
-        main: &QuestMainComponent,
-        additional: &[AdditionalEffect],
-        skill_power: f32,
-        mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
-        can_revive: impl FnMut(u32) -> bool,
-    ) -> Result<Vec<u32>, Error> {
-        self.execute_ally_support_skill_with_resistance(
-            reservation,
-            main,
-            additional,
-            skill_power,
-            |target, status, random| resists(target.instance_id, status, random),
-            can_revive,
-        )
-    }
-
-    pub(super) fn execute_ally_support_skill_with_resistance(
-        &mut self,
-        reservation: SkillReservation,
-        main: &QuestMainComponent,
-        additional: &[AdditionalEffect],
-        skill_power: f32,
-        resists: impl FnMut(
-            &mut PlacedCombatant,
-            StatusAbnormalityID,
-            &mut game_logic::pseudorandom::Random,
-        ) -> bool,
-        can_revive: impl FnMut(u32) -> bool,
-    ) -> Result<Vec<u32>, Error> {
-        if self.active_skill != Some(reservation)
-            || main.component.effect.id != reservation.skill_id
-        {
-            return Err(Error::InvalidValue("Quest active Skill mismatch"));
-        }
-        let result = self.execute_support_skill(
-            (reservation.instance_id, Side::Ally),
-            main,
-            additional,
-            skill_power,
-            resists,
-            can_revive,
-        );
-        self.active_skill = None;
-        self.queues.finish_skill();
-        result
-    }
-
-    pub(super) fn execute_support_skill(
-        &mut self,
-        (caster, side): (u32, Side),
-        main: &QuestMainComponent,
-        additional: &[AdditionalEffect],
-        skill_power: f32,
-        resists: impl FnMut(
-            &mut PlacedCombatant,
-            StatusAbnormalityID,
-            &mut game_logic::pseudorandom::Random,
-        ) -> bool,
-        can_revive: impl FnMut(u32) -> bool,
-    ) -> Result<Vec<u32>, Error> {
-        if !skill_power.is_finite()
-            || skill_power < 0.0
-            || additional
-                .iter()
-                .any(|effect| matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
-        {
-            return Err(Error::InvalidValue("Quest support Skill configuration"));
-        }
-        let targets = match &main.component.effect.effect_data {
-            Some(Data::StatCorrection(_)) => {
-                self.apply_primary_stat(caster, side, main, skill_power)
-            }
-            Some(Data::Heal(data)) if !data.can_heal_incapacitated => {
-                self.apply_primary_recovery(caster, side, main, skill_power)
-            }
-            Some(Data::Heal(_)) => self
-                .apply_primary_revival(caster, side, main, skill_power, can_revive)
-                .map(|target| target.into_iter().collect()),
-            Some(Data::StatusAbnormality(_)) => {
-                self.apply_primary_status_to_actors(caster, side, main, resists)
-            }
-            _ => {
-                return Err(Error::InvalidValue(
-                    "Quest Skill requires a dedicated action path",
-                ));
-            }
-        };
-        let targets = targets?;
-        for effect in additional {
-            self.apply_post_skill_effect(caster, side, effect, skill_power)?;
-        }
-        Ok(targets)
-    }
-
     pub fn apply_primary_stat(
         &mut self,
         caster: u32,
@@ -220,7 +122,7 @@ impl RestoredWave {
         })
     }
 
-    fn apply_primary_status_to_actors(
+    pub(super) fn apply_primary_status_to_actors(
         &mut self,
         caster: u32,
         side: Side,

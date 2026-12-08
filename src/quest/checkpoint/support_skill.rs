@@ -1,17 +1,20 @@
 use super::{
-    AttackSkillHit, NormalAction, RestoredWave, SkillReservation,
+    AttackSkillHit, NormalAction, PlacedCombatant, RestoredWave, SkillReservation,
     wave_actions::select_castable_skill,
 };
 use crate::{
     assets::{
         game_assets::Sources,
-        master_source::{BattleValues, QuestMainComponent},
+        master_source::{AdditionalEffect, BattleValues, QuestMainComponent},
         skill_code::MainEffect,
         skill_quest_logic::CalculationInput,
     },
     quest::runtime::{Panel, queue::Side},
 };
-use game_logic::{Error, model::SkillEffectID};
+use game_logic::{
+    Error,
+    model::{SkillEffectID, SkillMasterDataEffectData as Data, StatusAbnormalityID},
+};
 
 fn validate_ally_skill(skill: u32, sources: &Sources) -> Result<(), Error> {
     if matches!(sources.skills.get(&skill).and_then(|source| MainEffect::parse(&source.main_effect)),
@@ -58,6 +61,104 @@ struct SupportDisplayState {
 }
 
 impl RestoredWave {
+    /// Executes a confirmed ally support Skill once, then releases the Skill queue.
+    pub fn execute_ally_support_skill(
+        &mut self,
+        reservation: SkillReservation,
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        mut resists: impl FnMut(u32, StatusAbnormalityID, &mut game_logic::pseudorandom::Random) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        self.execute_ally_support_skill_with_resistance(
+            reservation,
+            main,
+            additional,
+            skill_power,
+            |target, status, random| resists(target.instance_id, status, random),
+            can_revive,
+        )
+    }
+
+    pub(super) fn execute_ally_support_skill_with_resistance(
+        &mut self,
+        reservation: SkillReservation,
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        resists: impl FnMut(
+            &mut PlacedCombatant,
+            StatusAbnormalityID,
+            &mut game_logic::pseudorandom::Random,
+        ) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        if self.active_skill != Some(reservation)
+            || main.component.effect.id != reservation.skill_id
+        {
+            return Err(Error::InvalidValue("Quest active Skill mismatch"));
+        }
+        let result = self.execute_support_skill(
+            (reservation.instance_id, Side::Ally),
+            main,
+            additional,
+            skill_power,
+            resists,
+            can_revive,
+        );
+        self.active_skill = None;
+        self.queues.finish_skill();
+        result
+    }
+
+    pub(super) fn execute_support_skill(
+        &mut self,
+        (caster, side): (u32, Side),
+        main: &QuestMainComponent,
+        additional: &[AdditionalEffect],
+        skill_power: f32,
+        resists: impl FnMut(
+            &mut PlacedCombatant,
+            StatusAbnormalityID,
+            &mut game_logic::pseudorandom::Random,
+        ) -> bool,
+        can_revive: impl FnMut(u32) -> bool,
+    ) -> Result<Vec<u32>, Error> {
+        if !skill_power.is_finite()
+            || skill_power < 0.0
+            || additional
+                .iter()
+                .any(|effect| matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
+        {
+            return Err(Error::InvalidValue("Quest support Skill configuration"));
+        }
+        let targets = match &main.component.effect.effect_data {
+            Some(Data::StatCorrection(_)) => {
+                self.apply_primary_stat(caster, side, main, skill_power)
+            }
+            Some(Data::Heal(data)) if !data.can_heal_incapacitated => {
+                self.apply_primary_recovery(caster, side, main, skill_power)
+            }
+            Some(Data::Heal(_)) => self
+                .apply_primary_revival(caster, side, main, skill_power, can_revive)
+                .map(|target| target.into_iter().collect()),
+            Some(Data::StatusAbnormality(_)) => {
+                self.apply_primary_status_to_actors(caster, side, main, resists)
+            }
+            _ => {
+                return Err(Error::InvalidValue(
+                    "Quest Skill requires a dedicated action path",
+                ));
+            }
+        };
+        let targets = targets?;
+        for effect in additional {
+            self.apply_post_skill_effect(caster, side, effect, skill_power)?;
+        }
+        Ok(targets)
+    }
+
     fn support_display_state(&self) -> Vec<SupportDisplayState> {
         self.roster
             .allies
