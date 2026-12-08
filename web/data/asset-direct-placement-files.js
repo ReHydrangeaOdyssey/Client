@@ -1,7 +1,8 @@
 import {opfsDirectory} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
-import {restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
+import {trackDestinationWrites} from "./asset-writer-state.js";
+import {importPayloadPath, removeCommittedPayload, restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
 
 export async function exists(directory, name) {
   try {
@@ -87,7 +88,7 @@ export async function verifyRetainedPath(path, size, sha256, signal) {
     throw new Error("既存素材が確認時の内容と一致しません。");
 }
 
-export async function removeEmptyBackupDirectory(parts) {
+async function removeEmptyBackupDirectory(parts) {
   const name = parts.at(-1);
   try {
     const parent = await opfsDirectory(parts.slice(0, -1));
@@ -148,4 +149,60 @@ export async function moveReadyPayload(item, entry, directory, name, signal) {
     return false;
   }
   throw new Error("移動元と保存先の状態を確認できません。", {cause:moveError});
+}
+
+export async function restoreMissingCommittedPath(path, repair) {
+  if (await readDestination(path)) throw new Error("復元先に別の素材があります: " + path);
+  const parts = path.slice(2).split("/");
+  const name = parts.pop();
+  const parent = await opfsDirectory(parts, true);
+  try {
+    await writeAssetBlob(parent, name, repair.source, undefined, repair.sha256);
+    await verifyRetainedPath(path, repair.size, repair.sha256);
+  } catch (error) {
+    if (error.ioStopUnconfirmed) throw error;
+    const destination = await readDestination(path);
+    if (destination && (await destination.handle.getFile()).size === 0)
+      await destination.directory.removeEntry(name);
+    throw error;
+  }
+}
+
+export async function cleanPlacement(batch, items) {
+  const placed = batch.items.flatMap((plan, index) =>
+    plan.mode === "payload" && ["new_saved", "overwritten", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
+  const entries = batch.items.flatMap(item => item.entries);
+  const backups = entries.filter(entry => entry.backup_path).map(entry => ({entry,
+    evidence:entry.backup_path.replace("/asset_ops/", "/asset_repair/").replace("/backup/", "/backup-evidence/")}));
+  if (!placed.length && !backups.length) return;
+  const paths = [...entries.map(entry => entry.destination_path), ...backups.flatMap(({entry, evidence}) => [entry.backup_path, evidence]),
+    ...placed.map(item => importPayloadPath(item.import_id))];
+  await trackDestinationWrites(batch.operation_id, paths, async () => {
+    for (const item of placed) await removeCommittedPayload(item);
+    const backupParents = new Set();
+    for (const {entry, evidence} of backups) {
+      const path = entry.backup_path;
+      const backup = await readDestination(path);
+      if (backup) {
+        const file = await backup.handle.getFile();
+        const sha256 = await assetHash(file);
+        if (sha256 !== entry.previous_sha256) {
+          const archived = await readDestination(evidence);
+          if (archived) await verifyRetainedPath(evidence, file.size, sha256);
+          else await restoreMissingCommittedPath(evidence, {source:file, size:file.size, sha256});
+        }
+        await backup.directory.removeEntry(backup.name);
+      }
+      backupParents.add(path.slice(2, path.lastIndexOf("/")));
+    }
+    // OPFS retains empty directories. An orphaned operation directory would
+    // be treated as an interrupted file-journal operation on the next startup.
+    for (const path of backupParents) {
+      const parts = path.split("/");
+      await removeEmptyBackupDirectory(parts);
+      await removeEmptyBackupDirectory(parts.slice(0, -1));
+    }
+    if (backups.length)
+      await removeEmptyBackupDirectory(["cache", "temp", "asset_ops", String(batch.operation_id)]);
+  }, batch);
 }

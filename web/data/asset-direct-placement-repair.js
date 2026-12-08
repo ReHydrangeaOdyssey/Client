@@ -1,7 +1,6 @@
-import {opfsDirectory} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
-import {readDestination, verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";
+import {readDestination, restoreMissingCommittedPath, verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";
 import {pendingImportBatches, readBatchRepairs, readDirectRecoveryItems, storeBatchRepair} from "./asset-import-batches.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {importPayloadPath, verifiedPayloadHandle} from "./asset-import-payloads.js";
@@ -253,21 +252,4 @@ async function replaceDamagedCommittedPath(plan, entry, replacement) {
   }
   await writeAssetBlob(target.directory, target.name, replacement.source, undefined, replacement.sha256);
   await verifyRetainedPath(entry.path, replacement.size, replacement.sha256);
-}
-
-export async function restoreMissingCommittedPath(path, repair) {
-  if (await readDestination(path)) throw new Error("復元先に別の素材があります: " + path);
-  const parts = path.slice(2).split("/");
-  const name = parts.pop();
-  const parent = await opfsDirectory(parts, true);
-  try {
-    await writeAssetBlob(parent, name, repair.source, undefined, repair.sha256);
-    await verifyRetainedPath(path, repair.size, repair.sha256);
-  } catch (error) {
-    if (error.ioStopUnconfirmed) throw error;
-    const destination = await readDestination(path);
-    if (destination && (await destination.handle.getFile()).size === 0)
-      await destination.directory.removeEntry(name);
-    throw error;
-  }
 }
