@@ -104,7 +104,9 @@ export async function readOfflineDrawReceipt(operationId) {
   }, {wait:true});
 }
 
-export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId, quote = null}) {
+export async function saveOfflineDraw({
+  currency, draws, prepareDraw, verifyTable, playerId = "0", operationId, quote = null,
+}) {
   if (operationId !== undefined) return fail("確定済みの抽選結果は照会操作で取得してください。");
   return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const inventory = await offlineTransaction((state, control) => {
@@ -115,6 +117,7 @@ export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = 
     if (!repaired.ok) return {...repaired, kind:"recovery_required"};
     const admitted = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
+      verifyTable?.();
       economyOperation(state, "gachaPreflight", currency, draws, quote);
       const timeUs = economyOperation(state, "gachaClock", observedTimeMilliseconds()).answer;
       const seed = economyOperation(state, "gachaSeed", timeUs, playerId).answer;

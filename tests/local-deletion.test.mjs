@@ -1031,6 +1031,11 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       prepareDraw:noReinitialization}), {supportCode:"GACHA_QUOTE_CHANGED"});
     assert.deepEqual(env.records.get("state"), changed);
     env.records.set("state", initial);
+    await assert.rejects(saveOfflineDraw({
+      currency:"HolyStone", draws:1, quote, prepareDraw:noReinitialization,
+      verifyTable() { throw new Error("table changed"); },
+    }), /table changed/);
+    assert.deepEqual(env.records.get("state"), initial);
     env.held.add("reorsg-quest-run");
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
     env.held.delete("reorsg-quest-run");

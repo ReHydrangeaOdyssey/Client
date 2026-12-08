@@ -158,13 +158,17 @@ export class GameAssets {
     if (quote?.revision !== marker.revision) return fail("抽選データが更新されました。");
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
     if (!input.ok) return input;
+    const verifyTable = () => {
+      if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+    };
     const saved = await boundary(() => saveOfflineDraw({
       currency: input.value.currency,
       draws,
       quote: quote.capacity,
       playerId: this.#playerId() ?? "0",
+      verifyTable,
       prepareDraw: admission => {
-        if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+        verifyTable();
         const proposal = JSON.parse(this.#core.gacha_draw(kind, id, draws, admission.seed));
         if (!proposal.ok) throw new Error(proposal.error);
         return {
