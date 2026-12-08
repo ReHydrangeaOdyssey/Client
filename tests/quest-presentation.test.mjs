@@ -413,7 +413,11 @@ test("Quest stops before action completion if normal presentation reports a fail
 test("Quest resolves poison before wake reactions without a Scene handler", async () => {
   const ok = value => ({ok:true,value});
   const processed = [];
-  const reactions = [{instance_id:1,wake:true},{instance_id:2,poison:true},{instance_id:8,poison:true,wake:true}];
+  const reactions = [
+    {instance_id:1,wake:true,released_statuses:[1]},
+    {instance_id:2,poison:true,released_statuses:[2]},
+    {instance_id:8,poison:true,wake:true},
+  ];
   const wave = {
     evaluate_wave_end: () => JSON.stringify(ok("continue")),
     battle_view: () => JSON.stringify({turn_reactions_pending:processed.length < 4}),
@@ -425,9 +429,25 @@ test("Quest resolves poison before wake reactions without a Scene handler", asyn
   };
   const assets = {questForeground:true,
     beginQuestStep: () => ok({kind:"forced_turn",reactions})};
-  const controller = new QuestBattleController(assets,{wave},{readiness:() => ({})});
+  const controller = new QuestBattleController(assets,{wave},{
+    readiness:() => ({}),
+    async waitForForeground() {
+      if (!assets.questForeground) processed.push(["foreground"]);
+      assets.questForeground = true;
+    },
+  },{
+    async statusRelease(id) {
+      assert.equal(assets.questForeground,true);
+      processed.push(["release",id]);
+      if (id === 1) assets.questForeground = false;
+      return ok(null);
+    },
+  });
   assert.equal((await controller.update({select:false})).value,"forced_turn");
-  assert.deepEqual(processed,[["poison",2],["poison",8],["wake",1],["wake",8]]);
+  assert.deepEqual(processed,[
+    ["poison",2],["poison",8],["wake",1],["wake",8],
+    ["release",1],["foreground"],["release",2],
+  ]);
 });
 
 test("Quest defeat and retry keep their durable saves through Scene failures", async () => {

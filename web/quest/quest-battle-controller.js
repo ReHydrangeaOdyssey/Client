@@ -192,9 +192,16 @@ export class QuestBattleController {
 
   async #presentHeals(records) {
     for (const heal of JSON.parse(records)) {
-      this.signal.throwIfAborted();
+      await this.#waitForPresentation();
       value(await this.#results.heal(heal));
     }
+  }
+
+  async #waitForPresentation() {
+    if (!this.#assets.questForeground) {
+      await this.#display.waitForForeground(this.signal);
+    }
+    this.signal.throwIfAborted();
   }
 
   async #skill(skill) {
@@ -203,13 +210,14 @@ export class QuestBattleController {
       if (update.previous_hp === 0 && update.hp > 0) this.#results?.revivePending?.(update);
     }
     checkDisplay(await this.#display.skill(skill));
-    if (!this.#assets.questForeground) await this.#display.waitForForeground(this.signal);
-    this.signal.throwIfAborted();
+    await this.#waitForPresentation();
     for (const update of updates) {
       if (update.hp <= 0) continue;
-      this.signal.throwIfAborted();
       const present = update.previous_hp === 0 ? this.#results?.revive : this.#results?.support;
-      if (present) value(await present(update));
+      if (present) {
+        await this.#waitForPresentation();
+        value(await present(update));
+      }
     }
   }
 
@@ -260,9 +268,10 @@ export class QuestBattleController {
       for (const hit of poisonHits) value(this.#results.poison(hit));
     }
     for (const {instance_id, released_statuses} of reactions) {
-      this.signal.throwIfAborted();
-      if (released_statuses?.length && this.#results?.statusRelease)
+      if (released_statuses?.length && this.#results?.statusRelease) {
+        await this.#waitForPresentation();
         value(await this.#results.statusRelease(instance_id, released_statuses));
+      }
     }
   }
 
