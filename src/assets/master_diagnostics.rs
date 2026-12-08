@@ -82,7 +82,7 @@ pub fn inspect<'a>(
         // Complete records have reliable positions even if a later record is malformed.
         let syntax = csv::positioned_rows(text, |line, row| {
             if line == 1 {
-                header_valid = row.iter().map(String::as_str).eq(header.iter().copied());
+                header_valid = csv::matches_header(&row, header);
             } else if header_valid
                 && row.len() == header.len()
                 && let Some(id) = master_id(master, &row[0])

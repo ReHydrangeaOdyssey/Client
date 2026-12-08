@@ -64,16 +64,30 @@ pub fn positioned_rows(
 
 pub fn records<const N: usize>(text: &str, header: [&str; N]) -> Result<Vec<[String; N]>, String> {
     let mut rows = Vec::new();
-    positioned_rows(text, |_, row| rows.push(row))?;
-    let mut rows = rows.into_iter();
-    if rows.next().as_deref() != Some(header.map(str::to_owned).as_slice()) {
-        return Err("invalid_csv: header or column order".into());
+    let mut seen_header = false;
+    let mut record_error = None;
+    // Finish scanning even after a structural error: CSV syntax errors take precedence.
+    positioned_rows(text, |_, row| {
+        if !seen_header {
+            seen_header = true;
+            if !matches_header(&row, &header) {
+                record_error = Some("invalid_csv: header or column order");
+            }
+        } else if record_error.is_none() {
+            match row.try_into() {
+                Ok(row) => rows.push(row),
+                Err(_) => record_error = Some("invalid_csv: column count"),
+            }
+        }
+    })?;
+    if !seen_header {
+        record_error = Some("invalid_csv: header or column order");
     }
-    rows.map(|row| {
-        row.try_into()
-            .map_err(|_| "invalid_csv: column count".into())
-    })
-    .collect()
+    record_error.map_or(Ok(rows), |error| Err(error.into()))
+}
+
+pub(crate) fn matches_header(row: &[String], header: &[&str]) -> bool {
+    row.iter().map(String::as_str).eq(header.iter().copied())
 }
 
 pub fn integer<T: std::str::FromStr>(value: &str) -> Result<T, String> {
