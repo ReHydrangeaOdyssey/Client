@@ -1,4 +1,4 @@
-use super::{PlacedCombatant, RestoredWave, SkillReservation, wave_actions::can_act};
+use super::{PlacedCombatant, RestoredWave, SkillReservation, skill_targets::primary_candidate};
 use crate::assets::{
     master_source::{AdditionalEffect, QuestMainComponent},
     skill_code::Stats,
@@ -44,32 +44,6 @@ fn stat_correction(
         return Err(Error::ArithmeticOverflow);
     }
     Ok(state)
-}
-
-pub(super) fn primary_candidate(
-    main: &QuestMainComponent,
-    caster: u32,
-    target: &PlacedCombatant,
-) -> bool {
-    let actor = &target.battle.actor;
-    let skill = &main.component.effect;
-    if (skill.target_side == SkillTargetSide::SelfTarget && target.instance_id != caster)
-        || !main.matches_attribute(actor.attribute)
-    {
-        return false;
-    }
-    match &skill.effect_data {
-        Some(Data::Heal(data)) if data.can_heal_incapacitated => {
-            data.heal_rate > 0.0 && actor.hp.current_hp == 0.0 && actor.hp.max_hp > 0.0
-        }
-        Some(Data::Heal(_)) => actor.hp.current_hp > 0.0 && actor.hp.current_hp < actor.hp.max_hp,
-        Some(Data::StatusAbnormality(data)) => {
-            actor.hp.current_hp > 0.0
-                && (data.status_abnormality_id == StatusAbnormalityID::Coma
-                    || !status_abnormality::contains(actor, data.status_abnormality_id))
-        }
-        _ => actor.hp.current_hp > 0.0,
-    }
 }
 
 impl RestoredWave {
@@ -303,29 +277,6 @@ impl RestoredWave {
         Ok(applied)
     }
 
-    /// Evaluates primary candidates without consuming target-selection PRNG.
-    /// The caller supplies any action-specific board or revival restrictions.
-    pub fn has_primary_skill_target(
-        &self,
-        caster: u32,
-        side: Side,
-        main: &QuestMainComponent,
-        mut allowed: impl FnMut(u32) -> bool,
-    ) -> bool {
-        let (friends, enemies) = self.roster.sides(side);
-        let skill = &main.component.effect;
-        let targets = if skill.target_side == SkillTargetSide::Enemy {
-            enemies
-        } else {
-            friends
-        };
-        targets.iter().any(|target| {
-            primary_candidate(main, caster, target)
-                && !self.is_retired(target.instance_id)
-                && allowed(target.instance_id)
-        })
-    }
-
     /// Applies a normal recovery Skill and returns the healed instance IDs in effect order.
     pub fn apply_primary_recovery(
         &mut self,
@@ -387,74 +338,6 @@ impl RestoredWave {
                 targets[index].instance_id
             })
             .collect())
-    }
-
-    /// Checks a frozen Skill against the current roster without choosing targets or drawing RNG.
-    /// The caller supplies any action-specific restrictions on primary targets.
-    pub fn can_activate_skill(
-        &self,
-        caster: u32,
-        side: Side,
-        main: &QuestMainComponent,
-        allowed: impl FnMut(u32) -> bool,
-        additional: &[AdditionalEffect],
-    ) -> bool {
-        let Some(source) = self.roster.find(side, caster) else {
-            return false;
-        };
-        let actor = &source.battle.actor;
-        let skill = &main.component.effect;
-        if skill.id == 0
-            || !can_act(actor)
-            || status_abnormality::contains(actor, StatusAbnormalityID::Silence)
-            || !std::iter::once(&actor.skill_state)
-                .chain(actor.uf_skill_state.iter())
-                .any(|slot| {
-                    slot.skill_id == skill.id && slot.activation_count < skill.max_activation_count
-                })
-        {
-            return false;
-        }
-        self.has_primary_skill_target(caster, side, main, allowed)
-            || self.has_additional_skill_target(caster, side, additional)
-    }
-
-    pub(super) fn has_additional_skill_target(
-        &self,
-        caster: u32,
-        side: Side,
-        additional: &[AdditionalEffect],
-    ) -> bool {
-        use AdditionalEffect::*;
-        let (friends, enemies) = self.roster.sides(side);
-        let Some(actor) = friends
-            .iter()
-            .find(|placed| placed.instance_id == caster)
-            .map(|placed| &placed.battle.actor)
-        else {
-            return false;
-        };
-        additional.iter().any(|effect| match effect {
-            DoubleDamagePerHit { .. } => false,
-            SelfBuff { magnitude, .. } => *magnitude > 0.0,
-            HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
-            CancelEnemyBuff => enemies.iter().any(|target| {
-                let actor = &target.battle.actor;
-                actor.hp.current_hp > 0.0
-                    && (actor.buff_debuff_effect.attack_buff > 0.0
-                        || actor.buff_debuff_effect.defense_buff > 0.0)
-            }),
-            CancelFriendDebuff => friends.iter().any(|target| {
-                let actor = &target.battle.actor;
-                actor.hp.current_hp > 0.0
-                    && (actor.buff_debuff_effect.attack_debuff > 0.0
-                        || actor.buff_debuff_effect.defense_debuff > 0.0)
-            }),
-            CancelFriendAbnormality => friends.iter().any(|target| {
-                let actor = &target.battle.actor;
-                actor.hp.current_hp > 0.0 && !actor.status_abnormalities.is_empty()
-            }),
-        })
     }
 
     /// Applies one effect in CSV order after the main effect finishes.

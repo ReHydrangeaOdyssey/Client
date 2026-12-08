@@ -1,4 +1,4 @@
-use super::{RestoredWave, skill_effects::primary_candidate};
+use super::{RestoredWave, skill_targets::primary_candidate};
 use crate::assets::master_source::QuestMainComponent;
 use crate::quest::runtime::{order, queue::Side};
 use game_logic::{
