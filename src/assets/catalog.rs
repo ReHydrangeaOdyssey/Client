@@ -399,7 +399,9 @@ impl Catalog {
                     || reason.starts_with("unresolved_enemy_skill:")
                     || matches!(
                         reason.as_str(),
-                        "invalid_offline_reward" | "quest_metadata_definition_mismatch"
+                        "invalid_offline_reward"
+                            | "quest_metadata_definition_mismatch"
+                            | "quest_rewards_entry_missing"
                     )
             })
             .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))

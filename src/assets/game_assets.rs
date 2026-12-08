@@ -580,11 +580,12 @@ fn validate_references(
         .keys()
         .map(|id| crate::serialization::json::canonical_u32(id))
         .collect::<Result<BTreeSet<_>, _>>()?;
+    result.rewards.retain(|key, _| {
+        key.parse::<u32>()
+            .is_ok_and(|id| result.quest_paths.contains_key(&id))
+    });
     for (key, rewards) in &result.rewards {
         let id = crate::serialization::json::canonical_u32(key)?;
-        if !result.quest_paths.contains_key(&id) {
-            return Err("unknown QuestID in rewards".into());
-        }
         if rewards.iter().any(|reward| {
             reward.item_id == 0
                 || !(1..=crate::quest::data::MAX_OFFLINE_AMOUNT).contains(&reward.count)
@@ -600,7 +601,7 @@ fn validate_references(
     for (id, path) in &result.quest_paths {
         let mut blockers = result.quest_blockers.remove(id).unwrap_or_default();
         if !result.rewards.contains_key(&id.to_string()) {
-            blockers.insert("missing_quest_rewards".into());
+            blockers.insert("quest_rewards_entry_missing".into());
         }
         let Some(text) = files.get(path) else {
             result.quest_blockers.insert(*id, blockers);
@@ -620,7 +621,7 @@ fn validate_references(
                 if !blockers.contains("unavailable_quest_metadata")
                     && !blockers.contains("invalid_quest_metadata:invalid_utf8")
                 {
-                    blockers.insert("missing_quest_metadata".into());
+                    blockers.insert("invalid_quest_metadata:manifest_entry_missing".into());
                 }
             }
             Some(_)

@@ -2325,7 +2325,10 @@ fn unresolved_skill_blocks_only_its_quest() {
             &serde_json::to_string(&complete_files).unwrap(),
         )
         .unwrap();
-    assert_eq!(complete_catalog.quest_ready(&json!(1))["kind"], "missing");
+    assert_eq!(
+        complete_catalog.quest_ready(&json!(1))["kind"],
+        "invalid_published_data"
+    );
     let readiness = complete_catalog.quest_ready(&json!(2));
     assert_eq!(readiness["ok"], true, "{readiness}");
     assert_eq!(
@@ -2334,6 +2337,21 @@ fn unresolved_skill_blocks_only_its_quest() {
             {"quest_id":1,"readiness":complete_catalog.quest_ready(&json!(1))},
             {"quest_id":2,"readiness":readiness}
         ])
+    );
+    let mut partial_files = complete_files.clone();
+    partial_files.remove(metadata_path);
+    let mut partial_catalog = reorsg_client::assets::catalog::Catalog::default();
+    partial_catalog
+        .validate(
+            &json!({"schema_version":1,"files":complete_entries}).to_string(),
+            &serde_json::to_string(&partial_files).unwrap(),
+        )
+        .unwrap();
+    let unavailable = partial_catalog.quest_ready(&json!(2));
+    assert_eq!(unavailable["kind"], "unavailable");
+    assert_eq!(
+        unavailable["blockers"],
+        json!(["unavailable_quest_metadata"])
     );
     let path = "./assets/quest/1.json";
     let invalid_definition = complete_files[path].replace("\"wave1\"", "\"wave2\"");
@@ -2377,7 +2395,10 @@ fn unresolved_skill_blocks_only_its_quest() {
                 &undecodable.to_string(),
             )
             .unwrap();
-        assert_eq!(catalog.quest_ready(&json!(1))["kind"], "missing");
+        assert_eq!(
+            catalog.quest_ready(&json!(1))["kind"],
+            "invalid_published_data"
+        );
         let invalid = catalog.quest_ready(&json!(2));
         assert_eq!(invalid["kind"], "invalid_published_data");
         assert!(
@@ -2433,7 +2454,7 @@ fn unresolved_skill_blocks_only_its_quest() {
             .unwrap(),
         Value::Null
     );
-    assert!(parsed.quest_blockers[&1].contains("missing_quest_metadata"));
+    assert!(parsed.quest_blockers[&1].contains("invalid_quest_metadata:manifest_entry_missing"));
     assert_eq!(parsed.quest_metadata[&2].enemy(9).unwrap().objecttype, 0);
     assert!(parsed.quest_blockers[&1].contains("invalid_offline_reward"));
     assert!(!parsed.rewards.contains_key("1"));
@@ -2442,7 +2463,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut missing_rewards = files.clone();
     missing_rewards.insert(rewards_path.into(), json!({"quest_rewards":{}}).to_string());
     let missing = sources(&manifest, &missing_rewards).unwrap();
-    assert!(missing.quest_blockers[&2].contains("missing_quest_rewards"));
+    assert!(missing.quest_blockers[&2].contains("quest_rewards_entry_missing"));
     metadata["waves"]["wave1"]["slots"] = json!({"2":{"bosstype":null}});
     files.insert(metadata_path.into(), metadata.to_string());
     let mismatched = sources(&manifest, &files).unwrap();
@@ -2489,13 +2510,16 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     files.insert(
         rewards_path.into(),
-        json!({"quest_rewards":{"2":[]}}).to_string(),
+        json!({"quest_rewards":{"2":[],"999":[{"item_id":99,"count":1}]}}).to_string(),
     );
     let split = sources(&manifest, &files).unwrap();
     assert_eq!(split.quest_reward_sources["1"].path, other);
     assert_eq!(split.quest_reward_sources["1"].sha256, "b".repeat(64));
     assert_eq!(split.quest_reward_sources["2"].path, rewards_path);
     assert_eq!(split.quest_reward_sources["2"].sha256, "a".repeat(64));
+    assert!(split.quest_blockers[&2].is_empty());
+    assert!(!split.rewards.contains_key("999"));
+    assert!(!split.quest_reward_sources.contains_key("999"));
     let sources = parsed;
     assert!(
         sources.quest_blockers[&1]
