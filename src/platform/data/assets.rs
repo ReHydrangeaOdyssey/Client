@@ -3,6 +3,14 @@ use crate::quest::runtime::queue::Side;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn validate_character_name_collection(name: &str, text: &str) -> String {
+    crate::platform::response(
+        crate::assets::character_source::parse_name_collection(name, text)
+            .map(|_| serde_json::Value::Null),
+    )
+}
+
+#[wasm_bindgen]
 pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
 
 #[wasm_bindgen]
@@ -660,13 +668,14 @@ impl GameAssetsCore {
         }.to_string()
     }
     pub fn party_character_abilities(&self, collections: Vec<String>) -> String {
-        let collections = ["CUT", "STICK", "HIT", "SHOOT"]
+        use crate::assets::character_source::{COLLECTION_FILES, parse_name_collection};
+        let collections = COLLECTION_FILES
             .into_iter()
             .zip(collections)
             .filter_map(|(name, text)| {
-                serde_json::from_str(&text)
+                parse_name_collection(name, &text)
                     .ok()
-                    .map(|value| (name.into(), value))
+                    .map(|value| (name.trim_end_matches(".json").into(), value))
             })
             .collect::<serde_json::Map<String, serde_json::Value>>();
         crate::platform::response(self.0.party_choices(&collections.into()))

@@ -7,6 +7,8 @@ use crate::{quest::data::CharacterLoadout, serialization::csv};
 const MAX_ATTRIBUTE: u8 = 3;
 const MAX_SPEED: u8 = 32;
 const MAX_BP: u8 = 99;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) const COLLECTION_FILES: [&str; 4] = ["CUT.json", "STICK.json", "HIT.json", "SHOOT.json"];
 pub(super) const HEADER: [&str; 14] = [
     "ID",
     "Attribute",
@@ -71,23 +73,19 @@ pub(super) fn collection_name(character_id: u32, collections: &Value) -> Option<
         .as_str()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::collection_name;
-    use serde_json::json;
-
-    #[test]
-    fn names_use_only_the_base_id_and_the_matching_collection() {
-        let collections = json!({
-            "CUT": {"unitList": [{"charaName": "Cut name"}]},
-            "STICK": {"unitList": [{"charaName": "Stick name"}, {"charaName": 42}]},
-        });
-        assert_eq!(collection_name(1_311_001, &collections), Some("Cut name"));
-        assert_eq!(collection_name(12_001, &collections), Some("Stick name"));
-        for id in [1_000, 1_002, 2_002, 3_001] {
-            assert_eq!(collection_name(id, &collections), None);
-        }
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) fn parse_name_collection(filename: &str, text: &str) -> Result<Value, String> {
+    if !COLLECTION_FILES.contains(&filename) {
+        return Err("未対応のキャラクター名称ファイル名です。".into());
     }
+    let value: Value = crate::serialization::json::parse(text)?;
+    if !value["unitList"]
+        .as_array()
+        .is_some_and(|units| units.iter().all(|unit| unit["charaName"].is_string()))
+    {
+        return Err("名称ファイルの unitList または charaName が不正です。".into());
+    }
+    Ok(value)
 }
 
 pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
@@ -154,4 +152,38 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
         return Err("invalid_csv: empty Character master".into());
     }
     Ok(records)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{collection_name, parse_name_collection};
+    use serde_json::json;
+
+    #[test]
+    fn names_use_only_the_base_id_and_the_matching_collection() {
+        let collections = json!({
+            "CUT": {"unitList": [{"charaName": "Cut name"}]},
+            "STICK": {"unitList": [{"charaName": "Stick name"}, {"charaName": 42}]},
+        });
+        assert_eq!(collection_name(1_311_001, &collections), Some("Cut name"));
+        assert_eq!(collection_name(12_001, &collections), Some("Stick name"));
+        for id in [1_000, 1_002, 2_002, 3_001] {
+            assert_eq!(collection_name(id, &collections), None);
+        }
+    }
+
+    #[test]
+    fn name_import_accepts_only_fixed_paths_and_unambiguous_name_data() {
+        let valid = r#"{"unitList":[{"charaName":"Name"}]}"#;
+        assert!(parse_name_collection("CUT.json", valid).is_ok());
+        for filename in ["../CUT.json", "cut.json", "123.json"] {
+            assert!(parse_name_collection(filename, valid).is_err());
+        }
+        for invalid in [
+            r#"{"unitList":[{"charaName":3}]}"#,
+            r#"{"unitList":[{"charaName":"A","charaName":"B"}]}"#,
+        ] {
+            assert!(parse_name_collection("CUT.json", invalid).is_err());
+        }
+    }
 }
