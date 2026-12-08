@@ -77,6 +77,17 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
+fn master_csv_path_matches(kind: &str, path: &str) -> bool {
+    match kind {
+        "character_csv" => path == "data/character/character_master.csv",
+        "skill_csv" => path == "data/skill/skill_master.csv",
+        "ability_csv" => path == "data/ability/ability_master.csv",
+        "tactics_csv" => path == "data/tactics/tactics_master.csv",
+        "offline_item_csv" => path.starts_with("data/") && path.ends_with(".csv"),
+        _ => false,
+    }
+}
+
 fn validate_entry_kind<'a>(
     entry: &'a Entry,
     path: &str,
@@ -130,16 +141,7 @@ fn validate_entry_kind<'a>(
             }
         }
         "character_csv" | "skill_csv" | "ability_csv" | "tactics_csv" | "offline_item_csv" => {
-            if !path.starts_with("data/")
-                || !path.ends_with(".csv")
-                || !masters.insert(entry.kind.as_str())
-                || (entry.kind != "offline_item_csv"
-                    && entry.path
-                        != format!(
-                            "./assets/data/{0}/{0}_master.csv",
-                            entry.kind.trim_end_matches("_csv")
-                        ))
-            {
+            if !master_csv_path_matches(&entry.kind, path) || !masters.insert(entry.kind.as_str()) {
                 return Err("invalid_master_path_or_duplicate_kind".into());
             }
         }
