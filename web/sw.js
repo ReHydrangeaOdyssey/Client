@@ -24,10 +24,14 @@ function cacheRevision(name) {
 async function cachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href);
   if (!marker) return null;
-  const bytes = await marker.clone().arrayBuffer();
+  const bytes = await marker.arrayBuffer();
   if (await sha256(bytes) !== revision) return null;
-  const manifest = await marker.json().catch(() => null);
-  return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
+  try {
+    const manifest = JSON.parse(new TextDecoder().decode(bytes));
+    return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
+  } catch {
+    return null;
+  }
 }
 async function bootCacheVerified(cache, name) {
   const revision = cacheRevision(name);

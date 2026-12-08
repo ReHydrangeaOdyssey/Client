@@ -334,7 +334,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   runInNewContext(worker, {
     self: {location, clients:{matchAll:async () => windows},
       addEventListener: (type, handler) => handlers.set(type, handler)},
-    URL, Response, Uint8Array, crypto:webcrypto,
+    URL, Response, TextDecoder, Uint8Array, crypto:webcrypto,
     navigator:{locks:{async request(name, options, callback) {
       assert.equal(name, "reorsg-static-activation");
       assert.equal(options.mode, "exclusive");
