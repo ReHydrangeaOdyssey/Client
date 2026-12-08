@@ -1,7 +1,7 @@
 import {boundary, writeFile} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {clientDataUrl, download} from "./asset-source.js";
-import {FEATURE_FILES, checkedBytes, commonFile, readStagedEntry, readVerifiedEntry} from "./game-assets-files.js";
+import {checkedBytes, commonFile, isRequiredEntryFailure, readStagedEntry, readVerifiedEntry} from "./game-assets-files.js";
 
 export async function collectStagedEntries(wasm, entries, stage, {previousStage, redownload, checkLocalScene, onProgress, signal}) {
   const files = {};
@@ -46,7 +46,7 @@ export async function collectStagedEntries(wasm, entries, stage, {previousStage,
     const outcome = prepared.ok ? prepared.value : prepared;
     if (!outcome.ok) {
       failures.push({...outcome, path: entry.path});
-      if (!FEATURE_FILES.has(entry.kind) || outcome.kind === "invalid_published_data") sharedFailure = true;
+      if (isRequiredEntryFailure(entry, outcome)) sharedFailure = true;
     } else {
       onProgress("ゲームデータを取得・検証中", ++completed, total);
     }

@@ -8,6 +8,10 @@ const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 export {MANIFEST};
 export const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
+export function isRequiredEntryFailure(entry, failure) {
+  return !FEATURE_FILES.has(entry.kind) || failure.kind === "invalid_published_data";
+}
+
 const SCENE_INDEX = "./assets/scene/scene_index.json";
 
 export function stagePath(source, revision) {
@@ -111,6 +115,34 @@ export function readInstalledEntry(wasm, entry, files) {
 
 export function readStagedEntry(wasm, stage, entry, files, checkLocalScene) {
   return readVerifiedEntry(wasm, entry, files, () => readDirectoryFile(stage, entry.sha256), checkLocalScene);
+}
+
+export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized}, onProgress) {
+  const featurePaths = new Set(entries.filter(entry => FEATURE_FILES.has(entry.kind)).map(entry => entry.path));
+  if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
+    return corruptData("game_assets", MANIFEST, "invalid_local_marker");
+  const skipped = new Set(unavailable);
+  const failures = [];
+  const files = {};
+  const total = entries.length;
+  onProgress("保存済みゲームデータを検証中", 0, total);
+  let completed = 0;
+  for (const entry of entries) {
+    if (skipped.has(entry.path)) {
+      failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
+      continue;
+    }
+    const checked = materialized
+      ? await readInstalledEntry(wasm, entry, files)
+      : await readStagedEntry(wasm, stage, entry, files);
+    if (!checked.ok) {
+      if (isRequiredEntryFailure(entry, checked)) return checked;
+      failures.push(checked);
+      continue;
+    }
+    onProgress("保存済みゲームデータを検証中", ++completed, total);
+  }
+  return ok({files, failures});
 }
 
 export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocalScene) {

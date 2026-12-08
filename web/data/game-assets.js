@@ -1,7 +1,7 @@
 import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
-import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
+import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {presentQuestRetirement} from "../quest/quest-retirement.js";
@@ -9,7 +9,7 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
-import {DECODER, FEATURE_FILES, MANIFEST, parseGameAssetsManifest, readFile, readInstalledEntry, readQuestInput, readQuestManifest, readStagedEntry, stagePath} from "./game-assets-files.js";
+import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -678,32 +678,10 @@ export class GameAssets {
     const parsed = parseGameAssetsManifest(this.#wasm, raw);
     if (!parsed.ok) return parsed;
     const {text, files: entries} = parsed.value;
-    const featurePaths = new Set(entries.filter(entry => FEATURE_FILES.has(entry.kind))
-      .map(entry => entry.path));
-    if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
-      return corruptData("game_assets", MANIFEST, "invalid_local_marker");
-    const skipped = new Set(unavailable);
-    const failures = [];
-    const files = {};
-    const total = entries.length;
-    onProgress("保存済みゲームデータを検証中", 0, total);
-    let completed = 0;
-    for (const entry of entries) {
-      if (skipped.has(entry.path)) {
-        failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
-        continue;
-      }
-      const checked = materialized
-        ? await readInstalledEntry(this.#wasm, entry, files)
-        : await readStagedEntry(this.#wasm, stage, entry, files);
-      if (!checked.ok) {
-        if (!FEATURE_FILES.has(entry.kind) || checked.kind === "invalid_published_data") return checked;
-        failures.push(checked);
-        continue;
-      }
-      onProgress("保存済みゲームデータを検証中", ++completed, total);
-    }
-    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total, candidate);
+    const saved = await collectSavedEntries(this.#wasm, stage, entries, {unavailable, materialized}, onProgress);
+    if (!saved.ok) return saved;
+    const {files, failures} = saved.value;
+    return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, entries.length, candidate);
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
     const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
