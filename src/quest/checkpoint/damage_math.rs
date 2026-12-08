@@ -5,9 +5,13 @@ use game_logic::{
 
 const DEF_COEFFICIENT: f32 = f32::from_bits(0x3eaa_aaab);
 
-pub(super) fn defense_term(defense: f32) -> f32 {
-    // F = DEF × the rounded binary32 coefficient for 1/3.
-    defense * DEF_COEFFICIENT
+pub(super) fn rolled_base(
+    attack: f32,
+    defense: f32,
+    samples: &mut impl Samples,
+) -> Result<f32, Error> {
+    // Base = (ATK − DEF × rounded binary32 coefficient for 1/3) × R.
+    Ok((attack - defense * DEF_COEFFICIENT) * damage::multiplier(samples)?)
 }
 
 pub(super) fn normal(input: Normal, samples: &mut impl Samples) -> Result<f32, Error> {
@@ -26,8 +30,7 @@ pub(super) fn normal(input: Normal, samples: &mut impl Samples) -> Result<f32, E
         return Err(Error::InvalidValue("damage input"));
     }
     // B = (ATK − F) × R + HP bonus; D = min(MinimumAdjust(B × M) × tray, cap) × reduction factor.
-    let base = (input.attack - defense_term(input.defense)) * damage::multiplier(samples)?
-        + input.hp_bonus;
+    let base = rolled_base(input.attack, input.defense, samples)? + input.hp_bonus;
     let modifiers = input
         .multipliers
         .into_iter()
@@ -49,7 +52,7 @@ pub(super) fn secondary(
         return Err(Error::InvalidValue("damage input"));
     }
     // D = min(MinimumAdjust((ATK − F) × R), cap) for Quest's unmodified reactions.
-    let base = (attack - defense_term(defense)) * damage::multiplier(samples)?;
+    let base = rolled_base(attack, defense, samples)?;
     Ok(damage::minimum_adjust(base, samples)?.min(damage::MAX_DAMAGE))
 }
 

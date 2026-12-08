@@ -99,10 +99,8 @@ impl AttackDamage {
         } else {
             let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
             // RATE base = MinimumAdjust((ATK − F) × R) × Skill × affinity × ramp.
-            let adjusted = damage::minimum_adjust(
-                (attack - super::damage_math::defense_term(defense)) * damage::multiplier(random)?,
-                random,
-            )?;
+            let rolled = super::damage_math::rolled_base(attack, defense, random)?;
+            let adjusted = damage::minimum_adjust(rolled, random)?;
             let (affinity, ramp) = match self.modifier {
                 AttackModifier::IncreasingDamage => (1.0, 1.0 + 0.1 * index as f32),
                 AttackModifier::WeaponAffinity { advantage, .. }
