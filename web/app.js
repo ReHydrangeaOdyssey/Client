@@ -1,6 +1,7 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {AudioSystem} from "./audio/audio-system.js";
 import {SceneRuntime} from "./scene/scene-runtime.js";
+import {installSceneRetry} from "./scene/scene-retry.js";
 import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
@@ -533,64 +534,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
     restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
   });
-  const sceneRetry = document.querySelector("#scene-retry");
   const sceneVersion = distribution.value.version;
-  let sceneRequest = 0;
-  sceneRetry.hidden = true;
-  const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
-    ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
-  view.activate = async (reference, activationId) => {
-    if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
-    const request = ++sceneRequest;
-    sceneRetry.hidden = true;
-    const available = await prepareSceneDictionaries();
-    if (!available.ok) return available;
-    if (activeRuntime !== runtime || request !== sceneRequest) return fail("Scene操作が更新されました。");
-    const result = await runtime.activate(reference, {
-      activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
-    });
-    const name = result.retryScene;
-    if (activeRuntime === runtime && request === sceneRequest && name &&
-        distribution.value.files.some(entry => entry.required_for === "scene" &&
-          entry.path === "assets/scene/" + name + ".json")) {
-      sceneRetry.hidden = false;
-      sceneRetry.onclick = async () => {
-        sceneRetry.disabled = true;
-        try {
-          const repaired = await distribution.value.repairScene(name, (bytes, scene) =>
-            JSON.parse(wasm.validate_scene(new TextDecoder("utf-8", {fatal: true}).decode(bytes), scene)));
-          if (activeRuntime !== runtime || request !== sceneRequest) return;
-          if (!repaired.ok) {
-            if (repaired.kind === "invalid_published_data") {
-              sceneRetry.hidden = true;
-              showSceneError(repaired.diagnostic, "PUBLISHED_SCENE_INVALID");
-            } else {
-              showError(repaired.error, "画面のデータを再取得できませんでした。", "SCENE_DOWNLOAD_FAILED");
-            }
-            return;
-          }
-          const available = await prepareSceneDictionaries();
-          if (activeRuntime !== runtime || request !== sceneRequest) return;
-          if (!available.ok) {
-            showSceneError(available.error, available.code ?? "ASSET_DICTIONARY_UNAVAILABLE");
-            return;
-          }
-          const entered = await runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-          if (!entered.ok) showSceneError(entered.error, entered.code);
-          else {
-            sceneRetry.hidden = true;
-            document.querySelector("#error").hidden = true;
-          }
-        } catch (error) {
-          if (activeRuntime === runtime && request === sceneRequest)
-            showError(error, "画面の再読み込みを完了できませんでした。", "SCENE_RETRY_FAILED");
-        } finally {
-          sceneRetry.disabled = false;
-        }
-      };
-    }
-    return result;
-  };
+  installSceneRetry(view, {
+    runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
+    current: isCurrentRuntime, showError, showSceneError,
+  });
   if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。", "LOCAL_DELETION_STATUS_FAILED");
   if(savedDeletion.ok&&savedDeletion.value.control.pending){
     // Recovery must remain reachable even when a removed title asset cannot be prepared.
