@@ -28,7 +28,7 @@ export class QuestPartyView {
     this.save = panel.querySelector("[data-party-save]");
     this.replace = panel.querySelector("[data-party-replace]");
     this.formation.onchange = () => this.#renderRows(this.#snapshot().members);
-    this.save.onclick = () => this.#save();
+    this.save.onclick = () => this.saveParty();
     this.replace.onclick = () => this.open(true);
     panel.querySelector("[data-party-cancel]").onclick = () => this.close();
   }
@@ -108,9 +108,9 @@ export class QuestPartyView {
       }))};
   }
 
-  async #save() {
+  async saveParty() {
     const edit = this.#edit;
-    if (!edit?.token || this.save.disabled) return;
+    if (!edit?.token || this.save.disabled) return fail("保存する編成を選んでください。");
     const snapshot = this.#snapshot();
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
     const result = await boundary(() => edit.replace
@@ -118,12 +118,13 @@ export class QuestPartyView {
       : this.storage.save(snapshot, edit.token));
     const saved = result.ok ? result.value : result;
     if (saved.ok) this.onSaved(saved);
-    if (this.#edit !== edit) return;
+    if (this.#edit !== edit) return saved;
     if (saved.ok) this.close();
     else {
       this.status.textContent = saved.error;
       this.save.disabled = this.formation.disabled = this.members.disabled = false;
     }
+    return saved;
   }
 
   close() {

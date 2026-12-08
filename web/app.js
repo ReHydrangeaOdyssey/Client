@@ -824,6 +824,34 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     actions.set(action, {kind:"button", execute:runtime.openOfflineQuestSelection});
     return runtime.loadBindings(registry, actions);
   };
+  runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
+    const actions = new Map(otherHandlers);
+    const displayed = (scene, execute) => context => {
+      if (activeRuntime !== runtime || runtime.active?.scene !== scene)
+        return fail("画面が変更されました。");
+      return execute(context);
+    };
+    const sameScene = execute => context => context.sceneOwnsTransition
+      ? fail("この操作にはScene遷移を設定できません。") : execute();
+    const navigate = name => async ({sceneOwnsTransition}) => {
+      if (!sceneOwnsTransition) return enterQuestScene(name);
+      const ready = await runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+      return ready.ok ? {...ready, allowTransition:true} : ready;
+    };
+    const handlers = [
+      ["start_game", "title", navigate("home")],
+      ["open_asset_import", "title", sameScene(openTitleAssetImport)],
+      ["open_quest_select", "home", runtime.openOfflineQuestSelection],
+      ["open_quest_party", "quest_select", sameScene(() => partyView.open())],
+      ["save_quest_party", "quest_select", sameScene(() => partyView.saveParty())],
+      ["return_home", "quest_select", navigate("home")],
+    ];
+    for (const [action, scene, execute] of handlers) {
+      if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));
+      actions.set(action, {kind:"button",execute:displayed(scene, execute)});
+    }
+    return runtime.loadBindings(registry, actions);
+  };
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
     if (!homeVisit || !candidate) return;
@@ -2435,13 +2463,16 @@ document.querySelector("#recovery-import-selection-cancel").addEventListener("cl
 document.querySelector("#recovery-import-prev").addEventListener("click", () => { importPage--; renderImportPage(); });
 document.querySelector("#recovery-import-next").addEventListener("click", () => { importPage++; renderImportPage(); });
 importCancel.addEventListener("click", cancelAssetImport);
-assetAddTitle.addEventListener("click", () => {
-  if (starting || importing || !recoveryAssets || activeRuntime?.active?.scene !== "title") return;
+function openTitleAssetImport() {
+  if (starting || importing || !recoveryAssets || activeRuntime?.active?.scene !== "title")
+    return fail("現在はアセットの追加を開けません。");
   message.textContent = "アセットの追加";
   startupLoadingImage.hidden = true;
   document.querySelector("#startup").hidden = false;
   showAssetImport(true);
-});
+  return ok(null);
+}
+assetAddTitle.addEventListener("click", openTitleAssetImport);
 assetImportBack.addEventListener("click", () => {
   if (importing) return;
   stageAssetSelection(null);
