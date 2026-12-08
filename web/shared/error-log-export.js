@@ -23,6 +23,7 @@ export function installErrorLogExport(button, {
   let url;
   let payload;
   let snapshotNotice = "";
+  let pageGeneration = 0;
 
   function clearPrepared() {
     save.hidden = shareButton.hidden = true;
@@ -33,13 +34,20 @@ export function installErrorLogExport(button, {
     snapshotNotice = "";
   }
 
-  page.addEventListener("pagehide", clearPrepared);
+  page.addEventListener("pagehide", () => {
+    pageGeneration++;
+    clearPrepared();
+    result.textContent = "";
+    shareButton.disabled = button.disabled = false;
+  });
   button.addEventListener("click", async () => {
+    const generation = pageGeneration;
     clearPrepared();
     button.disabled = true;
     result.textContent = "確定済みのエラーログを準備しています。";
     try {
       const prepared = await snapshot();
+      if (generation !== pageGeneration) return;
       if (prepared.tooLarge) {
         result.textContent = "エラーログが大きいため、一貫したコピーを取得できませんでした。";
         return;
@@ -61,11 +69,12 @@ export function installErrorLogExport(button, {
       result.textContent = (payload ? "ログを準備しました。「端末に保存・共有」から保存先を選んでください。"
         : "ログを準備しました。「error.log を保存」を押してください。") + snapshotNotice;
     } catch (exception) {
+      if (generation !== pageGeneration) return;
       clearPrepared();
       result.textContent = exportError(exception);
       onError(exception);
     } finally {
-      button.disabled = false;
+      if (generation === pageGeneration) button.disabled = false;
     }
   });
   save.addEventListener("click", () => {
@@ -73,12 +82,15 @@ export function installErrorLogExport(button, {
   });
   shareButton.addEventListener("click", async () => {
     if (!payload) return;
+    const generation = pageGeneration;
     shareButton.disabled = button.disabled = true;
     try {
       // Invoke sharing directly from this gesture, without awaiting OPFS or another task first.
       await share.share(payload);
+      if (generation !== pageGeneration) return;
       result.textContent = "端末の共有画面へ error.log を渡しました。" + snapshotNotice;
     } catch (exception) {
+      if (generation !== pageGeneration) return;
       if (exception.name === "AbortError") {
         result.textContent = "共有をキャンセルしました。「error.log を保存」も利用できます。" + snapshotNotice;
       } else {
@@ -86,7 +98,7 @@ export function installErrorLogExport(button, {
         onError(exception);
       }
     } finally {
-      shareButton.disabled = button.disabled = false;
+      if (generation === pageGeneration) shareButton.disabled = button.disabled = false;
     }
   });
 }

@@ -27,9 +27,11 @@ test("PWA error log sharing starts only from a second tap and keeps a download f
   const revoked = [];
   let calls = 0;
   let shared;
+  const blob = new Blob(["diagnostic\n"]);
+  let prepareSnapshot = async () => ({blob});
   const page = control("page");
   installErrorLogExport(download, {
-    snapshot:async () => ({blob:new Blob(["diagnostic\n"])}),
+    snapshot:() => prepareSnapshot(),
     onError:exception => assert.fail(exception),
     share:{
       canShare:() => true,
@@ -57,6 +59,17 @@ test("PWA error log sharing starts only from a second tap and keeps a download f
   actions.get("page")();
   assert.deepEqual(revoked, ["blob:test"]);
   assert.equal(save.hidden, true);
+
+  let finishPreparation;
+  prepareSnapshot = () => new Promise(resolve => { finishPreparation = resolve; });
+  const preparing = actions.get("download")();
+  actions.get("page")();
+  finishPreparation({blob});
+  await preparing;
+  assert.equal(save.hidden, true);
+  assert.equal(save.href, undefined);
+  assert.equal(result.textContent, "");
+  assert.equal(download.disabled, false);
 });
 
 test("redownload returns the HTTP and verification facts for mismatched Build IDs", async t => {
