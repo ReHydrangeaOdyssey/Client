@@ -713,11 +713,15 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   env.failures.delete(interruptedCommit);
   const [batch] = env.imports.get("asset_import_batches").values();
   assert.equal(batch.phase, "prepared");
-  const [missing, retained] = batch.items[0].entries.map(entry => entry.backup_path.slice(2));
-  assert.equal(env.files.delete(missing), true);
+  const [damaged, retained] = batch.items[0].entries.map(entry => entry.backup_path.slice(2));
+  const evidence = damaged.replace("/asset_ops/", "/asset_repair/").replace("/backup/", "/backup-evidence/");
+  assert.ok(env.files.has(damaged));
+  env.files.set(damaged, "damaged previous backup");
   assert.deepEqual(Buffer.from(env.files.get(retained)), previousPng);
   await recoverAssetOperations(changedDictionary);
   for (const path of paths) assert.deepEqual(Buffer.from(env.files.get(path)), previousPng);
+  assert.equal(await new Blob([env.files.get(evidence)]).text(), "damaged previous backup");
+  assert.equal(env.files.has(damaged), false);
   assert.equal(env.imports.get("asset_import_batches").size, 0);
 });
 

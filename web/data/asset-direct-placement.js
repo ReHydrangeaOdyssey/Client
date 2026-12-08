@@ -193,12 +193,12 @@ async function revertPath(entry, siblings = []) {
   if (digest === entry.previous_sha256) return;
   if (current && digest !== entry.new_sha256) throw new Error("復元対象の既存素材が変わりました。");
   const backup = await readDestination(entry.backup_path);
-  const previous = backup ? await backup.handle.getFile() : await previousFromSibling(entry, siblings);
-  if (!previous || await assetHash(previous) !== entry.previous_sha256)
-    throw new Error("既存素材のバックアップを確認できません。");
+  const saved = await backup?.handle.getFile();
+  const previous = await assetHash(saved) === entry.previous_sha256 ? saved : await previousFromSibling(entry, siblings);
+  if (!previous) throw new Error("既存素材のバックアップを確認できません。");
   const parts = entry.destination_path.slice(2).split("/");
   const name = parts.pop();
-  await writeAssetBlob(await opfsDirectory(parts, true), name, previous);
+  await writeAssetBlob(await opfsDirectory(parts, true), name, previous, undefined, entry.previous_sha256);
   await verifyPrevious(entry);
 }
 
@@ -284,16 +284,27 @@ async function cleanPlacement(batch, items) {
   const placed = batch.items.flatMap((plan, index) =>
     plan.mode === "payload" && ["new_saved", "overwritten", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
   const entries = batch.items.flatMap(item => item.entries);
-  const backupPaths = entries.map(entry => entry.backup_path).filter(Boolean);
-  if (!placed.length && !backupPaths.length) return;
-  const paths = [...entries.map(entry => entry.destination_path), ...backupPaths,
+  const backups = entries.filter(entry => entry.backup_path).map(entry => ({entry,
+    evidence:entry.backup_path.replace("/asset_ops/", "/asset_repair/").replace("/backup/", "/backup-evidence/")}));
+  if (!placed.length && !backups.length) return;
+  const paths = [...entries.map(entry => entry.destination_path), ...backups.flatMap(({entry, evidence}) => [entry.backup_path, evidence]),
     ...placed.map(item => importPayloadPath(item.import_id))];
   await trackDestinationWrites(batch.operation_id, paths, async () => {
     for (const item of placed) await removeCommittedPayload(item);
     const backupParents = new Set();
-    for (const path of backupPaths) {
+    for (const {entry, evidence} of backups) {
+      const path = entry.backup_path;
       const backup = await readDestination(path);
-      if (backup) await backup.directory.removeEntry(backup.name);
+      if (backup) {
+        const file = await backup.handle.getFile();
+        const sha256 = await assetHash(file);
+        if (sha256 !== entry.previous_sha256) {
+          const archived = await readDestination(evidence);
+          if (archived) await verifyRetainedPath(evidence, file.size, sha256);
+          else await restoreMissingCommittedPath(evidence, {source:file, size:file.size, sha256});
+        }
+        await backup.directory.removeEntry(backup.name);
+      }
       backupParents.add(path.slice(2, path.lastIndexOf("/")));
     }
     // OPFS retains empty directories. An orphaned operation directory would
@@ -303,7 +314,7 @@ async function cleanPlacement(batch, items) {
       await removeEmptyBackupDirectory(parts);
       await removeEmptyBackupDirectory(parts.slice(0, -1));
     }
-    if (backupPaths.length)
+    if (backups.length)
       await removeEmptyBackupDirectory(["cache", "temp", "asset_ops", String(batch.operation_id)]);
   }, batch);
 }
