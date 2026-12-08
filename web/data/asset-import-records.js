@@ -5,6 +5,7 @@ export const MAX_BATCH_ITEMS = 256;
 const ACTIVE = ["scanning", "planning", "importing"];
 const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required"];
 const RESUMABLE = ["paused", "source_unavailable", "storage_failed"];
+const ITEM_STATES = ["unread", "ready", "finished"];
 
 function matchesJobAttempt(job, id, attemptId) {
   return job?.schema_version === 1 && job.job_id === id && job.attempt_id === attemptId;
@@ -190,7 +191,8 @@ export function listWaitingImportJobs() {
 
 function finishWaitingSummary(jobs, items, handle, complete) {
   jobs.sort((left, right) => left.job_id - right.job_id);
-  let remaining = jobs.length * 3;
+  // Each job has one count request per item state.
+  let remaining = jobs.length * ITEM_STATES.length;
   if (!remaining) return complete([]);
   const summary = jobs.map(job => ({
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
@@ -198,7 +200,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
     placementMode: job.placement_mode,
   }));
   for (const job of summary) {
-    for (const state of ["unread", "ready", "finished"]) {
+    for (const state of ITEM_STATES) {
       const count = items.count([job.id, state]);
       count.onsuccess = handle(() => {
         job[state] = count.result;
@@ -230,7 +232,7 @@ export function readResumableImport(id, attemptId) {
         let hasReady = false;
         for (const [index, item] of records.entries()) {
           if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
-              !["unread", "ready", "finished"].includes(item.state) ||
+              !ITEM_STATES.includes(item.state) ||
               (item.state === "ready" && job.placement_mode !== "stage_only") ||
               (!job.enumeration_complete && item.state !== "unread"))
             throw new Error("再開する素材の記録を確認できません。");
