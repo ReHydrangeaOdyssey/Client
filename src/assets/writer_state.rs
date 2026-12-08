@@ -1,12 +1,7 @@
 use super::browser_policy::local_path;
+use crate::serialization::value::positive_safe_u64 as id;
 use serde_json::Value;
 use std::collections::BTreeSet;
-
-const MAX_ID: u64 = 9_007_199_254_740_991;
-
-fn id(value: &Value) -> Option<u64> {
-    value.as_u64().filter(|value| (1..=MAX_ID).contains(value))
-}
 
 pub fn destination_paths(destinations: &Value) -> Result<Value, &'static str> {
     let destinations = destinations

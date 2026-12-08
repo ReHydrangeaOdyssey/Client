@@ -13,6 +13,13 @@ pub fn integer(value: &Value) -> Option<f64> {
 pub fn safe_integer(value: &Value) -> Option<f64> {
     integer(value).filter(|v| v.abs() <= MAX_SAFE_INTEGER as f64)
 }
+
+pub(crate) fn positive_safe_u64(value: &Value) -> Option<u64> {
+    value
+        .as_u64()
+        .filter(|v| (1..=MAX_SAFE_INTEGER).contains(v))
+}
+
 pub fn response(outcome: Outcome) -> String {
     match outcome {
         Ok(value) => json!({"ok": true, "value": value}),

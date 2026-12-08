@@ -1,26 +1,23 @@
 use super::browser_policy::{hash, safe_asset};
+use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-const MAX_ID: u64 = 9_007_199_254_740_991;
 const MAX_ITEMS: usize = 256;
 
-fn id(value: &Value) -> Option<u64> {
-    value.as_u64().filter(|value| (1..=MAX_ID).contains(value))
-}
-
 pub fn validate(batch: &Value) -> Result<Value, &'static str> {
-    let operation = id(&batch["operation_id"]).ok_or("Invalid asset import operation ID")?;
+    let operation =
+        positive_safe_u64(&batch["operation_id"]).ok_or("Invalid asset import operation ID")?;
     if batch["schema_version"].as_u64() != Some(1)
-        || id(&batch["job_id"]).is_none()
-        || id(&batch["attempt_id"]).is_none()
+        || positive_safe_u64(&batch["job_id"]).is_none()
+        || positive_safe_u64(&batch["attempt_id"]).is_none()
         || !matches!(
             batch["phase"].as_str(),
             Some("planned" | "prepared" | "committed")
         )
         || !batch
             .get("dictionary_generation_id")
-            .is_some_and(|value| value.is_null() || id(value).is_some())
+            .is_some_and(|value| value.is_null() || positive_safe_u64(value).is_some())
     {
         return Err("Invalid asset import batch");
     }
@@ -31,7 +28,7 @@ pub fn validate(batch: &Value) -> Result<Value, &'static str> {
     let mut previous_id = 0;
     let mut destinations = BTreeSet::new();
     for item in items {
-        let import_id = id(&item["import_id"])
+        let import_id = positive_safe_u64(&item["import_id"])
             .filter(|id| *id > previous_id)
             .ok_or("Invalid or unsorted import item ID")?;
         previous_id = import_id;
@@ -68,7 +65,7 @@ fn validate_item(
     );
     if item["approved_at"]
         .as_u64()
-        .is_none_or(|time| time > MAX_ID)
+        .is_none_or(|time| time > MAX_SAFE_INTEGER)
         || !item
             .get("candidate_group_sha256")
             .is_some_and(|group| group.is_null() || (!direct && hash(group)))
@@ -113,7 +110,7 @@ fn validate_entry(
     let write = entry["write_required"]
         .as_bool()
         .ok_or("Missing write decision")?;
-    if id(&entry["new_size_bytes"]).is_none()
+    if positive_safe_u64(&entry["new_size_bytes"]).is_none()
         || !entry
             .get("new_sha256")
             .is_some_and(|digest| hash(digest) || (direct && !successful && digest.is_null()))

@@ -1,13 +1,7 @@
-use crate::serialization::value::MAX_SAFE_INTEGER;
+use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64 as id};
 use serde_json::Value;
 
 use super::browser_policy::hash;
-
-fn id(value: &Value) -> Option<u64> {
-    value
-        .as_u64()
-        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
-}
 
 pub fn validate(plan: &Value, origin: &Value) -> Result<Value, &'static str> {
     let operation_id = id(&plan["operation_id"]).ok_or("Invalid repair operation ID")?;
