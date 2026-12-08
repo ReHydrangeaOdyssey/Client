@@ -776,12 +776,11 @@ export class GameAssets {
     // Keep verified files available for staging recovery while the collection is incomplete.
     const previous = this.#published;
     const unavailable = failures.map(failure => failure.path);
-    const extendsPrevious = previous?.revision === revision && previous.build === this.#build
-      && previous.source.commit_sha === source.commit_sha
-      && previous.source.release_tag === source.release_tag
-      && unavailable.length < previous.unavailable.length
+    // A missing installed copy can be repaired even if the list of files
+    // already unavailable in this revision stays the same.
+    const preservesPrevious = sameInventory(previous, {revision, source}) && previous.build === this.#build
       && unavailable.every(path => previous.unavailable.includes(path));
-    if (failures.length && (stageOnly || sharedFailure || (previous && !extendsPrevious))) {
+    if (failures.length && (stageOnly || sharedFailure || (previous && !preservesPrevious))) {
       const invalid = failures.find(failure => failure.kind === "invalid_published_data");
       const failure = {...(invalid ?? failures[0]), failures, previousActive:previous !== null};
       if (invalid && failures.every(entry => entry.kind === "invalid_published_data")) {

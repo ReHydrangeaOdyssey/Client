@@ -1815,10 +1815,17 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     env.files.set(".cache/quest.json",savedCheckpoint);
     const filled = await resumed.prepare({redownload:true});
     assert.equal(env.files.get(".cache/quest.json"),savedCheckpoint);
-    env.files.delete(".cache/quest.json");
     assert.equal(filled.failures.length, 1);
     assert.deepEqual(filled.publication, {stored:entries.length - 1, total:entries.length});
     assert.equal(resumed.gachaReady("rare", 0).ok, true);
+    const installedNormal = paths[0].slice(2);
+    env.files.delete(installedNormal);
+    const repaired = await resumed.prepare({redownload:true});
+    assert.deepEqual(repaired.publication, filled.publication);
+    assert.equal(repaired.failures[0].path, paths[2]);
+    assert.equal(await new Blob([env.files.get(installedNormal)]).text(), distinctTables[0]);
+    assert.equal(env.files.get(".cache/quest.json"),savedCheckpoint);
+    env.files.delete(".cache/quest.json");
     available.delete(paths[1]);
     assert.equal((await resumed.prepare({redownload:true})).failures.length, 2);
     assert.equal(resumed.gachaReady("rare", 0).ok, true);
