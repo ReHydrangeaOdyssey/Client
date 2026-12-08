@@ -349,7 +349,7 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
       if (file.size !== item.size_bytes || sha256 !== item.content_sha256) {
         const planned = saved?.phase === "prepared" && saved.entries.some(entry =>
           entry.path === path && entry.expected_before_sha256 === sha256 && entry.source_path !== null);
-        if (planned || (!saved && provided)) {
+        if (planned || !saved) {
           damaged.set(path, sha256);
           continue;
         }
@@ -363,10 +363,6 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
     if (!paths.length) continue;
     if (saved?.phase === "prepared") {
       repairs.push({paths, damaged, plan, item});
-      continue;
-    }
-    if (damaged.size && provided) {
-      if (offered) repairs.push({paths, damaged, sourcePath:null, plan, item});
       continue;
     }
     if (plan.mode === "payload") {
@@ -383,8 +379,8 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
       continue;
     }
     if (!sourcePath && provided) continue;
-    if (!sourcePath) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + missing[0]),
-      {reason:"committed_missing"});
+    if (!sourcePath) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + paths[0]),
+      {reason:damaged.size ? "committed_hash_mismatch" : "committed_missing"});
     repairs.push({paths, damaged, sourcePath, plan, item});
   }
   return repairs;
@@ -480,10 +476,10 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
     }, batch);
     await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
   }
-  const staged = (await readBatchRepairs(batch)).filter(plan => plan.confirmed_at !== null);
-  if (staged.length) await trackDestinationWrites(batch.operation_id, [...writerPaths,
-    ...staged.map(plan => repairPayloadPath(plan.repair_id))], async () => {
-    for (const plan of staged) {
+  const completed = await readBatchRepairs(batch);
+  const stagedPaths = completed.flatMap(plan => plan.confirmed_at === null ? [] : [repairPayloadPath(plan.repair_id)]);
+  if (completed.length) await trackDestinationWrites(batch.operation_id, [...writerPaths, ...stagedPaths], async () => {
+    for (const plan of completed) {
       for (const entry of plan.entries) {
         if (!entry.expected_before_sha256 || entry.expected_before_sha256 === entry.expected_after_sha256) continue;
         const path = repairEvidencePath(plan, entry);
@@ -491,6 +487,7 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
         if (!evidence || await assetHash(await evidence.handle.getFile()) !== entry.expected_before_sha256)
           throw new Error("退避した破損素材を確認できません: " + path);
       }
+      if (plan.confirmed_at === null) continue;
       const path = repairPayloadPath(plan.repair_id);
       const payload = await readDestination(path);
       if (!payload) continue;
