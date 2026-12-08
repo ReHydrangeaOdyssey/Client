@@ -165,7 +165,23 @@ async function backupPrevious(entry, signal) {
     throw new Error("既存素材のバックアップを検証できません。");
 }
 
-async function revertPath(entry) {
+async function previousFromSibling(entry, siblings) {
+  const extension = entry.destination_path.split(".").at(-1);
+  for (const sibling of siblings) {
+    if (sibling === entry || sibling.previous_sha256 !== entry.previous_sha256) continue;
+    for (const path of [sibling.backup_path, sibling.destination_path]) {
+      if (!path) continue;
+      const copy = await readDestination(path);
+      const file = await copy?.handle.getFile();
+      if (!file || await assetHash(file) !== entry.previous_sha256) continue;
+      await validateImportFormat(file, extension);
+      return file;
+    }
+  }
+  return null;
+}
+
+async function revertPath(entry, siblings = []) {
   const destination = await readDestination(entry.destination_path);
   if (!entry.previous_existed) {
     if (destination) await destination.directory.removeEntry(destination.name);
@@ -177,7 +193,7 @@ async function revertPath(entry) {
   if (digest === entry.previous_sha256) return;
   if (current && digest !== entry.new_sha256) throw new Error("復元対象の既存素材が変わりました。");
   const backup = await readDestination(entry.backup_path);
-  const previous = await backup?.handle.getFile();
+  const previous = backup ? await backup.handle.getFile() : await previousFromSibling(entry, siblings);
   if (!previous || await assetHash(previous) !== entry.previous_sha256)
     throw new Error("既存素材のバックアップを確認できません。");
   const parts = entry.destination_path.slice(2).split("/");
@@ -593,12 +609,13 @@ export async function recoverDirectImportBatches(sceneAssets) {
             if (!entry.write_required) await verifyRetainedPath(entry.destination_path, entry.new_size_bytes, entry.previous_sha256);
         }
         if (mutated.length) {
+          const scopes = new Map(batch.items.flatMap(item => item.entries.map(entry => [entry, item.entries])));
           await trackDestinationWrites(batch.operation_id,
             [...paths, ...nativePayloads, ...written.map(entry => entry.backup_path).filter(Boolean)], async () => {
             for (const entry of mutated) {
               const source = native.get(entry.destination_path);
               if (source) await ensureMovePayload(source, entry);
-              await revertPath(entry);
+              await revertPath(entry, scopes.get(entry));
             }
           }, batch);
         }

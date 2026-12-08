@@ -696,6 +696,29 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
       assert.deepEqual(Buffer.from(env.files.get(payloadPath)), png);
     }
   }
+
+  const previousPng = Buffer.concat([png, Buffer.from([0])]);
+  const paths = [otherPath, placedPath].map(path => "assets/" + path);
+  for (const path of paths) env.files.set(path, previousPng);
+  const interruptedCommit = "asset_verification:./" + paths[0];
+  await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+    await stageImportFiles({sourceKind:"file", label:"restore alternate backup", sources:[stageSources[0]],
+      excludedCount:0, signal, onResult:() => {}});
+    const queued = (await listWaitingImportJobs()).find(job => job.label === "restore alternate backup");
+    env.failures.add(interruptedCommit);
+    await assert.rejects(placeReadyImports({id:queued.id, attemptId:queued.attemptId, signal, place, readyPlan,
+      approveOverwrite:() => true, onResult:() => assert.fail("The interrupted placement cannot report success")}),
+    {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  });
+  env.failures.delete(interruptedCommit);
+  const [batch] = env.imports.get("asset_import_batches").values();
+  assert.equal(batch.phase, "prepared");
+  const [missing, retained] = batch.items[0].entries.map(entry => entry.backup_path.slice(2));
+  assert.equal(env.files.delete(missing), true);
+  assert.deepEqual(Buffer.from(env.files.get(retained)), previousPng);
+  await recoverAssetOperations(changedDictionary);
+  for (const path of paths) assert.deepEqual(Buffer.from(env.files.get(path)), previousPng);
+  assert.equal(env.imports.get("asset_import_batches").size, 0);
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
