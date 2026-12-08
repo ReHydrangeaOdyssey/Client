@@ -11,7 +11,6 @@ pub use journal::{finish, guard, initial_control, progress, resume};
 pub use paths::file_category;
 use paths::{category, parse_asset_allowlist, safe_deletion_path};
 
-const MAX_SAFE: u64 = crate::serialization::value::MAX_SAFE_INTEGER;
 const CATEGORIES: [&str; 14] = [
     "currency:1",
     "currency:2",
@@ -47,9 +46,7 @@ pub fn options() -> Value {
     ])
 }
 fn counter(v: &Value) -> Result<u64, &'static str> {
-    v.as_u64()
-        .filter(|v| *v < MAX_SAFE)
-        .ok_or("Invalid deletion counter")
+    crate::serialization::value::incrementable_safe_u64(v).ok_or("Invalid deletion counter")
 }
 fn categories(v: &Value) -> Result<BTreeSet<String>, &'static str> {
     let mut selected = BTreeSet::new();

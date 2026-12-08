@@ -2,6 +2,7 @@ use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{MAX_SAFE, applied, count, episode_points, integer, results};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
+use crate::serialization::value::incrementable_safe_u64;
 use serde_json::{Value, json};
 
 fn reward_items<'a>(
@@ -160,10 +161,9 @@ pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static 
         return Err("Quest Run reward was already applied");
     }
     apply_finalized_amounts(state, &result)?;
-    let revision = integer(&state["offline_balance_revision"])
-        .filter(|n| *n < MAX_SAFE)
-        .ok_or("保存世代の上限です")?
-        + 1;
+    // Next balance revision = stored revision + 1.
+    let revision =
+        incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")? + 1;
     state["offline_balance_revision"] = json!(revision);
     result["offline_balance_revision"] = json!(revision);
     result["reward_applied"] = json!(true);
@@ -177,9 +177,8 @@ pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static 
 pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'static str> {
     let id = count(run).ok_or("Invalid reward Run")?;
     let result = &state["results"][id.to_string()];
-    let revision = integer(&state["offline_balance_revision"])
-        .filter(|revision| *revision < MAX_SAFE)
-        .ok_or("保存世代の上限です")?;
+    let revision =
+        incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")?;
     if result["result_finalized"] != true
         || result["reward_applied"] != false
         || applied(state, id)?

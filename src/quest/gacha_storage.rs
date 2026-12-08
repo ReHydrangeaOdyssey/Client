@@ -1,6 +1,8 @@
 use super::data::U64Decimal;
 use crate::assets::gacha_source::Currency;
-use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64, safe_u64};
+use crate::serialization::value::{
+    MAX_SAFE_INTEGER, incrementable_safe_u64, positive_safe_u64, safe_u64,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -151,9 +153,7 @@ pub(crate) fn seed(time: &Value, player: &Value) -> Result<Value, &'static str> 
 
 fn advance(current: &Value) -> Result<u64, &'static str> {
     // The next ID or revision is the last stored counter plus one.
-    current
-        .as_u64()
-        .filter(|value| *value < MAX_SAFE_INTEGER)
+    incrementable_safe_u64(current)
         .map(|value| value + 1)
         .ok_or("Gacha counter exhausted")
 }

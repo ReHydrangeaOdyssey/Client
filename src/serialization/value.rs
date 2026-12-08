@@ -18,6 +18,10 @@ pub(crate) fn safe_u64(value: &Value) -> Option<u64> {
     value.as_u64().filter(|&v| v <= MAX_SAFE_INTEGER)
 }
 
+pub(crate) fn incrementable_safe_u64(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|&v| v < MAX_SAFE_INTEGER)
+}
+
 pub(crate) fn positive_safe_u64(value: &Value) -> Option<u64> {
     safe_u64(value).filter(|&v| v > 0)
 }
