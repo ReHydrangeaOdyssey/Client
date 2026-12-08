@@ -146,20 +146,19 @@ fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'st
 }
 
 pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
-    let key = count(run)
-        .ok_or("確定したQuest結果がありません")?
-        .to_string();
-    let mut result = state["results"][&key].clone();
+    let run = count(run).ok_or("確定したQuest結果がありません")?;
+    let key = run.to_string();
+    let result = &state["results"][&key];
     if result["result_finalized"] != true || result["outcome"] == "defeat" {
         return Err("確定したQuest結果がありません");
     }
     if result["reward_applied"] == true {
-        return Ok(result);
+        return Ok(result.clone());
     }
-    let run = count(run).ok_or("Invalid reward Run")?;
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
     }
+    let mut result = result.clone();
     apply_finalized_amounts(state, &result)?;
     // Next balance revision = stored revision + 1.
     let revision =
