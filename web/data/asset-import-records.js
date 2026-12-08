@@ -1,4 +1,4 @@
-import {assetPolicy} from "../shared/io.js";
+import {checkImportCandidate} from "./asset-import-directory.js";
 import {assetImportTransaction} from "./offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
@@ -46,7 +46,7 @@ export function appendImportItems(jobId, attemptId, firstIndex, sources) {
       !Number.isSafeInteger(firstIndex + sources.length - 1))
     throw new Error("素材取込の列挙範囲が不正です。");
   for (const source of sources) {
-    const checked = assetPolicy("assetImportCandidate", source.name, source.size);
+    const checked = checkImportCandidate(source);
     if (!checked.ok || checked.value !== null || typeof source.path !== "string")
       throw new Error("不正な素材入力を登録できません。");
   }

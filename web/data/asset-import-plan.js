@@ -1,12 +1,12 @@
-import {assetPolicy, boundary, ok} from "../shared/io.js";
+import {boundary, ok} from "../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
-import {addImportName, isUniqueImportName} from "./asset-import-directory.js";
+import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
 
 export function selectImportCandidates(sources, onExcluded) {
   const candidates = [];
   for (const source of sources) {
-    const check = assetPolicy("assetImportCandidate", source.name, source.size);
+    const check = checkImportCandidate(source);
     if (!check.ok) throw new Error(check.error);
     if (check.value === null) candidates.push(source);
     else onExcluded(source, check.value);

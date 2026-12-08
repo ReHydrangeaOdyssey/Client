@@ -2,7 +2,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../shared/io.js";
-import {addImportName, isUniqueImportName} from "./asset-import-directory.js";
+import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
 import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
@@ -139,7 +139,7 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
   const names = new Map();
   let excludedCount = 0;
   for (const source of sources) {
-    const candidate = assetPolicy("assetImportCandidate", source.name, source.size);
+    const candidate = checkImportCandidate(source);
     if (!candidate.ok) throw new Error(candidate.error);
     if (candidate.value !== null) {
       excludedCount++;
