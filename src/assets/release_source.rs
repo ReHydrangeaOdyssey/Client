@@ -1,3 +1,4 @@
+use crate::serialization::valid_lower_hex;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -27,8 +28,5 @@ pub(crate) fn valid_identity(commit: &str, tag: &Value) -> bool {
 }
 
 pub fn commit_sha(value: &str) -> bool {
-    value.len() == 40
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    valid_lower_hex(value, 40)
 }
