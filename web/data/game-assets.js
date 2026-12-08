@@ -1,3 +1,4 @@
+import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
@@ -23,8 +24,7 @@ export class GameAssets {
   #published = null;
   #characterFallback;
   #questWaves = new WeakMap();
-  #clockWave = null;
-  #questForeground = true;
+  #questClock = new QuestClock();
   #advancingQuestWaves = new WeakSet();
   #pendingQuestRetirements = new WeakMap();
   #build;
@@ -161,44 +161,26 @@ export class GameAssets {
     }
     return ok({quest, metadata});
   }
-  #attachQuestClock(wave) {
-    this.#clockWave = wave;
-    wave.set_clock_foreground(this.#questForeground);
-  }
   activateQuestClock(wave) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-    this.#attachQuestClock(wave);
+    this.#questClock.attach(wave);
     return ok(null);
   }
-  detachQuestClock(wave = this.#clockWave) {
-    if (this.#clockWave === wave) this.#clockWave = null;
-  }
-  setQuestForeground(value) {
-    if (this.#questForeground === value) return;
-    this.#questForeground = value;
-    this.resetQuestClock();
-  }
-  resetQuestClock() { this.#clockWave?.set_clock_foreground(this.#questForeground); }
-  get questForeground() { return this.#questForeground; }
-  tickQuestClock(now) {
-    this.#clockWave?.tick_clock(now);
-  }
+  detachQuestClock(wave) { this.#questClock.detach(wave); }
+  setQuestForeground(value) { this.#questClock.setForeground(value); }
+  resetQuestClock() { this.#questClock.reset(); }
+  get questForeground() { return this.#questClock.foreground; }
+  tickQuestClock(now) { this.#questClock.tick(now); }
   activeQuestBattleHud() {
-    return this.#clockWave ? this.#core.quest_battle_hud(this.#clockWave) : null;
+    const wave = this.#questClock.wave;
+    return wave ? this.#core.quest_battle_hud(wave) : null;
   }
   selectActiveQuestAction(manual) {
-    return this.#clockWave ? this.selectQuestAction(this.#clockWave, manual) : ok(null);
+    const wave = this.#questClock.wave;
+    return wave ? this.selectQuestAction(wave, manual) : ok(null);
   }
-  changeActiveQuestOption(option, now) {
-    const wave = this.#clockWave;
-    if (!wave || !this.#questForeground) return;
-    if (option === "auto") {
-      wave.toggle_battle_auto();
-    } else if (option === "speed") {
-      wave.cycle_battle_speed_at(now);
-    }
-  }
+  changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
   async resumeQuestWave(checkpointDigest) {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
@@ -287,7 +269,7 @@ export class GameAssets {
   selectQuestAction(wave, manual = null) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
-    if (!this.#questForeground) return ok(null);
+    if (!this.#questClock.foreground) return ok(null);
     if (manual !== null) wave.tick_clock(performance.now());
     return JSON.parse(this.#core.select_quest_action(wave, JSON.stringify(manual)));
   }
@@ -307,7 +289,7 @@ export class GameAssets {
     return JSON.parse(this.#core.take_quest_action(wave));
   }
   beginQuestStep(wave) {
-    if (!this.#questForeground) return ok(null);
+    if (!this.#questClock.foreground) return ok(null);
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
     return JSON.parse(this.#core.begin_quest_step(wave));
