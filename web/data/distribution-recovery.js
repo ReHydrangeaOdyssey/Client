@@ -4,7 +4,7 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-s
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
 import {cacheFile, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
-import {revisionPattern, staticPrefix} from "./distribution-cache-names.js";
+import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
 const staticActivationLock = "reorsg-static-activation";
 
@@ -63,7 +63,7 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
 }
 
 export async function recoverStaticRevision(control, baseUrl) {
-  const journalUrl = new URL("./static-update-journal", baseUrl);
+  const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
   const record = await control.match(journalUrl);
   const journal = record ? await record.json() : null;
   if (!journal || journal.stage === "committed") return;
@@ -78,7 +78,7 @@ export async function recoverStaticRevision(control, baseUrl) {
 
 async function recoverStaticReplacement(control, baseUrl, journalUrl, journal) {
   await verifyAssetWriterStopped();
-  const active = await control.match(new URL("./active", baseUrl));
+  const active = await control.match(new URL(activeCacheKey, baseUrl));
   const name = active ? await active.text() : null;
   const version = journal.manifest_sha256;
   if (!revisionPattern.test(version) || !journal.base_active_revision?.startsWith(staticPrefix))

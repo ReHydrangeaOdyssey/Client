@@ -10,7 +10,7 @@ import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
-import {activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
+import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
 
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
@@ -64,7 +64,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   await requireSettledAssetOperations();
-  const active = await control.match(new URL("./active", baseUrl));
+  const active = await control.match(new URL(activeCacheKey, baseUrl));
   const oldName = active ? await active.text() : null;
   if (!oldName?.startsWith(staticPrefix)) return fail("使用中の起動データが見つかりません。");
   if (oldName === staticPrefix + version) return ok(null);
@@ -89,7 +89,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":version},
   }));
   const operationId = await allocateLocalId("operation_id");
-  const journalUrl = new URL("./static-update-journal", baseUrl);
+  const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
   const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
     manifest_path:"static_manifest.json", manifest_sha256:version, replacement,
     ...(dictionary.value && {dictionary:dictionary.value.replacement})};

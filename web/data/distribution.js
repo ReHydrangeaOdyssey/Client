@@ -8,7 +8,7 @@ import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-per
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
-import {activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
+import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
 
 let rejectedCandidate;
 
@@ -36,7 +36,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
   const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
-  const activeUrl = new URL("./active", baseUrl);
+  const activeUrl = new URL(activeCacheKey, baseUrl);
   const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;
   if (activeName === null) onInitial();
@@ -59,7 +59,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
       cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl,
     });
-    const journalUrl = new URL("./static-update-journal", baseUrl);
+    const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
     const journal = reuseActive || stageRevision ? null : {
       operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "client", version: manifest.version},
