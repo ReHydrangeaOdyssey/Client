@@ -571,17 +571,23 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     ["corrupt", "unsupported", "resume_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
-    questRecoveryPanel.hidden = !["corrupt", "unsupported", "missing", "invalid_published_data", "resume_verified"].includes(result?.kind);
-    questRecoveryTitle.textContent = result?.kind === "resume_verified"
-      ? "Quest の保存データ" : "Quest の再開データを利用できません";
+    const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
+    questRecoveryPanel.hidden = !interruptedWrite &&
+      !["corrupt", "unsupported", "missing", "invalid_published_data", "resume_verified"].includes(result?.kind);
+    questRecoveryTitle.textContent = interruptedWrite ? "Quest の保存を復旧"
+      : result?.kind === "resume_verified" ? "Quest の保存データ" : "Quest の再開データを利用できません";
     questRecoveryRetry.hidden = result?.kind === "resume_verified";
-    questRecoveryRetry.textContent = result?.kind === "invalid_published_data" ? "修正版を確認" : "再試行";
+    questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
+      : result?.kind === "invalid_published_data" ? "修正版を確認" : "再試行";
     questResume.hidden = result?.kind !== "resume_verified";
     questResume.disabled = prepareQuestBattle === null || questRecoveryBusy;
     questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (result.kind === "resume_verified") {
+      if (interruptedWrite) {
+        questRecoveryStatus.textContent = userError(result.code,
+          "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
+      } else if (result.kind === "resume_verified") {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
         if (!prepareQuestBattle) questRecoveryStatus.textContent += " 戦闘画面を準備できません。";
       } else if (result.kind === "missing") {
@@ -897,7 +903,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
-      if (!["corrupt", "unsupported"].includes(recovery.kind))
+      if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" &&
+          !["corrupt", "unsupported"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;
     }
