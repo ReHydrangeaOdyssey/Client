@@ -41,14 +41,17 @@ async function bootCacheVerified(cache, name) {
   const required = manifest.files.filter(entry => entry.required_for === "client");
   if (!required.some(entry => entry.path === "./index.html")) return false;
   for (const entry of required) {
-    const url = new URL(entry.path, self.location);
-    if (url.origin !== self.location.origin) return false;
-    const response = await cache.match(url.href);
-    if (!response) return false;
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return false;
+    if (!await bootEntryVerified(cache, entry)) return false;
   }
   return true;
+}
+async function bootEntryVerified(cache, entry) {
+  const url = new URL(entry.path, self.location);
+  if (url.origin !== self.location.origin) return false;
+  const response = await cache.match(url.href);
+  if (!response) return false;
+  const bytes = await response.arrayBuffer();
+  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256;
 }
 async function activeCache() {
   const control = await caches.open(CONTROL_CACHE);
