@@ -87,7 +87,7 @@ export async function verifyCachedStaticFile(cache, url, entry, kind, missing = 
 
 export async function readVerifiedScene(cache, files, baseUrl, name) {
   const path = sceneDistributionPath(name);
-  const entry = files.find(file => file.path === path);
+  const entry = files instanceof Map ? files.get(path) : files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
   return verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene", "missing_file");
 }

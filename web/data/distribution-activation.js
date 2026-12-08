@@ -50,7 +50,7 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
             ? evidence.plan.paths.map(path => "./assets/" + path) : null}};
     }
     if (replacement) {
-      const scene = await readVerifiedScene(staging, [...files.values()], baseUrl, "title");
+      const scene = await readVerifiedScene(staging, files, baseUrl, "title");
       if (!scene.ok) return scene;
       if (replacement.obsolete.some(entry => entry.relocation))
         return ok({replacement, relocatedTitle:scene.value});
