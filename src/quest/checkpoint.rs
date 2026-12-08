@@ -236,6 +236,7 @@ pub struct CalculationFingerprints {
     pub quest_rewards: String,
     pub offline_item: String,
     pub quest_metadata: String,
+    pub skill_quest_logic: String,
 }
 
 impl CalculationFingerprints {
@@ -247,6 +248,7 @@ impl CalculationFingerprints {
             &self.quest_rewards,
             &self.offline_item,
             &self.quest_metadata,
+            &self.skill_quest_logic,
         ]
         .into_iter()
         .all(|hash| valid_sha256(hash))
@@ -351,6 +353,12 @@ pub fn input_entries<'a>(
         ),
         ("character_csv", None, &calculation["character"], false),
         ("skill_csv", None, &calculation["skill"], false),
+        (
+            crate::assets::skill_quest_logic::KIND,
+            None,
+            &calculation["skill_quest_logic"],
+            false,
+        ),
         ("ability_csv", None, &calculation["ability"], false),
         (
             "quest_rewards_json",

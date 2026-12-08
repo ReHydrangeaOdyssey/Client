@@ -139,7 +139,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         "formation_fingerprint_sha256":hash, "wave_definition_fingerprint_sha256":hash,
         "quest_definition_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{"character":hash,"skill":hash,"ability":hash,
-            "quest_rewards":hash,"offline_item":hash,"quest_metadata":hash},
+            "quest_rewards":hash,"offline_item":hash,"quest_metadata":hash,"skill_quest_logic":hash},
         "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null},
         "last_ally_attacker_character_id":null, "current_turn":0, "ally_hit_combo":0,
         "opening_abilities_applied":true,"action_queue":[],"skill_queue":[],"reserved_actions":[],
@@ -2035,6 +2035,10 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
                 "./assets/data/character/character_master.csv",
             ),
             entry("skill_csv", "./assets/data/skill/skill_master.csv"),
+            entry(
+                "skill_quest_logic_json",
+                "./assets/data/skill/skill_quest_logic.json",
+            ),
             entry("ability_csv", "./assets/data/ability/ability_master.csv"),
             entry("quest_rewards_json", "./assets/data/other_rewards.json"),
             entry("quest_rewards_json", "./assets/data/rewards.json"),
@@ -2045,7 +2049,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
         "quest_definition_fingerprint_sha256":hash,"formation_fingerprint_sha256":hash,
         "calculation_master_fingerprints":{
             "character":hash,"skill":hash,"ability":hash,"quest_rewards":hash,
-            "offline_item":hash,"quest_metadata":hash
+            "offline_item":hash,"quest_metadata":hash,"skill_quest_logic":hash
         },
         "display_metadata_fingerprints":{"character_quest_display":null,"skill_quest_display":null}
     });
@@ -2058,10 +2062,13 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
     )]
     .into();
     let inputs = input_entries(&snapshot, &manifest, &rewards).unwrap();
-    assert_eq!(inputs.len(), 8);
+    assert_eq!(inputs.len(), 9);
     assert_eq!(inputs[0].path, "./assets/quest/7.json");
     let mut wrong_digest = snapshot.clone();
     wrong_digest["calculation_master_fingerprints"]["quest_rewards"] = json!("b".repeat(64));
+    assert!(input_entries(&wrong_digest, &manifest, &rewards).is_err());
+    wrong_digest = snapshot.clone();
+    wrong_digest["calculation_master_fingerprints"]["skill_quest_logic"] = json!("b".repeat(64));
     assert!(input_entries(&wrong_digest, &manifest, &rewards).is_err());
     assert!(
         inputs
@@ -2076,7 +2083,7 @@ fn checkpoint_inputs_resolve_the_saved_quest_and_optional_display_presence() {
     snapshot["display_metadata_fingerprints"]["skill_quest_display"] = json!(hash);
     assert_eq!(
         input_entries(&snapshot, &manifest, &rewards).unwrap().len(),
-        9
+        10
     );
     snapshot["calculation_master_fingerprints"]["quest_metadata"] = json!("b".repeat(64));
     assert!(input_entries(&snapshot, &manifest, &rewards).is_err());
@@ -2250,6 +2257,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     let metadata_path = "./assets/data/quest_metadata/2.json";
     let display_path = "./assets/data/character/character_quest_display.json";
     let skill_display_path = "./assets/data/skill/skill_quest_display.json";
+    let logic_path = "./assets/data/skill/skill_quest_logic.json";
     let character_path = "./assets/data/character/character_master.csv";
     let rewards_path = "./assets/data/rewards.json";
     let mut metadata = json!({
@@ -2258,6 +2266,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         "waves":{"wave1":{"mode":"fixed","slots":{"1":{"bosstype":null}}}}
     });
     let mut files = BTreeMap::from([
+        (logic_path.into(), r#"{"schema_version":1,"skills":{"3":{"main_effect":"FLAT_RND_3","fixed_damage_ability_enabled":false}}}"#.into()),
         (metadata_path.into(), metadata.to_string()),
         (display_path.into(), json!({"schema_version":1,"characters":{"9":{"animationeffect":17}}}).to_string()),
         (skill_display_path.into(), json!({"schema_version":1,"skills":{
@@ -2287,6 +2296,8 @@ fn unresolved_skill_blocks_only_its_quest() {
                     "character_quest_display_json"
                 } else if path == skill_display_path {
                     "skill_quest_display_json"
+                } else if path == logic_path {
+                    "skill_quest_logic_json"
                 } else if path == character_path {
                     "character_csv"
                 } else if path == rewards_path {
@@ -2386,6 +2397,29 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     let readiness = complete_catalog.quest_ready(&json!(2));
     assert_eq!(readiness["ok"], true, "{readiness}");
+    let mut missing_skill_logic = complete_files.clone();
+    missing_skill_logic.insert(
+        logic_path.into(),
+        json!({"schema_version":1,"skills":{}}).to_string(),
+    );
+    let first_quest = missing_skill_logic
+        .get_mut("./assets/quest/1.json")
+        .unwrap();
+    *first_quest = first_quest.replace("\"skill1\":2", "\"skill1\":3");
+    let mut partial_skill_catalog = reorsg_client::assets::catalog::Catalog::default();
+    partial_skill_catalog
+        .validate(
+            &json!({"schema_version":1,"files":complete_entries}).to_string(),
+            &serde_json::to_string(&missing_skill_logic).unwrap(),
+        )
+        .unwrap();
+    assert!(
+        partial_skill_catalog.quest_ready(&json!(1))["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("invalid_skill_quest_logic:missing_skill:3"))
+    );
+    assert_eq!(partial_skill_catalog.quest_ready(&json!(2))["ok"], true);
     assert_eq!(
         complete_catalog.quest_entries(),
         json!([

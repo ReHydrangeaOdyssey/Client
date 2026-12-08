@@ -51,7 +51,8 @@ impl Catalog {
                 "character":hash("character_csv", None), "skill":hash("skill_csv", None),
                 "ability":hash("ability_csv", None), "quest_rewards":reward.sha256,
                 "offline_item":hash("offline_item_csv", None),
-                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path))
+                "quest_metadata":hash("quest_metadata_json", Some(&metadata_path)),
+                "skill_quest_logic":hash(super::skill_quest_logic::KIND, None)
             },
             "display_metadata_fingerprints":{
                 "character_quest_display":hash("character_quest_display_json", None),
@@ -98,6 +99,7 @@ impl Catalog {
         if self.quest_ready(&json!(start.quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
         }
+        sources.validate_party_skill_logic(&start.party_snapshot)?;
         checkpoint::prepare_initial_wave(
             InitialWaveInput {
                 quest_id: start.quest_id,
@@ -334,6 +336,15 @@ impl Catalog {
             &candidate.quest_reward_sources,
         )?;
         crate::quest::checkpoint::validate_saved_party(&snapshot, candidate)?;
+        let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
+            .map_err(|error| error.to_string())?;
+        if let Err(diagnostic) = candidate.validate_party_skill_logic(&party) {
+            return Ok(
+                json!({"blocked":{"ok":false,"kind":"invalid_published_data",
+                "code":"QUEST_PUBLISHED_DATA_INVALID","diagnostic":diagnostic,
+                "error":"編成で使用するSkillの計算用データが不足しています。"}}),
+            );
+        }
         crate::quest::checkpoint::validate_saved_stats(&snapshot, candidate)?;
         let wave_index = snapshot["resume_wave_index"]
             .as_u64()
@@ -397,6 +408,7 @@ impl Catalog {
                 reason.starts_with("invalid_quest_definition:")
                     || reason.starts_with("invalid_quest_metadata:")
                     || reason.starts_with("unresolved_enemy_skill:")
+                    || reason.starts_with("invalid_skill_quest_logic:")
                     || matches!(
                         reason.as_str(),
                         "invalid_offline_reward"
@@ -760,7 +772,9 @@ impl Catalog {
         let party: crate::quest::party::QuestPartyData =
             crate::serialization::json::parse(party_text)?;
         party.validate(sources)?;
-        let (levels, members) = equipped_rewards(&party.snapshot(), sources)?;
+        let snapshot = party.snapshot();
+        sources.validate_party_skill_logic(&snapshot)?;
+        let (levels, members) = equipped_rewards(&snapshot, sources)?;
         let capacity = upper_bound_for(waves, enemies, fixed, &levels, &members)?;
         serde_json::to_value(capacity).map_err(|error| error.to_string())
     }

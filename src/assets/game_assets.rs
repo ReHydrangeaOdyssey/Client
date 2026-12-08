@@ -338,6 +338,7 @@ pub(super) fn sources_with_invalid_text(
     for required in [
         "character_csv",
         "skill_csv",
+        super::skill_quest_logic::KIND,
         "ability_csv",
         "tactics_csv",
         "formation_csv",
@@ -375,7 +376,48 @@ pub(super) fn sources_with_invalid_text(
             result.character_attack_effects = records;
         }
     }
+    for (&id, enemies) in &result.quest_enemies {
+        for skill in enemies
+            .values()
+            .flat_map(|enemy| [enemy.skill1, enemy.skill2])
+        {
+            if result.requires_missing_skill_logic(skill) {
+                result
+                    .quest_blockers
+                    .entry(id)
+                    .or_default()
+                    .insert(format!("invalid_skill_quest_logic:missing_skill:{skill}"));
+            }
+        }
+    }
     Ok(result)
+}
+
+impl Sources {
+    fn requires_missing_skill_logic(&self, id: u32) -> bool {
+        self.skills
+            .get(&id)
+            .is_some_and(super::skill_quest_logic::required)
+            && !self.skill_quest_logic.contains_key(&id)
+    }
+
+    pub(super) fn validate_party_skill_logic(
+        &self,
+        party: &crate::quest::party::Snapshot,
+    ) -> Result<(), String> {
+        for member in &party.members {
+            let character = self
+                .characters
+                .get(&member.character_id)
+                .ok_or("Unknown Quest CharacterID")?;
+            for id in character.loadout.skill_ids().iter().copied() {
+                if self.requires_missing_skill_logic(id) {
+                    return Err(format!("invalid_skill_quest_logic:missing_skill:{id}"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn parse_source(result: &mut Sources, entry: &Entry, text: &str) -> Result<(), String> {
