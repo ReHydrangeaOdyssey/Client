@@ -1,6 +1,6 @@
 use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{MAX_SAFE, applied, count, episode_points, integer, results};
-use crate::quest::reward_totals::GOLD_ITEM_ID;
+use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use serde_json::{Value, json};
 
 fn reward_items<'a>(
@@ -38,9 +38,7 @@ fn reward_totals(
         let amount = count(&line["count"]).ok_or("Invalid reward count")?;
         let total = totals.entry(id).or_default();
         // Item total = sum of its awarded lines.
-        *total = total
-            .checked_add(amount)
-            .filter(|total| *total <= MAX_SAFE)
+        *total = checked_reward_sum(*total, amount)
             .ok_or("Quest reward total exceeds the amount limit")?;
     }
     Ok(totals)
@@ -122,10 +120,7 @@ fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'st
         let id = item_id.to_string();
         let before = offline_balance(state, item_id)?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
-        let balance = before
-            .checked_add(amount)
-            .filter(|n| *n <= MAX_SAFE)
-            .ok_or("所持数の上限です")?;
+        let balance = checked_reward_sum(before, amount).ok_or("所持数の上限です")?;
         state["balances"][&id] = json!(balance);
     }
     if let Some(points) = result.get("episode_pt_by_character_id") {
@@ -138,9 +133,8 @@ fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'st
                     .and_then(integer)
                     .unwrap_or(0);
                 // Character total = previous Episode Pt + this run's finalized Episode Pt.
-                let total = before
-                    .checked_add(integer(amount).ok_or("Invalid Episode Pt details")?)
-                    .filter(|total| *total <= MAX_SAFE)
+                let amount = integer(amount).ok_or("Invalid Episode Pt details")?;
+                let total = checked_reward_sum(before, amount)
                     .ok_or("Episode Pt exceeds the safe integer limit")?;
                 state["episode_pt_by_character_id"][id] = json!(total);
             }
