@@ -84,19 +84,51 @@ export class UsmPlayer {
       }catch(error){this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});}
     }
     if(epoch!==this.epoch){this.audioPlayback?.stop();return;}
-    const origin=this.audioPlayback?.startedAt??clock();this.worker.postMessage({type:"start"});
-    const tick=()=>{
-      if(epoch!==this.epoch)return;
-      const now=clock();
-      while(this.frames.length&&playbackPolicy("ready",now,origin,this.frames[0].timestamp)){const frame=this.frames.shift();
-        try{this.onFrame(frame);}catch(error){this.fail(error.message);return;}finally{frame.close();}
-        this.worker?.postMessage({type:"consumed"});}
-      if(this.ended&&!this.frames.length){this.onStatus({video:"ended",audio:this.audioStatus});return;}
-      this.raf=requestAnimationFrame(tick);
+    const origin = this.audioPlayback?.startedAt ?? clock();
+    this.worker.postMessage({type: "start"});
+    this.#startFrameLoop(epoch, origin, clock);
+  }
+  #startFrameLoop(epoch, origin, clock) {
+    const tick = () => {
+      if (epoch !== this.epoch) return;
+      const now = clock();
+      while (this.frames.length && playbackPolicy("ready", now, origin, this.frames[0].timestamp)) {
+        const frame = this.frames.shift();
+        try {
+          this.onFrame(frame);
+        } catch (error) {
+          this.fail(error.message);
+          return;
+        } finally {
+          frame.close();
+        }
+        this.worker?.postMessage({type: "consumed"});
+      }
+      if (this.ended && !this.frames.length) {
+        this.onStatus({video: "ended", audio: this.audioStatus});
+        return;
+      }
+      this.raf = requestAnimationFrame(tick);
     };
-    this.raf=requestAnimationFrame(tick);
+    this.raf = requestAnimationFrame(tick);
   }
   fail(message){this.stop();this.onError(message);}
-  stop(){this.epoch++;cancelAnimationFrame(this.raf);if(this.pending){clearTimeout(this.pending.timer);this.pending.reject(new Error("USM request cancelled"));this.pending=null;}this.worker?.terminate();this.worker=null;
-    for(const frame of this.frames)frame.close();this.frames=[];this.ended=false;this.audioPlayback?.stop();this.audioPlayback=null;this.audioResource?.dispose();this.audioResource=null;}
+  stop() {
+    this.epoch++;
+    cancelAnimationFrame(this.raf);
+    if (this.pending) {
+      clearTimeout(this.pending.timer);
+      this.pending.reject(new Error("USM request cancelled"));
+      this.pending = null;
+    }
+    this.worker?.terminate();
+    this.worker = null;
+    for (const frame of this.frames) frame.close();
+    this.frames = [];
+    this.ended = false;
+    this.audioPlayback?.stop();
+    this.audioPlayback = null;
+    this.audioResource?.dispose();
+    this.audioResource = null;
+  }
 }
