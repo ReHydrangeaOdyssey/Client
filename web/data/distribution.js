@@ -27,6 +27,21 @@ async function completeStagedRevision(cache, url, {bytes, manifestHash, identity
   return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
 }
 
+async function reconcileActiveJournal(control, journalUrl, {manifest, manifestHash, planned}, unavailable) {
+  const record = await control.match(journalUrl);
+  const pending = record ? await record.json().catch(() => null) : null;
+  if (pending?.stage === "verified" &&
+      Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
+      pending.target_identity?.unit === "client" &&
+      pending.target_identity.version === manifest.version &&
+      pending.manifest_sha256 === manifestHash) {
+    const verified = await verifyPublishedFiles(manifest, planned, unavailable);
+    if (!verified.ok) return verified;
+    await writeStaticJournalStage(control, journalUrl, pending, "committed");
+  }
+  return ok(null);
+}
+
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
   const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision})));
@@ -102,18 +117,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       gameDataIdentity:identity.game_data, readScene, repairScene};
     if (reuseActive) {
-      const record = await control.match(journalUrl);
-      const pending = record ? await record.json().catch(() => null) : null;
-      if (pending?.stage === "verified" &&
-          Number.isSafeInteger(pending.operation_id) && pending.operation_id > 0 &&
-          pending.target_identity?.unit === "client" &&
-          pending.target_identity.version === manifest.version &&
-          pending.manifest_sha256 === manifestHash) {
-        const verified = await verifyPublishedFiles(manifest, planned, unavailable);
-        if (!verified.ok) return verified;
-        await writeStaticJournalStage(control, journalUrl, pending, "committed");
-      }
-      return ok(distribution);
+      const reconciled = await reconcileActiveJournal(control, journalUrl, verified.value, unavailable);
+      return reconciled.ok ? ok(distribution) : reconciled;
     }
     const written = await persistDistributionFiles({
       cache, manifest, planned, staged, unavailable, operationId: journal.operation_id, onProgress,
