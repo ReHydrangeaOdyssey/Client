@@ -4,6 +4,8 @@ import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
+import {startNormalEffect} from "../web/quest/quest-effect.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
 import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
@@ -742,14 +744,15 @@ test("Disposing a Quest rejects late hits and releases its lease before the old 
   assert.deepEqual(calls,["detach","release","free"]);
 });
 
-test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",()=>{
+test("resolved attack effects keep nonpositive boss effects side-specific and targeted requests reuse state",async()=>{
   const input={hasTarget:false,animationEffect:5,bossType:2,trayType:5,side:"LEFT"};
-  assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b"});
+  const fallbackName = "effect_xx_xx";
+  assert.deepEqual(attackEffect(input).value,{reuse:false,motion:"attack2",effect:"effect_hit_05_b",fallback:fallbackName});
   for(const effect of [-1,0])for(const [side,suffix] of [["LEFT","l"],["RIGHT","r"]]){
     assert.deepEqual(attackEffect({...input,animationEffect:effect,side}).value,
-      {reuse:false,motion:"attack2",effect:`effect_hit_11_${suffix}`});
+      {reuse:false,motion:"attack2",effect:`effect_hit_11_${suffix}`,fallback:fallbackName});
   }
-  assert.deepEqual(attackEffect({...input,trayType:4}).value,{reuse:false,motion:"attack",effect:"effect_hit_05_l"});
+  assert.deepEqual(attackEffect({...input,trayType:4}).value,{reuse:false,motion:"attack",effect:"effect_hit_05_l",fallback:fallbackName});
   assert.deepEqual(attackEffect({hasTarget:true}).value,{reuse:true});
   const {animationEffect,...unresolved}=input;
   assert.equal(attackEffect(unresolved).ok,false);
@@ -765,6 +768,28 @@ test("resolved attack effects keep nonpositive boss effects side-specific and ta
     reuse:false,motion:"attack2",effect:"effect_hit_05_b",timing:{start:0,span:0.5,spanFlip:0},
   });
   assert.deepEqual(attackEffect({hasTarget:true},{}).value,{reuse:true});
+  const decoded = [];
+  let disposed = 0;
+  const effect = {hitTiming:() => ({start:0.25,span:0,spanFlip:0}),dispose() { disposed++; }};
+  const assets = new SceneAssets({localAssetSource:true,animationDecoder:async request => {
+    assert.equal(request.key,"action");
+    decoded.push(request.file);
+    if (decoded.length === 1) throw Object.assign(new Error("missing action"),{name:"MissingMovementError"});
+    return effect;
+  }});
+  assets.readFile = async () => new Blob([JSON.stringify({
+    "effect_hit_05_b.ExportJson":{path:"approved/primary.ExportJson",paths:{}},
+    "effect_xx_xx.ExportJson":{path:"approved/replacement.ExportJson",paths:{}},
+  })]);
+  const failedStart = await startNormalEffect({selection:attackEffect(input),current:() => true,
+    load:name => assets.attackEffect(name),start:async (resource, name) => {
+      assert.equal(resource,effect);
+      assert.equal(name,fallbackName);
+      return {ok:false,error:"effect could not start"};
+    }});
+  assert.equal(failedStart.error,"effect could not start");
+  assert.equal(disposed,1);
+  assert.deepEqual(decoded,["./assets/approved/primary.ExportJson","./assets/approved/replacement.ExportJson"]);
 });
 
 test("all numbered Voice shares action state while explicit conversation names bypass it",()=>{

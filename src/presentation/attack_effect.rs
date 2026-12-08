@@ -1,6 +1,8 @@
 use super::Outcome;
 use serde_json::{Value, json};
 
+const FALLBACK: &str = "effect_xx_xx";
+
 pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
     let error = "Resolved attack effect inputs required";
     if input["hasTarget"].as_bool().ok_or(error)? {
@@ -35,12 +37,11 @@ pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
     let name = format!("effect_hit_{effect:02}_{suffix}");
     let motion = if special { "attack2" } else { "attack" };
     let Some(resolved) = resolved else {
-        return Ok(json!({"reuse":false,"motion":motion,"effect":name}));
+        return Ok(json!({"reuse":false,"motion":motion,"effect":name,"fallback":FALLBACK}));
     };
     let available = resolved
         .as_object()
         .ok_or("Invalid resolved attack effects")?;
-    const FALLBACK: &str = "effect_xx_xx";
     let Some((effect, movements)) = available
         .get(&name)
         .map(|value| (name.as_str(), value))

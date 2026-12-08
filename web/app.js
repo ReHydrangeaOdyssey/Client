@@ -33,6 +33,7 @@ import {QuestBattleHud} from "./quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "./quest/quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest/quest-normal-motion.js";
 import {presentQuestSkill} from "./quest/quest-skill-motion.js";
+import {startNormalEffect} from "./quest/quest-effect.js";
 import {QuestBattleController} from "./quest/quest-battle-controller.js";
 import {QuestVoiceController} from "./quest/quest-voice.js";
 import {LocalDeletion} from "./data/local-deletion.js";
@@ -718,8 +719,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       };
     }
     if (!adapter.normal) {
-      if (![normal?.options, normal?.prepareEffect, normal?.canContinue].every(callback => typeof callback === "function"))
+      if (typeof normal?.options !== "function" || typeof normal.canContinue !== "function" ||
+          (typeof normal.prepareEffect !== "function" && typeof normal.playEffect !== "function"))
         return fail("通常攻撃の演出設定がありません。");
+      const prepareEffect = (attacker, motion, movement, targets, reaction) =>
+        typeof normal.prepareEffect === "function"
+          ? normal.prepareEffect(attacker, movement, targets, reaction)
+          : runtime.prepareNormalAttackEffect(attacker, motion, movement,
+            (resource, name, current) => normal.playEffect({resource, name, current, attacker, movement, targets, reaction}));
       adapter.normal = async (actor, plan, hit) => {
         const battle = runtime.questBattle;
         const shown = runtime.questFieldActor(actor.instance_id);
@@ -731,15 +738,16 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           return fail("Questの演出先が更新されました。");
         const motion = {...options.value, type:attacker.arms_type, trayType:actor.panel};
         return runtime.presentQuestNormalAction(attacker, plan, hit, motion, {
-          prepareEffect: (movement, targets) => normal.prepareEffect(attacker, movement, targets),
+          prepareEffect: (movement, targets) => prepareEffect(attacker, motion, movement, targets),
           canContinue: phase => normal.canContinue(attacker, phase),
           prepareReaction: async (reactor, targets, reaction) => {
             const prepared = await normal.options(reactor, targets, reaction);
             if (!prepared.ok) return prepared;
+            const options = {...prepared.value,type:reactor.arms_type,trayType:0};
             return ok({
-              options:{...prepared.value,type:reactor.arms_type},
+              options,
               canContinue:phase => normal.canContinue(reactor, phase, reaction),
-              prepareEffect:movement => normal.prepareEffect(reactor, movement, targets, reaction),
+              prepareEffect:movement => prepareEffect(reactor, options, movement, targets, reaction),
             });
           },
           onConfirmedHits: normal.onConfirmedHits,
@@ -2161,6 +2169,18 @@ function installLocalControllers(runtime,view,audio,showError) {
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
   runtime.questFieldActor = instance => questField?.actor(instance);
+  runtime.prepareNormalAttackEffect = async (actor, motion, movement, start) => {
+    const field = questField;
+    const battle = runtime.questBattle;
+    const current = () => Boolean(field && questField === field && battle && runtime.questBattle === battle &&
+      !battle.signal.aborted && runtime.questPresentation.movementCurrent(movement));
+    if (!current()) return fail("Questの演出先が更新されました。");
+    const selection = runtime.gameAssets.questAttackEffect(field.questId, actor.id, actor.ally, {
+      hasTarget:false,bossType:motion.bossType,trayType:motion.trayType,side:actor.ally ? "RIGHT" : "LEFT",
+    });
+    const prepared = await startNormalEffect({selection,current,start,load:name => view.assets.attackEffect(name)});
+    return prepared.ok ? ok({type:motion.type,...prepared.value}) : prepared;
+  };
   let fieldRequest = 0;
   let questDamage = null;
   runtime.bindQuestDamagePresentation = handler => {

@@ -124,6 +124,7 @@ export class QuestFieldVisuals {
   }
 
   actor(id) { return this.#closed ? undefined : this.#actors.find(actor => actor.instance_id === id); }
+  get questId() { return this.#questId; }
 
   presentDamage(record) {
     if (this.#closed) return Promise.resolve(ok(false));
