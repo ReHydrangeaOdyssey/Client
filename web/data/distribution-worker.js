@@ -41,17 +41,22 @@ export async function requestActivation(worker, version, operationId, replacemen
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     const deadline = Date.now() + ACTIVATION_TIMEOUT_MS;
-    const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, ACTIVATION_TIMEOUT_MS);
-    channel.port1.onmessage = event => {
+    const timeout = setTimeout(() => {
+      closeResponsePort();
+      resolve(null);
+    }, ACTIVATION_TIMEOUT_MS);
+    function closeResponsePort() {
       clearTimeout(timeout);
       channel.port1.close();
+    }
+    channel.port1.onmessage = event => {
+      closeResponsePort();
       resolve(event.data?.ok === true);
     };
     try {
       worker.postMessage({type:"activate", version, operationId, deadline, replacement}, [channel.port2]);
     } catch (error) {
-      clearTimeout(timeout);
-      channel.port1.close();
+      closeResponsePort();
       channel.port2.close();
       reject(error);
     }
