@@ -4,12 +4,16 @@ use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 
-fn reward_totals(
-    fixed: &Value,
-    drops: &Value,
-    gold: &Value,
-) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+type ItemTotals = BTreeMap<u64, u64>;
+
+struct RecoveryPlan {
+    reductions: Value,
+    item_totals: ItemTotals,
+}
+
+fn reward_totals(fixed: &Value, drops: &Value, gold: &Value) -> Result<ItemTotals, &'static str> {
     let error = "不正な報酬明細です";
     let fixed = fixed.as_array().ok_or(error)?;
     let drops = drops
@@ -21,7 +25,7 @@ fn reward_totals(
         .chain(drops)
         .map(|item| (item, false))
         .chain((!gold.is_null()).then_some((gold, true)));
-    let mut totals = std::collections::BTreeMap::<u64, u64>::new();
+    let mut totals = ItemTotals::new();
     let mut exceeds_limit = false;
     for (line, is_gold) in lines {
         let id = count(&line["item_id"]).ok_or(error)?;
@@ -108,9 +112,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     state["results"][&key] = result.clone();
     Ok(result)
 }
-fn finalized_reward_totals(
-    result: &Value,
-) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'static str> {
     reward_totals(
         &result["fixed_rewards"],
         &result["drops"],
@@ -133,8 +135,12 @@ fn finalized_episode_points<'a>(
     Ok(Some(awarded))
 }
 
-fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'static str> {
-    for (item_id, amount) in finalized_reward_totals(result)? {
+fn apply_finalized_amounts(
+    state: &mut Value,
+    result: &Value,
+    item_totals: ItemTotals,
+) -> Result<(), &'static str> {
+    for (item_id, amount) in item_totals {
         let id = item_id.to_string();
         let before = offline_balance(state, item_id, &id)?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
@@ -168,7 +174,7 @@ pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static 
 fn receive_with_reductions(
     state: &mut Value,
     run: &Value,
-    reductions: Option<Value>,
+    recovery: Option<RecoveryPlan>,
 ) -> Result<Value, &'static str> {
     let run = count(run).ok_or("確定したQuest結果がありません")?;
     let key = run.to_string();
@@ -183,7 +189,11 @@ fn receive_with_reductions(
         return Err("Quest Run reward was already applied");
     }
     let mut result = result.clone();
-    apply_finalized_amounts(state, &result)?;
+    let (totals, reductions) = match recovery {
+        Some(plan) => (plan.item_totals, Some(plan.reductions)),
+        None => (finalized_reward_totals(&result)?, None),
+    };
+    apply_finalized_amounts(state, &result, totals)?;
     // Next balance revision = stored revision + 1.
     let revision =
         incrementable_safe_u64(&state["offline_balance_revision"]).ok_or("保存世代の上限です")? + 1;
@@ -201,6 +211,10 @@ fn receive_with_reductions(
     Ok(result)
 }
 pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'static str> {
+    Ok(build_recovery_plan(state, run)?.map_or(Value::Null, |plan| plan.reductions))
+}
+
+fn build_recovery_plan(state: &Value, run: &Value) -> Result<Option<RecoveryPlan>, &'static str> {
     let id = count(run).ok_or("Invalid reward Run")?;
     let result = &state["results"][id.to_string()];
     let revision =
@@ -212,7 +226,8 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
         return Err("受取待ちのQuest結果がありません");
     }
     let mut items = Vec::new();
-    for (id, delta) in finalized_reward_totals(result)? {
+    let item_totals = finalized_reward_totals(result)?;
+    for (&id, &delta) in &item_totals {
         let before = offline_balance(state, id, &id.to_string())?;
         let reduction = amount_shortage(before, delta);
         if reduction > 0 {
@@ -234,11 +249,12 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
         }
     }
     if items.is_empty() && episode.is_empty() {
-        return Ok(Value::Null);
+        return Ok(None);
     }
-    Ok(
-        json!({"quest_run_id":id,"offline_balance_revision":revision,"items":items,"episode":episode}),
-    )
+    Ok(Some(RecoveryPlan {
+        reductions: json!({"quest_run_id":id,"offline_balance_revision":revision,"items":items,"episode":episode}),
+        item_totals,
+    }))
 }
 
 pub(super) fn receive_recovered(
@@ -250,18 +266,16 @@ pub(super) fn receive_recovered(
     if state["results"][&key]["reward_applied"] == true {
         return receive(state, run);
     }
-    let plan = match recovery_plan(state, run) {
-        Ok(plan) => plan,
+    let plan = match build_recovery_plan(state, run) {
+        Ok(Some(plan)) if &plan.reductions == confirmed => plan,
+        Ok(_) => return Ok(json!({"recovery_plan_changed":true})),
         Err(reason) => return Ok(json!({"read_only":true,"reason":reason})),
     };
-    if plan.is_null() || &plan != confirmed {
-        return Ok(json!({"recovery_plan_changed":true}));
-    }
     for (field, id_field, balances) in [
         ("items", "item_id", "balances"),
         ("episode", "character_id", "episode_pt_by_character_id"),
     ] {
-        for entry in plan[field]
+        for entry in plan.reductions[field]
             .as_array()
             .ok_or("Invalid reward recovery plan")?
         {
