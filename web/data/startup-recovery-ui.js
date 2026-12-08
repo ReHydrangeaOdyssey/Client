@@ -1,6 +1,44 @@
 import {userError} from "../shared/user-error.js";
 import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
 
+export function createStartupProgress({message, progress, count, byteCount}) {
+  let phase = "";
+  return {
+    get phase() { return phase; },
+    reset() {
+      byteCount.hidden = true;
+      phase = "端末準備";
+    },
+    finish() {
+      if (progress) progress.hidden = true;
+      if (count) count.hidden = true;
+      byteCount.hidden = true;
+    },
+    update(signal, task, completed, total, bytes) {
+      if (signal.aborted) return;
+      const sameTask = phase === task;
+      phase = task;
+      message.textContent = task;
+      progress.hidden = false;
+      count.hidden = total === null;
+      if (bytes) {
+        const format = new Intl.NumberFormat("ja-JP");
+        byteCount.hidden = false;
+        byteCount.textContent = `受信済み ${format.format(bytes.received)} バイト` +
+          (Number.isSafeInteger(bytes.total) ? ` ／ 対象 ${format.format(bytes.total)} バイト` : "");
+      } else if (!sameTask) {
+        byteCount.hidden = true;
+      }
+      if (total === null) progress.removeAttribute("value");
+      else {
+        progress.max = total;
+        progress.value = completed;
+        count.textContent = `${completed} / ${total}`;
+      }
+    },
+  };
+}
+
 export function showStartupDistributionStatus(outcome) {
   const distributionStatus = document.querySelector("#startup-distribution-status");
   distributionStatus.hidden = !outcome.publication;

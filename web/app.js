@@ -12,7 +12,7 @@ import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
 import {audioErrorMessages, gameDataError, sceneDataMessages, showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/startup-game-data.js";
-import {showStartupDistributionStatus, showStartupRecovery} from "./data/startup-recovery-ui.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
@@ -54,6 +54,10 @@ const startupProgress = document.querySelector("#startup-progress");
 const startupLoadingImage = document.querySelector("#startup-loading-image");
 const startupProgressCount = document.querySelector("#startup-progress-count");
 const startupProgressBytes = document.querySelector("#startup-progress-bytes");
+const startupProgressUI = createStartupProgress({
+  message, progress: startupProgress, count: startupProgressCount, byteCount: startupProgressBytes,
+});
+const {update: startupTask} = startupProgressUI;
 const startupErrorContext = document.querySelector("#startup-error-context");
 const startupDownloadCancel = document.querySelector("#startup-download-cancel");
 const retry = document.querySelector("#retry");
@@ -122,7 +126,6 @@ let recoveryAssets = null;
 let repairAssets = null;
 let importing = false;
 let startupDownload = null;
-let startupPhase = "";
 let importChoice = null;
 let importJob = null;
 let importEntries = [];
@@ -171,8 +174,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   startupDownload = controller;
   startupDownloadCancel.hidden = true;
   startupDownloadCancel.disabled = false;
-  startupProgressBytes.hidden = startupErrorContext.hidden = true;
-  startupPhase = "端末準備";
+  startupErrorContext.hidden = true;
+  startupProgressUI.reset();
   recoveryAssets = null;
   repairAssets = null;
   for (const picker of repairPickers) picker.hidden = true;
@@ -193,9 +196,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   startupDownload = null;
   startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
-  if (startupProgress) startupProgress.hidden = true;
-  if (startupProgressCount) startupProgressCount.hidden = true;
-  startupProgressBytes.hidden = true;
+  startupProgressUI.finish();
   const outcome = result.ok ? result.value : result;
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {
@@ -205,7 +206,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     activeView?.destroy();activeView=null;
     activeAudio?.destroy();activeAudio=null;
     showStartupRecovery(outcome, {
-      signal: controller.signal, startupPhase, retry, redownload, recoveryDescription, message, startupErrorContext,
+      signal: controller.signal, startupPhase: startupProgressUI.phase,
+      retry, redownload, recoveryDescription, message, startupErrorContext,
       repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
     });
     showAssetImport(false);
@@ -225,29 +227,6 @@ function showAssetImport(fromTitle) {
   recoveryDescription.hidden = recoveryRetryActions.hidden = fromTitle;
   assetImportBack.hidden = !fromTitle;
   recovery.hidden = false;
-}
-
-function startupTask(signal, task, completed, total, bytes) {
-  if (signal.aborted) return;
-  const sameTask = startupPhase === task;
-  startupPhase = task;
-  message.textContent = task;
-  startupProgress.hidden = false;
-  startupProgressCount.hidden = total === null;
-  if (bytes) {
-    const format = new Intl.NumberFormat("ja-JP");
-    startupProgressBytes.hidden = false;
-    startupProgressBytes.textContent = `受信済み ${format.format(bytes.received)} バイト` +
-      (Number.isSafeInteger(bytes.total) ? ` ／ 対象 ${format.format(bytes.total)} バイト` : "");
-  } else if (!sameTask) {
-    startupProgressBytes.hidden = true;
-  }
-  if (total === null) startupProgress.removeAttribute("value");
-  else {
-    startupProgress.max = total;
-    startupProgress.value = completed;
-    startupProgressCount.textContent = `${completed} / ${total}`;
-  }
 }
 
 let validateDistributionSources;
