@@ -1,3 +1,4 @@
+use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{MAX_SAFE, applied, count, episode_points, integer, results};
 use crate::quest::reward_totals::GOLD_ITEM_ID;
 use serde_json::{Value, json};
@@ -43,60 +44,6 @@ fn reward_totals(
             .ok_or("Quest reward total exceeds the amount limit")?;
     }
     Ok(totals)
-}
-
-fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
-    match state["balances"].get(id.to_string()) {
-        Some(value) => integer(value).ok_or("Offline balance is invalid"),
-        None if id > 4 => Ok(0),
-        None => Err("Required offline balance is missing"),
-    }
-}
-
-pub(super) fn reward_capacity_failure(
-    state: &Value,
-    bounds: &Value,
-) -> Result<Option<Value>, String> {
-    let revision = integer(&state["offline_balance_revision"]).ok_or("Invalid balance revision")?;
-    if revision >= MAX_SAFE {
-        return Ok(Some(json!({"reason":"revision_limit"})));
-    }
-    let items = bounds["item_amounts"]
-        .as_object()
-        .ok_or("Quest報酬の上界がありません")?;
-    for (key, amount) in items {
-        let id = crate::serialization::json::canonical_u32(key)?;
-        if id == 0 {
-            return Err("Invalid reward Item ID".into());
-        }
-        let amount = integer(amount).ok_or("不正なQuest報酬の上界です")?;
-        let before = offline_balance(state, u64::from(id))?;
-        // Required extra headroom = max(0, current amount + reward bound - the amount limit).
-        let missing = (before + amount).saturating_sub(MAX_SAFE);
-        if missing > 0 {
-            return Ok(Some(
-                json!({"reason":"item_limit","id":id,"additional_capacity":missing}),
-            ));
-        }
-    }
-    let episode = episode_points(&bounds["episode_pt_by_character_id"])?;
-    if episode.is_empty() {
-        return Err("Quest編成のEpisode Pt上界がありません".into());
-    }
-    let saved = episode_points(&state["episode_pt_by_character_id"])?;
-    for (id, amount) in episode {
-        let amount = integer(amount).ok_or("不正なEpisode Pt上界です")?;
-        let before = saved.get(id).and_then(integer).unwrap_or(0);
-        // Episode Pt uses the same headroom calculation as Item balances.
-        let missing = (before + amount).saturating_sub(MAX_SAFE);
-        if missing > 0 {
-            let id = crate::serialization::json::canonical_u32(id)?;
-            return Ok(Some(
-                json!({"reason":"episode_limit","id":id,"additional_capacity":missing}),
-            ));
-        }
-    }
-    Ok(None)
 }
 
 fn validate_gold_breakdown(value: Option<&Value>) -> Result<(), &'static str> {
@@ -233,8 +180,6 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
     {
         return Err("受取待ちのQuest結果がありません");
     }
-    // Required reduction = max(0, current amount + finalized increment - the maximum).
-    let shortage = |before: u64, delta: u64| (before + delta).saturating_sub(MAX_SAFE);
     let mut items = Vec::new();
     for (id, delta) in reward_totals(
         &result["fixed_rewards"],
@@ -242,7 +187,7 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
         &result["gold_reward"],
     )? {
         let before = offline_balance(state, id)?;
-        let reduction = shortage(before, delta);
+        let reduction = amount_shortage(before, delta);
         if reduction > 0 {
             items.push(json!({"item_id":id,"before":before,"reduction":reduction}));
         }
@@ -255,7 +200,7 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
             for (id, delta) in points {
                 let before = saved.get(id).and_then(integer).unwrap_or(0);
                 let reduction =
-                    shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
+                    amount_shortage(before, integer(delta).ok_or("Invalid Episode Pt details")?);
                 if reduction > 0 {
                     episode.push(json!({"character_id":id.parse::<u32>().map_err(|_| "Invalid Character ID")?,
                         "before":before,"reduction":reduction}));

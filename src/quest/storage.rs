@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 mod resume;
+mod reward_capacity;
 mod rewards;
 
 pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
@@ -158,7 +159,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください".into());
             }
-            if let Some(failure) = rewards::reward_capacity_failure(&state, &a[0])? {
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
             let id = count(&state["next_run_id"])
@@ -190,7 +191,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             {
                 return Err("保存したWaveが再挑戦対象と一致しません。".into());
             }
-            if let Some(failure) = rewards::reward_capacity_failure(&state, &a[2])? {
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[2])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
             state["next_run_id"] = json!(next_run + 1);
@@ -198,7 +199,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Value::String(snapshot.to_string())
         }
         "checkRewardCapacity" => {
-            if let Some(failure) = rewards::reward_capacity_failure(&state, &a[0])? {
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {
                 return Ok(json!({"capacity_failure":failure}));
             }
             Value::Null
