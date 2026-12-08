@@ -1,6 +1,6 @@
 import {assetPolicy, opfsDirectory} from "../shared/io.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
-import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {assetHash} from "./asset-blob.js";
 import {readAssetVerification} from "./asset-verification.js";
 import {validateImportFormat} from "./asset-import-format.js";
 
@@ -11,7 +11,7 @@ import {dictionaryAssetFile, matchesObsoleteFile, obsoleteBackupPath, verifyRelo
 export {applyDictionaryObsoleteFiles} from "./dictionary-relocation-files.js";
 export {ACTIVE_DICTIONARY_PATH, activateDictionaryGeneration, activeDictionaryMatchesManifest,
   prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration,
-  stageDictionaryGeneration} from "./dictionary-generation.js";
+  stageDictionaryGeneration, switchStaticDictionary} from "./dictionary-generation.js";
 
 export async function planStaticDictionaryReplacement(generation, source, entries, {
   confirmRelocation, chooseRelocationGroup, allowOverwrite = false,
@@ -229,21 +229,4 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
       if (await dictionaryAssetFile(path)) throw new Error("素材の退避先が既に使用されています: " + path);
   }
   return [...paths, ...backups];
-}
-
-// The static update journal and writer ticket protect this compare-and-set.
-export async function switchStaticDictionary(replacement, useNext, verifyOnly = false) {
-  const previous = policy("dictionaryGeneration", JSON.stringify(replacement.previous));
-  const next = policy("dictionaryGeneration", JSON.stringify(replacement.next));
-  if (next.active_revision !== previous.active_revision + 1 || next.generation_id === previous.generation_id)
-    throw new Error("素材辞書の切り替え記録が不正です。");
-  const directory = await opfsDirectory(["assets", "dict"]);
-  const active = JSON.stringify(await readActiveRecord(directory));
-  const target = JSON.stringify(useNext ? next : previous);
-  if (active === target) return;
-  if (verifyOnly || active !== JSON.stringify(useNext ? previous : next))
-    throw new Error("使用中の素材辞書が切り替え記録と一致しません。");
-  await writeAssetBlob(directory, "active.json", new Blob([target]));
-  if (JSON.stringify(await readActiveRecord(directory)) !== target)
-    throw new Error("切り替えた素材辞書の読戻しに失敗しました。");
 }

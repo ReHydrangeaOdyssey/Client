@@ -1,3 +1,4 @@
+import {writeAssetBlob} from "./asset-blob.js";
 import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
@@ -5,6 +6,7 @@ import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.j
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
+const ACTIVE_RECORD_FILENAME = "active.json";
 const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
 export const GENERATIONS_PATH = ["assets", "dict", "generations"];
 export const ACTIVE_DICTIONARY_PATH = "./assets/dict/active.json";
@@ -174,7 +176,7 @@ async function dictionaryRevisionIntact(generation, entries) {
 export async function readActiveRecord(directory) {
   let handle;
   try {
-    handle = await directory.getFileHandle("active.json");
+    handle = await directory.getFileHandle(ACTIVE_RECORD_FILENAME);
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
@@ -283,7 +285,24 @@ export async function activateDictionaryGeneration(generation, {
     const {record, transitions} = await checkedDictionaryReplacement(generation, {commitSha, releaseTag}, active);
     // On first installation there is no displayed Scene or existing generation to replace.
     if (prepareActivation) await prepareActivation(record, transitions);
-    await writeFile(dictionary, "active.json", JSON.stringify(record));
+    await writeFile(dictionary, ACTIVE_RECORD_FILENAME, JSON.stringify(record));
     return record;
   });
+}
+
+// The static update journal and writer ticket protect this compare-and-set.
+export async function switchStaticDictionary(replacement, useNext, verifyOnly = false) {
+  const previous = policy("dictionaryGeneration", JSON.stringify(replacement.previous));
+  const next = policy("dictionaryGeneration", JSON.stringify(replacement.next));
+  if (next.active_revision !== previous.active_revision + 1 || next.generation_id === previous.generation_id)
+    throw new Error("素材辞書の切り替え記録が不正です。");
+  const directory = await opfsDirectory(["assets", "dict"]);
+  const active = JSON.stringify(await readActiveRecord(directory));
+  const target = JSON.stringify(useNext ? next : previous);
+  if (active === target) return;
+  if (verifyOnly || active !== JSON.stringify(useNext ? previous : next))
+    throw new Error("使用中の素材辞書が切り替え記録と一致しません。");
+  await writeAssetBlob(directory, ACTIVE_RECORD_FILENAME, new Blob([target]));
+  if (JSON.stringify(await readActiveRecord(directory)) !== target)
+    throw new Error("切り替えた素材辞書の読戻しに失敗しました。");
 }
