@@ -214,11 +214,11 @@ export function recoverAssetOperations(sceneAssets = null) {
   });
 }
 
-export function repairMissingImportedAsset(sceneAssets, file) {
+export function repairCommittedImportedAsset(sceneAssets, file, confirmReplace) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
     await requireSettledDictionaryReplacement(null);
-    await prepareProvidedAssetRepair(sceneAssets, file);
+    await prepareProvidedAssetRepair(sceneAssets, file, confirmReplace);
     await recoverUnderWriterLock(sceneAssets);
     await pauseInterruptedImportJobs();
   });

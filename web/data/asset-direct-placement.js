@@ -305,6 +305,9 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
     const successful = ["new_saved", "overwritten", "identical"].includes(item.result);
     const extension = item.original_filename.split(".").at(-1);
     const missing = [];
+    const damaged = new Map();
+    const saved = existing.find(record => record.scope_import_id === item.import_id);
+    const offered = provided?.size === item.size_bytes && provided.sha256 === item.content_sha256;
     let sourcePath;
     for (const entry of plan.entries) {
       const path = entry.destination_path;
@@ -319,16 +322,28 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
         continue;
       }
       const file = await destination.handle.getFile();
-      if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
+      const sha256 = await assetHash(file);
+      if (file.size !== item.size_bytes || sha256 !== item.content_sha256) {
+        const planned = saved?.phase === "prepared" && saved.entries.some(entry =>
+          entry.path === path && entry.expected_before_sha256 === sha256 && entry.source_path !== null);
+        if (planned || (!saved && provided)) {
+          damaged.set(path, sha256);
+          continue;
+        }
         throw Object.assign(new Error("確定済みの素材が配置記録と一致しません: " + path),
           {reason:"committed_hash_mismatch"});
+      }
       await validateImportFormat(file, extension);
       sourcePath ??= path;
     }
-    if (!missing.length) continue;
-    const saved = existing.find(record => record.scope_import_id === item.import_id);
+    const paths = [...missing, ...damaged.keys()];
+    if (!paths.length) continue;
     if (saved?.phase === "prepared") {
-      repairs.push({paths:missing, plan, item});
+      repairs.push({paths, damaged, plan, item});
+      continue;
+    }
+    if (damaged.size && provided) {
+      if (offered) repairs.push({paths, damaged, sourcePath:null, plan, item});
       continue;
     }
     if (plan.mode === "payload") {
@@ -340,26 +355,26 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
         if (error.name !== "NotFoundError") throw error;
       }
     }
-    if (!sourcePath && provided && provided.size === item.size_bytes && provided.sha256 === item.content_sha256) {
-      repairs.push({paths:missing, sourcePath:null, plan, item});
+    if (!sourcePath && offered) {
+      repairs.push({paths, damaged, sourcePath:null, plan, item});
       continue;
     }
     if (!sourcePath && provided) continue;
     if (!sourcePath) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + missing[0]),
       {reason:"committed_missing"});
-    repairs.push({paths:missing, sourcePath, plan, item});
+    repairs.push({paths, damaged, sourcePath, plan, item});
   }
   return repairs;
 }
 
 async function committedRepairPlan(batch, repair, repairId = null, confirmedAt = null) {
-  const missing = new Set(repair.paths);
+  const affected = new Set(repair.paths);
   return storeBatchRepair(batch, {
     schema_version:1, repair_id:repairId ?? await allocateLocalId("operation_id"), operation_id:batch.operation_id,
     phase:"prepared", action:"repair", scope_import_id:repair.item.import_id, base_phase:"committed", confirmed_at:confirmedAt,
     entries:repair.plan.entries.map(({destination_path:path,new_sha256:sha256}) => ({
-      path, expected_before_sha256:missing.has(path) ? null : sha256, expected_after_sha256:sha256,
-      source_path:missing.has(path) ? repair.sourcePath : null, import_id:repair.item.import_id,
+      path, expected_before_sha256:affected.has(path) ? repair.damaged.get(path) ?? null : sha256, expected_after_sha256:sha256,
+      source_path:affected.has(path) ? repair.sourcePath : null, import_id:repair.item.import_id,
     })),
   });
 }
@@ -369,7 +384,7 @@ function repairPayloadPath(repairId) {
 }
 
 // Called with both asset locks held and the previous writer stopped.
-export async function prepareProvidedAssetRepair(sceneAssets, file) {
+export async function prepareProvidedAssetRepair(sceneAssets, file, confirmReplace) {
   const provided = {size:file.size, sha256:await assetHash(file)};
   const matches = [];
   for (const batch of await pendingImportBatches()) {
@@ -393,6 +408,9 @@ export async function prepareProvidedAssetRepair(sceneAssets, file) {
   ]);
   await verifyBatchWriterStopped(batch, writerPaths);
   await validateImportFormat(file, repair.item.original_filename.split(".").at(-1));
+  if (repair.damaged.size && !await confirmReplace?.({name:repair.item.original_filename, paths:repair.paths,
+    damaged:[...repair.damaged.keys()], sha256:provided.sha256}))
+    throw new Error("破損した素材の修復は承認されませんでした。");
   const repairId = await allocateLocalId("operation_id");
   repair.sourcePath = repairPayloadPath(repairId);
   const path = repair.sourcePath;
@@ -421,17 +439,20 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
     if (prior?.phase === "committed") throw new Error("確定した素材修復の保存先が欠落しています。");
     await verifyBatchWriterStopped(batch, writerPaths);
     const plan = prior ?? await committedRepairPlan(batch, repair);
-    const entries = new Map(plan.entries.map(entry => [entry.path, entry]));
-    await trackDestinationWrites(batch.operation_id, [...writerPaths, ...repair.paths], async () => {
-      for (const path of repair.paths) {
-        const sourcePath = entries.get(path)?.source_path;
+    const entries = plan.entries.filter(entry => repair.paths.includes(entry.path));
+    const evidence = entries.flatMap(entry => entry.expected_before_sha256 ? [repairEvidencePath(plan, entry)] : []);
+    await trackDestinationWrites(batch.operation_id, [...writerPaths, ...repair.paths, ...evidence], async () => {
+      for (const entry of entries) {
+        const {path, source_path:sourcePath} = entry;
         const source = sourcePath && await readDestination(sourcePath);
         const file = await source?.handle.getFile();
         if (file?.size !== repair.item.size_bytes || await assetHash(file) !== repair.item.content_sha256)
           throw new Error("修復計画の入力を確認できません: " + path);
         await validateImportFormat(file, repair.item.original_filename.split(".").at(-1));
-        await restoreMissingCommittedPath(path, {source:file, sha256:repair.item.content_sha256,
-          size:repair.item.size_bytes});
+        const replacement = {source:file, sha256:repair.item.content_sha256, size:repair.item.size_bytes};
+        if (entry.expected_before_sha256)
+          await replaceDamagedCommittedPath(plan, entry, replacement);
+        else await restoreMissingCommittedPath(path, replacement);
       }
     }, batch);
     await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
@@ -440,6 +461,13 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
   if (staged.length) await trackDestinationWrites(batch.operation_id, [...writerPaths,
     ...staged.map(plan => repairPayloadPath(plan.repair_id))], async () => {
     for (const plan of staged) {
+      for (const entry of plan.entries) {
+        if (!entry.expected_before_sha256 || entry.expected_before_sha256 === entry.expected_after_sha256) continue;
+        const path = repairEvidencePath(plan, entry);
+        const evidence = await readDestination(path);
+        if (!evidence || await assetHash(await evidence.handle.getFile()) !== entry.expected_before_sha256)
+          throw new Error("退避した破損素材を確認できません: " + path);
+      }
       const path = repairPayloadPath(plan.repair_id);
       const payload = await readDestination(path);
       if (!payload) continue;
@@ -449,6 +477,32 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
       await payload.directory.removeEntry(payload.name);
     }
   }, batch);
+}
+
+function repairEvidencePath(plan, entry) {
+  return `./cache/temp/asset_repair/${plan.repair_id}/evidence/${plan.entries.indexOf(entry)}`;
+}
+
+async function replaceDamagedCommittedPath(plan, entry, replacement) {
+  const target = await readDestination(entry.path);
+  const damaged = await target?.handle.getFile();
+  const path = repairEvidencePath(plan, entry);
+  const evidence = await readDestination(path);
+  const before = entry.expected_before_sha256;
+  if (damaged && await assetHash(damaged) !== before)
+    throw new Error("確認後に破損素材が変更されました: " + entry.path);
+  if (!evidence) {
+    if (!damaged) throw new Error("破損素材の退避を確認できません: " + entry.path);
+    await restoreMissingCommittedPath(path, {source:damaged, sha256:before, size:damaged.size});
+  } else if (await assetHash(await evidence.handle.getFile()) !== before) {
+    throw new Error("退避した破損素材が確認時の内容と一致しません: " + path);
+  }
+  if (!target) {
+    await restoreMissingCommittedPath(entry.path, replacement);
+    return;
+  }
+  await writeAssetBlob(target.directory, target.name, replacement.source, undefined, replacement.sha256);
+  await verifyRetainedPath(entry.path, replacement.size, replacement.sha256);
 }
 
 async function restoreMissingCommittedPath(path, repair) {

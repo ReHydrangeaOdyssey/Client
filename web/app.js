@@ -11,7 +11,7 @@ import {activateStagedDistribution, checkDistributionRevision, prepareDistributi
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
-import {assetPreferences, listPendingAssets, recoverAssetOperations, repairMissingImportedAsset, resolvePendingAsset, saveAssetPreference,
+import {assetPreferences, listPendingAssets, recoverAssetOperations, repairCommittedImportedAsset, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
@@ -327,7 +327,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
       retry.textContent = "復旧を再試行";
       redownload.hidden = true;
     }
-    if (outcome.reason === "committed_missing" && repairAssets) {
+    if (repairAssets) {
       retry.textContent = "復旧を再試行";
       redownload.hidden = true;
       repairFilePicker.hidden = false;
@@ -396,7 +396,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   setRustCore(wasm);
   const localAssets = new SceneAssets();
   const localRecovery = await boundary(() => recoverAssetOperations(localAssets));
-  if (localRecovery.reason === "committed_missing") repairAssets = localAssets;
+  if (["committed_missing", "committed_hash_mismatch"].includes(localRecovery.reason)) repairAssets = localAssets;
   if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
     startupCode: localRecovery.reason, startupMessage: writerStopMessage};
   if (!localRecovery.ok) return {...localRecovery,
@@ -2232,7 +2232,11 @@ repairFileInput.addEventListener("change", async () => {
   importing = true;
   repairFilePicker.disabled = true;
   message.textContent = "選んだ素材を照合しています…";
-  const restored = await boundary(() => repairMissingImportedAsset(repairAssets, file));
+  const restored = await boundary(() => repairCommittedImportedAsset(repairAssets, file,
+    ({name, paths, damaged, sha256}) => window.confirm([
+      `「${name}」の破損したコピーを退避し、選んだファイルで修復しますか？`,
+      `照合済み SHA-256 ${sha256}`, ...paths.map(path => damaged.includes(path) ? `${path}（退避して修復）` : path),
+    ].join("\n"))));
   importing = false;
   repairFilePicker.disabled = false;
   if (restored.ok) await initialize(false);

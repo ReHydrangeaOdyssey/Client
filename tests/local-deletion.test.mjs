@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {importSelectedAsset, recoverAssetOperations, repairMissingImportedAsset,
+import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.js";
@@ -768,6 +768,7 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
 });
 
 async function checkCommittedImportRepair(t, provideFile) {
+  const damaged = provideFile === "damaged";
   const env = browser();
   const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
   Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
@@ -838,15 +839,27 @@ async function checkCommittedImportRepair(t, provideFile) {
     {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED",reason:"committed_hash_mismatch"});
   assert.equal(env.files.has("assets/images/last.png"),false);
   assert.equal(env.files.get("assets/images/replica.png"),"unexpected bytes");
-  env.files.set("assets/images/replica.png",png);
+  if (!damaged) env.files.set("assets/images/replica.png",png);
   const repairRecords = env.imports.get("asset_repair_operations");
-  env.failures.add("assets/images/last.png");
+  const failing = damaged ? "assets/images/replica.png" : "assets/images/last.png";
+  env.failures.add(failing);
   if (provideFile) {
-    env.files.delete("assets/images/replica.png");
-    await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
-    await assert.rejects(repairMissingImportedAsset(dictionary,new Blob(["wrong"])), /SHA-256/);
+    if (!damaged) {
+      env.files.delete("assets/images/replica.png");
+      await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
+    }
+    await assert.rejects(repairCommittedImportedAsset(dictionary,new Blob(["wrong"])), /SHA-256/);
+    if (damaged) {
+      await assert.rejects(repairCommittedImportedAsset(dictionary,new Blob([png]), () => false), /承認/);
+      assert.equal(env.files.get(failing),"unexpected bytes");
+    }
     assert.equal(repairRecords.size,0);
-    await assert.rejects(repairMissingImportedAsset(dictionary,new Blob([png])),
+    const confirm = details => {
+      assert.equal(damaged,true);
+      assert.deepEqual(details.damaged,["./assets/images/replica.png"]);
+      return true;
+    };
+    await assert.rejects(repairCommittedImportedAsset(dictionary,new Blob([png]), confirm),
       {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
   } else {
     await assert.rejects(recoverAssetOperations(dictionary), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
@@ -860,11 +873,19 @@ async function checkCommittedImportRepair(t, provideFile) {
     assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica.png");
     assert.equal(pendingRepair.entries[1].source_path,null);
   }
-  env.failures.delete("assets/images/last.png");
+  const evidence = `cache/temp/asset_repair/${pendingRepair.repair_id}/evidence/1`;
+  if (damaged) {
+    assert.equal(pendingRepair.entries[1].expected_before_sha256,createHash("sha256").update("unexpected bytes").digest("hex"));
+    assert.equal(await new Blob([env.files.get(evidence)]).text(),"unexpected bytes");
+    assert.equal(env.files.get(failing),"unexpected bytes");
+  }
+  env.failures.delete(failing);
   env.writes.length = 0;
   await recoverAssetOperations(dictionary);
   assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),
-    provideFile ? ["assets/images/last.png","assets/images/replica.png"] : ["assets/images/last.png"]);
+    damaged ? ["assets/images/replica.png"]
+      : provideFile ? ["assets/images/last.png","assets/images/replica.png"] : ["assets/images/last.png"]);
+  if (damaged) assert.equal(await new Blob([env.files.get(evidence)]).text(),"unexpected bytes");
   if (provideFile) assert.equal(env.files.has(pendingRepair.entries[0].source_path.slice(2)),false);
   assert.deepEqual(store.get(last.import_id),durable);
   assert.equal(batches.size,0);
@@ -896,6 +917,8 @@ test("resuming a stage-only job preserves ready payloads and restores lost copie
   t => checkCommittedImportRepair(t, false));
 test("a re-provided file restores a committed asset after all saved copies are lost",
   t => checkCommittedImportRepair(t, true));
+test("an approved repair preserves damaged bytes before replacing a committed asset",
+  t => checkCommittedImportRepair(t, "damaged"));
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();
