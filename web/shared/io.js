@@ -7,7 +7,8 @@ export async function boundary(work) {
     return ok(await work());
   } catch (error) {
     const failure = fail(error?.message ?? error);
-    if (error?.name === "QuotaExceededError") return {...failure, kind: "storage_full"};
+    Object.defineProperty(failure, "exception", {value:error});
+    if (error?.name === "QuotaExceededError") return Object.assign(failure, {kind:"storage_full"});
     if (typeof error?.supportCode === "string") failure.code = error.supportCode;
     if (typeof error?.reason === "string") failure.reason = error.reason;
     return failure;
@@ -30,7 +31,8 @@ export async function readBoundedBody(response, limit, onBytes = () => {}) {
       if (done) return ok(buffer.take());
       if ((limit === 0 && value.length > 0) || !buffer.append(value)) {
         await reader.cancel();
-        return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch"};
+        return {...fail("配布データの受信量が上限を超えました。"), diagnostic: "size_mismatch",
+          actualSize:received + value.length};
       }
       received += value.length;
       onBytes(received);
@@ -45,15 +47,17 @@ export async function fetchBytes(path, {networkOnly = false, limit = null, signa
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",
     mode: "same-origin", redirect: "error", signal,
     headers: networkOnly ? {"X-ReORSG-Redownload": "1"} : {}}));
-  if (!response.ok) return {...response, kind: "network", path};
-  if (!response.value.ok) return {...fail("配布データを取得できません: " + path), kind: response.value.status === 404 ? "missing" : "network", path};
+  if (!response.ok) return Object.assign(response, {kind:"network", path});
+  const httpStatus = response.value.status;
+  if (!response.value.ok) return {...fail("配布データを取得できません: " + path),
+    kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};
   const bytes = await boundary(() => limit === null
     ? response.value.arrayBuffer().then(bytes => {
       onBytes?.(bytes.byteLength);
       return ok(bytes);
     })
     : readBoundedBody(response.value, limit, onBytes));
-  return bytes.ok ? {...bytes.value, path} : {...bytes, kind: "network", path};
+  return bytes.ok ? {...bytes.value, path, httpStatus} : Object.assign(bytes, {kind:"network", path, httpStatus});
 }
 export async function opfsDirectory(parts, create = false) {
   let directory = await navigator.storage.getDirectory();

@@ -41,7 +41,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const activeName = active ? await active.text() : null;
   if (activeName === null) onInitial();
   if (activeName !== null && (!activeName.startsWith(staticPrefix) || !revisionPattern.test(activeName.slice(staticPrefix.length))))
-    return corruptData("manifest", manifestPath, "invalid_active_reference");
+    return {...corruptData("manifest", manifestPath, "invalid_active_reference"),
+      logContext:{stage:"validate_active_reference", has_active:true, redownload:networkOnly, ready:"client"}};
   const reuseActive = activeName !== null && !networkOnly;
   const verified = await readDistributionManifest({
     activeName, reuseActive, manifestPath, manifestUrl, networkOnly, limit: limit.value,
@@ -132,15 +133,23 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
     }));
     await recordStage("verified");
-    const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
-    await waitForWorker(signal);
-    const worker = registration.active;
-    if (!worker) return fail("オフライン起動を有効にできませんでした");
+    const workerContext = {stage:"activate_service_worker", api:"service_worker",
+      manifest_sha256:manifestHash, operation_id:journal.operation_id, has_active:activeName !== null};
+    const workerResult = await boundary(async () => {
+      const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
+      await waitForWorker(signal);
+      return registration.active;
+    });
+    if (!workerResult.ok) return {...workerResult, logContext:workerContext, exception:workerResult.exception};
+    const worker = workerResult.value;
+    if (!worker) return {...fail("オフライン起動を有効にできませんでした"),
+      diagnostic:"service_worker_inactive", logContext:workerContext};
     const current = await control.match(activeUrl);
     if ((current ? await current.text() : null) !== activeName)
       return fail("保存済み配布の参照が変更されました。再試行してください。");
     const activated = await requestActivation(worker, manifest.version, journal.operation_id);
-    if (!activated) return fail("オフライン保存の確定に失敗しました");
+    if (!activated) return {...fail("オフライン保存の確定に失敗しました"),
+      diagnostic:"service_worker_activation_failed", logContext:workerContext};
     await recordStage("committed");
     await caches.delete(stagingName);
     return ok(distribution);

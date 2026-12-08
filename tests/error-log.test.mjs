@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import "./wasm-core.mjs";
+import {readDistributionManifest} from "../web/data/distribution-metadata.js";
+import {createErrorEvent} from "../web/shared/error-log-event.js";
+import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
+
+test("redownload returns the HTTP and verification facts for mismatched Build IDs", async t => {
+  const manifest = JSON.stringify({schema_version:2, client_build_id:2, files:[
+    {path:"./index.html", required_for:"client", size_bytes:1, sha256:"a".repeat(64)},
+  ]});
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.equal(options.headers["X-ReORSG-Redownload"], "1");
+    return new Response(manifest, {status:200});
+  });
+  const outcome = await readDistributionManifest({activeName:null, reuseActive:false,
+    manifestPath:"static_manifest.json", networkOnly:true, limit:4096, clientBuildId:"1"});
+  assert.equal(outcome.diagnostic, "client_build_id_mismatch");
+  assert.deepEqual(outcome.logContext, {
+    source:"network", has_active:false, redownload:true, ready:"client", stage:"compare_build_ids",
+    actual_size:Buffer.byteLength(manifest), actual_sha256:outcome.logContext.actual_sha256,
+    http_status:200, expected_build_id:1, actual_build_id:2,
+  });
+  assert.match(outcome.logContext.actual_sha256, /^[a-f0-9]{64}$/);
+});
+
+test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {
+  const exception = new TypeError("token=secret\nC:\\Users\\private\\asset");
+  exception.cause = new Error("Authorization: Bearer other-secret");
+  exception.stack = "TypeError: token=secret\n    at prepare (https://test.local/data/distribution.js?key=private:27:4)";
+  const record = createErrorEvent("GAME_DATA_CORRUPT", {
+    component:"static_distribution", operation:"compare_build_ids",
+    detail:{diagnostic:"client_build_id_mismatch", path:"static_manifest.json",
+      expected_build_id:100, actual_build_id:200, authorization:"hidden"},
+    exception, origin:"https://test.local",
+    document:{querySelector:() => ({content:"100"})},
+  });
+  assert.equal(record.error_code, "client_build_id_mismatch");
+  assert.equal(record.client_build_id, 100);
+  assert.deepEqual(record.context, {path:"static_manifest.json", diagnostic:"client_build_id_mismatch",
+    expected_build_id:100, actual_build_id:200, support_code:"GAME_DATA_CORRUPT"});
+  assert.equal(record.stack, "data/distribution.js:27:4");
+  assert.deepEqual(record.causes.map(cause => cause.type), ["TypeError", "Error"]);
+  assert.doesNotMatch(JSON.stringify(record), /secret|private|authorization/i);
+});
+
+test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {
+  let stored = null;
+  let failClose = false;
+  let queued = Promise.resolve();
+  const handle = {
+    getFile:async () => new Blob([stored]),
+    async createWritable({keepExistingData}) {
+      assert.equal(keepExistingData, true);
+      let next;
+      return {
+        async write({position, data}) {
+          assert.equal(position, new Blob([stored]).size);
+          next = stored + data;
+        },
+        async close() {
+          if (failClose) throw new DOMException("full", "QuotaExceededError");
+          stored = next;
+        },
+        async abort() {},
+      };
+    },
+  };
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => original ? Object.defineProperty(globalThis, "navigator", original) : delete globalThis.navigator);
+  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{
+    locks:{request(name, options, work) {
+      assert.equal(name, "client-error-log");
+      assert.equal(options.mode, "exclusive");
+      const current = queued.then(work);
+      queued = current.catch(() => {});
+      return current;
+    }},
+    storage:{getDirectory:async () => ({getDirectoryHandle:async name => {
+      assert.equal(name, "log");
+      return {getFileHandle:async (filename, {create}) => {
+        assert.equal(filename, "error.log");
+        if (stored === null) {
+          if (!create) throw new DOMException("missing", "NotFoundError");
+          stored = "";
+        }
+        return handle;
+      }};
+    }})},
+  }});
+  await initializeLogFile();
+  assert.equal(await (await snapshotLog()).blob.text(), "");
+  stored = '{"level":"ERROR"';
+  const first = '{"level":"ERROR","error_code":"FIRST"}\n';
+  const second = '{"level":"ERROR","error_code":"SECOND"}\n';
+  await Promise.all([appendLogLine(first), appendLogLine(second)]);
+  await initializeLogFile();
+  const snapshot = await snapshotLog();
+  assert.equal(snapshot.incomplete, true);
+  assert.equal(await snapshot.blob.text(), '{"level":"ERROR"\n' + first + second);
+  failClose = true;
+  await assert.rejects(appendLogLine(first), {name:"QuotaExceededError"});
+  assert.equal(await (await snapshotLog()).blob.text(), await snapshot.blob.text());
+  failClose = false;
+  await appendLogLine(first);
+  assert.equal(await snapshot.blob.text(), '{"level":"ERROR"\n' + first + second);
+});

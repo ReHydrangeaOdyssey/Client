@@ -1,4 +1,5 @@
 import {digest, fetchBytes, ok} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {verifiedBytes} from "./distribution-files.js";
 
@@ -25,6 +26,13 @@ export async function collectDistributionFiles({
     receivedBytes += currentBytes;
     if (!acquired.ok) {
       if (stageRevision || (!scenePaths.has(entry.path) && entry.required_for !== "optional")) return acquired;
+      if (acquired.kind !== "missing" || entry.required_for !== "optional") {
+        reportError("OPTIONAL_DISTRIBUTION_FILE_FAILED", {
+          component:"static_distribution", operation:"acquire_file",
+          detail:{...acquired.logContext, path:entry.path, diagnostic:acquired.diagnostic},
+          exception:acquired.exception, occurrence:acquired.exception ?? acquired,
+        });
+      }
       unavailable.set(entry.path, acquired);
       continue;
     }
@@ -60,10 +68,19 @@ async function acquireDistributionFile(entry, {
   }
   const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes});
   signal?.throwIfAborted();
-  if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
-  if (!bytes.ok) return bytes;
-  if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
-    return corruptData("static", entry.path, "size_or_hash_mismatch");
+  const logContext = {source:"network", redownload:networkOnly, http_status:bytes.httpStatus,
+    expected_size:entry.size_bytes, expected_sha256:entry.sha256};
+  if (bytes.diagnostic === "size_mismatch") return {...corruptData("static", entry.path, bytes.diagnostic),
+    logContext:{...logContext, stage:"read_file", actual_size:bytes.actualSize}};
+  if (!bytes.ok) return {...bytes, exception:bytes.exception, logContext:{...logContext, stage:"fetch_file"}};
+  const actualSize = bytes.value.byteLength;
+  if (actualSize !== entry.size_bytes)
+    return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
+      logContext:{...logContext, stage:"verify_file", actual_size:actualSize}};
+  const actualHash = await digest(bytes.value);
+  if (actualHash !== entry.sha256)
+    return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
+      logContext:{...logContext, stage:"verify_file", actual_size:actualSize, actual_sha256:actualHash}};
   await stagingCache.put(url, new Response(bytes.value));
   return bytes;
 }

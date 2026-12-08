@@ -1,5 +1,5 @@
 import {boundary} from "../shared/io.js";
-import {storageError, userError} from "../shared/user-error.js";
+import {storageError, userError as displayError} from "../shared/user-error.js";
 
 export const audioErrorMessages = {
   header_invalid: "音声ファイルの形式を確認できませんでした。",
@@ -27,15 +27,28 @@ export const sceneDataMessages = {
 export function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic,
     blockers: failure.blockers};
+  const options = {
+    record:failure.kind !== "deferred" && failure.code !== "ASSET_DICTIONARY_RELOCATION_REQUIRED",
+    component:failure.dataType === "manifest" ? "static_distribution" : "game_data",
+    operation:failure.logContext?.stage ?? "prepare",
+    detail:{...failure.logContext, path:failure.path ?? failure.logContext?.path,
+      diagnostic:failure.diagnostic, data_type:failure.dataType,
+      http_status:failure.httpStatus ?? failure.logContext?.http_status,
+      game_assets_commit:failure.commitSha, old_active_usable:failure.previousActive},
+    exception:failure.exception, occurrence:failure.exception ?? failure,
+  };
+  const userError = (code, message, displayDetail) => displayError(code, message, displayDetail, options);
   if (Object.hasOwn(sceneDataMessages, failure.code))
     return userError(failure.code, sceneDataMessages[failure.code], detail);
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
   if (["MANAGED_ASSET_DESTINATION_CONFLICT", "MANAGED_ASSET_UPDATE_DEFERRED"].includes(failure.code))
     return userError(failure.code, failure.error, detail);
-  if (failure.code === "MASTER_DUPLICATE_ID")
+  if (failure.code === "MASTER_DUPLICATE_ID") {
+    options.detail.master_diagnostics = [...(failure.masterDiagnostics ?? []), ...(failure.invalidCsv ?? [])];
     return userError(failure.code,
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
+  }
   if (failure.code === "ASSET_DICTIONARY_REVISION_MISMATCH")
     return userError(failure.code, "修正版には異なる素材辞書が含まれています。現在の配布データを保持しました。", detail);
   if (failure.code === "ASSET_DICTIONARY_RELOCATION_REQUIRED") {
@@ -67,7 +80,7 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
       return userError("GAME_DATA_UPDATE_DEFERRED",
         "進行中のクエストか未確認の報酬があるため、ゲームデータの切り替えを保留しています。", detail);
     default:
-      return storageError(failure, fallbackCode, fallbackMessage, detail);
+      return storageError(failure, fallbackCode, fallbackMessage, detail, options);
   }
 }
 

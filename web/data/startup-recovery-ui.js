@@ -68,8 +68,11 @@ export function showStartupRecovery(outcome, {
     : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
   startupErrorContext.hidden = signal.aborted || typeof outcome.path !== "string";
-  if (!startupErrorContext.hidden)
-    startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}`;
+  if (!startupErrorContext.hidden) {
+    const cause = typeof outcome.diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(outcome.diagnostic)
+      ? `\n原因コード：${outcome.diagnostic}` : "";
+    startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}${cause}`;
+  }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
   if (outcome.reason === "writer_stop_unconfirmed") {

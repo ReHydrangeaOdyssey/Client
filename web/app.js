@@ -212,6 +212,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     return module;
   });
   if (!wasmAttempt.ok) return {...wasmAttempt,
+    exception:wasmAttempt.exception, logContext:{stage:"initialize_wasm", path:"pkg/reorsg_client.js"},
     startupCode: "WASM_INITIALIZE_FAILED",
     startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
   const wasm = wasmAttempt.value;
