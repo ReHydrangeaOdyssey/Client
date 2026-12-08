@@ -12,17 +12,23 @@ async function sha256(bytes) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
 }
-async function cachedManifest(cache, name) {
-  if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return null;
+function cacheRevision(name) {
+  const revision = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : "";
+  return VERSION.test(revision) ? revision : null;
+}
+
+async function cachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href);
   if (!marker) return null;
   const bytes = await marker.clone().arrayBuffer();
-  if (await sha256(bytes) !== name.slice(PREFIX.length)) return null;
+  if (await sha256(bytes) !== revision) return null;
   const manifest = await marker.json().catch(() => null);
   return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
 }
 async function bootCacheVerified(cache, name) {
-  const manifest = await cachedManifest(cache, name);
+  const revision = cacheRevision(name);
+  if (revision === null) return false;
+  const manifest = await cachedManifest(cache, revision);
   if (!manifest) return false;
   const required = manifest.files.filter(entry => entry.required_for === "client");
   if (!required.some(entry => entry.path === "./index.html")) return false;
@@ -86,12 +92,13 @@ async function fetchDistributionFile(request) {
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
   const name = await activeCache();
   if (!name) return fetch(request);
-  if (!name.startsWith(PREFIX) || !VERSION.test(name.slice(PREFIX.length))) return Response.error();
+  const revision = cacheRevision(name);
+  if (revision === null) return Response.error();
   const cache = await caches.open(name);
   const url = new URL(request.url);
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
-  const manifest = await cachedManifest(cache, name);
+  const manifest = await cachedManifest(cache, revision);
   // Boot cached recovery code even if its manifest needs to be downloaded again.
   if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
   const saved = await cache.match(url.href);
