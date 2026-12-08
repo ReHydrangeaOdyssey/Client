@@ -87,7 +87,20 @@ pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> Result<Value, &'static 
 }
 
 pub fn h264_packet(data: &[u8]) -> Result<Value, &'static str> {
-    let mut units = Vec::new();
+    let mut found_unit = false;
+    let mut key = false;
+    let mut pps = false;
+    let mut sps = None;
+    let mut inspect_unit = |start: usize, end: usize| {
+        found_unit = true;
+        let unit = &data[start..end];
+        match unit.first().map(|byte| byte & 31) {
+            Some(5) => key = true,
+            Some(7) if sps.is_none() => sps = Some(unit),
+            Some(8) => pps = true,
+            _ => {}
+        }
+    };
     let mut start = None;
     let mut i = 0;
     while i + 3 < data.len() {
@@ -97,7 +110,7 @@ pub fn h264_packet(data: &[u8]) -> Result<Value, &'static str> {
         {
             let prefix = if data[i + 2] == 1 { 3 } else { 4 };
             if let Some(start) = start {
-                units.push(&data[start..i]);
+                inspect_unit(start, i);
             }
             start = Some(i + prefix);
             i += prefix;
@@ -108,18 +121,14 @@ pub fn h264_packet(data: &[u8]) -> Result<Value, &'static str> {
     if let Some(start) = start
         && start < data.len()
     {
-        units.push(&data[start..]);
+        inspect_unit(start, data.len());
     }
-    if units.is_empty() {
+    if !found_unit {
         return Err("H264 Annex B NAL units missing");
     }
-    let kind = |unit: &&[u8]| unit.first().map(|b| b & 31);
-    let sps = units.iter().find(|u| kind(u) == Some(7));
     if sps.is_some_and(|s| s.len() < 4) {
         return Err("Truncated H264 SPS");
     }
-    Ok(
-        json!({"key":units.iter().any(|u|kind(u)==Some(5)),"pps":units.iter().any(|u|kind(u)==Some(8)),
-        "codec":sps.map(|s|format!("avc1.{:02x}{:02x}{:02x}",s[1],s[2],s[3]))}),
-    )
+    Ok(json!({"key":key,"pps":pps,
+        "codec":sps.map(|s|format!("avc1.{:02x}{:02x}{:02x}",s[1],s[2],s[3]))}))
 }
