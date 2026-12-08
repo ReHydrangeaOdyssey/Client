@@ -3,7 +3,7 @@ import {corruptData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {requestActivation, waitForWorker} from "./distribution-worker.js";
-import {readDistributionManifest} from "./distribution-metadata.js";
+import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
@@ -97,16 +97,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
          entry.path !== "./assets/scene/scene_index.json"));
       return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
     }
-    const readJson = path => JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(staged.get(path)));
-    const runtimeConfig = readJson("runtime_config.json");
-    const sceneIndex = readJson("assets/scene/scene_index.json");
-    const sourcePath = "game_assets_source.json";
-    const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
-    const gameAssetsMetadata = {
-      manifest: staged.get("game_assets_manifest.json"),
-      dictionaryDigests: staged.get("asset_dictionary_sha256.json"),
-    };
-    const distribution = {...manifest, runtimeConfig, sceneIndex, gameAssetsSource, gameAssetsMetadata,
+    const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       gameDataIdentity:identity.game_data, readScene, repairScene};
     if (reuseActive) {
       const record = await control.match(journalUrl);

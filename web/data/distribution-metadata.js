@@ -4,6 +4,22 @@ import {corruptData, invalidPublishedData, missingData} from "./data-validation.
 import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {manifestHashHeader, relativeManifestFiles} from "./distribution-files.js";
 
+export function readStagedDistributionMetadata(staged) {
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const readJson = path => JSON.parse(decoder.decode(staged.get(path)));
+  const runtimeConfig = readJson("runtime_config.json");
+  const sceneIndex = readJson("assets/scene/scene_index.json");
+  const sourcePath = "game_assets_source.json";
+  const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
+  return {
+    runtimeConfig, sceneIndex, gameAssetsSource,
+    gameAssetsMetadata:{
+      manifest:staged.get("game_assets_manifest.json"),
+      dictionaryDigests:staged.get("asset_dictionary_sha256.json"),
+    },
+  };
+}
+
 export async function checkDistributionRevision(currentGameData) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
