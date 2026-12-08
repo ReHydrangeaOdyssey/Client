@@ -776,6 +776,7 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
 });
 
 async function checkCommittedImportRepair(t, provideFile) {
+  const mixed = provideFile === "mixed";
   const localDamaged = provideFile === "local-damaged";
   if (localDamaged) provideFile = false;
   const damaged = provideFile === "damaged";
@@ -828,13 +829,13 @@ async function checkCommittedImportRepair(t, provideFile) {
   await withAssetImportJob(dictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
     const options = {id:waiting.id, attemptId:waiting.attemptId, signal, place, readyPlan,
       onResult:(source, result) => {
-        assert.equal(source.name, sources[1].name);
-        assert.equal(result.importId, last.import_id);
+        const expected = source.name === sources[0].name && mixed ? first : last;
+        assert.equal(result.importId, expected.import_id);
       }};
     await assert.rejects(placeReadyImports({...options, selectedIds:[last.import_id, last.import_id + 1]}));
     assert.equal(env.files.has("assets/images/last.png"), false);
     env.failures.add(committedPayload);
-    await assert.rejects(placeReadyImports({...options, selectedIds:[last.import_id]}),
+    await assert.rejects(placeReadyImports({...options, selectedIds:mixed ? [first.import_id, last.import_id] : [last.import_id]}),
       {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
   });
   const durable = structuredClone(store.get(last.import_id));
@@ -842,6 +843,22 @@ async function checkCommittedImportRepair(t, provideFile) {
   const batches = env.imports.get("asset_import_batches");
   assert.equal([...batches.values()][0].phase,"committed");
   env.failures.delete(committedPayload);
+  if (mixed) {
+    env.files.delete(`cache/temp/user_import/${first.import_id}/payload`);
+    env.files.delete("assets/images/first.png");
+    env.files.delete("assets/images/last.png");
+    await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
+    assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
+    assert.equal(env.files.has("assets/images/first.png"), false);
+    const repairs = env.imports.get("asset_repair_operations");
+    assert.deepEqual([...repairs.values()].map(record => [record.scope_import_id, record.phase]), [[last.import_id,"committed"]]);
+    await repairCommittedImportedAsset(dictionary,new Blob([png]));
+    assert.deepEqual(Buffer.from(env.files.get("assets/images/first.png")), png);
+    assert.deepEqual(store.get(last.import_id),durable);
+    assert.equal(batches.size,0);
+    assert.equal(repairs.size,0);
+    return;
+  }
   env.files.delete(committedPayload);
   env.files.delete("assets/images/last.png");
   env.files.set("assets/images/replica.png","unexpected bytes");
@@ -936,6 +953,8 @@ test("an approved repair preserves damaged bytes before replacing a committed as
   t => checkCommittedImportRepair(t, "damaged"));
 test("a verified sibling repairs a damaged committed copy and preserves evidence across restart",
   t => checkCommittedImportRepair(t, "local-damaged"));
+test("committed recovery fixes a recoverable item while preserving an unresolved sibling item",
+  t => checkCommittedImportRepair(t, "mixed"));
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();

@@ -323,6 +323,7 @@ async function checkRecoveryDictionary(sceneAssets, batch, items) {
 
 async function planCommittedRepairs(batch, items, existing = [], provided = null) {
   const repairs = [];
+  let unresolved = null;
   for (const [index, item] of items.entries()) {
     const plan = batch.items[index];
     const successful = ["new_saved", "overwritten", "identical"].includes(item.result);
@@ -361,6 +362,8 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
     }
     const paths = [...missing, ...damaged.keys()];
     if (!paths.length) continue;
+    if (saved?.phase === "committed")
+      throw new Error("確定した素材修復の保存先が欠落しています。");
     if (saved?.phase === "prepared") {
       repairs.push({paths, damaged, plan, item});
       continue;
@@ -378,12 +381,14 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
       repairs.push({paths, damaged, sourcePath:null, plan, item});
       continue;
     }
-    if (!sourcePath && provided) continue;
-    if (!sourcePath) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + paths[0]),
-      {reason:damaged.size ? "committed_hash_mismatch" : "committed_missing"});
+    if (!sourcePath) {
+      unresolved ??= Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + paths[0]),
+        {reason:damaged.size ? "committed_hash_mismatch" : "committed_missing"});
+      continue;
+    }
     repairs.push({paths, damaged, sourcePath, plan, item});
   }
-  return repairs;
+  return {repairs, unresolved};
 }
 
 async function committedRepairPlan(batch, repair, repairId = null, confirmedAt = null) {
@@ -412,7 +417,8 @@ export async function prepareProvidedAssetRepair(sceneAssets, file, confirmRepla
     const existing = await readBatchRepairs(batch);
     if (existing.some(plan => plan.phase !== "committed")) continue;
     await checkRecoveryDictionary(sceneAssets, batch, items);
-    for (const repair of await planCommittedRepairs(batch, items, existing, provided)) {
+    const {repairs} = await planCommittedRepairs(batch, items, existing, provided);
+    for (const repair of repairs) {
       if (repair.sourcePath === null && !existing.some(plan => plan.scope_import_id === repair.item.import_id))
         matches.push({batch, repair});
     }
@@ -443,7 +449,7 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
   const pending = existing.filter(plan => plan.phase !== "committed");
   if (pending.length > 1 || new Set(existing.map(plan => plan.scope_import_id)).size !== existing.length)
     throw new Error("同じ素材操作に競合する修復記録があります。");
-  const needed = await planCommittedRepairs(batch, items, existing);
+  const {repairs:needed, unresolved} = await planCommittedRepairs(batch, items, existing);
   const ordered = needed.sort((left, right) =>
     Number(right.item.import_id === pending[0]?.scope_import_id) -
     Number(left.item.import_id === pending[0]?.scope_import_id));
@@ -455,7 +461,6 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
   }
   for (const repair of ordered) {
     const prior = existing.find(plan => plan.scope_import_id === repair.item.import_id);
-    if (prior?.phase === "committed") throw new Error("確定した素材修復の保存先が欠落しています。");
     await verifyBatchWriterStopped(batch, writerPaths);
     const plan = prior ?? await committedRepairPlan(batch, repair);
     const entries = plan.entries.filter(entry => repair.paths.includes(entry.path));
@@ -476,6 +481,7 @@ async function recoverCommittedRepairs(batch, items, writerPaths) {
     }, batch);
     await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
   }
+  if (unresolved) throw unresolved;
   const completed = await readBatchRepairs(batch);
   const stagedPaths = completed.flatMap(plan => plan.confirmed_at === null ? [] : [repairPayloadPath(plan.repair_id)]);
   if (completed.length) await trackDestinationWrites(batch.operation_id, [...writerPaths, ...stagedPaths], async () => {
