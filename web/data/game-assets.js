@@ -28,9 +28,11 @@ async function readFile(directory, name) {
   return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
 }
 
-async function readCheckpointInput(stage, entry) {
+async function readQuestInput(entry) {
   try {
-    return await checkedBytes(entry, await readFile(stage, entry.sha256));
+    const parts = entry.path.slice(2).split("/");
+    const directory = await opfsDirectory(parts.slice(0, -1));
+    return await checkedBytes(entry, await readFile(directory, parts.at(-1)));
   } catch (error) {
     if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
     throw error;
@@ -191,7 +193,7 @@ export class GameAssets {
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
           return {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path};
-        const checked = await readCheckpointInput(stage, entry);
+        const checked = await readQuestInput(entry);
         if (!checked.ok) return checked;
         if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
         if (entry.kind === "quest_json") {
@@ -281,7 +283,7 @@ export class GameAssets {
       for (const entry of plan.value.entries) {
         if (marker.unavailable.includes(entry.path))
           return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
-        const checked = await readCheckpointInput(stage, entry);
+        const checked = await readQuestInput(entry);
         if (!checked.ok) return checked;
         if (entry.kind === "quest_json") quest = DECODER.decode(checked.value);
         if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);

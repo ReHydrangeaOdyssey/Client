@@ -1850,6 +1850,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(started.ok,true,JSON.stringify(started));
     await started.value.storage.release();
     started.value.wave.free();
+    const checkpoint = (await readQuestRecovery()).value.checkpoint;
+    const questDigest = createHash("sha256").update(validQuest).digest("hex");
+    const stagedQuest = `cache/game_assets/${newerSource.commit_sha}/${nextMarker.revision}/${questDigest}`;
+    const stagedQuestBytes = env.files.get(stagedQuest);
+    assert.equal(env.files.delete(stagedQuest),true);
+    assert.equal((await newBuild.verifyQuestCheckpoint(checkpoint)).ok,true);
+    env.files.set(stagedQuest,stagedQuestBytes);
+    const installedQuestBytes = env.files.get(questDestination);
+    assert.equal(env.files.delete(questDestination),true);
+    const missingInput = await newBuild.verifyQuestCheckpoint(checkpoint);
+    assert.equal(missingInput.kind,"missing");
+    assert.equal(missingInput.path,questPath);
+    assert.equal((await readQuestRecovery()).value.checkpoint,checkpoint);
+    env.files.set(questDestination,installedQuestBytes);
     const playSavedWave = async expectedWave => {
       const recovery = await readQuestRecovery();
       assert.equal(recovery.value.kind,"resume_confirmation");
