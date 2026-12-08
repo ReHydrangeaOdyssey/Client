@@ -94,9 +94,7 @@ fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static st
     state["results"].as_object().ok_or("保存データが不正です")
 }
 pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
-    Ok(results(state)?
-        .values()
-        .any(|v| v["outcome"] != "defeat" && v["reward_receipt_acknowledged"] != true))
+    Ok(results(state)?.values().any(rewards::is_unacknowledged))
 }
 
 fn finalize_defeat(state: &mut Value, identity: &Value) -> Result<Value, &'static str> {
@@ -196,16 +194,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             Err(reason) => json!({"read_only":true,"reason":reason}),
         },
         "receiveRecovered" => rewards::receive_recovered(&mut state, &a[0], &a[1])?,
-        "acknowledge" => {
-            let key = count(&a[0])
-                .ok_or("先に報酬を受け取ってください")?
-                .to_string();
-            if state["results"][&key]["reward_applied"] != true {
-                return Err("先に報酬を受け取ってください".into());
-            }
-            state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
-            state["results"][&key].clone()
-        }
+        "acknowledge" => rewards::acknowledge(&mut state, &a[0])?,
         "pendingReward" => rewards::pending_reward(&state)?,
         "recovery" => resume::recovery(&state, a)?,
         "canSave" => resume::can_save(&state, a)?,

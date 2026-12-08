@@ -259,14 +259,24 @@ pub(super) fn receive_recovered(
     Ok(result)
 }
 
+pub(super) fn acknowledge(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
+    let error = "先に報酬を受け取ってください";
+    let key = count(run).ok_or(error)?.to_string();
+    if state["results"][&key]["reward_applied"] != true {
+        return Err(error);
+    }
+    state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
+    Ok(state["results"][&key].clone())
+}
+
+pub(super) fn is_unacknowledged(result: &Value) -> bool {
+    result["outcome"] != "defeat" && result["reward_receipt_acknowledged"] != true
+}
+
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     let pending = results(state)?
         .values()
-        .filter(|r| {
-            r["result_finalized"] == true
-                && r["outcome"] != "defeat"
-                && r["reward_receipt_acknowledged"] != true
-        })
+        .filter(|r| r["result_finalized"] == true && is_unacknowledged(r))
         .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE));
     if let Some(result) = pending {
         validate_gold_breakdown(result.get("gold_breakdown"))?;
