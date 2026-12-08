@@ -2,6 +2,9 @@ import {assetPolicy,fail,ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
 export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
+export const GAME_ASSETS_SOURCE_PATH = "game_assets_source.json";
+export const GAME_ASSETS_MANIFEST_PATH = "game_assets_manifest.json";
+export const DICTIONARY_DIGESTS_PATH = "asset_dictionary_sha256.json";
 
 export async function download(url,limit,{signal,onBytes}={}) {
   if (new URL(url,location.origin).origin !== location.origin)
@@ -46,7 +49,7 @@ export function expectedManifest(source, signal) {
   const valid = assetPolicy("source", source);
   if (!valid.ok) return valid;
   const limit = assetPolicy("jsonByteLimit");
-  return limit.ok ? download(new URL("/game_assets_manifest.json", location.origin), limit.value, {signal}) : limit;
+  return limit.ok ? download(new URL("/" + GAME_ASSETS_MANIFEST_PATH, location.origin), limit.value, {signal}) : limit;
 }
 export function clientDataUrl(path) {
   if(typeof path!=="string"||!path.startsWith("./assets/")||!rustCore().local_asset_path(path.slice(2)))

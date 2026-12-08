@@ -1,11 +1,11 @@
 import {assetPolicy, boundary, digest, ok, opfsDirectory} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
-import {CHARACTER_FALLBACK} from "./asset-source.js";
+import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
 
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
-export const MANIFEST = "game_assets_manifest.json";
+export {MANIFEST};
 export const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
 const SCENE_INDEX = "./assets/scene/scene_index.json";

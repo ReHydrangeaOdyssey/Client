@@ -1,4 +1,5 @@
 import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} from "../shared/io.js";
+import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
@@ -9,13 +10,12 @@ export function readStagedDistributionMetadata(staged) {
   const readJson = path => JSON.parse(decoder.decode(staged.get(path)));
   const runtimeConfig = readJson("runtime_config.json");
   const sceneIndex = readJson("assets/scene/scene_index.json");
-  const sourcePath = "game_assets_source.json";
-  const gameAssetsSource = staged.has(sourcePath) ? readJson(sourcePath) : null;
+  const gameAssetsSource = staged.has(GAME_ASSETS_SOURCE_PATH) ? readJson(GAME_ASSETS_SOURCE_PATH) : null;
   return {
     runtimeConfig, sceneIndex, gameAssetsSource,
     gameAssetsMetadata:{
-      manifest:staged.get("game_assets_manifest.json"),
-      dictionaryDigests:staged.get("asset_dictionary_sha256.json"),
+      manifest:staged.get(GAME_ASSETS_MANIFEST_PATH),
+      dictionaryDigests:staged.get(DICTIONARY_DIGESTS_PATH),
     },
   };
 }
@@ -32,7 +32,7 @@ export async function checkDistributionRevision(currentGameData) {
   if (!identity.ok) return corruptData("manifest", path, identity.error);
   if (!identity.value.game_data_changed) return ok({changed:false});
   const metadata = identity.value.game_data;
-  for (const required of ["game_assets_source.json", "game_assets_manifest.json"]) {
+  for (const required of [GAME_ASSETS_SOURCE_PATH, GAME_ASSETS_MANIFEST_PATH]) {
     if (!metadata.some(entry => entry.path === required))
       return missingData("game_assets", required, "missing_manifest_entry");
   }
@@ -42,8 +42,8 @@ export async function checkDistributionRevision(currentGameData) {
     if (!verified.ok) return verified;
     files.set(entry.path, verified.value);
   }
-  return ok({changed:true, staticRevision:await digest(received.value), source:files.get("game_assets_source.json").metadata,
-    manifest:files.get("game_assets_manifest.json").bytes});
+  return ok({changed:true, staticRevision:await digest(received.value), source:files.get(GAME_ASSETS_SOURCE_PATH).metadata,
+    manifest:files.get(GAME_ASSETS_MANIFEST_PATH).bytes});
 }
 
 async function verifyRevisionMetadata(entry, jsonLimit) {
@@ -55,9 +55,9 @@ async function verifyRevisionMetadata(entry, jsonLimit) {
   if (await digest(received.value) !== sha256) return corruptData("game_assets", path, "hash_mismatch");
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return invalidPublishedData("game_assets", path, "invalid_utf8");
-  const validated = path === "game_assets_manifest.json"
+  const validated = path === GAME_ASSETS_MANIFEST_PATH
     ? JSON.parse(rustCore().validate_game_assets_manifest(decoded.value))
-    : assetPolicy(path === "game_assets_source.json" ? "sourceText" : "dictionaryDigests", decoded.value);
+    : assetPolicy(path === GAME_ASSETS_SOURCE_PATH ? "sourceText" : "dictionaryDigests", decoded.value);
   return validated.ok ? ok({metadata:validated.value, bytes:received.value})
     : invalidPublishedData("game_assets", path, validated.error);
 }

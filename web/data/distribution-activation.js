@@ -1,4 +1,5 @@
 import {corruptData, invalidPublishedData} from "./data-validation.js";
+import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
@@ -25,7 +26,7 @@ export async function activateStagedDistribution(version, clientBuildId, diction
 }
 
 async function planDistributionDictionary(staging, files, baseUrl, candidate) {
-  const manifest = files.get("game_assets_manifest.json");
+  const manifest = files.get(GAME_ASSETS_MANIFEST_PATH);
   if (!manifest) return ok(null);
   const decoder = new TextDecoder("utf-8", {fatal:true});
   const bytes = await cacheFile(staging, manifest, baseUrl);
@@ -33,9 +34,9 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
   if (!metadata.ok) return invalidPublishedData("game_assets", manifest.path, metadata.error);
   if (await activeDictionaryMatchesManifest(metadata.value.files)) return ok(null);
   if (candidate) {
-    const sourceBytes = await cacheFile(staging, files.get("game_assets_source.json"), baseUrl);
+    const sourceBytes = await cacheFile(staging, files.get(GAME_ASSETS_SOURCE_PATH), baseUrl);
     const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
-    if (!source.ok) return invalidPublishedData("game_assets", "game_assets_source.json", source.error);
+    if (!source.ok) return invalidPublishedData("game_assets", GAME_ASSETS_SOURCE_PATH, source.error);
     const preferences = await assetPreferences();
     const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files,
       {...candidate, allowOverwrite:preferences.allow_user_asset_override === true});
