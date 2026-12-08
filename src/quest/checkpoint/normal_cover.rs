@@ -135,10 +135,9 @@ impl RestoredWave {
         if let Cover::Resolved(cover) = active.cover {
             return Ok(cover);
         }
-        let defenders = match action.side {
-            Side::Ally => &mut self.roster.enemies,
-            Side::Enemy => &mut self.roster.allies,
-        };
+        let defenders = self
+            .roster
+            .combatants_mut(super::roster::opposing_side(action.side));
         let mut endangered = Vec::new();
         for &(cell, instance_id) in targets {
             let target = defenders

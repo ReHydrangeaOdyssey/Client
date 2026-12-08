@@ -35,23 +35,24 @@ impl RestoredWave {
         side: Side,
         sources: &Sources,
     ) -> Result<(f32, f32), String> {
-        let (roster, formation) = match side {
+        let formation = match side {
             Side::Ally => {
                 let formation_id = self.checkpoint_basis["party_snapshot"]["formation_id"]
                     .as_u64()
                     .and_then(|id| u32::try_from(id).ok())
                     .ok_or("Invalid Quest Formation ID")?;
-                let formation = sources
-                    .formations
-                    .get(&formation_id)
-                    .ok_or("Missing Quest Formation")?;
-                (&self.roster.allies, Some(formation))
+                Some(
+                    sources
+                        .formations
+                        .get(&formation_id)
+                        .ok_or("Missing Quest Formation")?,
+                )
             }
-            Side::Enemy => (&self.roster.enemies, None),
+            Side::Enemy => None,
         };
-        let actor = roster
-            .iter()
-            .find(|placed| placed.instance_id == instance_id)
+        let actor = self
+            .roster
+            .find(side, instance_id)
             .ok_or("Missing Quest combatant")?;
         let (_, attack, defense) = formation_and_buff_stats(actor, formation)?;
         let (attack_ko, defense_ko) = super::ko_ability::correction(actor, &self.ko_abilities);
