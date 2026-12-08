@@ -7,10 +7,12 @@ export function relativeManifestFiles(files) {
 }
 
 export async function verifiedBytes(body, entry, kind) {
-  const logContext = {stage:"verify_file", expected_size:entry.size_bytes, actual_size:body.size,
+  const isBlob = body instanceof Blob;
+  const actualSize = isBlob ? body.size : body.byteLength;
+  const logContext = {stage:"verify_file", expected_size:entry.size_bytes, actual_size:actualSize,
     expected_sha256:entry.sha256};
-  if (body.size !== entry.size_bytes) return {...corruptData(kind, entry.path, "size_mismatch"), logContext};
-  const bytes = await body.arrayBuffer();
+  if (actualSize !== entry.size_bytes) return {...corruptData(kind, entry.path, "size_mismatch"), logContext};
+  const bytes = isBlob ? await body.arrayBuffer() : body;
   const actual = await digest(bytes);
   if (actual !== entry.sha256) return {...corruptData(kind, entry.path, "hash_mismatch"),
     logContext:{...logContext, actual_sha256:actual}};

@@ -1,4 +1,4 @@
-import {digest, fetchBytes, ok} from "../shared/io.js";
+import {fetchBytes, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {verifiedBytes} from "./distribution-files.js";
@@ -73,14 +73,10 @@ async function acquireDistributionFile(entry, {
   if (bytes.diagnostic === "size_mismatch") return {...corruptData("static", entry.path, bytes.diagnostic),
     logContext:{...logContext, stage:"read_file", actual_size:bytes.actualSize}};
   if (!bytes.ok) return {...bytes, exception:bytes.exception, logContext:{...logContext, stage:"fetch_file"}};
-  const actualSize = bytes.value.byteLength;
-  if (actualSize !== entry.size_bytes)
+  const verified = await verifiedBytes(bytes.value, entry, "static");
+  if (!verified.ok)
     return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
-      logContext:{...logContext, stage:"verify_file", actual_size:actualSize}};
-  const actualHash = await digest(bytes.value);
-  if (actualHash !== entry.sha256)
-    return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
-      logContext:{...logContext, stage:"verify_file", actual_size:actualSize, actual_sha256:actualHash}};
+      logContext:{...logContext, ...verified.logContext}};
   await stagingCache.put(url, new Response(bytes.value));
   return bytes;
 }
