@@ -360,11 +360,7 @@ impl RestoredWave {
         Ok(AttackSkillHit {
             target_instance: cell.instance_id,
             formation_slot: cell.position.value(),
-            damage: if survived {
-                hp_loss.trunc()
-            } else {
-                amount.trunc()
-            },
+            damage: super::damage_math::reported_damage(amount, hp_loss, survived).trunc(),
             hp_loss,
             remaining_hp,
             knocked_out,

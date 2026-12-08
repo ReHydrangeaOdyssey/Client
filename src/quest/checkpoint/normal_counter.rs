@@ -198,11 +198,7 @@ impl RestoredWave {
         Ok(Some(NormalCounterResult {
             attacker_instance: defender_id,
             target_instance: action.instance_id,
-            damage: if survived {
-                hp_loss.trunc()
-            } else {
-                damage.trunc()
-            },
+            damage: super::damage_math::reported_damage(damage, hp_loss, survived).trunc(),
             hp_loss,
             remaining_hp,
             knocked_out,

@@ -353,7 +353,7 @@ impl RestoredWave {
             before_hp - before_hp.min(damage)
         };
         let hp_loss = before_hp - next_hp;
-        let damage = if survived { hp_loss } else { damage };
+        let damage = super::damage_math::reported_damage(damage, hp_loss, survived);
         let knocked_out = before_hp > 0.0 && next_hp == 0.0;
         let immediate_knockout = knocked_out && cover.is_none();
         if immediate_knockout && target_side == Side::Enemy {

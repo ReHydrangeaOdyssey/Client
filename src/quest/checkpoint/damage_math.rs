@@ -108,6 +108,11 @@ pub(super) fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: b
     before - hp.current_hp
 }
 
+pub(super) fn reported_damage(damage: f32, hp_loss: f32, survived: bool) -> f32 {
+    // Report the actual HP loss after lethal survival, and the rolled damage otherwise.
+    if survived { hp_loss } else { damage }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
