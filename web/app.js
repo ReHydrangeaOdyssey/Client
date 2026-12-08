@@ -292,7 +292,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {getHomeVisit, installCommit} = createOfflineSceneVisit();
   let prepareQuestBattle = null;
   const questRecoveryUI = mountQuestRecoveryUI(runtime, {
-    getBattleEntry: () => prepareQuestBattle, isBusy: () => isQuestRecoveryBusy(),
+    getBattleEntry: () => prepareQuestBattle,
   });
   const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
@@ -380,7 +380,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
     restoreQuest, verifyQuestResume,
   });
-  const isQuestRecoveryBusy = questRecoveryUI.installActions({
+  questRecoveryUI.installActions({
     current: isCurrentRuntime, getHomeVisit,
     restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError,
   });
