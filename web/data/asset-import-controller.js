@@ -12,8 +12,7 @@ function sourceChanged() {
 export async function importDirectFiles({sourceKind, label, move, entries, excludedCount, signal, place, onResult}) {
   const job = await createImportJob(sourceKind, label, move ? "move" : "copy", "immediate");
   return runAttempt(job, signal, async () => {
-    const items = await registerEntries(job, 0, entries, signal);
-    await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
+    const items = await registerEnumeration(job, [], entries, signal, excludedCount);
     return placeRegistered(job, items, signal, place, onResult);
   });
 }
@@ -22,8 +21,7 @@ export async function stageImportFiles({sourceKind, label, sources, excludedCoun
   const job = await createImportJob(sourceKind, label, "copy", "stage_only");
   let ready = false;
   return runAttempt(job, signal, async () => {
-    const items = await registerEntries(job, 0, sources.map(source => ({source})), signal);
-    await completeImportEnumeration(job.job_id, job.attempt_id, items.length, excludedCount);
+    const items = await registerEnumeration(job, [], sources.map(source => ({source})), signal, excludedCount);
     const result = await stageRegistered(job, items, signal, onResult);
     ready = result.ready;
     return result.hasIssues;
@@ -49,14 +47,15 @@ async function stageRegistered(job, items, signal, onResult) {
   return {ready, hasIssues};
 }
 
-async function registerEntries(job, firstIndex, entries, signal) {
-  const registered = [];
+async function registerEnumeration(job, registered, entries, signal, excludedCount) {
+  const firstIndex = registered.length;
   for (let index = 0; index < entries.length; index += MAX_BATCH_ITEMS) {
     signal.throwIfAborted();
     const sources = entries.slice(index, index + MAX_BATCH_ITEMS).map(entry => entry.source);
     const items = await appendImportItems(job.job_id, job.attempt_id, firstIndex + index, sources);
     for (const [offset, item] of items.entries()) registered.push({item, ...entries[index + offset]});
   }
+  await completeImportEnumeration(job.job_id, job.attempt_id, registered.length, excludedCount);
   return registered;
 }
 
@@ -158,10 +157,7 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
   const job = await startImportAttempt(saved.job);
   let hasReady = saved.hasReady;
   return runAttempt(job, signal, async () => {
-    if (reenumerate) {
-      for (const entry of await registerEntries(job, saved.items.length, additions, signal)) entries.push(entry);
-      await completeImportEnumeration(job.job_id, job.attempt_id, entries.length, excludedCount);
-    }
+    if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
     onTotal(entries.length);
     if (staging) {
       const staged = await stageRegistered(job, entries, signal, onResult);
