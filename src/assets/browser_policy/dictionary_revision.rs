@@ -1,5 +1,5 @@
 use super::import::dictionary_import_plan;
-use super::{DICTIONARY_EXTENSIONS, MAX_SAFE_INTEGER, dictionary, hash, safe_asset};
+use super::{DICTIONARY_EXTENSIONS, MAX_SAFE_INTEGER, dictionary, hash, safe_asset, valid_sha256};
 use crate::assets::release_source;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,7 +67,7 @@ pub(super) fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
             .strip_suffix("/assets_dict.json")
             .filter(|ext| DICTIONARY_EXTENSIONS.contains(ext))
             .ok_or("invalid_dictionary_digest_path")?;
-        if !hash(&json!(entry.sha256))
+        if !valid_sha256(&entry.sha256)
             || digests.insert(extension.to_owned(), entry.sha256).is_some()
         {
             return Err("invalid_or_duplicate_dictionary_digest");

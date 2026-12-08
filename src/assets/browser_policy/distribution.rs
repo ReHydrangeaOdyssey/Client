@@ -1,4 +1,4 @@
-use super::{MAX_SAFE_INTEGER, hash, local_path};
+use super::{MAX_SAFE_INTEGER, hash, local_path, valid_sha256};
 use crate::assets::character_source;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,7 +92,7 @@ pub(super) fn static_manifest_v2(
         if !local_path(path)
             || path <= previous
             || entry.size_bytes > MAX_SAFE_INTEGER
-            || !hash(&json!(entry.sha256))
+            || !valid_sha256(&entry.sha256)
             || !matches!(entry.required_for.as_str(), "client" | "scene" | "optional")
         {
             return Err("invalid_static_manifest_entry");

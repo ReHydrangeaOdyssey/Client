@@ -1,4 +1,6 @@
-use super::{asset_path_key, hash, import_extension, safe_asset, valid_asset_basename};
+use super::{
+    asset_path_key, hash, import_extension, safe_asset, valid_asset_basename, valid_sha256,
+};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,7 +36,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
             }
             let mut allowed = Vec::new();
             for (key, values) in groups {
-                if !hash(&json!(key)) {
+                if !valid_sha256(key) {
                     return Err("Invalid AssetDictionary group");
                 }
                 for value in values
