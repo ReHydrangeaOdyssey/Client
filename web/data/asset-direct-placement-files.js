@@ -1,6 +1,7 @@
 import {opfsDirectory} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
+import {restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
 
 export async function exists(directory, name) {
   try {
@@ -96,4 +97,55 @@ export async function removeEmptyBackupDirectory(parts) {
   } catch (error) {
     if (error.name !== "NotFoundError") throw error;
   }
+}
+
+async function inspectMovePayload(item) {
+  try {
+    return {payload:await verifiedPayloadHandle(item), missing:false};
+  } catch (error) {
+    if (error.name === "NotFoundError") return {missing:true};
+    if (error.supportCode === "ASSET_PAYLOAD_INVALID") return {missing:false};
+    throw error;
+  }
+}
+
+async function verifiedMoveDestination(item, entry) {
+  const destination = await readDestination(entry.destination_path);
+  if (!destination) return {exists:false};
+  const file = await destination.handle.getFile();
+  const valid = file.size === item.size_bytes && await assetHash(file) === item.content_sha256;
+  return {exists:true, file:valid ? file : null};
+}
+
+export async function ensureMovePayload(item, entry) {
+  if ((await inspectMovePayload(item)).payload) return;
+  const {file} = await verifiedMoveDestination(item, entry);
+  if (!file) throw new Error("移動前後のどちらからも配置待ちの素材を復元できません。");
+  await validateImportFormat(file, item.original_filename.split(".").at(-1));
+  await restoreImportPayload(item, file);
+}
+
+export async function moveReadyPayload(item, entry, directory, name, signal) {
+  const {handle, file} = await verifiedPayloadHandle(item);
+  if (typeof handle.move !== "function") return false;
+  await validateImportFormat(file, item.original_filename.split(".").at(-1));
+  signal.throwIfAborted();
+  let moveError;
+  try {
+    await handle.move(directory, name);
+  } catch (error) {
+    moveError = error;
+  }
+  const source = await inspectMovePayload(item);
+  const destination = await verifiedMoveDestination(item, entry);
+  if (moveError?.name === "QuotaExceededError") throw moveError;
+  if (source.missing && destination.file) {
+    await validateImportFormat(destination.file, item.original_filename.split(".").at(-1));
+    return true;
+  }
+  if (source.payload) {
+    if (destination.exists) await revertPath(entry);
+    return false;
+  }
+  throw new Error("移動元と保存先の状態を確認できません。", {cause:moveError});
 }
