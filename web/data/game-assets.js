@@ -579,7 +579,6 @@ export class GameAssets {
     const {files, failures, sharedFailure} = await this.#collectStagedEntries(entries, stage, {
       previousStage, redownload, checkLocalScene, onProgress, signal,
     });
-    const total = entries.length;
     // Keep verified files available for staging recovery while the collection is incomplete.
     const previous = this.#published;
     const unavailable = failures.map(failure => failure.path);
@@ -613,25 +612,30 @@ export class GameAssets {
       await writeFile(stage, MANIFEST, manifest);
       if (!failures.length) await recordStage("verified");
       if (stageOnly) return {...result, staged:true, stagedRevision:{source,revision}};
-      return await withLocks(["reorsg-quest-run"], async () => {
-        signal?.throwIfAborted();
-        const control = await opfsDirectory(["cache", "game_assets"], true);
-        const marker = {revision, source, build: this.#build, unavailable};
-        const active = await managedAssetMarker(control, "candidate.json");
-        // Restoring the same bytes does not change the checkpoint's input fingerprints.
-        const sameRevision = sameInventory(active, marker) && active.build === marker.build;
-        if (!sameRevision && await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
-        await requireSettledAssetOperations();
-        const published = await publishVerifiedAssets(control, stage, marker, entries);
-        if (!published.ok) return published;
-        result.publication = {stored: total - unavailable.length, total};
-        candidate.set_status(JSON.stringify(result));
-        this.#adoptCandidate(candidate, marker);
-        return result;
-      });
+      const marker = {revision, source, build: this.#build, unavailable};
+      return await this.#publishCandidate(candidate, result, stage, marker, entries, signal);
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
+  }
+  #publishCandidate(candidate, result, stage, marker, entries, signal) {
+    return withLocks(["reorsg-quest-run"], async () => {
+      signal?.throwIfAborted();
+      const control = await opfsDirectory(["cache", "game_assets"], true);
+      const active = await managedAssetMarker(control, "candidate.json");
+      // Restoring the same bytes does not change the checkpoint's input fingerprints.
+      const sameRevision = sameInventory(active, marker) && active.build === marker.build;
+      if (!sameRevision && await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
+      await requireSettledAssetOperations();
+      const published = await publishVerifiedAssets(control, stage, marker, entries);
+      if (!published.ok) return published;
+      const total = entries.length;
+      // Stored entries = manifest entries − unavailable entries.
+      result.publication = {stored: total - marker.unavailable.length, total};
+      candidate.set_status(JSON.stringify(result));
+      this.#adoptCandidate(candidate, marker);
+      return result;
+    });
   }
   #adoptCandidate(candidate, marker) {
     const previousCore = this.#core;
