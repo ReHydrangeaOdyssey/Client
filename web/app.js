@@ -14,6 +14,7 @@ import {activateDictionaryGeneration, prepareDictionaryFromRevision, prepareDict
 import {assetPreferences, listPendingAssets, recoverAssetOperations, repairCommittedImportedAssets, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
+import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawReceipt} from "./data/offline-economy.js";
@@ -62,6 +63,22 @@ const repairZipPicker = document.querySelector("#recovery-repair-zip");
 const repairPickers = [repairFilePicker, repairFolderPicker, repairZipPicker];
 const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
 const assetImportBack = document.querySelector("#asset-import-back");
+const characterNameImport = document.querySelector("#character-name-import");
+characterNameImport.addEventListener("change", async () => {
+  const file = characterNameImport.files?.[0];
+  if (!file) return;
+  const status = document.querySelector("#character-name-import-status");
+  characterNameImport.disabled = true;
+  status.textContent = "";
+  const imported = await boundary(() => importCharacterNames(file,
+    name => window.confirm(`${name} を置き換えますか？`)));
+  const result = imported.ok ? imported.value : imported;
+  status.textContent = result.ok
+    ? result.cancelled ? "取り込みを中止しました。" : "名称データを保存しました。"
+    : result.error;
+  characterNameImport.value = "";
+  characterNameImport.disabled = false;
+});
 const assetAddTitle = document.querySelector("#asset-add-title");
 const assetSettings = document.querySelector("#asset-settings");
 const allowAssetOverwrite = document.querySelector("#allow-asset-overwrite");
