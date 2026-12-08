@@ -1,5 +1,6 @@
 use super::data::U64Decimal;
 use crate::assets::gacha_source::Currency;
+use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -8,7 +9,6 @@ mod receipts;
 pub(super) use receipts::{latest_receipt, receipt};
 use receipts::{valid_table_origin, validate_receipt};
 
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const CURRENCY_SHORTAGE: &str = "Insufficient Gacha currency";
 const INVENTORY_SHORTAGE: &str = "Insufficient Gacha inventory slots";
 const PENDING_REWARD: &str = "先にQuestの報酬を確認してください";
@@ -161,9 +161,7 @@ fn advance(current: &Value) -> Result<u64, &'static str> {
 pub(super) fn next_id(state: &Value, key: &str) -> Result<Option<u64>, &'static str> {
     match state.get(key) {
         Some(Value::Null) => Ok(None),
-        Some(value) => value
-            .as_u64()
-            .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
+        Some(value) => positive_safe_u64(value)
             .map(Some)
             .ok_or("Invalid Gacha ID counter"),
         None => Err("Missing Gacha ID counter"),

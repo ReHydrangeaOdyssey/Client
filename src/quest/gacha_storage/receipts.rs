@@ -1,13 +1,12 @@
-use super::{MAX_SAFE_INTEGER, issued, seed};
+use super::{issued, seed};
 use crate::assets::gacha_source::Currency;
+use crate::assets::release_source::commit_sha;
+use crate::serialization::value::positive_safe_u64;
 use serde::Deserialize;
 use serde_json::Value;
 
 pub(in crate::quest) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
-    let id = id
-        .as_u64()
-        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id))
-        .ok_or("Invalid Gacha operation ID")?;
+    let id = positive_safe_u64(id).ok_or("Invalid Gacha operation ID")?;
     let ledger = state["gacha_receipts"]
         .as_object()
         .ok_or("Invalid Gacha receipt ledger")?;
@@ -23,18 +22,12 @@ pub(in crate::quest) fn receipt(state: &Value, id: &Value) -> Result<Value, &'st
 }
 
 pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static str> {
-    let id = receipt["gacha_operation_id"]
-        .as_u64()
-        .filter(|id| (1..=MAX_SAFE_INTEGER).contains(id) && id.to_string() == key)
+    let id = positive_safe_u64(&receipt["gacha_operation_id"])
+        .filter(|id| id.to_string() == key)
         .ok_or("Invalid Gacha receipt identity")?;
-    let revision = receipt["inventory_revision"]
-        .as_u64()
-        .filter(|revision| (1..=MAX_SAFE_INTEGER).contains(revision))
+    let revision = positive_safe_u64(&receipt["inventory_revision"])
         .ok_or("Invalid Gacha receipt revision")?;
-    if !receipt["offline_balance_revision"]
-        .as_u64()
-        .is_some_and(|revision| (1..=MAX_SAFE_INTEGER).contains(&revision))
-    {
+    if positive_safe_u64(&receipt["offline_balance_revision"]).is_none() {
         return Err("Invalid Gacha receipt revision");
     }
     let currency = Currency::deserialize(&receipt["currency"])
@@ -59,9 +52,8 @@ pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64),
         if award["character_id"]
             .as_u64()
             .is_none_or(|id| id >= u64::from(u32::MAX))
-            || award["owned_instance_id"]
-                .as_u64()
-                .is_none_or(|id| !(1..=MAX_SAFE_INTEGER).contains(&id) || !instance_ids.insert(id))
+            || positive_safe_u64(&award["owned_instance_id"])
+                .is_none_or(|id| !instance_ids.insert(id))
         {
             return Err("Invalid Gacha receipt award identity");
         }
@@ -74,13 +66,7 @@ pub(super) fn valid_table_origin(value: &Value, currency: Currency) -> bool {
         Currency::HolyStone => "./assets/gacha/gacha_rare_0.json",
         Currency::KnightPoint => "./assets/gacha/gacha_normal_0.json",
     };
-    value["table_path"] == path
-        && value["game_assets_commit"].as_str().is_some_and(|sha| {
-            sha.len() == 40
-                && sha
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
+    value["table_path"] == path && value["game_assets_commit"].as_str().is_some_and(commit_sha)
 }
 
 pub(in crate::quest) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
