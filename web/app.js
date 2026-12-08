@@ -848,7 +848,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         }
       }});
       showDataStatus(result);
-      if (activeRuntime === runtime)
+      if (activeRuntime === runtime && (result.ok || result.publication))
         questSelection.refresh(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
       if (activeRuntime === runtime) await verifyQuestResume();
       if (activeRuntime === runtime && runtime.gameAssets.hasPublishedCandidate) {

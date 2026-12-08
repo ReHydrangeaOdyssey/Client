@@ -82,7 +82,8 @@ export class QuestSelectionView {
         visit.entries = visit.entries.map(entry => entry.quest_id === questId ? {...entry, readiness:failure} : entry);
       }
       this.#renderSelection();
-      const message = outcome.ok ? outcome.value.userMessage ?? (outcome.value.ok ? null : error) : error;
+      const message = outcome.ok ? outcome.value.userMessage ?? (outcome.value.ok ? null :
+        failure?.dataType === "game_assets" ? failure.error : error) : error;
       if (message) {
         this.status.textContent = closeOnSuccess ? message : [this.status.textContent, message].filter(Boolean).join("\n");
       }

@@ -178,12 +178,13 @@ test("Quest selection disables unavailable entries and starts only the selected 
   let checks = 0;
   let downloads = 0;
   let failOnStart = true;
+  let failOnDownload = false;
   const view = new QuestSelectionView(panel, async id => {
     started.push(id);
     if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",error:"SHA-256 不一致"};
     return {ok:true};
   }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
-  async () => { downloads++; return {ok:true}; });
+  async () => { downloads++; return {ok:!failOnDownload}; });
   view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"データ不足"}},{quest_id:9,readiness:{ok:true}}],true);
   const list = controls.get("select");
   const start = controls.get("#offline-quest-start");
@@ -219,8 +220,13 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(start.disabled,true);
   assert.equal(revision.textContent,"再ダウンロード");
   assert.equal(revision.hidden,false);
+  assert.equal(controls.get("[role=status]").textContent,"SHA-256 不一致");
+  failOnDownload = true;
   await revision.onclick();
   assert.equal(downloads,2);
+  assert.equal(revision.hidden,false);
+  assert.equal(start.disabled,true);
+  assert.match(controls.get("[role=status]").textContent,/SHA-256 不一致\n.*再ダウンロードできません/);
   failOnStart = false;
   view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
   await start.onclick();
