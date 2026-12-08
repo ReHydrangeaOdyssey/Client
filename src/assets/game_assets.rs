@@ -89,62 +89,14 @@ pub(super) fn sources_with_invalid_text(
             continue;
         }
         if invalid_text.contains(&entry.path) {
-            if entry.kind == "gacha_json" {
-                result
-                    .gacha_blockers
-                    .entry(entry.path.clone())
-                    .or_default()
-                    .insert("invalid_gacha_table:invalid_utf8".into());
-                continue;
+            record_unavailable_source(&mut result, entry, true)?;
+            if entry.kind != "gacha_json" {
+                kinds.insert(entry.kind.as_str());
             }
-            let (id, reason) = match entry.kind.as_str() {
-                "quest_json" => {
-                    let id = quest_id(&entry.path)?;
-                    result.quest_paths.insert(id, entry.path.clone());
-                    (id, "invalid_quest_definition:invalid_utf8")
-                }
-                "quest_metadata_json" => (
-                    quest_metadata_id(&entry.path)?,
-                    "invalid_quest_metadata:invalid_utf8",
-                ),
-                _ => return Err(format!("{}: invalid_utf8", entry.path)),
-            };
-            kinds.insert(entry.kind.as_str());
-            result
-                .quest_blockers
-                .entry(id)
-                .or_default()
-                .insert(reason.into());
             continue;
         }
         let Some(text) = files.get(&entry.path) else {
-            match entry.kind.as_str() {
-                "quest_json" => {
-                    let id = quest_id(&entry.path)?;
-                    result.quest_paths.insert(id, entry.path.clone());
-                    result
-                        .quest_blockers
-                        .entry(id)
-                        .or_default()
-                        .insert("unavailable_quest_definition".into());
-                }
-                "quest_metadata_json" => {
-                    let id = quest_metadata_id(&entry.path)?;
-                    result
-                        .quest_blockers
-                        .entry(id)
-                        .or_default()
-                        .insert("unavailable_quest_metadata".into());
-                }
-                "gacha_json" => {
-                    result
-                        .gacha_blockers
-                        .entry(entry.path.clone())
-                        .or_default()
-                        .insert("unavailable_gacha_table".into());
-                }
-                _ => return Err("missing_file".into()),
-            }
+            record_unavailable_source(&mut result, entry, false)?;
             continue;
         };
         kinds.insert(entry.kind.as_str());
@@ -207,6 +159,54 @@ pub(super) fn sources_with_invalid_text(
         }
     }
     Ok(result)
+}
+
+fn record_unavailable_source(
+    result: &mut Sources,
+    entry: &Entry,
+    invalid_utf8: bool,
+) -> Result<(), String> {
+    let (id, reason) = match entry.kind.as_str() {
+        "quest_json" => {
+            let id = quest_id(&entry.path)?;
+            result.quest_paths.insert(id, entry.path.clone());
+            let reason = if invalid_utf8 {
+                "invalid_quest_definition:invalid_utf8"
+            } else {
+                "unavailable_quest_definition"
+            };
+            (id, reason)
+        }
+        "quest_metadata_json" => {
+            let reason = if invalid_utf8 {
+                "invalid_quest_metadata:invalid_utf8"
+            } else {
+                "unavailable_quest_metadata"
+            };
+            (quest_metadata_id(&entry.path)?, reason)
+        }
+        "gacha_json" => {
+            let reason = if invalid_utf8 {
+                "invalid_gacha_table:invalid_utf8"
+            } else {
+                "unavailable_gacha_table"
+            };
+            result
+                .gacha_blockers
+                .entry(entry.path.clone())
+                .or_default()
+                .insert(reason.into());
+            return Ok(());
+        }
+        _ if invalid_utf8 => return Err(format!("{}: invalid_utf8", entry.path)),
+        _ => return Err("missing_file".into()),
+    };
+    result
+        .quest_blockers
+        .entry(id)
+        .or_default()
+        .insert(reason.into());
+    Ok(())
 }
 
 impl Sources {
