@@ -551,6 +551,10 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   const stale = await enterQuestSession({...entry, canEnter: () => false,
     acquire: () => assert.fail("Obsolete Quest entry must not acquire a run")});
   assert.equal(stale.ok,false);
+  const missingResult = {ok:false,error:"result Scene unavailable"};
+  assert.equal(await enterQuestSession({...entry, preflight:async () => missingResult,
+    acquire:() => assert.fail("Scene preflight must run before acquiring or saving a run")}),missingResult);
+  assert.deepEqual(calls,[]);
   assert.equal((await enterQuestSession(entry)).ok,false);
   assert.deepEqual(calls,["detach","free","release","restore scene"]);
   calls.length = 0;

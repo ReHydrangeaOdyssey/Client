@@ -656,11 +656,17 @@ test("Rust Scene state releases failed transitions and validates binding identit
     const loading = [];
     let ready;
     const reads = [];
+    let checkedCritical;
     let allowed = false;
     const denied = {ok:false,error:"Quest in progress"};
     const runtime = new SceneRuntime(core,{
       canTransition:() => allowed ? {ok:true} : denied,
-      setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;})},
+      setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;}),
+      isCurrent:ticket=>ticket.generation === 1,
+      async validateCritical(scene) {
+        checkedCritical = scene.scene;
+        return {ok:true,value:null};
+      }},
       async name => {
         reads.push(name);
         const source = {version:2,scene:name,assets:{bgm:{},se:{},background:{},animation:{},
@@ -691,6 +697,13 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal((await runtime.loadBindings({[id]:{}},handlers)).ok,true);
     assert.deepEqual(reads,["title","title"]);
     assert.equal(runtime.registerCondition("condition1",execute).ok,false);
+    const checking = runtime.checkReady("title","version",0);
+    ready({ok:true,value:null});
+    assert.equal((await checking).ok,false);
+    assert.equal(checkedCritical,"title");
+    assert.equal(runtime.active,null);
+    assert.equal(runtime.loading,false);
+    assert.deepEqual(loading,[true,false]);
   } finally {
     if (needsCrypto) {
       if (previous) Object.defineProperty(globalThis, "crypto", previous);

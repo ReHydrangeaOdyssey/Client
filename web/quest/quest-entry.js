@@ -39,8 +39,13 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, displa
   };
 }
 
-export async function enterQuestSession({acquire, prepare, attach, current, canEnter, activateClock, detachClock}) {
+export async function enterQuestSession({acquire, prepare, attach, current, canEnter, activateClock, detachClock, preflight}) {
   if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
+  if (preflight && canEnter()) {
+    const checked = await boundary(preflight);
+    const ready = checked.ok ? checked.value : checked;
+    if (!ready.ok) return ready;
+  }
   const acquired = await boundary(() => canEnter()
     ? acquire(canEnter) : fail("クエストの開始操作が更新されました。"));
   if (!acquired.ok || !acquired.value.ok) return acquired.ok ? acquired.value : acquired;

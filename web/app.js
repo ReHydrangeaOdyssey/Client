@@ -766,6 +766,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   const enterQuest = (acquire, visit, from = runtime.active) => enterQuestSession({
     acquire,
+    preflight: async () => {
+      const generation = sceneAssets.dictionaryGenerationId;
+      for (const name of ["battle_quest", "result_quest"]) {
+        const ready = await runtime.checkReady(name, sceneVersion, generation);
+        if (!ready.ok) return {...ready, error: name + " — " + ready.error};
+      }
+      return ok(null);
+    },
     prepare: prepareQuestBattle,
     attach: runtime.attachQuestBattle,
     current: () => activeRuntime === runtime,
@@ -792,7 +800,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && activeRuntime === runtime && (sameScreen || returned || started.sceneRecoveryError)) {
       const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
-        : started.dataType === "game_assets" || ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE", "QUEST_PUBLISHED_DATA_INVALID"].includes(started.code)
+        : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
+          ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE", "QUEST_PUBLISHED_DATA_INVALID"].includes(started.code)
           ? started.error : "クエストを開始できませんでした。";
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}

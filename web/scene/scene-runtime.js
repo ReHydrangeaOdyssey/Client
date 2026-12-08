@@ -94,19 +94,20 @@ export class SceneRuntime {
     this.#adapters.setLoading(false);
     return result;
   }
-  async #prepare(ticket) {
-    const ready = await this.#adapters.checkEntry(ticket.name);
+  async #load(name) {
+    const index = this.#index;
+    if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
+    const ready = await this.#adapters.checkEntry(name);
     if (!ready.ok) return ready;
-    const bytes = await this.#readScene(ticket.name);
+    const bytes = await this.#readScene(name);
     if (!bytes.ok) {
       if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
       return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
-        retryScene: ticket.name};
+        retryScene: name};
     }
-    const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
+    const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), name));
     if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
     const scene = result.value;
-    const index = this.#index;
     for (const {transition} of Object.values(scene.assets.ui.button)) {
       if (!transition) continue;
       for (const route of transition.routes ?? [transition]) {
@@ -114,6 +115,23 @@ export class SceneRuntime {
           return {...fail("Invalid Scene transition registration: " + route.scene), code: "SCENE_DATA_INVALID"};
       }
     }
+    return ok(scene);
+  }
+  async checkReady(name, version, generation) {
+    const ticket = {name, version, generation};
+    const checked = await boundary(async () => {
+      const loaded = await this.#load(name);
+      if (!loaded.ok) return loaded;
+      const ready = await this.#adapters.validateCritical(loaded.value);
+      if (!ready.ok) return ready;
+      return this.#adapters.isCurrent(ticket) ? ok(null) : fail("Scene準備中に配布データが変更されました");
+    });
+    return checked.ok ? checked.value : checked;
+  }
+  async #prepare(ticket) {
+    const loaded = await this.#load(ticket.name);
+    if (!loaded.ok) return loaded;
+    const scene = loaded.value;
     const prepared = await this.#adapters.prepare(scene, ticket);
     if (!prepared.ok) return prepared;
     if (!this.#flag("isPending", ticket) || !this.#adapters.isCurrent(ticket)) {
