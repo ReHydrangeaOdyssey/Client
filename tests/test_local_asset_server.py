@@ -171,20 +171,5 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaises(ValueError):
                 managed.verify_publication(manifest, output)
 
-    def test_only_materials_and_six_dictionaries_are_exposed(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = pathlib.Path(temporary)
-            for relative in ["dict/png/assets_dict.json", "dict/exportjson/assets_dict.json",
-                             "images/sample.png", "animation/sample.ExportJson"]:
-                self.assertEqual(server.local_asset_path("/__local_assets/" + relative, root),
-                                 root / relative)
-            for relative in ["../secret.png", "%2e%2e/secret.png", ".git/config",
-                             "images/../../secret.png", "images/a%5Cb.png", "dict/js/assets_dict.json",
-                             "scene/title.json", "data/example.png", "test.js", "key.pem"]:
-                with self.subTest(relative=relative), self.assertRaises(ValueError):
-                    server.local_asset_path("/__local_assets/" + relative, root)
-            self.assertIsNone(server.local_asset_path("/index.html", root))
-
-
 if __name__ == "__main__":
     unittest.main()

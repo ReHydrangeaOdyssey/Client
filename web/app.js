@@ -443,9 +443,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer: {control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
-    const sceneAssets = config.local_asset_source === true
-      ? new SceneAssets({localAssetSource: true})
-      : recoveryAssets;
+    const sceneAssets = recoveryAssets;
     const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
       sceneAssets, source, metadata: distribution.value.gameAssetsMetadata,
       allowSchemaOnly, networkOnly, signal,
@@ -492,8 +490,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const schema = JSON.parse(wasm.validate_scene(new TextDecoder().decode(title.value), "title"));
     if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
       startupMessage:"タイトルの画面データに問題があります。"};
-    const assets = config.local_asset_source === true ? new SceneAssets({localAssetSource:true}) : recoveryAssets;
-    const checked = await confirmCriticalSceneFiles(schema.value, assets);
+    const checked = await confirmCriticalSceneFiles(schema.value, recoveryAssets);
     if (!checked.ok) return {...checked, startupCode: checked.code,
       startupMessage: "タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
   }
@@ -531,8 +528,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const audio = new AudioSystem((detail, code) =>
     showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   activeAudio = audio;
-  const sceneAssets = new SceneAssets({localAssetSource:config.local_asset_source===true,
-    audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const sceneAssets = new SceneAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
@@ -2087,7 +2083,6 @@ async function prepareStartupDictionaries({
     await sceneAssets.prepareDictionaries();
     return ok(null);
   } catch (error) {
-    if (sceneAssets.localAssetSource) throw error;
     if (networkOnly && await repairActiveDictionaryGeneration()) {
       await sceneAssets.prepareDictionaries();
       return ok(null);
@@ -2169,7 +2164,7 @@ function installLocalControllers(runtime,view,audio,showError) {
   const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
   dictionaryChannel.onmessage = ({data}) => {
     const generationId = data?.generation_id;
-    if (view.assets.localAssetSource || !Number.isSafeInteger(generationId) || generationId < 1
+    if (!Number.isSafeInteger(generationId) || generationId < 1
         || generationId === view.assets.dictionaryGenerationId) return;
     runtime.questVoice.stop();
     view.assets.invalidateDictionaries();

@@ -222,15 +222,12 @@ def main():
                         help="Local GameAssets repository containing the pinned commit")
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
-    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
-                        help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     args = parser.parse_args()
     scratch = ExitStack()
     try:
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
-        configuration["local_asset_source"] = args.asset_source == "submodule"
         declared = game_assets_configuration(args.game_assets_config) if args.game_assets_config else None
         source, managed, inventory, digests = managed_assets.prepare_repository(
             ROOT, args.managed_assets_root, args.game_assets_manifest,

@@ -15,9 +15,6 @@ DEFAULT_PORT = 8443
 LOOPBACK_HOST = "127.0.0.1"
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
-ASSET_PREFIX = "/__local_assets/"
-ASSET_EXTENSIONS = {".png", ".jpg", ".hca", ".usm", ".plist", ".exportjson"}
-DICTIONARY_EXTENSIONS = {"png", "jpg", "hca", "usm", "plist", "exportjson"}
 
 
 def required_distribution_manifest(root):
@@ -31,25 +28,6 @@ def required_distribution_manifest(root):
     if not (root / manifest).is_file():
         raise ValueError(f"{manifest} が見つかりません。")
     return manifest
-
-
-def local_asset_path(request_path, root):
-    path = urllib.parse.unquote(urllib.parse.urlsplit(request_path).path)
-    if not path.startswith(ASSET_PREFIX):
-        return None
-    relative = path[len(ASSET_PREFIX):]
-    parts = relative.split("/")
-    if any(not part or part.startswith(".") or "\\" in part or ":" in part for part in parts):
-        raise ValueError("Invalid local asset path")
-    dictionary = (len(parts) == 3 and parts[0] == "dict"
-                  and parts[1] in DICTIONARY_EXTENSIONS and parts[2] == "assets_dict.json")
-    suffix = pathlib.PurePosixPath(relative).suffix
-    if not dictionary and (not suffix.isascii() or suffix.lower() not in ASSET_EXTENSIONS
-                           or parts[0] in {"dict", "scene", "data", "master_data"}):
-        raise ValueError("Unsupported local asset path")
-    target = (root / relative).resolve()
-    target.relative_to(root.resolve())
-    return target
 
 
 def resolve_binding(mode, host=None, lan_network=None):
@@ -94,23 +72,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 </html>
 """
 
-    def __init__(self, *args, asset_root=None, **kwargs):
-        self.asset_root = asset_root
-        super().__init__(*args, **kwargs)
-
-    def translate_path(self, path):
-        if self.asset_root is not None:
-            target = local_asset_path(path, self.asset_root)
-            if target is not None:
-                return str(target)
-        return super().translate_path(path)
-
     def allowed(self):
-        try:
-            if self.asset_root is not None and local_asset_path(self.path, self.asset_root) is not None:
-                return True
-        except ValueError:
-            return False
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         parts = pathlib.PurePosixPath(path).parts
         if any(part.startswith(".") or part == ".." for part in parts):
@@ -185,8 +147,6 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="Serve existing dist without rebuilding (overrides launcher default)")
     parser.set_defaults(build=False)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
-    parser.add_argument("--asset-source", choices=("submodule", "opfs"), default="opfs",
-                        help="Read materials from browser OPFS (default), or serve test materials directly from assets")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
     parser.add_argument("--character-fallback", type=pathlib.Path,
@@ -220,7 +180,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
             parser.error("[HTTPS_BUILD_DIRECTORY_CONFLICT] --build を使う場合は、--directory を省略してください。")
         command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
         for name in ("client_version", "character_fallback", "scenes", "api_config", "game_assets_config",
-                     "game_assets_manifest", "managed_assets_root", "dictionary_digests", "asset_source"):
+                     "game_assets_manifest", "managed_assets_root", "dictionary_digests"):
             value = getattr(args, name)
             if value is not None:
                 command.extend(["--" + name.replace("_", "-"), str(value)])
@@ -253,8 +213,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         report_startup_error("HTTPS_CERTIFICATE_LOAD_FAILED",
                              "証明書と秘密鍵を読み込めませんでした。ファイルの場所と組み合わせを確認してください。", error)
         return 1
-    handler = functools.partial(Handler, directory=str(root),
-                                asset_root=CLIENT_ROOT / "assets" if args.asset_source == "submodule" else None)
+    handler = functools.partial(Handler, directory=str(root))
     try:
         server = LocalNetworkServer((host, args.port), handler, allowed_network)
     except OSError as error:
