@@ -61,18 +61,18 @@ fn capacity(state: &Value, currency: Currency, draws: u32) -> Result<DrawCapacit
     let balance = available
         .checked_sub(u64::from(cost))
         .ok_or(CURRENCY_SHORTAGE)?;
-    let mut free: Vec<_> = inventory
+    let mut free_indices = inventory
         .as_array()
         .ok_or("Invalid Gacha inventory")?
         .iter()
         .enumerate()
-        .filter_map(|(index, item)| item.is_null().then_some(index))
-        .collect();
-    let free_slots = free.len();
-    if free_slots < draws as usize {
+        .filter_map(|(index, item)| item.is_null().then_some(index));
+    let free: Vec<_> = free_indices.by_ref().take(draws as usize).collect();
+    if free.len() < draws as usize {
         return Err(INVENTORY_SHORTAGE);
     }
-    free.truncate(draws as usize);
+    // Total free slots = slots selected for this draw + remaining free slots.
+    let free_slots = free.len() + free_indices.count();
     Ok(DrawCapacity {
         item,
         cost,
