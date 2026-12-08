@@ -15,9 +15,9 @@ pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
             return Err("Invalid dictionary generation identity");
         }
     }
-    if release_source::source(&json!({
-        "schema_version": 2, "commit_sha": record["commit_sha"], "release_tag": record["release_tag"]
-    })).is_err()
+    if !record["commit_sha"]
+        .as_str()
+        .is_some_and(|commit| release_source::valid_identity(commit, &record["release_tag"]))
         || !matches!(
             record["validation_level"].as_str(),
             Some("schema_only" | "digest_verified")

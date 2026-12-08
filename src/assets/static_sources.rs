@@ -49,7 +49,7 @@ impl StaticSources {
             return failure("scene", INDEX, "missing_required_file");
         };
         let invalid_source = match self.decoded.get("game_assets_source.json") {
-            Some(value) => super::release_source::source(value).is_err(),
+            Some(value) => super::release_source::validate_source(value).is_err(),
             None => config["game_assets"] == true,
         };
         if invalid_source {
