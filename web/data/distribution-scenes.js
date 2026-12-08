@@ -1,7 +1,7 @@
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {corruptData, invalidPublishedData} from "./data-validation.js";
-import {readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
+import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
@@ -42,9 +42,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, bytes.value, entry, "scene"));
       if (!saved.ok) return saved;
-      await cache.put(new URL("./" + path, baseUrl), new Response(saved.value, {
-        headers: {"Content-Type": "application/json"},
-      }));
+      await cacheStaticFile(cache, new URL("./" + path, baseUrl), saved.value, "application/json");
       const ready = await readVerifiedScene(cache, manifest.files, baseUrl, name);
       if (!ready.ok) return ready;
       unavailable.delete(path);

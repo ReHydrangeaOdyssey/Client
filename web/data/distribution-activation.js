@@ -2,7 +2,7 @@ import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {cacheDistributionManifest, cacheFile, readActiveCacheName, readVerifiedScene, staticInventory,
+import {cacheDistributionManifest, cacheFile, cacheStaticFile, readActiveCacheName, readVerifiedScene, staticInventory,
   storeCachedStaticFile, writeStaticJournalStage} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
@@ -65,8 +65,7 @@ async function prepareActivationCache(staging, next, version, baseUrl) {
   const cache = await caches.open(staticPrefix + version);
   for (const entry of next.files.values()) {
     const bytes = await cacheFile(staging, entry, baseUrl);
-    await cache.put(new URL("./" + entry.path, baseUrl),
-      new Response(bytes, {headers:{"Content-Type":entry.content_type}}));
+    await cacheStaticFile(cache, new URL("./" + entry.path, baseUrl), bytes, entry.content_type);
   }
   await cacheDistributionManifest(cache, new URL("./" + staticManifestPath, baseUrl), next.bytes, version);
   return cache;

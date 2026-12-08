@@ -20,6 +20,10 @@ export function cacheDistributionManifest(cache, url, bytes, sha256) {
   }));
 }
 
+export function cacheStaticFile(cache, url, bytes, contentType) {
+  return cache.put(url, new Response(bytes, {headers:{"Content-Type":contentType}}));
+}
+
 export function relativeManifestFiles(files) {
   return files.map(entry => ({...entry, path:entry.path.slice(2)}));
 }
