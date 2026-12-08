@@ -15,11 +15,12 @@ import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
-import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
+import {assetPreferences, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
+import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {chooseConflictingSources, planImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
@@ -31,7 +32,7 @@ import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
-import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-records.js";
+import {readReadyPlacement} from "./data/asset-import-records.js";
 import {streamZipEntry} from "./data/asset-import-zip.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -986,75 +987,10 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
 
 async function showPendingAssets() {
   if (!recoveryAssets || starting || importing) return;
-  pendingList.disabled = true;
-  const source = recoveryAssets;
-  const output = document.querySelector("#recovery-pending-list-result");
-  output.hidden = false;
-  output.textContent = "保留素材を確認しています…";
-  const result = await boundary(async () => Promise.all([listPendingAssets(), listWaitingImportJobs()]));
-  if (recoveryAssets !== source) return;
-  pendingList.disabled = false;
-  if (!result.ok) {
-    output.textContent = userError("PENDING_ASSETS_READ_FAILED", "保留中の素材を読み込めませんでした。", result.error);
-    return;
-  }
-  const [assets, jobs] = result.value;
-  const rows = jobs.map(job => {
-    const row = document.createElement("p");
-    const status = {
-      paused: "中断", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
-      awaiting_placement: "配置待ち", recovery_required: "復旧が必要です",
-    }[job.status];
-    const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
-    const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
-    row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
-    if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
-      const place = document.createElement("button");
-      place.type = "button";
-      place.textContent = "配置待ちをすべて配置";
-      place.onclick = () => void placeWaitingAssets(job);
-      const select = document.createElement("button");
-      select.type = "button";
-      select.textContent = "選択して配置";
-      select.onclick = () => void selectWaitingAssets(job);
-      row.append(" ", place, " ", select);
-    }
-    if ((!job.enumerated || job.unread > 0) &&
-        ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
-      const resume = document.createElement("button");
-      resume.type = "button";
-      resume.textContent = "選択した元データで再開";
-      resume.onclick = () => {
-        if (!importChoice || (importChoice.kind ?? "file") !== job.sourceKind) {
-          importResult.hidden = false;
-          importResult.textContent = "先に取り込み元と同じ種類のファイル・フォルダー・ZIPを選択してください。";
-          return;
-        }
-        if (window.confirm("選択した元データで未読込みの素材を再開しますか？ ハッシュが未記録の素材は、今回選択した内容を検証して使用します。"))
-          void importRecoveryFiles(job.move, job);
-      };
-      row.append(" ", resume);
-    }
-    return row;
+  return showPendingAssetsUI({
+    getSource: () => recoveryAssets, pendingList, importResult, placeWaitingAssets, selectWaitingAssets,
+    getImportChoice: () => importChoice, importRecoveryFiles, resolveRecoveryPendingAsset,
   });
-  for (const {id, name, category, targetId, status, issue} of assets) {
-    const row = document.createElement("p");
-    const target = targetId === null ? "" : ` / ${targetId}`;
-    const state = issue || status === "invalid"
-      ? userError("PENDING_ASSET_INVALID", "この素材を読み込めませんでした。", issue)
-      : "保留中";
-    row.textContent = `${name} — ${category}${target} — ${state}`;
-    if (status !== "invalid") {
-      const resolve = document.createElement("button");
-      resolve.type = "button";
-      resolve.textContent = "辞書で再照合";
-      resolve.onclick = () => void resolveRecoveryPendingAsset(Number(id), name);
-      row.append(" ", resolve);
-    }
-    rows.push(row);
-  }
-  output.replaceChildren(...rows);
-  if (rows.length === 0) output.textContent = "配置待ちや中断した取り込みはありません。";
 }
 
 async function selectWaitingAssets(job) {

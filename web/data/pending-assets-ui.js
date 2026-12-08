@@ -1,0 +1,78 @@
+import {boundary} from "../shared/io.js";
+import {userError} from "../shared/user-error.js";
+import {listWaitingImportJobs} from "./asset-import-records.js";
+import {listPendingAssets} from "./asset-operation-recovery.js";
+
+export async function showPendingAssets({getSource, pendingList, importResult, placeWaitingAssets,
+  selectWaitingAssets, getImportChoice, importRecoveryFiles, resolveRecoveryPendingAsset}) {
+  pendingList.disabled = true;
+  const source = getSource();
+  const output = document.querySelector("#recovery-pending-list-result");
+  output.hidden = false;
+  output.textContent = "保留素材を確認しています…";
+  const result = await boundary(async () => Promise.all([listPendingAssets(), listWaitingImportJobs()]));
+  if (getSource() !== source) return;
+  pendingList.disabled = false;
+  if (!result.ok) {
+    output.textContent = userError("PENDING_ASSETS_READ_FAILED", "保留中の素材を読み込めませんでした。", result.error);
+    return;
+  }
+  const [assets, jobs] = result.value;
+  const rows = jobs.map(job => {
+    const row = document.createElement("p");
+    const status = {
+      paused: "中断", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
+      awaiting_placement: "配置待ち", recovery_required: "復旧が必要です",
+    }[job.status];
+    const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
+    const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
+    row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
+    if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
+      const place = document.createElement("button");
+      place.type = "button";
+      place.textContent = "配置待ちをすべて配置";
+      place.onclick = () => void placeWaitingAssets(job);
+      const select = document.createElement("button");
+      select.type = "button";
+      select.textContent = "選択して配置";
+      select.onclick = () => void selectWaitingAssets(job);
+      row.append(" ", place, " ", select);
+    }
+    if ((!job.enumerated || job.unread > 0) &&
+        ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
+      const resume = document.createElement("button");
+      resume.type = "button";
+      resume.textContent = "選択した元データで再開";
+      resume.onclick = () => {
+        const importChoice = getImportChoice();
+        if (!importChoice || (importChoice.kind ?? "file") !== job.sourceKind) {
+          importResult.hidden = false;
+          importResult.textContent = "先に取り込み元と同じ種類のファイル・フォルダー・ZIPを選択してください。";
+          return;
+        }
+        if (window.confirm("選択した元データで未読込みの素材を再開しますか？ ハッシュが未記録の素材は、今回選択した内容を検証して使用します。"))
+          void importRecoveryFiles(job.move, job);
+      };
+      row.append(" ", resume);
+    }
+    return row;
+  });
+  for (const {id, name, category, targetId, status, issue} of assets) {
+    const row = document.createElement("p");
+    const target = targetId === null ? "" : ` / ${targetId}`;
+    const state = issue || status === "invalid"
+      ? userError("PENDING_ASSET_INVALID", "この素材を読み込めませんでした。", issue)
+      : "保留中";
+    row.textContent = `${name} — ${category}${target} — ${state}`;
+    if (status !== "invalid") {
+      const resolve = document.createElement("button");
+      resolve.type = "button";
+      resolve.textContent = "辞書で再照合";
+      resolve.onclick = () => void resolveRecoveryPendingAsset(Number(id), name);
+      row.append(" ", resolve);
+    }
+    rows.push(row);
+  }
+  output.replaceChildren(...rows);
+  if (rows.length === 0) output.textContent = "配置待ちや中断した取り込みはありません。";
+}
