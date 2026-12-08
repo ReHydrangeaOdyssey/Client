@@ -1,3 +1,4 @@
+use super::scheduling::valid_wait_bounds;
 use crate::assets::{game_assets::Sources, skill_code::MainEffect};
 use crate::quest::data::{F32Bits, present_option};
 use game_logic::model::{
@@ -206,10 +207,9 @@ impl CombatantState {
     fn validate(&self, ally: bool, wave: u32) -> Result<(), &'static str> {
         let wait = self.remaining_wait_seconds.value();
         if self.hp.value() < 0.0
-            || wait < 0.0
-            || wait > self.remaining_wait_max_seconds.value()
-            || self.speed_base > 32
-            || self.speed_current > 32
+            || !valid_wait_bounds(wait, self.remaining_wait_max_seconds.value())
+            || crate::quest::runtime::order::Timing::new(self.speed_base, self.speed_current)
+                .is_err()
             || !super::valid_individual_turn_count(self.individual_turn_count, ally, wave)
             || self.buff_debuff_effect.flags()? != self.buff_debuff_state
         {

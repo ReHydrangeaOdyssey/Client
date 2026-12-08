@@ -52,7 +52,7 @@ pub fn restore_timing(
             .map_err(|_| invalid)?;
     let remaining = saved.remaining_wait_seconds.value();
     let maximum = saved.remaining_wait_max_seconds.value();
-    if remaining < 0.0 || maximum < remaining {
+    if !valid_wait_bounds(remaining, maximum) {
         return Err(invalid);
     }
     timing.remaining = remaining;
@@ -129,4 +129,8 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
 
 pub(super) fn valid_individual_turn_count(count: u32, ally: bool, wave: u32) -> bool {
     count == 0 || (ally && wave > 1)
+}
+
+pub(super) fn valid_wait_bounds(remaining: f32, maximum: f32) -> bool {
+    remaining >= 0.0 && remaining <= maximum
 }
