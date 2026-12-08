@@ -91,6 +91,12 @@ export async function readVerifiedDictionary(directory, extension, metadata) {
   return bytes;
 }
 
+async function writeVerifiedDictionary(generation, key, bytes, metadata) {
+  const directory = await generation.getDirectoryHandle(key, {create: true});
+  await writeFile(directory, FILENAME, bytes);
+  await readVerifiedDictionary(generation, key, metadata);
+}
+
 async function placeDictionaryGeneration(generation) {
   const name = String(generation.generationId);
   const staging = await opfsDirectory(STAGING_PATH);
@@ -103,9 +109,7 @@ async function placeDictionaryGeneration(generation) {
       const key = extension.toLowerCase();
       const metadata = generation.files[key];
       const bytes = await readVerifiedDictionary(source, key, metadata);
-      const directory = await target.getDirectoryHandle(key, {create: true});
-      await writeFile(directory, FILENAME, bytes);
-      await readVerifiedDictionary(target, key, metadata);
+      await writeVerifiedDictionary(target, key, bytes, metadata);
     }
   } catch (error) {
     try {
@@ -227,9 +231,7 @@ export async function repairActiveDictionaryGeneration() {
       if (bytes.byteLength !== sizeBytes || await digest(bytes) !== sha256)
         throw new Error(`有効な辞書世代と配布ファイルが一致しません: ${path}`);
       policy("dictionaryText", new TextDecoder("utf-8", {fatal: true}).decode(bytes), extension);
-      const target = await generation.getDirectoryHandle(key, {create: true});
-      await writeFile(target, FILENAME, bytes);
-      await readVerifiedDictionary(generation, key, metadata);
+      await writeVerifiedDictionary(generation, key, bytes, metadata);
     }
     return true;
   });
