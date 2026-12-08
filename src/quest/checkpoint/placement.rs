@@ -49,8 +49,8 @@ pub(super) fn restore_wave_plans(
     let quest: Value = json::parse(quest)?;
     let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
     let metadata = Metadata::parse(quest_id, metadata)?;
-    let plans: Vec<WavePlan> = serde_json::from_value(snapshot["wave_plans"].clone())
-        .map_err(|error| error.to_string())?;
+    let plans =
+        Vec::<WavePlan>::deserialize(&snapshot["wave_plans"]).map_err(|error| error.to_string())?;
     let resume =
         u32::deserialize(&snapshot["resume_wave_index"]).map_err(|_| "Invalid resume Wave")?;
     if resume == 0
@@ -70,8 +70,8 @@ pub(super) fn restore_wave_plans(
         .as_array()
         .ok_or("Missing ally states")?
     {
-        let id = serde_json::from_value::<u32>(ally["character_instance_id"].clone())
-            .map_err(|error| error.to_string())?;
+        let id =
+            u32::deserialize(&ally["character_instance_id"]).map_err(|error| error.to_string())?;
         if id == 0 || !instances.insert(id) {
             return Err("Invalid or duplicate Quest ally instance".into());
         }
@@ -148,8 +148,7 @@ pub(super) fn validate_wave(
             (true, Wave::Fixed { slots: visual }, None) => {
                 let slot = id.formation_slot_id.to_string();
                 let source = &placement["slots"][&slot];
-                let multi: Vec<u8> =
-                    serde_json::from_value(source["multi"].clone()).map_err(|_| bad())?;
+                let multi: Vec<u8> = Vec::<u8>::deserialize(&source["multi"]).map_err(|_| bad())?;
                 slots.extend(multi);
                 slots.sort_unstable();
                 (source, visual.get(&slot).ok_or_else(bad)?)
@@ -160,8 +159,7 @@ pub(super) fn validate_wave(
             ),
             _ => return Err(bad()),
         };
-        let drops = serde_json::from_value::<BTreeMap<String, Drop>>(source["drop"].clone())
-            .map_err(|_| bad())?;
+        let drops = BTreeMap::<String, Drop>::deserialize(&source["drop"]).map_err(|_| bad())?;
         if source["id"].as_u64() != Some(u64::from(id.enemy_id))
             || slots != id.occupied_slots
             || drops != enemy.drop
@@ -175,7 +173,7 @@ pub(super) fn validate_wave(
 
 fn validate_enemy_states(states: &Value, plan: &WavePlan) -> Result<(), String> {
     let bad = "Quest checkpoint enemy states do not match the saved placement";
-    let states: Vec<EnemyIdentity> = serde_json::from_value(states.clone()).map_err(|_| bad)?;
+    let states = Vec::<EnemyIdentity>::deserialize(states).map_err(|_| bad)?;
     let mut instances = BTreeSet::new();
     if states.len() != plan.enemies.len()
         || states.iter().any(|state| {
