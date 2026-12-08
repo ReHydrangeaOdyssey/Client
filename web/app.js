@@ -25,7 +25,8 @@ import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui
 import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
-import {createImportProgress, describeDirectImport, describeSavedImport, describeStagedImport, excludedReasons, importSummary, renderImportPage} from "./data/asset-import-results.js";
+import {createImportProgress, describeDirectImport, describeImportFailure, describeImportStop, describeSavedImport,
+  describeStagedImport, excludedReasons, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
@@ -536,8 +537,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
       const {planned, failure} = await planImportCandidates(candidates, {
         plan, preflight, signal, progress,
-        onFailure: (source, attempt) => importEntries.push({path: source.path, kind: "失敗",
-          description: importFailure(attempt, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")}),
+        onFailure: (source, attempt) => importEntries.push(
+          describeImportFailure(source, attempt, "素材を確認できませんでした。")),
         chooseGroup: (name, groups) => {
           importResult.textContent = "候補選択待ち…";
           return chooseImportGroup(name, groups, job);
@@ -545,8 +546,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       });
       processed = importEntries.filter(item => item.kind !== "除外").length;
       if (failure) {
-        blockedRecovery = failure.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
-        stopped = importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。");
+        ({blockedRecovery, stopped} = describeImportStop(failure,
+          importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")));
         return;
       }
       const skipped = await chooseConflictingSources(planned, signal,
@@ -563,11 +564,10 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         },
         onCandidateResult(source, result) {
           if (!result.ok) {
-            const description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
-            importEntries.push({path: source.path, kind: "失敗", description});
+            const entry = describeImportFailure(source, result, "素材を保存できませんでした。");
+            importEntries.push(entry);
             if (stopImportAfter(result)) {
-              blockedRecovery = result.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
-              stopped = description;
+              ({blockedRecovery, stopped} = describeImportStop(result, entry.description));
               return false;
             }
           } else {

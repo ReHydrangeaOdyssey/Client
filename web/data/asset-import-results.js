@@ -30,6 +30,15 @@ export function describeStagedImport(source, outcome) {
     description: ready ? "配置待ちに保存しました。" : saveFailure(outcome)};
 }
 
+export function describeImportFailure(source, failure, message) {
+  return {path: source.path, kind: "失敗",
+    description: importFailure(failure, "ASSET_IMPORT_FAILED", message)};
+}
+
+export function describeImportStop(failure, description) {
+  return {blockedRecovery: failure.code === "ASSET_IMPORT_RECOVERY_REQUIRED", stopped: description};
+}
+
 export function describeSavedImport(source, status) {
   const [kind, description] = importOutcomes[status] ??
     ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", status)];
