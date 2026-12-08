@@ -1,11 +1,12 @@
 import {ok, apiFailure} from "./api-result.js";
 import {cancelStreamReader, protobufFrames} from "./protobuf-stream.js";
+import {stringifyApiValue} from "./protobuf-codec.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
 const HTTP_OK = 200;
 export function apiPolicy(method, ...args) {
-  return JSON.parse(rustCore().api_policy(method, JSON.stringify(args, (_, v) => typeof v === "bigint" ? v.toString() : v)));
+  return JSON.parse(rustCore().api_policy(method, stringifyApiValue(args)));
 }
 
 

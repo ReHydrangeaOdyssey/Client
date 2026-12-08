@@ -1,6 +1,10 @@
 import {ok, apiFailure} from "./api-result.js";
 import {rustCore} from "../shared/rust-core.js";
 
+export function stringifyApiValue(value) {
+  return JSON.stringify(value, (_, item) => typeof item === "bigint" ? item.toString() : item);
+}
+
 export function publicMethod(method) {
   if (typeof method !== "string") return apiFailure("unknown_public_method");
   return JSON.parse(rustCore().public_method(method));
@@ -11,7 +15,7 @@ export class ProtobufCodec {
   method(name) { return publicMethod(name); }
   encode(name, value) {
     try {
-      const input = JSON.stringify(value, (_, item) => typeof item === "bigint" ? item.toString() : item);
+      const input = stringifyApiValue(value);
       const result = JSON.parse(this.wasm.encode_public_request(name, input));
       return result.ok ? ok(Uint8Array.from(result.value)) : apiFailure("invalid_api_request");
     } catch {

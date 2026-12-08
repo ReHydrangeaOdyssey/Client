@@ -1,4 +1,5 @@
 import {apiFailure} from "./api-result.js";
+import {stringifyApiValue} from "./protobuf-codec.js";
 import {rustCore} from "../shared/rust-core.js";
 
 export class ServerController {
@@ -12,7 +13,7 @@ export class ServerController {
     this.unsubscribe = this.session.onChange(() => this.#invalidate());
   }
   #call(method, ...args) {
-    return JSON.parse(this.#core.call(method, JSON.stringify(args, (_, v) => typeof v === "bigint" ? v.toString() : v)));
+    return JSON.parse(this.#core.call(method, stringifyApiValue(args)));
   }
   #invalidate() {
     for (const request of this.#reads.values()) request.abort();
