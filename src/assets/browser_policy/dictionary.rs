@@ -13,7 +13,54 @@ pub(super) fn dictionary_name_key(name: &str) -> Cow<'_, str> {
     }
 }
 
+fn entry_paths(entry: &Value) -> Result<Vec<&str>, &'static str> {
+    let path = entry["path"]
+        .as_str()
+        .ok_or("Invalid AssetDictionary entry")?;
+    let groups = entry["paths"]
+        .as_object()
+        .ok_or("Invalid AssetDictionary entry")?;
+    if entry.get("sha256").is_some_and(|v| !hash(v)) {
+        return Err("Invalid AssetDictionary entry");
+    }
+    Ok(if !path.is_empty() {
+        if !groups.is_empty() {
+            return Err("Ambiguous AssetDictionary path");
+        }
+        vec![path]
+    } else {
+        if groups.is_empty() {
+            return Err("Empty AssetDictionary paths");
+        }
+        let mut allowed = Vec::new();
+        for (key, values) in groups {
+            if !valid_sha256(key) {
+                return Err("Invalid AssetDictionary group");
+            }
+            for value in values
+                .as_array()
+                .filter(|a| !a.is_empty())
+                .ok_or("Invalid AssetDictionary group")?
+            {
+                allowed.push(
+                    value
+                        .as_str()
+                        .ok_or("Invalid or duplicate AssetDictionary path")?,
+                );
+            }
+        }
+        allowed
+    })
+}
+
 pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    Ok(json!(dictionary_paths(data, extension)?))
+}
+
+fn dictionary_paths<'a>(
+    data: &'a Value,
+    extension: &str,
+) -> Result<BTreeSet<&'a str>, &'static str> {
     let data = data.as_object().ok_or("Invalid AssetDictionary")?;
     let extension = extension.to_ascii_lowercase();
     let mut names = BTreeSet::new();
@@ -25,44 +72,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
         {
             return Err("Invalid AssetDictionary entry");
         }
-        let path = entry["path"]
-            .as_str()
-            .ok_or("Invalid AssetDictionary entry")?;
-        let groups = entry["paths"]
-            .as_object()
-            .ok_or("Invalid AssetDictionary entry")?;
-        if entry.get("sha256").is_some_and(|v| !hash(v)) {
-            return Err("Invalid AssetDictionary entry");
-        }
-        let allowed = if !path.is_empty() {
-            if !groups.is_empty() {
-                return Err("Ambiguous AssetDictionary path");
-            }
-            vec![path]
-        } else {
-            if groups.is_empty() {
-                return Err("Empty AssetDictionary paths");
-            }
-            let mut allowed = Vec::new();
-            for (key, values) in groups {
-                if !valid_sha256(key) {
-                    return Err("Invalid AssetDictionary group");
-                }
-                for value in values
-                    .as_array()
-                    .filter(|a| !a.is_empty())
-                    .ok_or("Invalid AssetDictionary group")?
-                {
-                    allowed.push(
-                        value
-                            .as_str()
-                            .ok_or("Invalid or duplicate AssetDictionary path")?,
-                    );
-                }
-            }
-            allowed
-        };
-        for path in allowed {
+        for path in entry_paths(entry)? {
             if !safe_asset(path)
                 || import_extension(path) != Some(extension.as_str())
                 || paths.insert(asset_path_key(path), path).is_some()
@@ -71,8 +81,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
             }
         }
     }
-    let paths: BTreeSet<_> = paths.into_values().collect();
-    Ok(json!(paths))
+    Ok(paths.into_values().collect())
 }
 
 pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static str> {
@@ -80,17 +89,17 @@ pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static 
 }
 
 pub(super) fn export_json_dictionary(data: &Value) -> Result<Value, &'static str> {
-    let paths = dictionary(data, "exportjson")?;
+    let paths = dictionary_paths(data, "exportjson")?;
     let mut effects = BTreeMap::new();
     for (name, entry) in data.as_object().ok_or("Invalid AssetDictionary")? {
-        let name_key = name.to_ascii_lowercase();
+        let name_key = dictionary_name_key(name);
         let Some(effect) = name_key
             .strip_suffix(".exportjson")
             .filter(|name| name.starts_with("effect_"))
         else {
             continue;
         };
-        let destinations = dictionary(&json!({(name):entry}), "exportjson")?;
+        let destinations: BTreeSet<_> = entry_paths(entry)?.into_iter().collect();
         effects.insert(effect.to_owned(), destinations);
     }
     Ok(json!({"paths":paths,"effects":effects}))
@@ -101,22 +110,19 @@ pub(super) fn audio_reference(
     data: &Value,
     voice: bool,
 ) -> Result<Value, &'static str> {
-    let paths = dictionary(data, "hca")?;
+    let paths = dictionary_paths(data, "hca")?;
     let mut candidates = BTreeSet::new();
     if !voice && let Some(path) = reference.strip_prefix("./assets/") {
         let key = asset_path_key(path);
         if let Some(canonical) = paths
-            .as_array()
             .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
             .find(|candidate| asset_path_key(candidate) == key)
         {
-            candidates.insert(canonical.to_owned());
+            candidates.insert(canonical);
         }
     }
     for (name, entry) in data.as_object().ok_or("Invalid audio dictionary")? {
-        let key = name.to_ascii_lowercase();
+        let key = dictionary_name_key(name);
         let logical = key.strip_suffix("_hca.hca").unwrap_or(&key);
         let matched_name = reference.eq_ignore_ascii_case(name)
             || reference.eq_ignore_ascii_case(logical)
@@ -127,10 +133,7 @@ pub(super) fn audio_reference(
         if !matched_name {
             continue;
         }
-        let paths = dictionary(&json!({(name):entry}), "hca")?;
-        for path in paths.as_array().ok_or("Invalid Voice dictionary paths")? {
-            candidates.insert(path.as_str().ok_or("Invalid audio path")?.to_owned());
-        }
+        candidates.extend(entry_paths(entry)?);
     }
     if candidates.is_empty() && voice {
         return Err("Voice reference is missing");
