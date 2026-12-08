@@ -803,6 +803,36 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal((await captured("battle_quest")).ok,false);
 });
 
+test("Scene BGM selection has no implicit choice among multiple registrations", async () => {
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}},
+    lost:false,setNodes(){},destroy(){}};
+  const calls = [];
+  let finishOld;
+  const old = new Promise(resolve => { finishOld = resolve; });
+  const assets = {audio: ({file}) => file === "old" ? old : Promise.resolve({hash:file})};
+  const audio = {
+    transition: hash => calls.push(["commit", hash]),
+    async play(resource, kind) { calls.push([kind, resource.hash]); return {ok:true}; },
+  };
+  const view = new SceneView(renderer, assets, {audio});
+  const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
+    bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
+  const implicit = await view.prepare(scene, {});
+  assert.equal(implicit.ok, true, implicit.error);
+  assert.equal(view.commit(implicit.value).ok, true);
+  assert.deepEqual(calls, [["commit",null]]);
+  const older = view.switchBgm("old");
+  assert.equal((await view.switchBgm("new")).ok, true);
+  finishOld({hash:"old"});
+  assert.equal((await older).ok, false);
+  assert.equal((await view.switchBgm("unknown")).ok, false);
+  const explicit = await view.prepare(scene, {}, {bgm:"old"});
+  assert.equal(explicit.ok, true, explicit.error);
+  assert.equal(view.commit(explicit.value).ok, true);
+  await Promise.resolve();
+  assert.deepEqual(calls, [["commit",null],["bgm","new"],["commit","old"],["bgm","old"]]);
+});
+
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
   const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};

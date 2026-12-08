@@ -6,9 +6,12 @@ fn transition_invalidates_effects_but_keeps_background_music() {
     let mut mixer = Mixer::default();
     let bgm = mixer.call("begin", &json!(["bgm", "music", true])).unwrap();
     let se = mixer.call("begin", &json!(["se", "effect", true])).unwrap();
+    let voice = mixer
+        .call("begin", &json!(["voice", "line", true]))
+        .unwrap();
     assert_eq!(
-        mixer.call("transition", &json!([])).unwrap(),
-        json!([se["id"]])
+        mixer.call("transition", &json!(["music"])).unwrap(),
+        json!([se["id"], voice["id"]])
     );
     assert_eq!(
         mixer
@@ -22,11 +25,23 @@ fn transition_invalidates_effects_but_keeps_background_music() {
             .unwrap(),
         true
     );
+    mixer.call("stop", &json!([se["id"]])).unwrap();
+    mixer.call("stop", &json!([voice["id"]])).unwrap();
+    assert_eq!(
+        mixer.call("transition", &json!(["different"])).unwrap(),
+        json!([bgm["id"]])
+    );
 }
 
 #[test]
 fn stopped_effect_releases_capacity_and_pending_music_can_resume() {
     let mut mixer = Mixer::default();
+    mixer
+        .call("begin", &json!(["bgm", "music-playing", true]))
+        .unwrap();
+    mixer
+        .call("begin", &json!(["voice", "line", true]))
+        .unwrap();
     let first = mixer.call("begin", &json!(["se", "effect", true])).unwrap();
     for _ in 1..5 {
         mixer.call("begin", &json!(["se", "effect", true])).unwrap();

@@ -111,9 +111,14 @@ export class SceneView {
     await this.dispose(prepared.value);
     return ok(null);
   }
-  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false}={}) {
+  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm}={}) {
     const state={scene,ticket,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
     try {
+      const selected = this.selectBgm(scene, bgm);
+      if (!selected.ok) {
+        await this.dispose(state);
+        return selected;
+      }
       this.sync(state, this.logic(state, "initialize", scene));
       const critical = criticalOnly ? new Set(scene.critical) : null;
       for(const model of state.models.values()){
@@ -132,6 +137,10 @@ export class SceneView {
           await this.dispose(state);
           return {...fail(ref + ": " + detail), code: audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
+      }
+      if (!criticalOnly && selected.value !== null) {
+        state.selectedBgm = await state.audio.get(selected.value);
+        state.bgmError = state.audioErrors?.get(selected.value);
       }
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
@@ -198,11 +207,20 @@ export class SceneView {
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;this.questField=oldField;if(old)this.refresh();return fail(error.message);}
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
-    this.audio?.transition();
+    if (old) old.bgmRequest = null;
+    this.audio?.transition(state.selectedBgm?.hash ?? null, Boolean(state.bgmError));
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
-    const bgms=Object.keys(state.scene.assets.bgm);
-    if(bgms.length===1)this.playAudio(state,"bgm."+bgms[0],"bgm");
+    if (state.selectedBgm) {
+      const request = state.bgmRequest = Symbol();
+      queueMicrotask(() => {
+        if (this.current === state && !state.disposed && state.bgmRequest === request)
+          this.audio?.play(state.selectedBgm, "bgm").catch(error =>
+            this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
+      });
+    } else if (state.bgmError) {
+      this.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED");
+    }
     for(const model of state.models.values())if(model.error)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");
     return ok(null);
   }
@@ -259,6 +277,28 @@ export class SceneView {
   }
   get pointer() { return this.input.pointer; }
   cancelPointer() { this.input.cancel(); }
+
+  selectBgm(scene, name) {
+    return JSON.parse(rustCore().select_scene_bgm(JSON.stringify(scene.assets.bgm), name));
+  }
+
+  async switchBgm(name, signal) {
+    const state = this.current;
+    if (!state || state.disposed || typeof name !== "string" || signal?.aborted)
+      return fail("Scene BGM request is unavailable");
+    const selected = this.selectBgm(state.scene, name);
+    if (!selected.ok) return selected;
+    const request = state.bgmRequest = Symbol();
+    const resource = await state.audio.get(selected.value);
+    if (this.current !== state || state.disposed || state.bgmRequest !== request || signal?.aborted)
+      return fail("Scene BGM request is stale");
+    if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
+    try {
+      return await this.audio?.play(resource, "bgm") ?? ok(null);
+    } catch (error) {
+      return fail(error.message ?? error);
+    }
+  }
 
   playAudio(state, reference, kind) {
     state.audio.get(reference)?.then(resource => {

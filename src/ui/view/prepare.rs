@@ -152,11 +152,8 @@ impl View {
     }
     pub(super) fn prepare(scene: &Value) -> Result<Self, &'static str> {
         let mut state = Self::default();
-        if scene["assets"]["bgm"]
-            .as_object()
-            .is_none_or(|m| m.len() > 1)
-        {
-            return Err("Multiple simultaneous BGM entries are not defined");
+        if !scene["assets"]["bgm"].is_object() {
+            return Err("Invalid Scene BGM registry");
         }
         for (kind, values) in scene["assets"]["ui"]
             .as_object()

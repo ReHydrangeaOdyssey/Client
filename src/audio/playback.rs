@@ -97,10 +97,19 @@ impl Mixer {
                     .checked_add(1)
                     .filter(|n| *n <= 9_007_199_254_740_991)
                     .ok_or("Audio epoch exhausted")?;
+                let next_bgm = &a[0];
+                let silence = a[1] == true;
+                if silence || (!next_bgm.is_null() && self.pending.as_ref() != Some(next_bgm)) {
+                    self.pending = None;
+                }
                 Ok(json!(
                     self.active
                         .iter()
-                        .filter(|(_, p)| p.kind != "bgm")
+                        .filter(|(_, p)| {
+                            p.kind != "bgm"
+                                || silence
+                                || (!next_bgm.is_null() && p.hash != *next_bgm)
+                        })
                         .map(|(id, _)| *id)
                         .collect::<Vec<_>>()
                 ))

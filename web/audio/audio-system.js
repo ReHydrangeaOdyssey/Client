@@ -84,7 +84,11 @@ export class AudioSystem {
     }
   }
   setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
-  transition(){for(const id of this.#policy("transition")) [...this.playbacks].find(p=>p.id===id)?.stop();}
+  transition(nextBgm = null, silence = false) {
+    for (const id of this.#policy("transition", nextBgm, silence))
+      [...this.playbacks].find(playback => playback.id === id)?.stop();
+    if (silence || (nextBgm !== null && this.pendingBgm?.hash !== nextBgm)) this.pendingBgm = null;
+  }
   async play(resource,kind) {
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
     if(decision.duplicate)return {ok:true};

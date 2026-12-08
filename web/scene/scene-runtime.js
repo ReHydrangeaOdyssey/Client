@@ -15,6 +15,7 @@ export class SceneRuntime {
   #bindings = new Map();
   #bindingLoad = null;
   #conditions = new Map();
+  #bgmSelector = null;
   constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json")) {
     this.#wasm = wasm;
     this.#adapters = adapters;
@@ -80,6 +81,14 @@ export class SceneRuntime {
     this.#conditions.set(name, evaluate);
     return ok(null);
   }
+  setBgmSelector(select) {
+    if (typeof select !== "function") return fail("Invalid Scene BGM selector");
+    this.#bgmSelector = select;
+    return ok(null);
+  }
+  switchBgm(name, signal) {
+    return this.#adapters.switchBgm(name, signal);
+  }
   async transition(name, version, generation, authorization, stage) {
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
@@ -132,7 +141,9 @@ export class SceneRuntime {
     const loaded = await this.#load(ticket.name);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
-    const prepared = await this.#adapters.prepare(scene, ticket);
+    const bgm = this.#bgmSelector?.(scene, this.#active);
+    if (bgm != null && typeof bgm !== "string") return fail("Invalid Scene BGM selection");
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm});
     if (!prepared.ok) return prepared;
     const current = () => this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
     let staged;
