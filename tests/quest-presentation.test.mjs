@@ -141,6 +141,13 @@ test("Quest Skill schedules confirmed hits after its effect is prepared", async 
   assert.equal((await presentQuestSkill(cast,callbacks)).ok,true);
   assert.deepEqual(seen,[[cast,movements],"finish"]);
   seen.length = 0;
+  const decoded = {hitMovements:movements};
+  assert.equal((await presentQuestSkill(cast,{...callbacks,
+    prepareEffect:async () => ({ok:true,value:decoded}),
+    finish:async (_skill, {effect}) => { assert.equal(effect,decoded); return {ok:true}; },
+  })).ok,true);
+  assert.deepEqual(seen,[[cast,movements]]);
+  seen.length = 0;
   function hideSkill() {
     let entered;
     let resume;
@@ -1122,7 +1129,7 @@ test("Quest normal motion loads stages once and waits for the action gate", asyn
       },
       prepareEffect: () => {
         phases.push("second stage");
-        return {ok:true,value:{type:2,attackEffect:{effect:null}}};
+        return {ok:true,value:{hitTiming:() => ({start:0,span:0,spanFlip:0})}};
       },
       onConfirmedHits: hits => { confirmed = hits; },
     });

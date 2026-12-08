@@ -90,6 +90,8 @@ async function armatureRuntime(model,key,deps,selected) {
     return {finished:result.finished,loopCompleted:result.loopCompleted,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
   };
   evaluate.hitTiming=()=>hitTiming(armature);
+  evaluate.hitMovements=Object.freeze([...armature.movements.values()].map(({name,sourceDuration}) =>
+    Object.freeze({name,sourceDuration})));
   return evaluate;
 }
 async function widgetRuntime(root,key,deps) {
@@ -151,7 +153,8 @@ export async function decodeAnimation(data,assets) {
       error.name = "StaleDisplayModelError";
       throw error;
     }
-    return {evaluate,hitTiming:evaluate.hitTiming,images:[...deps.images.values()],dispose:()=>deps.dispose()};
+    return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
+      images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
 }
 

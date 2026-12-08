@@ -14,3 +14,9 @@ export async function prepareQuestEffect(prepare, fallback) {
     throw error;
   }
 }
+
+export async function prepareNormalEffect(prepare, type) {
+  const prepared = await prepareQuestEffect(prepare, {type, attackEffect:{effect:null}});
+  if (!prepared?.ok || typeof prepared.value?.hitTiming !== "function") return prepared;
+  return {...prepared,value:{type,...prepared.value.hitTiming()}};
+}

@@ -88,7 +88,7 @@ test("Rust animation assets select unique frames and apply pivot and UV correcti
     {...modelAssets,paths:async () => []}),/Unresolved animation image/);
 });
 
-test("Rust armatures preserve parent evaluation and original draw order", () => {
+test("Rust armatures preserve draw order and the selected effect timing", async () => {
   const model = parse(fixture()), body = model.armatures.get("body");
   assert.deepEqual(body.ordered.map(b => b.name), ["root","child"]);
   const result = pose(body, body.movements.get("walk"), 5 / 60);
@@ -109,6 +109,25 @@ test("Rust armatures preserve parent evaluation and original draw order", () => 
   const negative=parse(effect).armatures.get("body");
   assert.equal(negative.movements.get("blank").duration,1);
   assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
+  const timed = fixture();
+  timed.armature_data.push({...timed.armature_data[0],name:"effect"});
+  timed.animation_data[0].mov_data.push({name:"blank",dr:120});
+  timed.animation_data.push({name:"effect",mov_data:[
+    {name:"action",dr:8},{name:"blank",dr:12},{name:"span_repeat",dr:15},
+  ]});
+  timed.config_file_path = [];
+  const animation = await decodeAnimation({file:"./assets/models/test.ExportJson",
+    key:"action",armatureName:"effect"}, {
+    bytes:async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed))}),
+    paths:async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    image:async () => ({width:10,height:10,close(){}}),
+  });
+  try {
+    assert.deepEqual(animation.hitMovements,[
+      {name:"action",sourceDuration:8},{name:"blank",sourceDuration:12},{name:"span_repeat",sourceDuration:15},
+    ]);
+    assert.equal(animation.hitTiming().start,Math.fround(12*Math.fround(1/60)));
+  } finally { animation.dispose(); }
 });
 
 test("Rust parsing rejects cycles and duplicate frames before publication", () => {
