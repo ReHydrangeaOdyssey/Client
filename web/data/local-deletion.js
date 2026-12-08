@@ -1,13 +1,13 @@
-import {opfsDirectory,writeFile,digest} from "../shared/io.js";
+import {opfsDirectory,writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
-import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../quest/quest-storage.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {forgetAssetVerification} from "./asset-verification.js";
 import {importPayloadPath} from "./asset-import-payloads.js";
 import {markQueuedPayloadDiscarded, queuedDeletionRecord, queuedPayloadChoices} from "./asset-import-records.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {assetHash} from "./asset-blob.js";
+import {file, fingerprint, inspectDeletionFiles} from "./local-deletion-files.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 const INVENTORY="settings/gacha/owned_characters.json";
@@ -15,37 +15,10 @@ function deletionFailure(category,path,error) {
   return {category,path,ok:false,error:error.message,code:error.supportCode,
     kind:error.name==="QuotaExceededError"?"storage_full":undefined};
 }
-async function file(path) {
-  const parts=path.split('/');
-  try{return await(await(await opfsDirectory(parts.slice(0,-1))).getFileHandle(parts.at(-1))).getFile();}
-  catch(error){if(error.name==="NotFoundError")return null;throw error;}
-}
-async function fingerprint(path,blob) {
-  const hash = path.startsWith("cache/temp/user_import/") ? await assetHash(blob) : await digest(await blob.arrayBuffer());
-  return {path,size:blob.size,sha256:hash};
-}
 function payloadId(path) {
   const id = Number(/^cache\/temp\/user_import\/([1-9][0-9]*)\/payload$/.exec(path)?.[1]);
   if (!Number.isSafeInteger(id)) throw new Error("破棄対象の配置待ち素材を確認できません。");
   return id;
-}
-async function inspect(allowed) {
-  const files=[];
-  async function visit(directory,prefix="") {
-    for await(const [name,handle] of directory.entries()){
-      const path=prefix+name;
-      if(handle.kind==="directory") {
-        // Only these user-data roots can contain deletable files; protected roots are never opened.
-        if(!prefix&&!["assets","cache","settings",".cache"].includes(name))continue;
-        if(["assets/data","assets/dict","assets/scene","assets/gacha","assets/quest","assets/fallback_assets","cache/game_assets","settings/gacha"].includes(path))continue;
-        await visit(handle,path+'/');
-      }else if(deletionPolicy("category",path,allowed)!==null){
-        files.push(await fingerprint(path,await handle.getFile()));
-      }
-    }
-  }
-  await visit(await opfsDirectory([]));
-  return files;
 }
 async function snapshot() {
   return offlineTransaction((state,control)=>({answer:{state:state??null,control}}));
@@ -67,8 +40,9 @@ export class LocalDeletion {
   }
   async choices(){return withLocks(LOCKS,async()=>{
     const allowed=await this.#allowedUserPaths();
-    const files=await inspect(allowed);
-    return files.filter(f=>deletionPolicy("category",f.path,allowed)==="assets").map(f=>f.path);
+    const userPaths=[];
+    await inspectDeletionFiles(allowed,path=>userPaths.push(path));
+    return userPaths;
   });}
   queueChoices() {
     return withLocks(LOCKS, async () => (await queuedPayloadChoices()).map(item => ({
@@ -86,7 +60,7 @@ export class LocalDeletion {
         if (selection.assetPaths.includes(path)) allowed.push(path);
       }
     }
-    const files = await inspect(allowed);
+    const files = await inspectDeletionFiles(allowed);
     for (const path of allowed.filter(path => path.startsWith("cache/"))) {
       const recorded = files.find(entry => entry.path === path);
       if (!recorded) throw new Error("配置待ちの素材が見つかりません。");
@@ -141,8 +115,9 @@ export class LocalDeletion {
         await this.#mark(INVENTORY);results.push({category:"ownership",path:INVENTORY,ok:true});
       }catch(error){results.push(deletionFailure("ownership",INVENTORY,error));}
     }
+    const completed = new Set(journal.completed);
     for(const item of journal.files){
-      if(journal.completed.includes(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
+      if(completed.has(item.path)){results.push({category:item.category,path:item.path,ok:true});continue;}
       try{
         const current=await file(item.path);
         if(current){
