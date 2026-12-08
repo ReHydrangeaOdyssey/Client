@@ -1,7 +1,7 @@
 import {boundary, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {corruptData, invalidPublishedData} from "./data-validation.js";
-import {readVerifiedScene, storeStaticFile} from "./distribution-files.js";
+import {readActiveCacheName, readVerifiedScene, storeStaticFile} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
 
@@ -21,8 +21,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     const index = manifest.files.findIndex(entry => entry.path === path);
     const entry = manifest.files[index];
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      const current = await control.match(activeUrl);
-      if (!current || await current.text() !== staticPrefix + manifest.version)
+      if (await readActiveCacheName(control, activeUrl) !== staticPrefix + manifest.version)
         return fail("使用中の配布集合が変更されました。");
       const bytes = await fetchBytes(path, {networkOnly: true, limit: entry.size_bytes});
       if (!bytes.ok) return bytes;

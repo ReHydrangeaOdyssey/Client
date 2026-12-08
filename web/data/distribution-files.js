@@ -5,6 +5,11 @@ import {staticManifestPath} from "./distribution-cache-names.js";
 
 export const manifestHashHeader = "X-ReORSG-Manifest-SHA256";
 
+export async function readActiveCacheName(control, url) {
+  const active = await control.match(url);
+  return active ? active.text() : null;
+}
+
 export function cacheDistributionManifest(cache, url, bytes, sha256) {
   return cache.put(url, new Response(bytes, {
     headers:{"Content-Type":"application/json", [manifestHashHeader]:sha256},

@@ -2,7 +2,8 @@ import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {cacheDistributionManifest, cacheFile, readVerifiedScene, staticInventory, storeStaticFile} from "./distribution-files.js";
+import {cacheDistributionManifest, cacheFile, readActiveCacheName, readVerifiedScene, staticInventory,
+  storeStaticFile} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
@@ -66,8 +67,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   await requireSettledAssetOperations();
-  const active = await control.match(new URL(activeCacheKey, baseUrl));
-  const oldName = active ? await active.text() : null;
+  const oldName = await readActiveCacheName(control, new URL(activeCacheKey, baseUrl));
   if (!oldName?.startsWith(staticPrefix)) return fail("使用中の起動データが見つかりません。");
   if (oldName === staticPrefix + version) return ok(null);
   const staging = await caches.open(stagingPrefix + version);

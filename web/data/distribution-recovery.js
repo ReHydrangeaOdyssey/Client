@@ -3,7 +3,7 @@ import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
-import {cacheFile, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {cacheFile, readActiveCacheName, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
 const staticActivationLock = "reorsg-static-activation";
@@ -78,8 +78,7 @@ export async function recoverStaticRevision(control, baseUrl) {
 
 async function recoverStaticReplacement(control, baseUrl, journalUrl, journal) {
   await verifyAssetWriterStopped();
-  const active = await control.match(new URL(activeCacheKey, baseUrl));
-  const name = active ? await active.text() : null;
+  const name = await readActiveCacheName(control, new URL(activeCacheKey, baseUrl));
   const version = journal.manifest_sha256;
   if (!revisionPattern.test(version) || !journal.base_active_revision?.startsWith(staticPrefix))
     throw new Error("起動データの復元記録が不正です。");

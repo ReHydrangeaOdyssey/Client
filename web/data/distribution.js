@@ -6,7 +6,7 @@ import {requestActivation, waitForWorker} from "./distribution-worker.js";
 import {readDistributionManifest} from "./distribution-metadata.js";
 import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
-import {cacheDistributionManifest} from "./distribution-files.js";
+import {cacheDistributionManifest, readActiveCacheName} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
@@ -38,8 +38,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   const activeUrl = new URL(activeCacheKey, baseUrl);
-  const active = await control.match(activeUrl);
-  const activeName = active ? await active.text() : null;
+  const activeName = await readActiveCacheName(control, activeUrl);
   if (activeName === null) onInitial();
   if (activeName !== null && (!activeName.startsWith(staticPrefix) || !revisionPattern.test(activeName.slice(staticPrefix.length))))
     return {...corruptData("manifest", manifestPath, "invalid_active_reference"),
@@ -141,8 +140,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const worker = workerResult.value;
     if (!worker) return {...fail("オフライン起動を有効にできませんでした"),
       diagnostic:"service_worker_inactive", logContext:workerContext};
-    const current = await control.match(activeUrl);
-    if ((current ? await current.text() : null) !== activeName)
+    if (await readActiveCacheName(control, activeUrl) !== activeName)
       return fail("保存済み配布の参照が変更されました。再試行してください。");
     const activated = await requestActivation(worker, manifest.version, journal.operation_id);
     if (!activated) return {...fail("オフライン保存の確定に失敗しました"),
