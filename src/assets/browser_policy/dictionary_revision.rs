@@ -1,3 +1,4 @@
+use super::dictionary::dictionary_name_key;
 use super::import::dictionary_import_plan;
 use super::{DICTIONARY_EXTENSIONS, MAX_SAFE_INTEGER, dictionary, hash, safe_asset, valid_sha256};
 use crate::assets::release_source;
@@ -121,11 +122,7 @@ fn dictionary_destinations<'a>(
     // Both dictionaries have passed path and group validation before topology is compared.
     let mut destinations = BTreeMap::new();
     for (original, entry) in data.as_object().unwrap() {
-        let name = if original.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            Cow::Owned(original.to_ascii_lowercase())
-        } else {
-            Cow::Borrowed(original.as_str())
-        };
+        let name = dictionary_name_key(original);
         let path = entry["path"].as_str().unwrap();
         if !path.is_empty() {
             destinations.insert(path, DictionaryDestination { name, group: None });

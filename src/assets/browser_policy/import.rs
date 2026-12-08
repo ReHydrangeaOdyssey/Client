@@ -1,3 +1,4 @@
+use super::dictionary::dictionary_name_key;
 use super::{MAX_SAFE_INTEGER, dictionary, hash, import_extension, valid_asset_basename};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -102,7 +103,10 @@ impl DictionaryImportIndex {
         };
         let entries = data
             .into_iter()
-            .map(|(key, entry)| (key.to_ascii_lowercase(), entry))
+            .map(|(mut key, entry)| {
+                key.make_ascii_lowercase();
+                (key, entry)
+            })
             .collect();
         Ok(Self {
             extension: extension.to_ascii_lowercase(),
@@ -119,7 +123,7 @@ impl DictionaryImportIndex {
         if import_extension(name) != Some(self.extension.as_str()) {
             return Err("Invalid asset extension for dictionary");
         }
-        let Some(entry) = self.entries.get(&name.to_ascii_lowercase()) else {
+        let Some(entry) = self.entries.get(dictionary_name_key(name).as_ref()) else {
             return Ok(json!({"status": "unmatched"}));
         };
         if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
@@ -149,7 +153,7 @@ impl DictionaryImportIndex {
         let name = name.as_str().ok_or("Invalid asset import name")?;
         let entry = self
             .entries
-            .get(&name.to_ascii_lowercase())
+            .get(dictionary_name_key(name).as_ref())
             .ok_or("Missing AssetDictionary entry")?;
         let groups = &entry["paths"];
         let selection = if groups.get(content_hash).is_some() {

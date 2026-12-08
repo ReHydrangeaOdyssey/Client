@@ -2,7 +2,16 @@ use super::{
     asset_path_key, hash, import_extension, safe_asset, valid_asset_basename, valid_sha256,
 };
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn dictionary_name_key(name: &str) -> Cow<'_, str> {
+    if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        Cow::Owned(name.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(name)
+    }
+}
 
 pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> {
     let data = data.as_object().ok_or("Invalid AssetDictionary")?;
@@ -12,7 +21,7 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     for (name, entry) in data {
         if import_extension(name) != Some(extension.as_str())
             || !valid_asset_basename(name)
-            || !names.insert(name.to_ascii_lowercase())
+            || !names.insert(dictionary_name_key(name))
         {
             return Err("Invalid AssetDictionary entry");
         }
