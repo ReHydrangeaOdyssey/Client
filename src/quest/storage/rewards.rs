@@ -120,7 +120,7 @@ fn finalized_reward_totals(
 fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'static str> {
     for (item_id, amount) in finalized_reward_totals(result)? {
         let id = item_id.to_string();
-        let before = offline_balance(state, item_id)?;
+        let before = offline_balance(state, item_id, &id)?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
         let balance = checked_reward_sum(before, amount).ok_or("所持数の上限です")?;
         state["balances"][&id] = json!(balance);
@@ -186,7 +186,7 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
     }
     let mut items = Vec::new();
     for (id, delta) in finalized_reward_totals(result)? {
-        let before = offline_balance(state, id)?;
+        let before = offline_balance(state, id, &id.to_string())?;
         let reduction = amount_shortage(before, delta);
         if reduction > 0 {
             items.push(json!({"item_id":id,"before":before,"reduction":reduction}));

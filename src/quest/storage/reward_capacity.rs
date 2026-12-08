@@ -6,8 +6,8 @@ pub(super) fn amount_shortage(before: u64, increase: u64) -> u64 {
     (before + increase).saturating_sub(MAX_SAFE)
 }
 
-pub(super) fn offline_balance(state: &Value, id: u64) -> Result<u64, &'static str> {
-    match state["balances"].get(id.to_string()) {
+pub(super) fn offline_balance(state: &Value, id: u64, key: &str) -> Result<u64, &'static str> {
+    match state["balances"].get(key) {
         Some(value) => integer(value).ok_or("Offline balance is invalid"),
         None if id > 4 => Ok(0),
         None => Err("Required offline balance is missing"),
@@ -31,7 +31,7 @@ pub(super) fn reward_capacity_failure(
             return Err("Invalid reward Item ID".into());
         }
         let amount = integer(amount).ok_or("不正なQuest報酬の上界です")?;
-        let before = offline_balance(state, u64::from(id))?;
+        let before = offline_balance(state, u64::from(id), key)?;
         let missing = amount_shortage(before, amount);
         if missing > 0 {
             return Ok(Some(
