@@ -1,6 +1,7 @@
 import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {corruptData, missingData} from "./data-validation.js";
+import {staticManifestPath} from "./distribution-cache-names.js";
 
 export const manifestHashHeader = "X-ReORSG-Manifest-SHA256";
 
@@ -28,7 +29,7 @@ export async function verifiedBytes(body, entry, kind) {
 }
 
 export async function staticInventory(cache, version, baseUrl) {
-  const response = await cache.match(new URL("./static_manifest.json", baseUrl));
+  const response = await cache.match(new URL("./" + staticManifestPath, baseUrl));
   if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
   const bytes = await response.arrayBuffer();
   if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");

@@ -1,11 +1,11 @@
 import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
-import {staticPrefix} from "./distribution-cache-names.js";
+import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {manifestHashHeader, relativeManifestFiles} from "./distribution-files.js";
 
 export async function checkDistributionRevision(currentGameData) {
-  const path = "static_manifest.json";
+  const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const received = await fetchBytes(path, {networkOnly:true, limit:limit.value});

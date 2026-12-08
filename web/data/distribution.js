@@ -9,7 +9,8 @@ import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
-import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
+import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
+  staticManifestPath as manifestPath} from "./distribution-cache-names.js";
 
 let rejectedCandidate;
 
@@ -29,7 +30,6 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const baseUrl = location.href;
-  const manifestPath = "static_manifest.json";
   if (clientBuildId === null && !stageRevision)
     return {...corruptData("manifest", "index.html", "missing_client_build_id"),
       code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",

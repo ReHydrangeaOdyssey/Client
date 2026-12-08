@@ -4,3 +4,4 @@ export const stagingPrefix = "reorsg-staging-";
 export const revisionPattern = /^[a-f0-9]{64}$/;
 export const activeCacheKey = "./active";
 export const staticUpdateJournalKey = "./static-update-journal";
+export const staticManifestPath = "static_manifest.json";

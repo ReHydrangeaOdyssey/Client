@@ -11,7 +11,8 @@ import {assetPreferences} from "./asset-preferences.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
-import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
+import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
+  staticManifestPath} from "./distribution-cache-names.js";
 
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
@@ -86,11 +87,11 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     const bytes = await cacheFile(staging, entry, baseUrl);
     await cache.put(new URL("./" + entry.path, baseUrl), new Response(bytes, {headers:{"Content-Type":entry.content_type}}));
   }
-  await cacheDistributionManifest(cache, new URL("./static_manifest.json", baseUrl), next.bytes, version);
+  await cacheDistributionManifest(cache, new URL("./" + staticManifestPath, baseUrl), next.bytes, version);
   const operationId = await allocateLocalId("operation_id");
   const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
   const journal = {operation_id:operationId, target_identity:{unit:"client", version}, base_active_revision:oldName,
-    manifest_path:"static_manifest.json", manifest_sha256:version, replacement,
+    manifest_path:staticManifestPath, manifest_sha256:version, replacement,
     ...(dictionary.value && {dictionary:dictionary.value.replacement})};
   const entries = [...replacement.created, ...replacement.replaced].map(path => next.files.get(path));
   const destinations = entries.map(entry => "./" + entry.parts.join("/"));
