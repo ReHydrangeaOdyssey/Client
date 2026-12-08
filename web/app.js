@@ -11,7 +11,7 @@ import {activateStagedDistribution, checkDistributionRevision, prepareDistributi
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
-import {assetPreferences, listPendingAssets, recoverAssetOperations, repairCommittedImportedAsset, resolvePendingAsset, saveAssetPreference,
+import {assetPreferences, listPendingAssets, recoverAssetOperations, repairCommittedImportedAssets, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
@@ -21,7 +21,7 @@ import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-records.js";
-import {streamZipEntry} from "./data/asset-import-zip.js";
+import {readZipEntries, streamZipEntry, withZipEntry} from "./data/asset-import-zip.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
@@ -53,6 +53,11 @@ const recoveryDescription = document.querySelector("#recovery-description");
 const recoveryRetryActions = document.querySelector("#recovery-retry-actions");
 const repairFileInput = document.querySelector("#recovery-repair-file");
 const repairFilePicker = document.querySelector("#recovery-repair-select");
+const repairFolderInput = document.querySelector("#recovery-repair-directory");
+const repairZipInput = document.querySelector("#recovery-repair-archive");
+const repairFolderPicker = document.querySelector("#recovery-repair-folder");
+const repairZipPicker = document.querySelector("#recovery-repair-zip");
+const repairPickers = [repairFilePicker, repairFolderPicker, repairZipPicker];
 const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
 const assetImportBack = document.querySelector("#asset-import-back");
 const assetAddTitle = document.querySelector("#asset-add-title");
@@ -269,7 +274,7 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   startupPhase = "端末準備";
   recoveryAssets = null;
   repairAssets = null;
-  repairFilePicker.hidden = true;
+  for (const picker of repairPickers) picker.hidden = true;
   recoveryFiles.disabled = true;
   recoveryFilePicker.disabled = true;
   recoveryZip.disabled = recoveryZipInput.disabled = recoveryFolderInput.disabled = true;
@@ -331,6 +336,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
       retry.textContent = "復旧を再試行";
       redownload.hidden = true;
       repairFilePicker.hidden = false;
+      repairFolderPicker.hidden = typeof window.showDirectoryPicker !== "function" && !("webkitdirectory" in repairFolderInput);
+      repairZipPicker.hidden = false;
       message.textContent = userError("ASSET_IMPORT_RECOVERY_REQUIRED", outcome.error);
     }
     showAssetImport(false);
@@ -2222,26 +2229,60 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
-repairFilePicker.addEventListener("click", () => {
-  if (!starting && !importing && repairAssets) repairFileInput.click();
-});
-repairFileInput.addEventListener("change", async () => {
-  const file = repairFileInput.files[0];
-  repairFileInput.value = "";
-  if (!file || !repairAssets || starting || importing) return;
+async function repairSelection(scan) {
+  if (!repairAssets || starting || importing) return;
   importing = true;
-  repairFilePicker.disabled = true;
+  for (const picker of repairPickers) picker.disabled = true;
   message.textContent = "選んだ素材を照合しています…";
-  const restored = await boundary(() => repairCommittedImportedAsset(repairAssets, file,
+  const signal = new AbortController().signal;
+  const restored = await boundary(async () => repairCommittedImportedAssets(repairAssets, await scan(signal),
     ({name, paths, damaged, sha256}) => window.confirm([
       `「${name}」の破損したコピーを退避し、選んだファイルで修復しますか？`,
       `照合済み SHA-256 ${sha256}`, ...paths.map(path => damaged.includes(path) ? `${path}（退避して修復）` : path),
-    ].join("\n"))));
+    ].join("\n")), {signal}));
   importing = false;
-  repairFilePicker.disabled = false;
+  for (const picker of repairPickers) picker.disabled = false;
   if (restored.ok) await initialize(false);
   else message.textContent = userError(restored.code ?? "ASSET_REPAIR_FAILED",
     `素材を復元できませんでした。\n${restored.error}`);
+}
+
+repairFilePicker.addEventListener("click", () => {
+  if (!starting && !importing && repairAssets) repairFileInput.click();
+});
+repairFileInput.addEventListener("change", () => {
+  const file = repairFileInput.files[0];
+  repairFileInput.value = "";
+  if (file) void repairSelection(() => selectedFiles([file]));
+});
+repairFolderPicker.addEventListener("click", async () => {
+  if (starting || importing || !repairAssets) return;
+  if (typeof window.showDirectoryPicker !== "function") {
+    repairFolderInput.click();
+    return;
+  }
+  try {
+    const directory = await window.showDirectoryPicker({mode:"read"});
+    await repairSelection(signal => countImportDirectory(directory, signal));
+  } catch (error) {
+    if (error.name !== "AbortError") message.textContent = userError("ASSET_IMPORT_FOLDER_OPEN_FAILED",
+      "フォルダーを開けませんでした。", error);
+  }
+});
+repairFolderInput.addEventListener("change", () => {
+  const files = [...repairFolderInput.files];
+  repairFolderInput.value = "";
+  if (files.length) void repairSelection(() => selectedFiles(files));
+});
+repairZipPicker.addEventListener("click", () => {
+  if (!starting && !importing && repairAssets) repairZipInput.click();
+});
+repairZipInput.addEventListener("change", () => {
+  const archive = repairZipInput.files[0];
+  repairZipInput.value = "";
+  if (archive) void repairSelection(async signal =>
+    (await readZipEntries(archive, signal)).map(location => ({size:location.entry.uncompressed,
+      useFile:use => withZipEntry(archive, location, signal, use)})));
 });
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;

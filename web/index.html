@@ -58,7 +58,11 @@
 <div id="recovery-pending-list-result" aria-live="polite" hidden></div>
 <div id="recovery-retry-actions" class="recovery-actions">
 <input id="recovery-repair-file" type="file" hidden>
-<button id="recovery-repair-select" type="button" hidden>必要な素材を選んで修復</button>
+<input id="recovery-repair-directory" type="file" webkitdirectory hidden>
+<input id="recovery-repair-archive" type="file" accept=".zip,application/zip" hidden>
+<button id="recovery-repair-select" type="button" hidden>ファイルで修復</button>
+<button id="recovery-repair-folder" type="button" hidden>フォルダーで修復</button>
+<button id="recovery-repair-zip" type="button" hidden>ZIPで修復</button>
 <button id="retry">タイトルを再試行</button>
 <button id="redownload">配布データを再ダウンロード</button>
 <button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>

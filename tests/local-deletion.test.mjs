@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset,
+import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.js";
@@ -852,7 +852,11 @@ async function checkCommittedImportRepair(t, provideFile) {
     assert.equal(env.files.has("assets/images/first.png"), false);
     const repairs = env.imports.get("asset_repair_operations");
     assert.deepEqual([...repairs.values()].map(record => [record.scope_import_id, record.phase]), [[last.import_id,"committed"]]);
-    await repairCommittedImportedAsset(dictionary,new Blob([png]));
+    await repairCommittedImportedAssets(dictionary, [
+      {size:1, useFile:() => assert.fail("A different size cannot match a repair")},
+      {size:png.length, useFile:use => use(new Blob([Buffer.alloc(png.length)]))},
+      {size:png.length, useFile:use => use(new Blob([png]))},
+    ]);
     assert.deepEqual(Buffer.from(env.files.get("assets/images/first.png")), png);
     assert.deepEqual(store.get(last.import_id),durable);
     assert.equal(batches.size,0);

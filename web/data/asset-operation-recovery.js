@@ -5,7 +5,7 @@ import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {pendingImportBatches} from "./asset-import-batches.js";
+import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
 import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
@@ -221,6 +221,35 @@ export function repairCommittedImportedAsset(sceneAssets, file, confirmReplace) 
     await prepareProvidedAssetRepair(sceneAssets, file, confirmReplace);
     await recoverUnderWriterLock(sceneAssets);
     await pauseInterruptedImportJobs();
+  });
+}
+
+export function repairCommittedImportedAssets(sceneAssets, sources, confirmReplace, {signal} = {}) {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
+    await requireSettledDictionaryReplacement(null);
+    const sizes = new Set();
+    for (const batch of await pendingImportBatches()) {
+      if (batch.phase !== "committed") continue;
+      for (const item of await readDirectRecoveryItems(batch)) sizes.add(item.size_bytes);
+    }
+    let unresolved;
+    for (const source of sources) {
+      signal?.throwIfAborted();
+      if (!sizes.has(source.size)) continue;
+      const prepared = await source.useFile(file => prepareProvidedAssetRepair(sceneAssets, file, confirmReplace, true));
+      if (!prepared) continue;
+      try {
+        await recoverUnderWriterLock(sceneAssets);
+        await pauseInterruptedImportJobs();
+        return;
+      } catch (error) {
+        if (!["committed_missing", "committed_hash_mismatch"].includes(error.reason)) throw error;
+        unresolved = error;
+      }
+    }
+    if (unresolved) throw unresolved;
+    throw new Error("選んだ素材に、サイズ・SHA-256が一致する復元対象がありません。");
   });
 }
 

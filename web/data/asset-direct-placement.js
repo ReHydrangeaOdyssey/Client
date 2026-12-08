@@ -408,7 +408,7 @@ function repairPayloadPath(repairId) {
 }
 
 // Called with both asset locks held and the previous writer stopped.
-export async function prepareProvidedAssetRepair(sceneAssets, file, confirmReplace) {
+export async function prepareProvidedAssetRepair(sceneAssets, file, confirmReplace, skipUnmatched = false) {
   const provided = {size:file.size, sha256:await assetHash(file)};
   const matches = [];
   for (const batch of await pendingImportBatches()) {
@@ -423,6 +423,7 @@ export async function prepareProvidedAssetRepair(sceneAssets, file, confirmRepla
         matches.push({batch, repair});
     }
   }
+  if (!matches.length && skipUnmatched) return false;
   if (matches.length !== 1) throw new Error(matches.length
     ? "このファイルが一致する修復対象が複数あります。"
     : "選んだファイルのサイズ・SHA-256と一致する復元対象がありません。");
@@ -442,6 +443,7 @@ export async function prepareProvidedAssetRepair(sceneAssets, file, confirmRepla
   await trackDestinationWrites(batch.operation_id, [...writerPaths, path],
     () => restoreMissingCommittedPath(path, {source:file, ...provided}), batch);
   await committedRepairPlan(batch, repair, repairId, Date.now());
+  return true;
 }
 
 async function recoverCommittedRepairs(batch, items, writerPaths) {
