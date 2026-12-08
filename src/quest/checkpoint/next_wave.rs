@@ -48,19 +48,14 @@ impl RestoredWave {
             .collect();
         order::initialize(&mut timing, true, &mut random)?;
         let mut drops = self.drops.clone();
-        for enemy in enemies
-            .iter()
-            .filter(|enemy| enemy.battle.actor.hp.current_hp == 0.0)
-        {
-            super::drop_runtime::evaluate_enemy(
-                &mut drops,
-                &self.plans,
-                &self.metadata,
-                wave,
-                enemy.instance_id,
-                &mut random,
-            )?;
-        }
+        super::drop_runtime::evaluate_initial_knockouts(
+            &mut drops,
+            &self.plans,
+            &self.metadata,
+            wave,
+            &enemies,
+            &mut random,
+        )?;
         for ally in &mut self.roster.allies {
             if self.ending.resume_timing.contains(&ally.instance_id)
                 && super::wave_actions::can_act(&ally.battle.actor)

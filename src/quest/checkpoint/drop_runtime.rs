@@ -1,4 +1,4 @@
-use super::{DropHistory, DropResult, EvaluatedEnemy, PlannedEnemy, WavePlan};
+use super::{DropHistory, DropResult, EvaluatedEnemy, PlacedCombatant, PlannedEnemy, WavePlan};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::metadata::Metadata;
 use game_logic::{Error, pseudorandom::Random};
@@ -21,6 +21,23 @@ pub(super) fn is_guaranteed(probability: f32) -> bool {
 pub(super) fn drop_slot_limit(reserved: bool, claimed: bool) -> usize {
     // The slot limit is the full capacity minus one while a reserved slot is unclaimed.
     MAX_DROP_SLOTS - usize::from(reserved && !claimed)
+}
+
+pub(super) fn evaluate_initial_knockouts(
+    history: &mut DropHistory,
+    plans: &[WavePlan],
+    metadata: &Metadata,
+    wave: u32,
+    enemies: &[PlacedCombatant],
+    random: &mut Random,
+) -> Result<(), Error> {
+    for enemy in enemies
+        .iter()
+        .filter(|enemy| enemy.battle.actor.hp.current_hp == 0.0)
+    {
+        evaluate_enemy(history, plans, metadata, wave, enemy.instance_id, random)?;
+    }
+    Ok(())
 }
 
 pub(super) fn evaluate_enemy(

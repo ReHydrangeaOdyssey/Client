@@ -74,21 +74,15 @@ pub fn prepare_initial_wave(
         final_wave_guaranteed_drop_reserved: initial.guaranteed_drop_reserved,
         final_wave_guaranteed_drop_claimed: false,
     };
-    for enemy in roster
-        .enemies
-        .iter()
-        .filter(|placed| placed.battle.actor.hp.current_hp == 0.0)
-    {
-        super::drop_runtime::evaluate_enemy(
-            &mut drops,
-            &initial.waves,
-            &metadata,
-            1,
-            enemy.instance_id,
-            &mut random,
-        )
-        .map_err(|error| error.to_string())?;
-    }
+    super::drop_runtime::evaluate_initial_knockouts(
+        &mut drops,
+        &initial.waves,
+        &metadata,
+        1,
+        &roster.enemies,
+        &mut random,
+    )
+    .map_err(|error| error.to_string())?;
     let queues = Queues::new(initial.panels);
     let basis = json!({
         "schema_version": SCHEMA_VERSION, "quest_id":input.quest_id, "quest_run_id":input.run_id,
