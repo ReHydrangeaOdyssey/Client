@@ -430,8 +430,10 @@ export class GameAssets {
       return fail("Questの検証済みデータが更新されました。");
     const identity = JSON.parse(wave.retry_identity());
     if (!identity.ok) return identity;
-    return storage.finalizeDefeat(identity.value,
+    const saved = await storage.finalizeDefeat(identity.value,
       checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+    if (saved.ok) this.detachQuestClock(wave);
+    return saved;
   }
   async retryQuestWave(wave, storage) {
     const input = this.#questWaves.get(wave);

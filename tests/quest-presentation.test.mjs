@@ -338,13 +338,16 @@ test("Quest resolves poison before wake reactions without a Scene handler", asyn
   assert.deepEqual(processed,[["poison",2],["poison",8],["wake",1],["wake",8]]);
 });
 
-test("Quest retry shares the saved Wave when restarting the display fails", async () => {
+test("Quest defeat and retry keep their durable saves through Scene failures", async () => {
   const ok = value => ({ok:true,value});
   let choices;
   let saved = 0;
   let restarted = 0;
   let freed = 0;
   let defeatDisplays = 0;
+  let defeatedSaves = 0;
+  let resultEntries = 0;
+  let retryEntries = 0;
   const wave = {
     evaluate_wave_end: () => JSON.stringify(ok("defeat")),
     free: () => { freed++; },
@@ -353,7 +356,7 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   const storage = {};
   const assets = {
     questForeground:true,
-    finalizeQuestDefeat: () => ok(null),
+    finalizeQuestDefeat: () => { defeatedSaves++; return ok(null); },
     async retryQuestWave(source, lease) {
       assert.equal(source,wave);
       assert.equal(lease,storage);
@@ -366,9 +369,8 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   };
   const display = {
     readiness:() => ({}),
-    defeat: actions => {
+    defeat: () => {
       if (++defeatDisplays === 1) return {ok:false,error:"defeat display unavailable"};
-      choices = actions;
     },
     waitForForeground: async () => {},
     restart: current => {
@@ -376,17 +378,27 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
       if (++restarted === 1) return {ok:false,error:"display unavailable"};
     },
   };
-  const controller = new QuestBattleController(assets,{wave,storage},display);
+  const controller = new QuestBattleController(assets,{wave,storage},display,{
+    defeat(actions) {
+      if (++resultEntries === 1) return {ok:false,error:"result Scene unavailable"};
+      choices = actions;
+      return ok(null);
+    },
+    retryScene: () => ++retryEntries === 1 ? {ok:false,error:"battle Scene unavailable"} : ok(null),
+  });
   assert.equal((await controller.update()).error,"defeat display unavailable");
   assert.equal(controller.canRetryWaveEnd,true);
   assert.equal(choices,undefined);
+  assert.equal((await controller.update()).error,"result Scene unavailable");
+  assert.equal(choices,undefined);
   assert.equal((await controller.update()).value,"defeat");
   assert.equal(controller.canRetryWaveEnd,false);
-  assert.equal((await choices.retry()).ok,false);
+  assert.equal((await choices.retry()).error,"battle Scene unavailable");
   assert.equal((await choices.decline()).ok,false);
+  assert.equal((await choices.retry()).error,"display unavailable");
   assert.equal((await choices.retry()).ok,true);
   assert.equal((await controller.update({select:false})).ok,true);
-  assert.deepEqual([saved,freed,restarted],[1,1,2]);
+  assert.deepEqual([defeatedSaves,saved,freed,restarted],[1,1,1,2]);
 });
 
 test("Quest defeat retries home navigation without deleting the checkpoint again", async () => {

@@ -70,6 +70,8 @@ export class QuestBattleController {
         this.signal.throwIfAborted();
         await this.#display.waitForForeground(this.signal);
         this.signal.throwIfAborted();
+        checkDisplay(await this.#results?.retryScene?.());
+        this.signal.throwIfAborted();
         if (this.#results?.wave) value(this.#results.wave(this.#wave));
         const restarted = await this.#display.restart(this.#wave);
         if (restarted?.ok === false) return restarted;
@@ -256,7 +258,8 @@ export class QuestBattleController {
         const shown = await this.#display.defeat?.(choices);
         if (shown?.ok === false) return shown;
         this.signal.throwIfAborted();
-        this.#results?.defeat(choices);
+        checkDisplay(await this.#results?.defeat?.(choices));
+        this.signal.throwIfAborted();
         this.#finished = true;
         return ok("defeat");
       }

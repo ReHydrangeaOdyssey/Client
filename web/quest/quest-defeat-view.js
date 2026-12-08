@@ -44,6 +44,7 @@ export class QuestDefeatView {
     const result = attempt.ok ? attempt.value : attempt;
     if (result.ok) this.show(null);
     else {
+      this.panel.hidden = false;
       this.status.textContent = result.code === "QUEST_START_REWARD_CAPACITY"
         ? storageError(result, result.code, result.error, result.capacity)
         : storageError(result, "QUEST_DEFEAT_ACTION_FAILED",

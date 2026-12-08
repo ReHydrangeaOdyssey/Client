@@ -523,7 +523,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   activeView = view;
   const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
-  view.canTransition = () => runtime.questBattle && !runtime.questBattle.completed
+  const questSceneTransition = Symbol();
+  view.canTransition = (name, authorization) => runtime.questBattle && !runtime.questBattle.completed
+    && !(authorization === questSceneTransition && ["battle_quest", "result_quest"].includes(name))
     ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
   const {deletionUI}=installLocalControllers(runtime,view,audio,showError);
   pendingDispose=runtime.disposeLocalControllers;
@@ -594,11 +596,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     runtime.questRecovery = result;
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
+    const pendingRewardScene = result?.kind === "reward_scene_pending";
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
-    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup &&
+    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup && !pendingRewardScene &&
       !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
-    questRecoveryTitle.textContent = pendingCleanup ? "受取済み報酬の後処理"
+    questRecoveryTitle.textContent = pendingRewardScene ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
@@ -793,11 +796,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     }
     return started;
   };
-  runtime.openOfflineQuestSelection = () => {
+  runtime.openOfflineQuestSelection = ({sceneOwnsTransition = false} = {}) => {
     if (activeRuntime !== runtime || (runtime.questBattle && !runtime.questBattle.completed))
       return fail("現在はクエストを選択できません。");
-    questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
-    return ok(null);
+    if (sceneOwnsTransition) return {...ok(null), allowTransition:true};
+    return enterQuestScene("quest_select");
   };
   runtime.registerOfflineQuestSelectionAction = (registry, action, handlers = new Map()) => {
     if (typeof action !== "string" || !action || !(handlers instanceof Map) || handlers.has(action))
@@ -901,9 +904,25 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     });
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), () =>
     runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId));
+  const enterQuestScene = name => runtime.active?.scene === name ? ok(null)
+    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition);
+  let enteringDefeatRetry = false;
   runtime.questResults = {
-    defeat: choices => defeatView.show(choices),
-    clear: reward => rewardView.show(reward),
+    async defeat(choices) {
+      const entered = await enterQuestScene("result_quest");
+      if (entered.ok) defeatView.show(choices);
+      return entered;
+    },
+    async clear(reward) {
+      const entered = await enterQuestScene("result_quest");
+      if (entered.ok) rewardView.show(reward);
+      return entered;
+    },
+    async retryScene() {
+      enteringDefeatRetry = true;
+      try { return await enterQuestScene("battle_quest"); }
+      finally { enteringDefeatRetry = false; }
+    },
     waveTransition: pending => {
       if (pending) view.cancelPointer();
       const status = document.querySelector("#quest-wave-status");
@@ -956,18 +975,27 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;
     }
-    rewardView.show(recovery.value.kind === "reward" ? recovery.value.result : null);
-    return recovery.value.kind !== "reward";
+    if (recovery.value.kind !== "reward") return true;
+    const entered = await runtime.questResults.clear(recovery.value.result);
+    if (!entered.ok && activeRuntime === runtime && homeVisit === visit) {
+      showQuestRecovery({...entered, kind:"reward_scene_pending"});
+      questRecoveryStatus.textContent = userError("QUEST_REWARD_SCENE_FAILED",
+        "クエスト報酬の画面を開けませんでした。", entered.error);
+    }
+    return false;
   };
   const commitLocalScene = view.onCommit;
   view.onCommit = name => {
     commitLocalScene(name);
     questSelection.close();
     homeVisit = name === "home" ? Symbol() : null;
+    if (name === "quest_select")
+      questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
     resumeCandidate = null;
     showQuestRecovery(null);
     rewardView.show(null);
-    defeatView.show(null);
+    if (enteringDefeatRetry) defeatView.panel.hidden = true;
+    else defeatView.show(null);
     if (homeVisit) void restoreQuest().then(restored => {
       if (restored) return verifyQuestResume();
     });
@@ -992,6 +1020,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
     const recovery = runtime.questRecovery;
+    if (recovery?.kind === "reward_scene_pending") {
+      await restoreQuest();
+      return;
+    }
     if (recovery?.kind === "invalid_published_data") {
       const revision = await checkGameDataRevision();
       if (activeRuntime !== runtime || runtime.questRecovery !== recovery) return;

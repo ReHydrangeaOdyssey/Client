@@ -80,8 +80,8 @@ export class SceneRuntime {
     this.#conditions.set(name, evaluate);
     return ok(null);
   }
-  async transition(name, version, generation) {
-    const permitted = this.#adapters.canTransition?.();
+  async transition(name, version, generation, authorization) {
+    const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
     const started = this.#call("beginTransition", name, version, generation);
     if (!started.ok) return started;
