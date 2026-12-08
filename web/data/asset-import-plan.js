@@ -1,4 +1,15 @@
-import {boundary} from "../shared/io.js";
+import {assetPolicy, boundary} from "../shared/io.js";
+
+export function selectImportCandidates(sources, onExcluded) {
+  const candidates = [];
+  for (const source of sources) {
+    const check = assetPolicy("assetImportCandidate", source.name, source.size);
+    if (!check.ok) throw new Error(check.error);
+    if (check.value === null) candidates.push(source);
+    else onExcluded(source, check.value);
+  }
+  return candidates;
+}
 
 export async function planImportCandidates(candidates, {plan, preflight, signal, progress, onFailure, chooseGroup}) {
   const planned = [];

@@ -5,7 +5,7 @@ import {SceneView} from "./scene/scene-view.js";
 import {SceneAssets} from "./scene/scene-assets.js";
 import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
-import {assetPolicy, boundary, fail, ok} from "./shared/io.js";
+import {boundary, fail, ok} from "./shared/io.js";
 import {storageError, userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
@@ -24,7 +24,7 @@ import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
-import {chooseConflictingSources, planImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
+import {chooseConflictingSources, planImportCandidates, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {createImportProgress, excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
@@ -819,13 +819,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         if (move) moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
         return;
       }
-      const candidates = [];
-      for (const source of found) {
-        const check = assetPolicy("assetImportCandidate", source.name, source.size);
-        if (!check.ok) throw new Error(check.error);
-        if (check.value === null) candidates.push(source);
-        else importEntries.push({path: source.path, kind: "除外", description: excludedReasons[check.value]});
-      }
+      const candidates = selectImportCandidates(found, (source, reason) =>
+        importEntries.push({path: source.path, kind: "除外", description: excludedReasons[reason]}));
       total = candidates.length;
       const totalBytes = candidates.reduce((sum, source) => sum + source.size, 0);
       setTotal(total);
