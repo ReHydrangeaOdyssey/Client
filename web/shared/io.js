@@ -15,8 +15,12 @@ export async function boundary(work) {
   }
 }
 export async function digest(bytes) {
-  const result = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(result), byte => byte.toString(16).padStart(2, "0")).join("");
+  const result = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const digits = "0123456789abcdef";
+  let hex = "";
+  // Each byte becomes two hex digits: high nibble first, then low nibble.
+  for (const byte of result) hex += digits[byte >>> 4] + digits[byte & 0xf];
+  return hex;
 }
 export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
 export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }

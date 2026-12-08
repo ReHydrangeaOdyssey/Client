@@ -10,7 +10,11 @@ function manifestUrl() {
 }
 async function sha256(bytes) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  const digits = "0123456789abcdef";
+  let hex = "";
+  // Each byte becomes two hex digits: high nibble first, then low nibble.
+  for (const byte of digest) hex += digits[byte >>> 4] + digits[byte & 0xf];
+  return hex;
 }
 function cacheRevision(name) {
   const revision = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : "";
