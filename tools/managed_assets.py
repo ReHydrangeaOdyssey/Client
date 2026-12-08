@@ -58,6 +58,20 @@ def publication_kind(path, classifications):
     return kind
 
 
+def classify_repository_data(path, raw, unique_object):
+    if allowed_path("offline_item_csv", path):
+        if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
+            return "offline_item_csv"
+    if allowed_path("quest_rewards_json", path):
+        try:
+            document = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object)
+        except (UnicodeError, ValueError):
+            return "repository_data"
+        if isinstance(document, dict) and "quest_rewards" in document:
+            return "quest_rewards_json"
+    return "repository_data"
+
+
 def committed_files(tree):
     paths = {}
     for row in tree.split(b"\0"):
@@ -97,16 +111,8 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
     for path, object_id in sorted(paths.items()):
         kind = publication_kind(path, classifications)
         raw = git(root, "cat-file", "blob", object_id)
-        if kind == "repository_data" and path.startswith("data/") and path.endswith(".csv"):
-            if raw.decode("utf-8-sig").splitlines()[:1] == ["ID,Name,Description"]:
-                kind = "offline_item_csv"
-        if kind == "repository_data" and allowed_path("quest_rewards_json", path):
-            try:
-                document = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_object)
-            except (UnicodeError, ValueError):
-                document = None
-            if isinstance(document, dict) and "quest_rewards" in document:
-                kind = "quest_rewards_json"
+        if kind == "repository_data":
+            kind = classify_repository_data(path, raw, unique_object)
         if not raw and kind != "repository_data":
             raise ValueError("GameAssets の必須形式ファイルが空です: " + path)
         sha256 = hashlib.sha256(raw).hexdigest()
