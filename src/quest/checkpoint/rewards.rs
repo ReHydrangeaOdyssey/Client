@@ -7,6 +7,7 @@ use crate::{
         reward_totals::{self, RewardLine},
     },
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -24,9 +25,8 @@ impl RestoredWave {
             .rewards
             .get(&self.quest_id.to_string())
             .ok_or("Missing Quest fixed rewards")?;
-        let party: Snapshot =
-            serde_json::from_value(self.checkpoint_basis["party_snapshot"].clone())
-                .map_err(|error| error.to_string())?;
+        let party = Snapshot::deserialize(&self.checkpoint_basis["party_snapshot"])
+            .map_err(|error| error.to_string())?;
         let run_id = self.checkpoint_basis["quest_run_id"]
             .as_u64()
             .ok_or("Missing Quest run ID")?;
@@ -49,24 +49,17 @@ impl RestoredWave {
                 .map(|enemy| enemy.identity.enemy_id)
                 .ok_or("Reward enemy is missing from the wave plan")
         })?;
-        let fixed: Vec<_> = fixed
-            .iter()
-            .map(|line| RewardLine {
-                item_id: line.item_id,
-                count: line.count,
-            })
-            .collect();
-        let drops: Vec<_> = self
-            .drops
-            .drop_results
-            .iter()
-            .map(|line| RewardLine {
-                item_id: line.item_id,
-                count: line.count,
-            })
-            .collect();
+        let fixed = fixed.iter().map(|line| RewardLine {
+            item_id: line.item_id,
+            count: line.count,
+        });
+        let drops = self.drops.drop_results.iter().map(|line| RewardLine {
+            item_id: line.item_id,
+            count: line.count,
+        });
         let (gold_levels, members) = reward_capacity::equipped_rewards(&party, sources)?;
-        let rewards = reward_totals::finalize(enemy_gold, &fixed, &drops, &gold_levels, &members)?;
+        let rewards =
+            reward_totals::finalize_lines(enemy_gold, fixed, drops, &gold_levels, &members)?;
         Ok(json!({"quest_id":self.quest_id, "quest_run_id":run_id, "rewards":rewards}))
     }
 }

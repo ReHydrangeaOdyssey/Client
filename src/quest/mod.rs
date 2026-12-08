@@ -270,19 +270,18 @@ impl Controller {
         }
         let enemy_gold =
             reward_totals::enemy_gold(&plan.waves, &definition.enemy_status, drops.evaluated())?;
-        let drop_lines: Vec<_> = drops
+        let drop_lines = drops
             .results()
             .iter()
             .map(|drop| reward_totals::RewardLine {
                 item_id: drop.item_id,
                 count: u64::from(drop.count),
-            })
-            .collect();
+            });
         let (gold_effect_levels, members) = reward_capacity::equipped_rewards(party, sources)?;
-        reward_totals::finalize(
+        reward_totals::finalize_lines(
             enemy_gold,
-            fixed,
-            &drop_lines,
+            fixed.iter().copied(),
+            drop_lines,
             &gold_effect_levels,
             &members,
         )

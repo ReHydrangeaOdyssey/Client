@@ -94,27 +94,38 @@ pub fn finalize(
     gold_effect_levels: &[u8],
     members: &[RewardMember],
 ) -> Result<FinalizedRewards, String> {
+    finalize_lines(
+        enemy_gold,
+        fixed.iter().copied(),
+        drops.iter().copied(),
+        gold_effect_levels,
+        members,
+    )
+}
+
+pub(super) fn finalize_lines(
+    enemy_gold: u64,
+    fixed: impl Iterator<Item = RewardLine>,
+    drops: impl ExactSizeIterator<Item = RewardLine>,
+    gold_effect_levels: &[u8],
+    members: &[RewardMember],
+) -> Result<FinalizedRewards, String> {
     if drops.len() > MAX_DROP_SLOTS || enemy_gold > MAX_OFFLINE_AMOUNT {
         return Err("Invalid Quest reward input".into());
     }
+    let (fixed_gold, fixed_rewards) = split_reward_lines(fixed)?;
+    let (drop_gold, drops) = split_reward_lines(drops)?;
     let gold_breakdown = GoldBreakdown {
         enemy: enemy_gold,
-        fixed: sum_reward_gold(fixed)?,
-        drop: sum_reward_gold(drops)?,
+        fixed: fixed_gold,
+        drop: drop_gold,
     };
     // Unmodified Gold = eligible enemy Gold + fixed Gold + adopted drop Gold.
     let base_gold = gold_breakdown.enemy + gold_breakdown.fixed + gold_breakdown.drop;
     let totals = calculate(base_gold, gold_effect_levels, members)?;
-    let non_gold = |lines: &[RewardLine]| {
-        lines
-            .iter()
-            .copied()
-            .filter(|line| line.item_id != GOLD_ITEM_ID)
-            .collect()
-    };
     Ok(FinalizedRewards {
-        fixed_rewards: non_gold(fixed),
-        drops: non_gold(drops),
+        fixed_rewards,
+        drops,
         gold_reward: (totals.gold > 0).then_some(RewardLine {
             item_id: GOLD_ITEM_ID,
             count: totals.gold,
@@ -124,8 +135,11 @@ pub fn finalize(
     })
 }
 
-fn sum_reward_gold(lines: &[RewardLine]) -> Result<u64, String> {
+fn split_reward_lines(
+    lines: impl Iterator<Item = RewardLine>,
+) -> Result<(u64, Vec<RewardLine>), String> {
     let mut gold = 0_u64;
+    let mut items = Vec::new();
     for line in lines {
         if line.item_id == 0 || !(1..=MAX_OFFLINE_AMOUNT).contains(&line.count) {
             return Err("Invalid Quest reward line".into());
@@ -133,9 +147,11 @@ fn sum_reward_gold(lines: &[RewardLine]) -> Result<u64, String> {
         if line.item_id == GOLD_ITEM_ID {
             gold = checked_reward_sum(gold, line.count)
                 .ok_or("Quest Gold exceeds the safe integer limit")?;
+        } else {
+            items.push(line);
         }
     }
-    Ok(gold)
+    Ok((gold, items))
 }
 
 pub(super) fn calculate(
