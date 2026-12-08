@@ -1,0 +1,65 @@
+import {boundary} from "../shared/io.js";
+
+export async function planImportCandidates(candidates, {plan, preflight, signal, progress, onFailure, chooseGroup}) {
+  const planned = [];
+  const names = new Map();
+  for (const {name} of candidates) {
+    const key = name.toLowerCase();
+    names.set(key, (names.get(key) ?? 0) + 1);
+  }
+  for (const source of candidates) {
+    signal.throwIfAborted();
+    progress(`取込計画の確認中…\n${source.path}`);
+    const attempt = await boundary(async () => {
+      const match = names.get(source.name.toLowerCase()) === 1 ? await preflight(source.name, source.size) : null;
+      return match ?? source.useFile(file => plan(file));
+    });
+    if (!attempt.ok) {
+      if (attempt.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
+      onFailure(source, attempt);
+      if (stopImportAfter(attempt))
+        return {planned, failure: attempt};
+      continue;
+    }
+    signal.throwIfAborted();
+    let result = attempt.value;
+    if (result.status === "selection_required") {
+      const group = await chooseGroup(source.name, result.groups);
+      signal.throwIfAborted();
+      if (group !== null)
+        result = {...result, status: "matched", group, paths: result.groups[group]};
+    }
+    planned.push({source, result});
+  }
+  return {planned};
+}
+
+export function stopImportAfter(failure) {
+  return failure.kind === "storage_full" ||
+    ["ASSET_IMPORT_DICTIONARY_CHANGED", "ASSET_IMPORT_SOURCE_UNAVAILABLE", "ASSET_IMPORT_WORKER_STOPPED",
+      "ASSET_IMPORT_RECOVERY_REQUIRED"].includes(failure.code);
+}
+
+export async function chooseConflictingSources(planned, signal, chooseSource) {
+  const placements = new Map();
+  for (const item of planned) {
+    for (const path of item.result.paths ?? []) {
+      if (!placements.has(path)) placements.set(path, []);
+      placements.get(path).push(item);
+    }
+  }
+  const skipped = new Set();
+  for (const [path, items] of placements) {
+    signal.throwIfAborted();
+    const conflicts = items.filter(item => !skipped.has(item));
+    if (new Set(conflicts.map(item => item.result.hash)).size < 2) continue;
+    const selected = await chooseSource(path, conflicts.map(item => ({
+      path: `${item.source.path} → ${item.result.paths.join("、")}`,
+      item,
+    })));
+    signal.throwIfAborted();
+    const approvedHash = selected?.item.result.hash;
+    for (const item of conflicts) if (item.result.hash !== approvedHash) skipped.add(item);
+  }
+  return skipped;
+}
