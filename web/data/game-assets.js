@@ -127,20 +127,9 @@ export class GameAssets {
       const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
       if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
-      let quest, metadata;
-      for (const entry of plan.value.entries) {
-        if (marker.unavailable.includes(entry.path))
-          return {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path};
-        const checked = await readQuestInput(entry);
-        if (!checked.ok) return checked;
-        if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
-        if (entry.kind === "quest_json") {
-          quest = DECODER.decode(checked.value);
-          const wave = this.#wasm.quest_checkpoint_wave(quest, plan.value.wave_index);
-          if (await digest(wave) !== plan.value.wave_digest)
-            return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
-        }
-      }
+      const input = await this.#readQuestInputs(marker, plan.value, {resume: true});
+      if (!input.ok) return input;
+      const {quest, metadata} = input.value;
       if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
       if (restore) {
         const wave = this.#core.restore_quest_wave(checkpoint, quest, metadata);
@@ -150,6 +139,27 @@ export class GameAssets {
       return JSON.parse(this.#core.verify_quest_resume(checkpoint, quest, metadata));
     });
     return verified.ok ? verified.value : verified;
+  }
+  async #readQuestInputs(marker, plan, {resume = false} = {}) {
+    let quest, metadata;
+    for (const entry of plan.entries) {
+      if (marker.unavailable.includes(entry.path)) {
+        return resume
+          ? {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path}
+          : corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
+      }
+      const checked = await readQuestInput(entry);
+      if (!checked.ok) return checked;
+      if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
+      if (entry.kind !== "quest_json") continue;
+      quest = DECODER.decode(checked.value);
+      if (resume) {
+        const wave = this.#wasm.quest_checkpoint_wave(quest, plan.wave_index);
+        if (await digest(wave) !== plan.wave_digest)
+          return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
+      }
+    }
+    return ok({quest, metadata});
   }
   #attachQuestClock(wave) {
     this.#clockWave = wave;
@@ -215,15 +225,9 @@ export class GameAssets {
       if (!manifest.ok) return manifest;
       const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
-      let quest, metadata;
-      for (const entry of plan.value.entries) {
-        if (marker.unavailable.includes(entry.path))
-          return corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
-        const checked = await readQuestInput(entry);
-        if (!checked.ok) return checked;
-        if (entry.kind === "quest_json") quest = DECODER.decode(checked.value);
-        if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
-      }
+      const input = await this.#readQuestInputs(marker, plan.value);
+      if (!input.ok) return input;
+      const {quest, metadata} = input.value;
       const recovered = await storage.recoveryState();
       if (!recovered.ok) return recovered;
       if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
