@@ -1,4 +1,6 @@
-use super::{DropHistory, DropResult, EvaluatedEnemy, PlacedCombatant, PlannedEnemy, WavePlan};
+use super::{
+    DropHistory, DropResult, EvaluatedEnemy, PlacedCombatant, PlannedDrop, PlannedEnemy, WavePlan,
+};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::metadata::Metadata;
 use game_logic::{Error, pseudorandom::Random};
@@ -70,17 +72,7 @@ pub(super) fn evaluate_enemy(
         .objecttype;
     let eligible =
         plans.last().is_some_and(|plan| plan.wave_index == wave) && allows_guaranteed_drop(object);
-    let mut candidates = Vec::new();
-    for (item, drop) in &enemy.drop {
-        let item = crate::serialization::json::canonical_u32(item)
-            .map_err(|_| Error::InvalidValue("Quest drop ItemID"))?;
-        if item == 0 || !drop.is_valid() {
-            return Err(Error::InvalidValue("Quest drop candidate"));
-        }
-        candidates.push((item, drop));
-    }
-    candidates.sort_by_key(|(item, _)| *item);
-    for (item_id, drop) in candidates {
+    for (item_id, drop) in ordered_candidates(enemy)? {
         if !random.probability(drop.probability) {
             continue;
         }
@@ -104,4 +96,19 @@ pub(super) fn evaluate_enemy(
     history.drop_slot_count = history.drop_results.len();
     history.drop_evaluated_enemies.push(key);
     Ok(())
+}
+
+fn ordered_candidates(enemy: &PlannedEnemy) -> Result<Vec<(u32, &PlannedDrop)>, Error> {
+    let mut candidates = Vec::with_capacity(enemy.drop.len());
+    for (item, drop) in &enemy.drop {
+        let item = crate::serialization::json::canonical_u32(item)
+            .map_err(|_| Error::InvalidValue("Quest drop ItemID"))?;
+        if item == 0 || !drop.is_valid() {
+            return Err(Error::InvalidValue("Quest drop candidate"));
+        }
+        candidates.push((item, drop));
+    }
+    // Canonical ItemIDs are unique. Numeric order determines PRNG consumption.
+    candidates.sort_unstable_by_key(|(item, _)| *item);
+    Ok(candidates)
 }
