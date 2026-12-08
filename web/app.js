@@ -15,12 +15,13 @@ import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
-import {assetPreferences, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
+import {assetPreferences, recoverAssetOperations, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
+import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
@@ -1040,31 +1041,7 @@ async function resolveRecoveryPendingAsset(id, name) {
   importing = true;
   let refresh = false;
   try {
-    const options = {sceneAssets: recoveryAssets, id, deletionGeneration: await deletionGeneration()};
-    let group = null;
-    let result = await resolvePendingAsset(options);
-    if (result.status === "selection_required") {
-      group = await chooseImportGroup(name, result.groups);
-      if (group === null) return;
-      result = await resolvePendingAsset({...options, group});
-    }
-    importResult.hidden = false;
-    if (result.status !== "matched_pending_confirmation") {
-      importResult.textContent = `${name}：${userError("PENDING_ASSET_NO_DESTINATION",
-        "この素材に対応する保存先が見つかりませんでした。", result.status)}`;
-      return;
-    }
-    const destinations = result.receipt.previous.map(([path, hash]) =>
-      hash !== null && hash !== result.receipt.hash ? `${path}（上書き）` : path);
-    const confirmation = `${name} を次の保存先へ追加しますか？\n${destinations.join("\n")}`;
-    if (!window.confirm(confirmation)) return;
-    const saved = await resolvePendingAsset({...options, group, confirmed: result.receipt});
-    if (saved.status !== "dictionary_matched") throw new Error("確認後に辞書の照合結果が変わりました。");
-    importResult.textContent = `${name}：保存しました。表示や再生はまだ確認できていません。`;
-    refresh = true;
-  } catch (error) {
-    importResult.hidden = false;
-    importResult.textContent = userError("PENDING_ASSET_RESOLVE_FAILED", "保留中の素材を追加できませんでした。", error);
+    refresh = await reconcilePendingAsset(recoveryAssets, id, name, {chooseImportGroup, importResult});
   } finally {
     importing = false;
     if (refresh) await showPendingAssets();
