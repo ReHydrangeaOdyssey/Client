@@ -107,7 +107,13 @@ impl Session {
         Ok(snapshot)
     }
     pub fn is_current(&self, snapshot: &Value) -> bool {
-        snapshot["principal_epoch"].as_u64() == Some(self.epoch)
-            && snapshot.get("player_id") == Some(&json!(self.identity.player))
+        if snapshot["principal_epoch"].as_u64() != Some(self.epoch) {
+            return false;
+        }
+        match (self.identity.player.as_deref(), snapshot.get("player_id")) {
+            (None, Some(Value::Null)) => true,
+            (Some(player), Some(Value::String(candidate))) => candidate.as_str() == player,
+            _ => false,
+        }
     }
 }
