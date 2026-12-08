@@ -50,6 +50,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   const record = {stage:"verified", operation_id:1, target_identity:{unit:"client", version},
     manifest_sha256:sha256(manifest)};
   const records = [];
+  const recoveryLocks = [];
   let opfsConfig = "{}";
   let homeDownload;
   let homeFile;
@@ -93,7 +94,10 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   };
   const globals = {
     location: new URL("https://client.invalid/"),
-    navigator: {locks:{request: async (_key, _options, callback) => callback({})},
+    navigator: {locks:{request: async (key, _options, callback) => {
+      recoveryLocks.push(key);
+      return callback({});
+    }},
       storage:{getDirectory: async () => directory}},
     indexedDB:{open() {
       const request = {result:db};
@@ -150,6 +154,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(invalidIndex.path, index);
   const ready = await start();
   assert.equal(ready.ok, true);
+  assert.ok(recoveryLocks.includes("reorsg-static-activation"));
   assert.equal((await ready.value.readScene("title")).ok, true);
   assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
   assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);

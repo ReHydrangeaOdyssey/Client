@@ -171,7 +171,7 @@ async function recoverStaticRevision(control, baseUrl) {
   const journalUrl = new URL("./static-update-journal", baseUrl);
   const record = await control.match(journalUrl);
   const journal = record ? await record.json() : null;
-  if (!journal?.replacement || journal.stage === "committed") return;
+  if (!journal || journal.stage === "committed") return;
   // The worker holds the same lock until its active cache pointer write settles.
   return navigator.locks.request(staticActivationLock, {mode:"exclusive"}, async () => {
     const pending = await control.match(journalUrl);
@@ -574,6 +574,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
           pending.target_identity?.unit === "client" &&
           pending.target_identity.version === manifest.version &&
           pending.manifest_sha256 === manifestHash) {
+        await verifyAssetWriterStopped();
         for (const [index, entry] of manifest.files.entries()) {
           if (unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath) continue;
           const parts = planned.value.files[index].parts;
