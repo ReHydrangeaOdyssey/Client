@@ -3,7 +3,8 @@ import {corruptData, invalidPublishedData, missingData} from "./data-validation.
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {cacheFile, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {cacheFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {recoverStaticRevision, revisionPattern, staticChanges, staticPrefix} from "./distribution-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
@@ -11,10 +12,7 @@ import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionary
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
-const staticPrefix = "reorsg-static-";
 const stagingPrefix = "reorsg-staging-";
-const staticActivationLock = "reorsg-static-activation";
-const revisionPattern = /^[a-f0-9]{64}$/;
 let rejectedCandidate;
 
 export async function checkDistributionRevision(currentGameData) {
@@ -71,105 +69,6 @@ async function waitForWorker(signal) {
   } finally {
     if (abort) signal.removeEventListener("abort", abort);
   }
-}
-
-async function staticChanges(previous, current) {
-  const created = [];
-  const replaced = [];
-  for (const entry of current.values()) {
-    const file = await staticFile(entry.parts);
-    if (!file) {
-      created.push(entry.path);
-      continue;
-    }
-    const old = previous.get(entry.path);
-    if (!old || !(await verifiedBytes(file, old, "static")).ok)
-      throw new Error("起動ファイルの保存先を安全に更新できません: " + entry.path);
-    if (entry.sha256 !== old.sha256 || entry.size_bytes !== old.size_bytes) replaced.push(entry.path);
-  }
-  return {created, replaced};
-}
-
-async function restoreStaticFiles(journal, previous, current, previousCache, baseUrl) {
-  if (!Array.isArray(journal.created) || !Array.isArray(journal.replaced))
-    throw new Error("起動データの復元記録が不正です。");
-  const changed = [...journal.created, ...journal.replaced];
-  if (changed.length !== new Set(changed).size || changed.some(path => !current.has(path)) ||
-      journal.replaced.some(path => !previous.has(path))) throw new Error("起動データの復元対象が不正です。");
-  const restore = [];
-  const remove = [];
-  for (const path of changed) {
-    const entry = current.get(path);
-    const file = await staticFile(entry.parts);
-    if (journal.replaced.includes(path)) {
-      const old = previous.get(path);
-      if (file && (await verifiedBytes(file, old, "static")).ok) continue;
-      if (!file || !(await verifiedBytes(file, entry, "static")).ok) throw new Error("起動ファイルを復元できません: " + path);
-      await cacheFile(previousCache, old, baseUrl);
-      restore.push(old);
-    } else if (file) {
-      if (file.size !== 0 && !(await verifiedBytes(file, entry, "static")).ok)
-        throw new Error("起動ファイルを復元できません: " + path);
-      remove.push(entry);
-    }
-  }
-  if (!restore.length && !remove.length) return;
-  const id = await allocateLocalId("operation_id");
-  await trackDestinationWrites(id, [...restore, ...remove].map(entry => "./" + entry.parts.join("/")), async () => {
-    for (const entry of restore) {
-      const saved = await storeStaticFile(entry.parts, await cacheFile(previousCache, entry, baseUrl), entry, "static");
-      if (!saved.ok) throw new Error(saved.error);
-    }
-    for (const entry of remove) {
-      const directory = await opfsDirectory(entry.parts.slice(0, -1));
-      await directory.removeEntry(entry.parts.at(-1));
-    }
-  });
-}
-
-async function recoverStaticRevision(control, baseUrl) {
-  const journalUrl = new URL("./static-update-journal", baseUrl);
-  const record = await control.match(journalUrl);
-  const journal = record ? await record.json() : null;
-  if (!journal || journal.stage === "committed") return;
-  // The worker holds the same lock until its active cache pointer write settles.
-  return navigator.locks.request(staticActivationLock, {mode:"exclusive"}, async () => {
-    const pending = await control.match(journalUrl);
-    const current = pending ? await pending.json() : null;
-    if (current?.replacement && current.stage !== "committed")
-      await recoverStaticReplacement(control, baseUrl, journalUrl, current);
-  });
-}
-
-async function recoverStaticReplacement(control, baseUrl, journalUrl, journal) {
-  await verifyAssetWriterStopped();
-  const active = await control.match(new URL("./active", baseUrl));
-  const name = active ? await active.text() : null;
-  const version = journal.manifest_sha256;
-  if (!revisionPattern.test(version) || !journal.base_active_revision?.startsWith(staticPrefix))
-    throw new Error("起動データの復元記録が不正です。");
-  if (name !== staticPrefix + version) {
-    if (name !== journal.base_active_revision) throw new Error("使用中の起動データが変更されました。");
-    const previousCache = await caches.open(name);
-    const previous = await staticInventory(previousCache, name.slice(staticPrefix.length), baseUrl);
-    const next = await staticInventory(await caches.open(staticPrefix + version), version, baseUrl);
-    await restoreStaticFiles(journal.replacement, previous.files, next.files, previousCache, baseUrl);
-    if (journal.dictionary) {
-      const paths = await dictionaryObsoletePaths(journal.dictionary, journal.operation_id);
-      await trackDestinationWrites(await allocateLocalId("operation_id"), [ACTIVE_DICTIONARY_PATH, ...paths], async () => {
-        await applyDictionaryObsoleteFiles(journal.dictionary, journal.operation_id, "restore");
-        await switchStaticDictionary(journal.dictionary, false);
-      });
-    }
-    await control.delete(journalUrl);
-    return;
-  }
-  if (journal.dictionary) {
-    await dictionaryObsoletePaths(journal.dictionary, journal.operation_id);
-    await applyDictionaryObsoleteFiles(journal.dictionary, journal.operation_id, "verify");
-    await switchStaticDictionary(journal.dictionary, true, true);
-  }
-  await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
 }
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
