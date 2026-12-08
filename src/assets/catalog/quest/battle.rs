@@ -70,8 +70,8 @@ impl Catalog {
         use crate::quest::{checkpoint, runtime};
         let sources = self.verified_quest_sources()?;
         let snapshot = crate::serialization::json::parse(checkpoint)?;
-        checkpoint::restore_wave(
-            &snapshot,
+        checkpoint::restore_wave_from_snapshot(
+            std::borrow::Cow::Owned(snapshot),
             quest,
             metadata,
             sources,

@@ -157,23 +157,41 @@ pub fn restore_wave(
     ally_owner_id: u64,
     enemy_owner_id: u64,
 ) -> Result<RestoredWave, String> {
+    restore_wave_from_snapshot(
+        std::borrow::Cow::Borrowed(snapshot),
+        quest,
+        metadata,
+        sources,
+        ally_owner_id,
+        enemy_owner_id,
+    )
+}
+
+pub(crate) fn restore_wave_from_snapshot(
+    snapshot: std::borrow::Cow<'_, serde_json::Value>,
+    quest: &str,
+    metadata: &str,
+    sources: &crate::assets::game_assets::Sources,
+    ally_owner_id: u64,
+    enemy_owner_id: u64,
+) -> Result<RestoredWave, String> {
     if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
         return Err("Unsupported checkpoint schema; saved data was preserved".into());
     }
-    let (controls, wave_index) = scheduling::validated_wave_schedule(snapshot)?;
+    let (controls, wave_index) = scheduling::validated_wave_schedule(&snapshot)?;
     let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|error| error.to_string())?;
     let mut queues = crate::quest::runtime::queue::Queues::new(controls.panels);
     queues
         .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
         .map_err(|error| error.to_string())?;
-    let (plans, metadata, drops) = placement::restore_wave_inputs(snapshot, quest, metadata)?;
+    let (plans, metadata, drops) = placement::restore_wave_inputs(&snapshot, quest, metadata)?;
     Ok(RestoredWave {
         wave_index,
         current_turn: 0,
         plans,
         controls,
         queues,
-        roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
+        roster: restore_roster(&snapshot, sources, ally_owner_id, enemy_owner_id)?,
         drops,
         metadata,
         ko_abilities: ko_ability::from_sources(sources),
@@ -183,7 +201,7 @@ pub fn restore_wave(
         action_heals: Vec::new(),
         quest_id,
         awaiting_wave_checkpoint: false,
-        checkpoint_basis: snapshot.clone(),
+        checkpoint_basis: snapshot.into_owned(),
         reserved_skills: Default::default(),
         active_skill: None,
         active_normal: None,
