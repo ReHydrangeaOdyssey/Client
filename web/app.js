@@ -234,9 +234,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer: {control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
-    const sceneAssets = recoveryAssets;
-    const dictionaryAttempt = await boundary(() => prepareStartupDictionaries({
-      sceneAssets, source, metadata: distribution.value.gameAssetsMetadata,
+    const prepared = await prepareStartupDictionaries({
+      sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
       allowSchemaOnly, networkOnly, signal,
       onCancelable: () => { startupDownloadCancel.hidden = false; },
       onDownload: () => {
@@ -245,11 +244,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       },
       onProgress: (task, completed, total) => startupTask(signal, task, completed, total),
       onReady: () => { dictionaryUnverified.hidden = true; },
-    }));
-    const prepared = dictionaryAttempt.ok ? dictionaryAttempt.value : dictionaryAttempt;
-    if (!prepared.ok) return {...prepared,
-      startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-      startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
+    });
+    if (!prepared.ok) return prepared;
   }
   signal.throwIfAborted();
   if (config.entry_scene !== "title")

@@ -1,9 +1,18 @@
-import {assetPolicy, fail, ok} from "../shared/io.js";
+import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {assetPreferences} from "./asset-preferences.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
 
-export async function prepareStartupDictionaries({
+export async function prepareStartupDictionaries(options) {
+  const attempt = await boundary(() => prepareDictionaries(options));
+  const prepared = attempt.ok ? attempt.value : attempt;
+  if (prepared.ok) return prepared;
+  return {...prepared,
+    startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
+    startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
+}
+
+async function prepareDictionaries({
   sceneAssets, source, metadata, allowSchemaOnly, networkOnly, signal,
   onCancelable, onDownload, onProgress, onReady,
 }) {
