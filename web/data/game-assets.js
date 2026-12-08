@@ -536,10 +536,7 @@ export class GameAssets {
         const control = await opfsDirectory(["cache", "game_assets"]);
         const result = await replaceVerifiedAssets(control, marker);
         if (!result.ok) return result;
-        const previousCore = this.#core;
-        this.#core = candidate;
-        this.#published = {...marker, materialized:true};
-        previousCore.free();
+        this.#adoptCandidate(candidate, {...marker, materialized:true});
         return validated;
       });
     } finally {
@@ -624,15 +621,18 @@ export class GameAssets {
         if (!published.ok) return published;
         result.publication = {stored: total - unavailable.length, total};
         candidate.set_status(JSON.stringify(result));
-        const previousCore = this.#core;
-        this.#core = candidate;
-        this.#published = marker;
-        previousCore.free();
+        this.#adoptCandidate(candidate, marker);
         return result;
       });
     } finally {
       if (this.#core !== candidate) candidate.free();
     }
+  }
+  #adoptCandidate(candidate, marker) {
+    const previousCore = this.#core;
+    this.#core = candidate;
+    this.#published = marker;
+    previousCore.free();
   }
   async #collectStagedEntries(entries, stage, {previousStage, redownload, checkLocalScene, onProgress, signal}) {
     const files = {};
@@ -786,12 +786,10 @@ export class GameAssets {
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
     const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
-    if (result.kind !== "corrupt") {
-      if (failures.length) result.failures = failures;
-      if (marker.materialized) result.publication = {stored:total - failures.length, total};
-      candidate.set_status(JSON.stringify(result));
-      if (candidate === this.#core) this.#published = marker;
-    }
+    if (failures.length) result.failures = failures;
+    if (marker.materialized) result.publication = {stored:total - failures.length, total};
+    candidate.set_status(JSON.stringify(result));
+    if (candidate === this.#core) this.#published = marker;
     return result;
   }
   #catalogFailure(result, {source, revision, build}, failures) {
