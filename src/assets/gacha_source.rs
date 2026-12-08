@@ -10,7 +10,11 @@ const KNIGHT_POINT_ITEM: u32 = 3;
 const HOLY_STONE_COST: u32 = 5;
 const KNIGHT_POINT_COST: u32 = 300;
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+pub(crate) fn valid_draw_count(draws: u32) -> bool {
+    matches!(draws, 1 | TEN_DRAWS)
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Currency {
     HolyStone,
     KnightPoint,
@@ -18,7 +22,7 @@ pub enum Currency {
 
 impl Currency {
     pub fn cost(self, draws: u32) -> Result<(u32, u32), String> {
-        if !matches!(draws, 1 | TEN_DRAWS) {
+        if !valid_draw_count(draws) {
             return Err("invalid_gacha_draw_count".into());
         }
         let (item, unit_cost) = match self {
@@ -44,18 +48,21 @@ pub struct Table {
 }
 
 pub fn identity(path: &str) -> Result<(Currency, u32), String> {
-    let file = path
-        .strip_prefix("./assets/gacha/")
-        .and_then(|v| v.strip_suffix(".json"))
-        .ok_or("invalid_gacha_path")?;
-    let (currency, id) = if let Some(id) = file.strip_prefix("gacha_rare_") {
-        (Currency::HolyStone, id)
-    } else if let Some(id) = file.strip_prefix("gacha_normal_") {
-        (Currency::KnightPoint, id)
-    } else {
-        return Err("invalid_gacha_path".into());
-    };
+    let (currency, id) = table_path_parts(path).ok_or("invalid_gacha_path")?;
     Ok((currency, crate::serialization::json::canonical_u32(id)?))
+}
+
+pub(crate) fn table_path_parts(path: &str) -> Option<(Currency, &str)> {
+    let file = path
+        .strip_prefix("./assets/gacha/")?
+        .strip_suffix(".json")?;
+    if let Some(id) = file.strip_prefix("gacha_rare_") {
+        Some((Currency::HolyStone, id))
+    } else if let Some(id) = file.strip_prefix("gacha_normal_") {
+        Some((Currency::KnightPoint, id))
+    } else {
+        None
+    }
 }
 
 impl Table {

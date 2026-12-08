@@ -1,5 +1,5 @@
 use super::{issued, seed};
-use crate::assets::gacha_source::Currency;
+use crate::assets::gacha_source::{Currency, table_path_parts, valid_draw_count};
 use crate::assets::release_source::commit_sha;
 use crate::serialization::value::positive_safe_u64;
 use serde::Deserialize;
@@ -45,7 +45,7 @@ pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64),
     }
     let awards = receipt["awarded"]
         .as_array()
-        .filter(|awards| matches!(awards.len(), 1 | 10))
+        .filter(|awards| u32::try_from(awards.len()).is_ok_and(valid_draw_count))
         .ok_or("Invalid Gacha receipt awards")?;
     let mut instance_ids = std::collections::BTreeSet::new();
     for award in awards {
@@ -62,11 +62,8 @@ pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64),
 }
 
 pub(super) fn valid_table_origin(value: &Value, currency: Currency) -> bool {
-    let path = match currency {
-        Currency::HolyStone => "./assets/gacha/gacha_rare_0.json",
-        Currency::KnightPoint => "./assets/gacha/gacha_normal_0.json",
-    };
-    value["table_path"] == path && value["game_assets_commit"].as_str().is_some_and(commit_sha)
+    value["table_path"].as_str().and_then(table_path_parts) == Some((currency, "0"))
+        && value["game_assets_commit"].as_str().is_some_and(commit_sha)
 }
 
 pub(in crate::quest) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
