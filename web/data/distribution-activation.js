@@ -4,6 +4,7 @@ import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {cacheFile, readVerifiedScene, staticInventory, storeStaticFile} from "./distribution-files.js";
 import {recoverStaticRevision, revisionPattern, staticChanges, staticPrefix} from "./distribution-recovery.js";
+import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
@@ -129,25 +130,4 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   }
   await control.put(journalUrl, Response.json({...journal, stage:"committed"}));
   return ok(null);
-}
-
-export async function requestActivation(worker, version, operationId, replacement = false) {
-  return new Promise((resolve, reject) => {
-    const channel = new MessageChannel();
-    const deadline = Date.now() + 10000;
-    const timeout = setTimeout(() => { channel.port1.close(); resolve(null); }, 10000);
-    channel.port1.onmessage = event => {
-      clearTimeout(timeout);
-      channel.port1.close();
-      resolve(event.data?.ok === true);
-    };
-    try {
-      worker.postMessage({type:"activate", version, operationId, deadline, replacement}, [channel.port2]);
-    } catch (error) {
-      clearTimeout(timeout);
-      channel.port1.close();
-      channel.port2.close();
-      reject(error);
-    }
-  });
 }

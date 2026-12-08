@@ -3,7 +3,7 @@ import {corruptData, invalidPublishedData, missingData} from "./data-validation.
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {readVerifiedScene, storeStaticFile, verifiedBytes} from "./distribution-files.js";
-import {requestActivation} from "./distribution-activation.js";
+import {requestActivation, waitForWorker} from "./distribution-worker.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
@@ -13,20 +13,6 @@ let rejectedCandidate;
 export {activateStagedDistribution} from "./distribution-activation.js";
 export {readVerifiedScene} from "./distribution-files.js";
 export {checkDistributionRevision} from "./distribution-metadata.js";
-
-async function waitForWorker(signal) {
-  if (!signal) return navigator.serviceWorker.ready;
-  signal.throwIfAborted();
-  let abort;
-  try {
-    await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener("abort", abort, {once: true});
-    })]);
-  } finally {
-    if (abort) signal.removeEventListener("abort", abort);
-  }
-}
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
