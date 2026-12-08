@@ -7,6 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     let record: Value = crate::serialization::json::parse(text)
         .map_err(|_| "Invalid dictionary generation JSON")?;
+    validate_generation_metadata(&record)?;
+    validate_generation_files(&record["files"])?;
+    Ok(record)
+}
+
+fn validate_generation_metadata(record: &Value) -> Result<(), &'static str> {
     for key in ["generation_id", "active_revision"] {
         if !record[key]
             .as_u64()
@@ -28,7 +34,11 @@ pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     {
         return Err("Invalid dictionary generation metadata");
     }
-    let files = record["files"]
+    Ok(())
+}
+
+fn validate_generation_files(files: &Value) -> Result<(), &'static str> {
+    let files = files
         .as_object()
         .filter(|files| files.len() == DICTIONARY_EXTENSIONS.len())
         .ok_or("Incomplete dictionary generation")?;
@@ -43,7 +53,7 @@ pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
             return Err("Invalid dictionary file metadata");
         }
     }
-    Ok(record)
+    Ok(())
 }
 
 pub(super) fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
