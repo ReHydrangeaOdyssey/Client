@@ -1,8 +1,8 @@
-import {assetPolicy, digest, opfsDirectory} from "../shared/io.js";
+import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
 async function read(directory, name) {
-  const file = await (await directory.getFileHandle(name)).getFile();
+  const file = await readDirectoryFile(directory, name);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("GameAssets metadata exceeds the JSON size limit");
   return file.arrayBuffer();

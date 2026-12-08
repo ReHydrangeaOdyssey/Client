@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, digest, ok, opfsDirectory} from "../shared/io.js";
+import {assetPolicy, boundary, digest, ok, opfsDirectory, readDirectoryFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
 
@@ -15,7 +15,8 @@ export function stagePath(source, revision) {
 }
 
 export async function readFile(directory, name) {
-  return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
+  const file = await readDirectoryFile(directory, name);
+  return new Uint8Array(await file.arrayBuffer());
 }
 
 export async function readQuestManifest(marker, missingReason) {

@@ -1,9 +1,9 @@
-import {opfsDirectory, writeFile} from "../shared/io.js";
+import {opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
 
 export async function readSettingText(name) {
   try {
     const directory = await opfsDirectory(["settings"]);
-    return await (await (await directory.getFileHandle(name)).getFile()).text();
+    return await (await readDirectoryFile(directory, name)).text();
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
@@ -13,7 +13,7 @@ export async function readSettingText(name) {
 export async function writeValidatedSetting(name, temporary, text, validate) {
   const directory = await opfsDirectory(["settings"], true);
   await writeFile(directory, temporary, text);
-  const saved = await (await (await directory.getFileHandle(temporary)).getFile()).text();
+  const saved = await (await readDirectoryFile(directory, temporary)).text();
   validate(saved);
   if (saved !== text) throw new Error("設定の読戻しが一致しません。");
   await directory.removeEntry(temporary);
