@@ -107,26 +107,18 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     state["results"][&key] = result.clone();
     Ok(result)
 }
-pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
-    let key = count(run)
-        .ok_or("確定したQuest結果がありません")?
-        .to_string();
-    let mut result = state["results"][&key].clone();
-    if result["result_finalized"] != true || result["outcome"] == "defeat" {
-        return Err("確定したQuest結果がありません");
-    }
-    if result["reward_applied"] == true {
-        return Ok(result);
-    }
-    let run = count(run).ok_or("Invalid reward Run")?;
-    if applied(state, run)? {
-        return Err("Quest Run reward was already applied");
-    }
-    for (item_id, amount) in reward_totals(
+fn finalized_reward_totals(
+    result: &Value,
+) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+    reward_totals(
         &result["fixed_rewards"],
         &result["drops"],
         &result["gold_reward"],
-    )? {
+    )
+}
+
+fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'static str> {
+    for (item_id, amount) in finalized_reward_totals(result)? {
         let id = item_id.to_string();
         let before = offline_balance(state, item_id)?;
         // New offline balance = committed balance + awarded quantity, bounded by JSON safe integers.
@@ -154,6 +146,25 @@ pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static 
             }
         }
     }
+    Ok(())
+}
+
+pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
+    let key = count(run)
+        .ok_or("確定したQuest結果がありません")?
+        .to_string();
+    let mut result = state["results"][&key].clone();
+    if result["result_finalized"] != true || result["outcome"] == "defeat" {
+        return Err("確定したQuest結果がありません");
+    }
+    if result["reward_applied"] == true {
+        return Ok(result);
+    }
+    let run = count(run).ok_or("Invalid reward Run")?;
+    if applied(state, run)? {
+        return Err("Quest Run reward was already applied");
+    }
+    apply_finalized_amounts(state, &result)?;
     let revision = integer(&state["offline_balance_revision"])
         .filter(|n| *n < MAX_SAFE)
         .ok_or("保存世代の上限です")?
@@ -181,11 +192,7 @@ pub(super) fn recovery_plan(state: &Value, run: &Value) -> Result<Value, &'stati
         return Err("受取待ちのQuest結果がありません");
     }
     let mut items = Vec::new();
-    for (id, delta) in reward_totals(
-        &result["fixed_rewards"],
-        &result["drops"],
-        &result["gold_reward"],
-    )? {
+    for (id, delta) in finalized_reward_totals(result)? {
         let before = offline_balance(state, id)?;
         let reduction = amount_shortage(before, delta);
         if reduction > 0 {
