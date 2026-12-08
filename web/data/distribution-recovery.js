@@ -4,10 +4,9 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-s
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
 import {cacheFile, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
-export const staticPrefix = "reorsg-static-";
 const staticActivationLock = "reorsg-static-activation";
-export const revisionPattern = /^[a-f0-9]{64}$/;
 
 export async function staticChanges(previous, current) {
   const created = [];

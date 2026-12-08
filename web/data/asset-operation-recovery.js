@@ -9,6 +9,7 @@ import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batc
 import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
+import {activeCacheName} from "./distribution-cache-names.js";
 
 const OPERATION_ROOT = ["cache", "temp", "asset_ops"];
 const JOURNAL = "journal.json";
@@ -162,7 +163,7 @@ async function requireSettledImportBatches(path = null) {
 async function requireSettledDictionaryReplacement(path) {
   if (!globalThis.caches || !globalThis.location?.href) return;
   try {
-    const control = await caches.open("reorsg-active");
+    const control = await caches.open(activeCacheName);
     const response = await control.match(new URL("./static-update-journal", location.href));
     if (!response) return;
     const journal = await response.json();

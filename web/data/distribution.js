@@ -9,6 +9,7 @@ import {collectDistributionFiles} from "./distribution-downloads.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 let rejectedCandidate;
@@ -35,13 +36,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
       startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
-  const control = await caches.open("reorsg-active");
+  const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   const activeUrl = new URL("./active", baseUrl);
   const active = await control.match(activeUrl);
   const activeName = active ? await active.text() : null;
   if (activeName === null) onInitial();
-  if (activeName !== null && !/^reorsg-static-[a-f0-9]{64}$/.test(activeName))
+  if (activeName !== null && (!activeName.startsWith(staticPrefix) || !revisionPattern.test(activeName.slice(staticPrefix.length))))
     return corruptData("manifest", manifestPath, "invalid_active_reference");
   const reuseActive = activeName !== null && !networkOnly;
   const verified = await readDistributionManifest({
@@ -54,9 +55,9 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
   const result = await boundary(async () => {
-    if (!stageRevision && activeName !== null && activeName !== "reorsg-static-" + manifest.version)
+    if (!stageRevision && activeName !== null && activeName !== staticPrefix + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
-    const cache = await caches.open("reorsg-static-" + manifest.version);
+    const cache = await caches.open(staticPrefix + manifest.version);
     const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
       cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl,
     });
@@ -71,7 +72,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     };
     const recordStage = stage => control.put(journalUrl, Response.json({...journal, stage}));
     if (journal) await recordStage("staging");
-    const stagingName = "reorsg-staging-" + manifestHash;
+    const stagingName = stagingPrefix + manifestHash;
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
     const priorCache = stageRevision && activeName ? await caches.open(activeName) : null;
     const collected = await collectDistributionFiles({

@@ -3,15 +3,15 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {cacheFile, readVerifiedScene, staticInventory, storeStaticFile} from "./distribution-files.js";
-import {recoverStaticRevision, revisionPattern, staticChanges, staticPrefix} from "./distribution-recovery.js";
+import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
+import {activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
 
-const stagingPrefix = "reorsg-staging-";
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
   const result = await boundary(() => withLocks([...ASSET_STORAGE_WRITE_LOCKS, "reorsg-quest-run"], async () => {
@@ -61,7 +61,7 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
 async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate) {
   if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
   const baseUrl = location.href;
-  const control = await caches.open("reorsg-active");
+  const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   await requireSettledAssetOperations();
   const active = await control.match(new URL("./active", baseUrl));
