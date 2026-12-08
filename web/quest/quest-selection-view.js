@@ -3,7 +3,7 @@ import {boundary} from "../shared/io.js";
 export class QuestSelectionView {
   #visit = null;
 
-  constructor(panel, start, leave, checkRevision) {
+  constructor(panel, start, leave, checkRevision, retryDownload) {
     this.panel = panel;
     this.list = panel.querySelector("select");
     this.status = panel.querySelector("[role=status]");
@@ -18,7 +18,10 @@ export class QuestSelectionView {
     };
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
     this.revision.onclick = () => {
-      if (!this.revision.hidden) return this.#run(checkRevision, "修正版を確認できませんでした。", false);
+      if (this.revision.hidden) return;
+      return this.#selected()?.readiness.kind === "invalid_published_data"
+        ? this.#run(checkRevision, "修正版を確認できませんでした。", false)
+        : this.#run(retryDownload, "クエストデータを再ダウンロードできませんでした。", false);
     };
   }
 
@@ -55,7 +58,9 @@ export class QuestSelectionView {
     this.list.disabled = visit.busy || !visit.entries.length;
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
-    this.revision.hidden = entry?.readiness.kind !== "invalid_published_data";
+    const kind = entry?.readiness.kind;
+    this.revision.hidden = !["invalid_published_data", "missing", "unavailable"].includes(kind);
+    this.revision.textContent = kind === "invalid_published_data" ? "修正版を確認" : "再ダウンロード";
     this.revision.disabled = visit.busy;
     this.status.textContent = !entry ? "利用できるクエストデータがありません。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")

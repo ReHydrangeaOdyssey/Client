@@ -668,7 +668,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
-    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), checkGameDataRevision);
+    () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), checkGameDataRevision,
+    () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
@@ -828,7 +829,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const prepareGameData = async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
     try {
-      showDataStatus(alreadyPrepared ?? await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
+      const result = alreadyPrepared ?? await runtime.gameAssets.prepare({redownload, onProgress(task, completed, total) {
         if (activeRuntime !== runtime) return;
         dataTask.textContent = task;
         dataTask.hidden = dataProgress.hidden = false;
@@ -839,7 +840,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
           dataProgress.value = completed;
           dataProgressCount.textContent = `${completed} / ${total}`;
         }
-      }}));
+      }});
+      showDataStatus(result);
       if (activeRuntime === runtime)
         questSelection.refresh(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
       if (activeRuntime === runtime) await verifyQuestResume();
@@ -848,15 +850,18 @@ async function start(networkOnly, allowSchemaOnly, signal) {
         await refreshOfflineEconomy();
         await drawControls.refresh();
       }
-      if (activeRuntime !== runtime) return;
+      if (activeRuntime !== runtime) return result;
       runtime.questPartyState = await runtime.questParty.read();
       if (!runtime.questPartyState.ok) {
         const {error, code} = runtime.questPartyState;
         if (Object.hasOwn(questPartyMessages, code)) showError(error, questPartyMessages[code], code);
         else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
       }
+      return result;
     } catch (error) {
-      showDataStatus(fail(error?.message ?? error));
+      const result = fail(error?.message ?? error);
+      showDataStatus(result);
+      return result;
     }
     finally {
       if (activeRuntime === runtime) {

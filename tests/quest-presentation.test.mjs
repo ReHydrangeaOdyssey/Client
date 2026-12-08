@@ -176,17 +176,24 @@ test("Quest selection disables unavailable entries and starts only the selected 
   }};
   const started = [];
   let checks = 0;
+  let downloads = 0;
   const view = new QuestSelectionView(panel, async id => {
     started.push(id);
     return {ok:true};
-  }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; });
-  view.show([{quest_id:7,readiness:{ok:false,error:"データ不足"}},{quest_id:9,readiness:{ok:true}}],true);
+  }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
+  async () => { downloads++; return {ok:true}; });
+  view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"データ不足"}},{quest_id:9,readiness:{ok:true}}],true);
   const list = controls.get("select");
   const start = controls.get("#offline-quest-start");
+  const revision = controls.get("#offline-quest-check-revision");
   assert.equal(start.disabled,true);
   assert.equal(controls.get("[role=status]").textContent,"データ不足");
   await start.onclick();
   assert.deepEqual(started,[]);
+  assert.equal(revision.textContent,"再ダウンロード");
+  await revision.onclick();
+  assert.equal(downloads,1);
+  assert.equal(checks,0);
   list.selectedIndex = 1;
   list.onchange();
   assert.equal(start.disabled,false);
@@ -194,10 +201,11 @@ test("Quest selection disables unavailable entries and starts only the selected 
     {quest_id:7,readiness:{ok:true}}],true);
   assert.equal(list.selectedIndex,0);
   assert.equal(start.disabled,true);
-  const revision = controls.get("#offline-quest-check-revision");
   assert.equal(revision.hidden,false);
+  assert.equal(revision.textContent,"修正版を確認");
   await revision.onclick();
   assert.equal(checks,1);
+  assert.equal(downloads,1);
   assert.equal(panel.hidden,false);
   assert.equal(controls.get("[role=status]").textContent,"再検証が必要");
   await start.onclick();
