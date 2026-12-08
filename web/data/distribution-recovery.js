@@ -31,12 +31,13 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
   const changed = [...journal.created, ...journal.replaced];
   if (changed.length !== new Set(changed).size || changed.some(path => !current.has(path)) ||
       journal.replaced.some(path => !previous.has(path))) throw new Error("起動データの復元対象が不正です。");
+  const replacedPaths = new Set(journal.replaced);
   const restore = [];
   const remove = [];
   for (const path of changed) {
     const entry = current.get(path);
     const file = await staticFile(entry.parts);
-    if (journal.replaced.includes(path)) {
+    if (replacedPaths.has(path)) {
       const old = previous.get(path);
       if (file && (await verifiedBytes(file, old, "static")).ok) continue;
       if (!file || !(await verifiedBytes(file, entry, "static")).ok) throw new Error("起動ファイルを復元できません: " + path);
@@ -62,15 +63,18 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
   });
 }
 
+async function readRecoveryJournal(control, journalUrl) {
+  const record = await control.match(journalUrl);
+  return record ? record.json() : null;
+}
+
 export async function recoverStaticRevision(control, baseUrl) {
   const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
-  const record = await control.match(journalUrl);
-  const journal = record ? await record.json() : null;
+  const journal = await readRecoveryJournal(control, journalUrl);
   if (!journal || journal.stage === "committed") return;
   // The worker holds the same lock until its active cache pointer write settles.
   return navigator.locks.request(staticActivationLock, {mode:"exclusive"}, async () => {
-    const pending = await control.match(journalUrl);
-    const current = pending ? await pending.json() : null;
+    const current = await readRecoveryJournal(control, journalUrl);
     if (current?.replacement && current.stage !== "committed")
       await recoverStaticReplacement(control, baseUrl, journalUrl, current);
   });
