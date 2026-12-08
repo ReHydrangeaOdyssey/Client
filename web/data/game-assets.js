@@ -16,6 +16,8 @@ import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 import {download, expectedManifest, clientDataUrl} from "./asset-source.js";
 
 
+const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
+
 export class GameAssets {
   #wasm;
   #source;
@@ -161,9 +163,12 @@ export class GameAssets {
     }
     return ok({quest, metadata});
   }
-  activateQuestClock(wave) {
+  #currentWaveInput(wave) {
     const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    return input?.marker === this.#published ? input : null;
+  }
+  activateQuestClock(wave) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     this.#questClock.attach(wave);
     return ok(null);
   }
@@ -219,10 +224,10 @@ export class GameAssets {
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
-      if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
       const allocated = await storage.allocateRun(capacity.value);
       if (!allocated.ok) return allocated;
-      if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
       const wave = this.#core.prepare_initial_quest_wave(JSON.stringify({
         quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
         auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
@@ -242,7 +247,7 @@ export class GameAssets {
   async #saveQuestWave(wave, storage, input) {
     const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
     return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
-      if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
       const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
       if (!verified.ok) return verified;
       this.#questWaves.delete(verified.value);
@@ -251,52 +256,44 @@ export class GameAssets {
     });
   }
   prepareQuestNormalTargets(wave, origin) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.prepare_quest_normal_targets(wave, origin));
   }
   applyQuestNormalHit(wave, index) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) return fail("通常攻撃のヒット番号が不正です。");
     return JSON.parse(this.#core.apply_quest_normal_hit(wave, index));
   }
   reserveQuestAllySkill(wave, instanceId) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.reserve_quest_ally_skill(wave, instanceId));
   }
   selectQuestAction(wave, manual = null) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     if (!this.#questClock.foreground) return ok(null);
     if (manual !== null) wave.tick_clock(performance.now());
     return JSON.parse(this.#core.select_quest_action(wave, JSON.stringify(manual)));
   }
   questBattleView(wave) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.quest_battle_view(wave));
   }
   executeQuestAllySkill(wave) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.execute_quest_ally_skill(wave));
   }
   takeQuestAction(wave) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.take_quest_action(wave));
   }
   beginQuestStep(wave) {
     if (!this.#questClock.foreground) return ok(null);
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.begin_quest_step(wave));
   }
   async advanceQuestWave(wave, storage, onRetired) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+    const input = this.#currentWaveInput(wave);
+    if (!input) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
     this.#advancingQuestWaves.add(wave);
     try {
@@ -304,7 +301,7 @@ export class GameAssets {
         if (!wave.awaiting_checkpoint()) {
           const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, false, onRetired);
           if (!retired.ok) return retired;
-          if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+          if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
           this.#core.prepare_next_quest_wave(wave);
         }
         return this.#saveQuestWave(wave, storage, input);
@@ -315,15 +312,14 @@ export class GameAssets {
     }
   }
   async finalizeQuest(wave, storage, onRetired) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published)
-      return fail("Questの検証済みデータが更新されました。");
+    const input = this.#currentWaveInput(wave);
+    if (!input) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの終了処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
     try {
       const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, true, onRetired);
       if (!retired.ok) return retired;
-      if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
       const result = JSON.parse(this.#core.final_quest_rewards(wave));
       if (!result.ok) return result;
       const {quest_id, quest_run_id, rewards} = result.value;
@@ -340,9 +336,7 @@ export class GameAssets {
     }
   }
   async finalizeQuestDefeat(wave, storage) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published)
-      return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     const identity = JSON.parse(wave.retry_identity());
     if (!identity.ok) return identity;
     const saved = await storage.finalizeDefeat(identity.value,
@@ -351,9 +345,8 @@ export class GameAssets {
     return saved;
   }
   async retryQuestWave(wave, storage) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published)
-      return fail("Questの検証済みデータが更新されました。");
+    const input = this.#currentWaveInput(wave);
+    if (!input) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
     try {
@@ -393,7 +386,7 @@ export class GameAssets {
       const capacity = this.questRewardCapacity(quest_id, JSON.stringify(party));
       if (!capacity.ok) return capacity;
       const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
-        if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+        if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
         if (prepared?.text === checkpoint) return ok(null);
         const restored = await this.verifyQuestCheckpoint(checkpoint, {restore:true});
         if (!restored.ok) return restored;
@@ -416,9 +409,7 @@ export class GameAssets {
     }
   }
   async abandonDefeatedQuest(wave, storage) {
-    const input = this.#questWaves.get(wave);
-    if (!input || input.marker !== this.#published)
-      return fail("Questの検証済みデータが更新されました。");
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
     const identity = JSON.parse(wave.retry_identity());
     if (!identity.ok) return identity;
