@@ -6,6 +6,28 @@ fn entry(kind: &str, path: &str) -> String {
 }
 
 #[test]
+fn distribution_cannot_claim_local_character_collection_paths() {
+    for path in [
+        "./assets/memorial/json/collection/CUT.json",
+        "./assets/Memorial/Json/Collection/50123.json",
+    ] {
+        for kind in ["repository_data", "display_dictionary"] {
+            assert!(matches!(
+                manifest(&entry(kind, path)),
+                Err(error) if error == "local_character_collection_in_distribution"
+            ));
+        }
+    }
+    assert!(
+        manifest(&entry(
+            "display_dictionary",
+            "./assets/fixture_mapping.json"
+        ))
+        .is_ok()
+    );
+}
+
+#[test]
 fn quest_skill_logic_requires_exact_effect_types_and_master_ids() {
     use reorsg_client::assets::{master_source, skill_quest_logic as logic};
     let skills = master_source::parse_published_csv(concat!(

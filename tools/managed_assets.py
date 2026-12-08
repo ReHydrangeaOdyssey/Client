@@ -72,6 +72,8 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
         raise ValueError("GameAssets に配布ファイルがありません。")
     for path, object_id in sorted(paths.items()):
         parts = path.split("/")
+        if path.lower() == "memorial/json/collection" or path.lower().startswith("memorial/json/collection/"):
+            raise ValueError("Character collection files must be imported locally: " + path)
         if (any(part.lower() in ("", ".", "..", ".git", ".env") or part.lower().startswith(".env.") for part in parts)
                 or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
                 or path == "dict/active.json" or path.startswith("dict/generations/")):

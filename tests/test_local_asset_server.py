@@ -21,6 +21,16 @@ import build
 
 
 class AssetRouting(unittest.TestCase):
+    def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
+        path = "Memorial/Json/Collection/CUT.json"
+        tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
+        with patch.object(managed.subprocess, "check_output",
+                          side_effect=[b"a" * 40, b"", tree]) as git:
+            with self.assertRaisesRegex(ValueError, "must be imported locally"):
+                managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
+                                           None, None, build.unique_object)
+        self.assertEqual(git.call_count, 3)
+
     def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
         with tempfile.TemporaryDirectory() as temporary:
             source = pathlib.Path(temporary) / "fixture.png"
