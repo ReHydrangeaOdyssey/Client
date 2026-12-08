@@ -147,6 +147,14 @@ fn apply_finalized_amounts(state: &mut Value, result: &Value) -> Result<(), &'st
 }
 
 pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
+    receive_with_reductions(state, run, None)
+}
+
+fn receive_with_reductions(
+    state: &mut Value,
+    run: &Value,
+    reductions: Option<Value>,
+) -> Result<Value, &'static str> {
     let run = count(run).ok_or("確定したQuest結果がありません")?;
     let key = run.to_string();
     let result = &state["results"][&key];
@@ -167,6 +175,9 @@ pub(super) fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static 
     state["offline_balance_revision"] = json!(revision);
     result["offline_balance_revision"] = json!(revision);
     result["reward_applied"] = json!(true);
+    if let Some(reductions) = reductions {
+        result["recovery_reductions"] = reductions;
+    }
     state["results"][key] = result.clone();
     state["applied_runs"]
         .as_array_mut()
@@ -253,10 +264,7 @@ pub(super) fn receive_recovered(
             );
         }
     }
-    let mut result = receive(state, run)?;
-    result["recovery_reductions"] = plan;
-    state["results"][key] = result.clone();
-    Ok(result)
+    receive_with_reductions(state, run, Some(plan))
 }
 
 pub(super) fn acknowledge(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
