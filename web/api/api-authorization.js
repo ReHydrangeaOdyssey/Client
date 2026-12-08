@@ -91,10 +91,14 @@ export class AuthorizationFlow {
     if (!result.ok) {
       try { this.storage.removeItem(AUTH_STATE_KEY); }
       catch { result = apiFailure("authentication_storage_failed"); }
-      if (this.api.session.state.principal_epoch === epoch) this.api.session.disconnect();
+      this.#disconnectIfCurrent(epoch);
     }
     this.busy = false;
     return result;
+  }
+
+  #disconnectIfCurrent(epoch) {
+    if (this.api.session.state.principal_epoch === epoch) this.api.session.disconnect();
   }
 
   #consumePending(href) {
@@ -125,11 +129,11 @@ export class AuthorizationFlow {
     try {
       const result = await this.api.call("ExchangeAuthorizationCode", request.value);
       if (!result.ok) {
-        if (this.api.session.state.principal_epoch === epoch) this.api.session.disconnect();
+        this.#disconnectIfCurrent(epoch);
         return result;
       }
       const accepted = this.api.session.completeAuthentication(epoch, result.value);
-      if (!accepted.ok && this.api.session.state.principal_epoch === epoch) this.api.session.disconnect();
+      if (!accepted.ok) this.#disconnectIfCurrent(epoch);
       return accepted.ok ? ok(true) : accepted;
     } finally {
       this.busy = false;
