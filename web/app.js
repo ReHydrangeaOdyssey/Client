@@ -44,7 +44,7 @@ import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
 import {installQuestBattleScene} from "./quest/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
-import {installOfflineSceneActions} from "./quest/offline-scene-actions.js";
+import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/offline-scene-actions.js";
 import {rustCore, setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
@@ -289,7 +289,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     current: isCurrentRuntime, checkRevision: () => checkGameDataRevision(), showError,
   });
   const {refreshOfflineEconomy} = economyUI;
-  let homeVisit = null;
+  const {getHomeVisit, installCommit} = createOfflineSceneVisit();
   let prepareQuestBattle = null;
   const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
   const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
@@ -318,7 +318,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
     questSelection.refresh(runtime.gameAssets.questEntries, true);
-    if (homeVisit) showQuestRecovery(runtime.questRecovery);
+    if (getHomeVisit()) showQuestRecovery(runtime.questRecovery);
     return ok(null);
   };
   installQuestBattleScene(runtime, {
@@ -330,7 +330,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const enterQuest = installOfflineQuestEntry(runtime, {
     partyView,
     current: isCurrentRuntime,
-    getHomeVisit: () => homeVisit,
+    getHomeVisit,
     getGeneration: () => sceneAssets.dictionaryGenerationId,
     checkReady: (name, generation) => runtime.checkReady(name, sceneVersion, generation),
     getBattleEntry: () => prepareQuestBattle,
@@ -347,7 +347,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),
   });
   const {restoreQuest, verifyQuestResume, clearCandidate} = createQuestRecovery(runtime, {
-    current: isCurrentRuntime, getHomeVisit: () => homeVisit, showQuestRecovery, showError, questRecoveryStatus,
+    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError, questRecoveryStatus,
   });
   const prepareGameData = createGameDataPreparation(runtime, {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
@@ -357,7 +357,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
     id => runtime.gameAssets.offlineItemLabel(id), async () => {
-      if (!homeVisit)
+      if (!getHomeVisit())
         return runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
       const restored = await restoreQuest();
       if (restored && activeRuntime === runtime) await prepareGameData(false);
@@ -382,25 +382,14 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     disposeLocal();
   };
   pendingDispose = runtime.disposeLocalControllers;
-  const commitLocalScene = view.onCommit;
-  view.onCommit = name => {
-    commitLocalScene(name);
-    partyView.close();
-    questSelection.close();
-    homeVisit = name === "home" ? Symbol() : null;
-    if (name === "quest_select")
-      questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function");
-    clearCandidate();
-    showQuestRecovery(null);
-    rewardView.show(null);
-    if (isEnteringDefeatRetry()) defeatView.panel.hidden = true;
-    else defeatView.show(null);
-    if (homeVisit) void restoreQuest().then(restored => {
-      if (restored) return verifyQuestResume();
-    });
-  };
+  installCommit(view, {
+    partyView, questSelection,
+    showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function"),
+    clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
+    restoreQuest, verifyQuestResume,
+  });
   const isQuestRecoveryBusy = installQuestRecoveryActions(runtime, {
-    current: isCurrentRuntime, getHomeVisit: () => homeVisit, getBattleEntry: () => prepareQuestBattle,
+    current: isCurrentRuntime, getHomeVisit, getBattleEntry: () => prepareQuestBattle,
     questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
     restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
   });

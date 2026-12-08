@@ -1,5 +1,33 @@
 import {fail, ok} from "../shared/io.js";
 
+export function createOfflineSceneVisit() {
+  let homeVisit = null;
+  return {
+    getHomeVisit: () => homeVisit,
+    installCommit(view, {
+      partyView, questSelection, showQuestSelection, clearCandidate, showQuestRecovery,
+      rewardView, defeatView, isEnteringDefeatRetry, restoreQuest, verifyQuestResume,
+    }) {
+      const commitLocalScene = view.onCommit;
+      view.onCommit = name => {
+        commitLocalScene(name);
+        partyView.close();
+        questSelection.close();
+        homeVisit = name === "home" ? Symbol() : null;
+        if (name === "quest_select") showQuestSelection();
+        clearCandidate();
+        showQuestRecovery(null);
+        rewardView.show(null);
+        if (isEnteringDefeatRetry()) defeatView.panel.hidden = true;
+        else defeatView.show(null);
+        if (homeVisit) void restoreQuest().then(restored => {
+          if (restored) return verifyQuestResume();
+        });
+      };
+    },
+  };
+}
+
 export function installOfflineSceneActions(runtime, {
   current, enterQuestScene, checkReady, openTitleAssetImport, partyView,
   questSelection, receiveRewards, closeResult, retryQuest,
