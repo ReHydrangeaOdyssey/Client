@@ -315,6 +315,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   let cachedWasm;
   let replaceJournalDuringVerification = false;
   let beforeCommitLock = () => {};
+  let activeWriteFails = false;
   let commitLocked = false;
   let windows = [{id:"current"}];
   const journal = {
@@ -355,6 +356,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
       put: async (url, response) => {
         assert.equal(String(url), "https://client.invalid/active");
         if (journal.replacement) assert.equal(commitLocked, true);
+        if (activeWriteFails) throw new Error("synthetic Cache Storage write failure");
         activePointer = await response.text();
       },
     })},
@@ -390,7 +392,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
     let reply;
     let pending;
     handlers.get("message")({
-      data: {type: "activate", version: digest, operationId, ...options},
+      data: {type: "activate", version: digest, operationId, deadline:Date.now() + 10000, ...options},
       source:{id:"current"},
       ports: [{postMessage: result => { reply = result.ok; }}],
       waitUntil: task => { pending = task; },
@@ -414,6 +416,13 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
   cachedWasm = wasm;
+  assert.equal(await activate(2,{deadline:undefined}), false);
+  assert.equal(await activate(2,{deadline:Date.now() - 1}), false);
+  assert.equal(activePointer, null);
+  activeWriteFails = true;
+  assert.equal(await activate(2,{deadline:Date.now() + 10000}), false);
+  assert.equal(activePointer, null);
+  activeWriteFails = false;
   replaceJournalDuringVerification = true;
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);

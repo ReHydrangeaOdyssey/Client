@@ -319,7 +319,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     await control.put(journalUrl, Response.json({...journal, stage:"verified"}));
     const worker = (await navigator.serviceWorker.ready).active;
     if (!worker) throw new Error("オフライン起動の更新を確定できませんでした。");
-    const activated = await requestActivation(worker, version, operationId);
+    const activated = await requestActivation(worker, version, operationId, true);
     if (activated === null) return fail("起動データの切り替え結果を確認できません。再起動時に確認します。");
     if (!activated) throw new Error("オフライン起動の更新を確定できませんでした。");
   } catch (error) {
@@ -331,7 +331,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   return ok(null);
 }
 
-async function requestActivation(worker, version, operationId) {
+async function requestActivation(worker, version, operationId, replacement = false) {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
     const deadline = Date.now() + 10000;
@@ -342,7 +342,7 @@ async function requestActivation(worker, version, operationId) {
       resolve(event.data?.ok === true);
     };
     try {
-      worker.postMessage({type:"activate", version, operationId, deadline, replacement:true}, [channel.port2]);
+      worker.postMessage({type:"activate", version, operationId, deadline, replacement}, [channel.port2]);
     } catch (error) {
       clearTimeout(timeout);
       channel.port1.close();
@@ -630,16 +630,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const current = await control.match(activeUrl);
     if ((current ? await current.text() : null) !== activeName)
       return fail("保存済み配布の参照が変更されました。再試行してください。");
-    const activated = await new Promise(resolve => {
-      const channel = new MessageChannel();
-      const timeout = setTimeout(() => resolve(false), 10000);
-      channel.port1.onmessage = event => {
-        clearTimeout(timeout);
-        channel.port1.close();
-        resolve(event.data?.ok === true);
-      };
-      worker.postMessage({type: "activate", version: manifest.version, operationId: journal.operation_id}, [channel.port2]);
-    });
+    const activated = await requestActivation(worker, manifest.version, journal.operation_id);
     if (!activated) return fail("オフライン保存の確定に失敗しました");
     await recordStage("committed");
     await caches.delete(stagingName);

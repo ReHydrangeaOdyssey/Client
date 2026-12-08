@@ -48,12 +48,14 @@ self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
-  event.waitUntil(activateDistribution(event).then(ok => event.ports[0]?.postMessage({ok})));
+  event.waitUntil(activateDistribution(event).catch(() => false)
+    .then(ok => event.ports[0]?.postMessage({ok})));
 });
 
 async function activateDistribution(event) {
   const {version, operationId, deadline, replacement} = event.data;
-  if (!Number.isSafeInteger(operationId) || operationId < 1) return false;
+  if (!Number.isSafeInteger(operationId) || operationId < 1 ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline) return false;
   const name = PREFIX + version;
   const cache = await caches.open(name);
   const control = await caches.open("reorsg-active");
@@ -66,7 +68,7 @@ async function activateDistribution(event) {
       if (!event.source?.id || windows.some(client => client.id !== event.source.id)) return false;
     }
     if (!await matchesActivation(control, event.data, current) || await activeCache() !== current ||
-        ((replacement || deadline !== undefined) && (!Number.isSafeInteger(deadline) || Date.now() >= deadline)))
+        Date.now() >= deadline)
       return false;
     await control.put(new URL("./active", self.location), new Response(name));
     return true;
