@@ -896,6 +896,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     defeat: choices => defeatView.show(choices),
     clear: reward => rewardView.show(reward),
     waveTransition: pending => {
+      if (pending) view.cancelPointer();
       const status = document.querySelector("#quest-wave-status");
       status.textContent = pending ? "次の Wave を準備しています。" : "";
       status.hidden = !pending;
