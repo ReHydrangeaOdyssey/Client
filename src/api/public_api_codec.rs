@@ -1,3 +1,4 @@
+use crate::serialization::json::is_canonical_unsigned_decimal;
 use prost::Message;
 use serde::{Serialize, de::DeserializeOwned};
 
@@ -22,10 +23,7 @@ fn decode_message<T: Message + Default + Serialize>(
 }
 
 fn parse_decimal(value: &str) -> Result<u64, &'static str> {
-    if value.is_empty()
-        || (value.len() > 1 && value.starts_with('0'))
-        || !value.bytes().all(|byte| byte.is_ascii_digit())
-    {
+    if !is_canonical_unsigned_decimal(value) {
         return Err("uint64 requires a canonical decimal string");
     }
     value.parse().map_err(|_| "uint64 out of range")

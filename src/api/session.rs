@@ -1,3 +1,4 @@
+use crate::serialization::json::is_canonical_unsigned_decimal;
 use serde_json::{Value, json};
 
 pub fn result(value: Result<Value, &'static str>) -> Value {
@@ -10,10 +11,7 @@ pub fn result(value: Result<Value, &'static str>) -> Value {
 
 pub fn uint64(value: &Value, player: bool, nonzero: bool) -> Result<String, &'static str> {
     let text = value.as_str().ok_or("invalid_decimal_id")?;
-    if text.is_empty()
-        || !text.bytes().all(|b| b.is_ascii_digit())
-        || (text.len() > 1 && text.starts_with('0'))
-    {
+    if !is_canonical_unsigned_decimal(text) {
         return Err("invalid_decimal_id");
     }
     let number: u64 = text.parse().map_err(|_| "id_out_of_range")?;

@@ -90,6 +90,12 @@ fn canonical_unsigned_spelling(text: &str) -> bool {
     !text.starts_with('+') && (text.len() == 1 || !text.starts_with('0'))
 }
 
+pub(crate) fn is_canonical_unsigned_decimal(text: &str) -> bool {
+    !text.is_empty()
+        && canonical_unsigned_spelling(text)
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 pub(crate) fn canonical_u64(text: &str) -> Option<u64> {
     text.parse()
         .ok()
