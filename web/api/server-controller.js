@@ -26,6 +26,11 @@ export class ServerController {
     return () => this.#listeners.delete(listener);
   }
   #notify() { for (const listener of this.#listeners) listener(); }
+  #finishOperation(method, ...args) {
+    const result = this.#call(method, ...args);
+    if (result.kind !== "stale_response") this.#notify();
+    return result;
+  }
   cached(key) { return this.#call("cached", key); }
   operation(key) { return this.#call("operation", key); }
   history() { return this.#call("history"); }
@@ -68,18 +73,14 @@ export class ServerController {
     if (!started.ok) return started;
     this.#notify();
     const response = await this.api.call(method, input, options);
-    const result = this.#call("finishChange", key, started.value, response, this.session.isCurrent(principal));
-    if (result.kind !== "stale_response") this.#notify();
-    return result;
+    return this.#finishOperation("finishChange", key, started.value, response, this.session.isCurrent(principal));
   }
   async resynchronize(key, method, input = {}) {
     const started = this.#call("beginSync", key, method, input);
     if (!started.ok) return started;
     this.#notify();
     const response = await this.read(key, method, input);
-    const result = this.#call("finishSync", key, started.value, response);
-    if (result.kind !== "stale_response") this.#notify();
-    return result;
+    return this.#finishOperation("finishSync", key, started.value, response);
   }
 
   bindSceneAction(runtime, scene, reference, {method, key, request, onSuccess = () => {}, allowTransition = false}) {
