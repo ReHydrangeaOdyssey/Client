@@ -1,3 +1,5 @@
+import {renderImportPage} from "./asset-import-results.js";
+
 export function disableImportControls(controls) {
   const wasDisabled = controls.map(control => control.disabled);
   for (const control of controls) control.disabled = true;
@@ -9,7 +11,25 @@ export function createAssetImportScreen({
   recoveryZip, recoveryZipInput, recoveryFolder, recoveryFolderInput, recoveryDescription, recoveryRetryActions,
   assetImportBack, importSource, importStartActions, importMove,
 }) {
+  let page = 0;
   return {
+    installActions({importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries}) {
+      document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
+      document.querySelector("#recovery-import-stage").addEventListener("click", () => void importRecoveryFiles(false, null, true));
+      importMove.addEventListener("click", () => {
+        if (window.confirm("ゲーム内へファイルの移動はゲーム終了時に消える可能性がある。移動を開始しますか？"))
+          void importRecoveryFiles(true);
+      });
+      document.querySelector("#recovery-import-selection-cancel").addEventListener("click", () => stageAssetSelection(null));
+      document.querySelector("#recovery-import-prev").addEventListener("click", () => renderImportPage(getEntries(), --page));
+      document.querySelector("#recovery-import-next").addEventListener("click", () => renderImportPage(getEntries(), ++page));
+      importCancel.addEventListener("click", cancelAssetImport);
+    },
+    showResults(entries, details) {
+      page = 0;
+      details.hidden = entries.length === 0;
+      renderImportPage(entries, page);
+    },
     show(fromTitle, canImport) {
       assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;
       recoveryFiles.disabled = recoveryFilePicker.disabled = pendingList.disabled = !canImport;

@@ -26,7 +26,7 @@ import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {createImportProgress, describeDirectImport, describeImportFailure, describeImportStop, describeSavedImport,
-  describeStagedImport, excludedReasons, importSummary, renderImportPage} from "./data/asset-import-results.js";
+  describeStagedImport, excludedReasons, importSummary} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
@@ -126,7 +126,6 @@ let startupDownload = null;
 let importChoice = null;
 let importJob = null;
 let importEntries = [];
-let importPage = 0;
 
 export function currentRuntime() { return activeRuntime; }
 
@@ -568,9 +567,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
     if (move && !moveResult) moveResult = movedSources.retainedMessage();
     importResult.textContent = [importSummary(importEntries, total, stopped), moveResult].filter(Boolean).join("\n");
-    importPage = 0;
-    importDetails.hidden = importEntries.length === 0;
-    renderImportPage(importEntries, importPage);
+    assetImportScreen.showResults(importEntries, importDetails);
     importCancel.hidden = true;
     overwritePolicy.hidden = overwriteReset.hidden = true;
     importProgress.hidden = true;
@@ -656,16 +653,9 @@ installAssetImportInputs({
   recoveryFilePicker, recoveryFiles, recoveryFolder, recoveryFolderInput,
   recoveryZip, recoveryZipInput, importResult, stageAssetSelection,
 });
-document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
-document.querySelector("#recovery-import-stage").addEventListener("click", () => void importRecoveryFiles(false, null, true));
-importMove.addEventListener("click", () => {
-  if (window.confirm("ゲーム内へファイルの移動はゲーム終了時に消える可能性がある。移動を開始しますか？"))
-    void importRecoveryFiles(true);
+assetImportScreen.installActions({
+  importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries: () => importEntries,
 });
-document.querySelector("#recovery-import-selection-cancel").addEventListener("click", () => stageAssetSelection(null));
-document.querySelector("#recovery-import-prev").addEventListener("click", () => { importPage--; renderImportPage(importEntries, importPage); });
-document.querySelector("#recovery-import-next").addEventListener("click", () => { importPage++; renderImportPage(importEntries, importPage); });
-importCancel.addEventListener("click", cancelAssetImport);
 function openTitleAssetImport() {
   if (starting || importing || !recoveryAssets || activeRuntime?.active?.scene !== "title")
     return fail("現在はアセットの追加を開けません。");
