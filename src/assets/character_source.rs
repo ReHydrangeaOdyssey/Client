@@ -60,9 +60,14 @@ impl CharacterSource {
     }
 }
 
+pub(crate) fn base_character_id(character_id: u32) -> u32 {
+    // The last four decimal digits identify the base character: base = ID % 10000.
+    character_id % 10_000
+}
+
 pub(super) fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
-    // Display lookup: base = ID % 10000; file = base / 1000; index = (base % 1000) - 1.
-    let base = character_id % 10_000;
+    // Display lookup: file = base / 1000; index = (base % 1000) - 1.
+    let base = base_character_id(character_id);
     let file = match base / 1_000 {
         1 => "CUT",
         2 => "STICK",

@@ -3,6 +3,30 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 #[test]
+fn quest_party_rejects_variants_of_the_same_base_character() {
+    use reorsg_client::quest::party::{Member, Snapshot};
+
+    let mut party = Snapshot {
+        formation_id: 1,
+        members: vec![
+            Member {
+                character_id: 1234,
+                position_no: 1,
+                ability_ids: [0; 2],
+            },
+            Member {
+                character_id: 1_311_234,
+                position_no: 2,
+                ability_ids: [0; 2],
+            },
+        ],
+    };
+    assert!(party.validate_structure().is_err());
+    party.members[1].character_id = 1_311_235;
+    assert!(party.validate_structure().is_ok());
+}
+
+#[test]
 fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::assets::{
         ability_source::AbilitySource, character_source, formation_source::Formation,

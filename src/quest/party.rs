@@ -67,13 +67,17 @@ impl Snapshot {
         let mut positions = BTreeSet::new();
         for member in &self.members {
             if member.character_id == u32::MAX
-                || !characters.insert(member.character_id)
                 || !(1..=crate::quest::runtime::placement::BOARD_SIZE).contains(&member.position_no)
                 || !positions.insert(member.position_no)
                 || member.ability_ids.contains(&u32::MAX)
                 || (member.ability_ids[0] != 0 && member.ability_ids[0] == member.ability_ids[1])
             {
                 return Err("invalid Quest party member or equipment".into());
+            }
+            if !characters.insert(crate::assets::character_source::base_character_id(
+                member.character_id,
+            )) {
+                return Err("同じキャラクターは、別バージョンを含めて1体だけ配置できます。".into());
             }
         }
         Ok(())
