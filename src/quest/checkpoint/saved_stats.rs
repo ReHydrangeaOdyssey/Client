@@ -5,27 +5,34 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Deserialize)]
-struct SavedStats {
-    quest_id: u32,
-    ally_states: Vec<Ally>,
-    enemy_states: Vec<Enemy>,
+pub(super) struct SavedStats {
+    pub(super) quest_id: u32,
+    pub(super) ally_states: Vec<Ally>,
+    pub(super) enemy_states: Vec<Enemy>,
 }
 
 #[derive(Deserialize)]
-struct Ally {
-    character_id: u32,
-    state: CombatantState,
+pub(super) struct Ally {
+    pub(super) character_id: u32,
+    pub(super) state: CombatantState,
 }
 
 #[derive(Deserialize)]
-struct Enemy {
-    enemy_id: u32,
-    state: CombatantState,
+pub(super) struct Enemy {
+    pub(super) enemy_id: u32,
+    pub(super) state: CombatantState,
 }
 
 pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), String> {
+    validated_saved_stats(snapshot, sources).map(|_| ())
+}
+
+pub(super) fn validated_saved_stats(
+    snapshot: &Value,
+    sources: &Sources,
+) -> Result<SavedStats, String> {
     let stats = SavedStats::deserialize(snapshot).map_err(|error| error.to_string())?;
-    for ally in stats.ally_states {
+    for ally in &stats.ally_states {
         let source = sources
             .characters
             .get(&ally.character_id)
@@ -44,7 +51,7 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
         .quest_enemies
         .get(&stats.quest_id)
         .ok_or("Saved Quest enemy definitions are unavailable")?;
-    for enemy in stats.enemy_states {
+    for enemy in &stats.enemy_states {
         let source = enemies
             .get(&enemy.enemy_id.to_string())
             .ok_or("Unknown saved Quest EnemyID")?;
@@ -58,7 +65,7 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
             || source.battle_stats(enemy.enemy_id),
         )?;
     }
-    Ok(())
+    Ok(stats)
 }
 
 fn validate_combatant(
