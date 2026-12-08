@@ -1,22 +1,24 @@
-import {rustCore} from "../shared/rust-core.js";
+import {decodeRustResult, rustCore} from "../shared/rust-core.js";
 
-function decoded(text) {
-  const result = JSON.parse(text);
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
+const CHUNK_HEADER_BYTES = 32;
+
+export function utfTable(buffer) {
+  return decodeRustResult(rustCore().usm_utf_table(new Uint8Array(buffer)));
 }
-export function utfTable(buffer) { return decoded(rustCore().usm_utf_table(new Uint8Array(buffer))); }
 export async function demuxUsm(blob) {
-  if (!(blob instanceof Blob) || blob.size < 32) throw new Error("Invalid USM input");
+  if (!(blob instanceof Blob) || blob.size < CHUNK_HEADER_BYTES) throw new Error("Invalid USM input");
   const core = new (rustCore().UsmDemuxCore)();
   try {
     let at = 0;
     while (at < blob.size) {
-      const header = new Uint8Array(await blob.slice(at, at + 32).arrayBuffer());
-      const chunk = decoded(core.header(header, blob.size));
-      if (chunk.metadata) decoded(core.metadata(new Uint8Array(await blob.slice(chunk.start, chunk.end).arrayBuffer())));
+      const header = new Uint8Array(await blob.slice(at, at + CHUNK_HEADER_BYTES).arrayBuffer());
+      const chunk = decodeRustResult(core.header(header, blob.size));
+      if (chunk.metadata) {
+        const metadata = new Uint8Array(await blob.slice(chunk.start, chunk.end).arrayBuffer());
+        decodeRustResult(core.metadata(metadata));
+      }
       at = chunk.next;
     }
-    return {blob, ...decoded(core.finish(blob.size))};
+    return {blob, ...decodeRustResult(core.finish(blob.size))};
   } finally { core.free(); }
 }
