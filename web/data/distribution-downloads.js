@@ -1,7 +1,7 @@
 import {fetchBytes, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
-import {corruptData, missingData} from "./data-validation.js";
-import {verifiedBytes} from "./distribution-files.js";
+import {corruptData} from "./data-validation.js";
+import {verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
@@ -47,9 +47,7 @@ async function acquireDistributionFile(entry, {
 }) {
   const url = new URL("./" + entry.path, baseUrl);
   if (reuseActive) {
-    const cached = await cache.match(url);
-    if (!cached) return missingData("static", entry.path, "missing_cached_file");
-    return verifiedBytes(await cached.blob(), entry, "static");
+    return verifyCachedStaticFile(cache, url, entry, "static");
   }
   const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
   if (cached) {

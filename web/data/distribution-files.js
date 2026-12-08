@@ -86,11 +86,15 @@ export function sceneDistributionPath(name) {
   return "assets/scene/" + name + ".json";
 }
 
+export async function verifyCachedStaticFile(cache, url, entry, kind, missing = "missing_cached_file") {
+  const response = await cache.match(url);
+  if (!response) return missingData(kind, entry.path, missing);
+  return verifiedBytes(await response.blob(), entry, kind);
+}
+
 export async function readVerifiedScene(cache, files, baseUrl, name) {
   const path = sceneDistributionPath(name);
   const entry = files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
-  const response = await cache.match(new URL("./" + path, baseUrl));
-  if (!response) return missingData("scene", path, "missing_file");
-  return verifiedBytes(await response.blob(), entry, "scene");
+  return verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene", "missing_file");
 }

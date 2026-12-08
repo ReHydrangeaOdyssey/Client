@@ -1,7 +1,7 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {boundary, ok, opfsDirectory} from "../shared/io.js";
-import {corruptData, missingData} from "./data-validation.js";
-import {storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {corruptData} from "./data-validation.js";
+import {storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
@@ -43,9 +43,7 @@ export async function persistDistributionFiles({cache, manifest, planned, staged
       const url = new URL("./" + entry.path, location.href);
       const type = planned.files[index].content_type;
       await cache.put(url, new Response(bytes, {headers: {"Content-Type": type}}));
-      const cached = await cache.match(url);
-      if (!cached) return missingData("static", entry.path, "missing_cached_file");
-      const verified = await verifiedBytes(await cached.blob(), entry, "static");
+      const verified = await verifyCachedStaticFile(cache, url, entry, "static");
       if (!verified.ok) return verified;
       onProgress("配布ファイルを保存中", index + 1, manifest.files.length);
     }
