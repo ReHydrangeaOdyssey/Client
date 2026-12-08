@@ -1981,7 +1981,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
           JSON.stringify({queued, battle:JSON.parse(wave.battle_view())}));
         assert.equal(presentedAttacks,1);
         assert.equal((await battle.update()).ok,true);
+        if (expectedWave === 1) env.failures.add(".cache/quest.json");
         let outcome = await battle.update();
+        if (expectedWave === 1) {
+          env.failures.delete(".cache/quest.json");
+          assert.equal(outcome.ok,false);
+          assert.equal(battle.canRetryWaveEnd,true);
+          assert.equal(battle.acceptsInput,false);
+          assert.deepEqual(mounted,[[1,1]]);
+          const saved = await new Blob([env.files.get(".cache/quest.json")]).text();
+          assert.equal(JSON.parse(saved).resume_wave_index,1);
+          outcome = await battle.update();
+          assert.equal(battle.acceptsInput,true);
+          assert.equal(presentedAttacks,1);
+        }
         if (expectedWave === 2) {
           assert.equal(outcome.ok,false);
           assert.equal(battle.canRetryWaveEnd,true);
