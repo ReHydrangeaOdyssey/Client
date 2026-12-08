@@ -1,4 +1,5 @@
-use super::character_display::{RegisteredModel, valid_fingerprint};
+use super::character_display::RegisteredModel;
+use crate::assets::browser_policy::valid_sha256;
 use crate::assets::game_assets::Sources;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +43,7 @@ impl Selections {
         if selections.schema_version != 1
             || selections.selections.iter().any(|selection| {
                 selection.armature_name.is_empty()
-                    || !valid_fingerprint(&selection.structure_sha256)
+                    || !valid_sha256(&selection.structure_sha256)
                     || !keys.insert((
                         selection.quest_id,
                         selection.enemy_id,

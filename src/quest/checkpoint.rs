@@ -1,5 +1,6 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
+use crate::assets::browser_policy::valid_sha256;
 use crate::quest::data::{F32Bits, U64Decimal};
 use crate::quest::runtime::{PANEL_COUNT, Panel};
 use game_logic::pseudorandom::Random;
@@ -48,7 +49,6 @@ pub use combatant_state::{
 };
 pub use initial_plan::{InitialPlan, plan_initial_waves};
 pub use initial_wave::{InitialWaveInput, prepare_initial_wave};
-use inputs::valid_sha256;
 pub use inputs::{CalculationFingerprints, DisplayFingerprints, input_entries, raw_wave_bytes};
 pub use normal_counter::{NormalCounterResult, SecondaryHitResult};
 pub use normal_cover::NormalTargets;

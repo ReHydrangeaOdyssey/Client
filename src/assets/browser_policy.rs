@@ -32,11 +32,14 @@ pub fn local_path(path: &str) -> bool {
 }
 
 pub fn hash(value: &Value) -> bool {
-    value.as_str().is_some_and(|s| {
-        s.len() == 64
-            && s.bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    })
+    value.as_str().is_some_and(valid_sha256)
+}
+
+pub(crate) fn valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value, &'static str> {

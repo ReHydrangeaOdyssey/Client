@@ -1,4 +1,5 @@
-use super::{Selections, valid_fingerprint};
+use super::Selections;
+use crate::assets::browser_policy::valid_sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -49,7 +50,7 @@ impl ModelRegistry {
 
     fn register(&mut self, id: u32, model: RegisteredModel) -> Result<(), String> {
         let fingerprint = &model.structure_sha256;
-        if !valid_fingerprint(fingerprint)
+        if !valid_sha256(fingerprint)
             || model.armatures.is_empty()
             || model.armatures.iter().any(String::is_empty)
         {

@@ -1,3 +1,4 @@
+use crate::assets::browser_policy::valid_sha256;
 use crate::assets::game_assets::{Entry, Manifest, QuestRewardSource};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -49,13 +50,6 @@ impl DisplayFingerprints {
         .flatten()
         .all(valid_sha256)
     }
-}
-
-pub(super) fn valid_sha256(hash: &str) -> bool {
-    hash.len() == 64
-        && hash
-            .bytes()
-            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 /// Extracts the exact UTF-8 object bytes, including internal JSON whitespace.

@@ -1,14 +1,11 @@
 use super::enemy_display::Orientation;
+use crate::assets::browser_policy::valid_sha256;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod registry;
 
 pub use registry::{ModelRegistry, RegisteredModel};
-
-pub(super) fn valid_fingerprint(value: &str) -> bool {
-    crate::assets::browser_policy::hash(&serde_json::json!(value))
-}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +32,7 @@ impl Selections {
             || document.selections.iter().any(|entry| {
                 entry.character_id == u32::MAX
                     || entry.armature_name.is_empty()
-                    || !valid_fingerprint(&entry.structure_sha256)
+                    || !valid_sha256(&entry.structure_sha256)
                     || !keys.insert((entry.character_id, entry.orientation))
             })
         {
