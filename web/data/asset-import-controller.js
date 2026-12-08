@@ -134,20 +134,7 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
 }
 
 async function prepareResumedEntries(items, sources, {staging, reenumerate, signal, plan, preflight}) {
-  const byPath = new Map();
-  const names = new Map();
-  let excludedCount = 0;
-  for (const source of sources) {
-    const candidate = checkImportCandidate(source);
-    if (!candidate.ok) throw new Error(candidate.error);
-    if (candidate.value !== null) {
-      excludedCount++;
-      continue;
-    }
-    if (byPath.has(source.path)) throw sourceChanged();
-    byPath.set(source.path, source);
-    addImportName(names, source.name);
-  }
+  const {byPath, names, excludedCount} = indexResumedSources(sources);
   const entries = [];
   for (const item of items) {
     signal.throwIfAborted();
@@ -173,6 +160,24 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
     }
   }
   return {entries, additions, excludedCount};
+}
+
+function indexResumedSources(sources) {
+  const byPath = new Map();
+  const names = new Map();
+  let excludedCount = 0;
+  for (const source of sources) {
+    const candidate = checkImportCandidate(source);
+    if (!candidate.ok) throw new Error(candidate.error);
+    if (candidate.value !== null) {
+      excludedCount++;
+      continue;
+    }
+    if (byPath.has(source.path)) throw sourceChanged();
+    byPath.set(source.path, source);
+    addImportName(names, source.name);
+  }
+  return {byPath, names, excludedCount};
 }
 
 export async function placeReadyImports({id, attemptId, selectedIds = null, signal, readyPlan, place, onResult,
