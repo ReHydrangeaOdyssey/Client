@@ -20,6 +20,7 @@ import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {assetPreferences, recoverAssetOperations, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
+import {createAssetImportScreen} from "./data/asset-import-screen.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
@@ -215,18 +216,14 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   starting = false;
 }
 
+const assetImportScreen = createAssetImportScreen({
+  recovery, assetRecoveryControls, assetRecoveryHelp, recoveryFiles, recoveryFilePicker, pendingList,
+  recoveryZip, recoveryZipInput, recoveryFolder, recoveryFolderInput, recoveryDescription, recoveryRetryActions,
+  assetImportBack, importSource, importStartActions, importMove,
+});
+
 function showAssetImport(fromTitle) {
-  const canImport = recoveryAssets !== null;
-  assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;
-  recoveryFiles.disabled = recoveryFilePicker.disabled = pendingList.disabled = !canImport;
-  recoveryZip.disabled = recoveryZipInput.disabled = !canImport;
-  const canSelectFolder = typeof window.showDirectoryPicker === "function" || "webkitdirectory" in recoveryFolderInput;
-  recoveryFolder.hidden = !canImport;
-  recoveryFolder.disabled = recoveryFolderInput.disabled = !canImport || !canSelectFolder;
-  document.querySelector("#recovery-folder-unavailable").hidden = !canImport || canSelectFolder;
-  recoveryDescription.hidden = recoveryRetryActions.hidden = fromTitle;
-  assetImportBack.hidden = !fromTitle;
-  recovery.hidden = false;
+  assetImportScreen.show(fromTitle, recoveryAssets !== null);
 }
 
 let validateDistributionSources;
@@ -518,9 +515,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
 
 function stageAssetSelection(choice) {
   importChoice = choice;
-  importSource.hidden = importStartActions.hidden = choice === null;
-  importSource.textContent = choice ? `選択：${choice.name}` : "";
-  importMove.hidden = !choice?.requestMove;
+  assetImportScreen.showSelection(choice);
 }
 
 function cancelAssetImport() {
