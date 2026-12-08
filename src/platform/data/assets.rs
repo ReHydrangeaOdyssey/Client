@@ -245,33 +245,25 @@ impl GameAssetsCore {
         crate::platform::response(self.0.resolve_character_display(saved, key, models))
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
-        if let Ok(manifest) = crate::assets::game_assets::manifest(manifest)
-            && let Ok(files) =
-                serde_json::from_str::<std::collections::BTreeMap<String, Option<String>>>(files)
-        {
-            let files = files
-                .into_iter()
-                .filter_map(|(path, text)| text.map(|text| (path, text)))
-                .collect();
+        let validated = crate::assets::catalog::CatalogInputs::parse(manifest, files).and_then(|inputs| {
             let (diagnostics, invalid_csv) =
-                crate::assets::master_diagnostics::inspect(&manifest, &files);
+                crate::assets::master_diagnostics::inspect(&inputs.manifest, &inputs.files);
             if let Some(first) = diagnostics.first() {
-                return serde_json::json!({
+                return Ok(serde_json::json!({
                     "ok": false, "error": "マスターデータに重複IDがあります。",
                     "kind": "corrupt", "dataType": "game_assets", "diagnostic": "duplicate_id",
                     "path": first.path, "masterDiagnostics": diagnostics, "invalidCsv": invalid_csv
-                })
-                .to_string();
+                }));
             }
             if let Some(first) = invalid_csv.first() {
-                return serde_json::json!({
+                return Ok(serde_json::json!({
                     "ok": false, "kind": "corrupt", "dataType": "game_assets",
                     "diagnostic": "invalid_csv", "path": first.path, "invalidCsv": invalid_csv
-                })
-                .to_string();
+                }));
             }
-        }
-        match self.0.validate(manifest,files) {
+            self.0.validate_inputs(&inputs)
+        });
+        match validated {
             Ok(value)=>value,
             Err(error)=>serde_json::json!({"ok":false,"error":"ゲームデータが破損しています。データを再ダウンロードしてください。","kind":"corrupt","dataType":"game_assets","path":"game_assets_manifest.json","diagnostic":error}),
         }.to_string()
