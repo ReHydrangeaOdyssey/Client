@@ -1,6 +1,6 @@
 //! Snapshot envelope only. State and wave-plan adapters must additionally validate
 //! every common battle field and master reference before constructing a runtime.
-use crate::quest::data::{F32Bits, U64Decimal};
+use crate::quest::data::{F32Bits, MAX_DROP_SLOTS, U64Decimal};
 use crate::quest::runtime::{PANEL_COUNT, Panel};
 use crate::serialization::valid_sha256;
 use crate::serialization::value::MAX_SAFE_INTEGER;
@@ -193,7 +193,6 @@ pub fn restore_wave(
 }
 
 pub(super) const SCHEMA_VERSION: u32 = 4;
-const MAX_DROP_SLOTS: usize = 4;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

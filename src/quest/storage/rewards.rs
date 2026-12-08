@@ -1,5 +1,6 @@
 use super::reward_capacity::{amount_shortage, offline_balance};
 use super::{MAX_SAFE, applied, count, episode_points, integer, results};
+use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use serde_json::{Value, json};
 
@@ -12,7 +13,7 @@ fn reward_items<'a>(
     let fixed = fixed.as_array().ok_or(error)?;
     let drops = drops
         .as_array()
-        .filter(|drops| drops.len() <= 4)
+        .filter(|drops| drops.len() <= MAX_DROP_SLOTS)
         .ok_or(error)?;
     let items = fixed.iter().chain(drops);
     if items.clone().any(|item| {

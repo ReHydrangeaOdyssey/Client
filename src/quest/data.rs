@@ -245,6 +245,7 @@ pub struct Reward {
 }
 
 pub const MAX_OFFLINE_AMOUNT: u64 = crate::serialization::value::MAX_SAFE_INTEGER;
+pub(super) const MAX_DROP_SLOTS: usize = 4;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -1,4 +1,5 @@
-use super::{DropHistory, DropResult, EvaluatedEnemy, MAX_DROP_SLOTS, WavePlan};
+use super::{DropHistory, DropResult, EvaluatedEnemy, WavePlan};
+use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::metadata::Metadata;
 use game_logic::{Error, pseudorandom::Random};
 

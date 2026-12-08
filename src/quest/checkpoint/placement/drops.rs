@@ -1,6 +1,6 @@
 use super::{PlannedEnemy, WavePlan};
-use crate::quest::checkpoint::{DropHistory, MAX_DROP_SLOTS};
-use crate::quest::data::{F32Bits, MAX_OFFLINE_AMOUNT};
+use crate::quest::checkpoint::DropHistory;
+use crate::quest::data::{F32Bits, MAX_DROP_SLOTS, MAX_OFFLINE_AMOUNT};
 use crate::quest::metadata::Metadata;
 use serde::Deserialize;
 use serde_json::Value;

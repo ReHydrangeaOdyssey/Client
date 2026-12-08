@@ -1,5 +1,5 @@
 use super::{
-    data::{EnemyData, MAX_OFFLINE_AMOUNT},
+    data::{EnemyData, MAX_DROP_SLOTS, MAX_OFFLINE_AMOUNT},
     runtime::placement::PlannedEnemy,
 };
 use serde::{Deserialize, Serialize};
@@ -94,7 +94,7 @@ pub fn finalize(
     gold_effect_levels: &[u8],
     members: &[RewardMember],
 ) -> Result<FinalizedRewards, String> {
-    if drops.len() > 4 || enemy_gold > MAX_OFFLINE_AMOUNT {
+    if drops.len() > MAX_DROP_SLOTS || enemy_gold > MAX_OFFLINE_AMOUNT {
         return Err("Invalid Quest reward input".into());
     }
     let gold_breakdown = GoldBreakdown {
