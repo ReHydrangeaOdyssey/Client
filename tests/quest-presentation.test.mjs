@@ -811,10 +811,22 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
   await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(played,[{hash:"resumed"}]);
   const effects=[];
+  let effectLoaded;
   const withEffects=new QuestVoiceController(p,{play(resource,kind){effects.push([resource,kind]);return {ok:true};}},
-    {soundEffect:async reference=>reference},()=>{},error=>errors.push(error),new Map([[82,"registered-effect"]]));
+    {soundEffect:reference=>new Promise(resolve=>{effectLoaded=()=>resolve(reference);})},
+    ()=>{},error=>errors.push(error),new Map([[82,"registered-effect"]]));
   await withEffects.soundEffect(83);
-  await withEffects.soundEffect(82);
+  const retired = withEffects.soundEffect(82);
+  let stopped = false;
+  withEffects.voice = {stop() { stopped = true; }};
+  withEffects.retireWave();
+  effectLoaded();
+  await retired;
+  assert.deepEqual(effects,[]);
+  assert.equal(stopped,false);
+  const next = withEffects.soundEffect(82);
+  effectLoaded();
+  await next;
   assert.deepEqual(effects,[["registered-effect","se"]]);
   withEffects.destroy();
 });

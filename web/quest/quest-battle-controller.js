@@ -120,6 +120,7 @@ export class QuestBattleController {
   get signal() { return this.#lifecycle.signal; }
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
   get waveTransitionPending() { return this.#outcome === "next_wave"; }
+  get waveAwaitingDisplay() { return this.#nextWaveSaved && !this.#nextWaveDisplayReady; }
   get acceptsInput() { return !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted; }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
@@ -295,6 +296,7 @@ export class QuestBattleController {
           const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
           if (!saved.ok) return saved;
           this.#nextWaveSaved = true;
+          this.#results?.retiredWave?.();
         }
         this.signal.throwIfAborted();
         if (!this.#nextWaveDisplayReady) {

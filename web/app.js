@@ -988,6 +988,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       status.textContent = pending ? "次の Wave を準備しています。" : "";
       status.hidden = !pending;
     },
+    retiredWave: () => runtime.questVoice.retireWave(),
     heal: event => {
       const motion = runtime.questPresentation.confirmHeal(event);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
@@ -2361,7 +2362,7 @@ function installLocalControllers(runtime,view,audio,showError) {
       const now = performance.now();
       if (!failedBattle) runtime.gameAssets.tickQuestClock(now);
       renderQuestHud(now);
-      runtime.questVoice.tick(now);
+      runtime.questVoice.tick(now, runtime.questBattle?.waveAwaitingDisplay);
       if (questField && runtime.gameAssets.questForeground) {
         const drawn = questField.render(runtime.questPresentation.elapsedSeconds());
         if (!drawn.ok) throw new Error(drawn.error);
