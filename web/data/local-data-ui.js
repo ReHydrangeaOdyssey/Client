@@ -1,0 +1,32 @@
+import {LocalDeletion} from "./local-deletion.js";
+import {LocalDeletionUI} from "./local-deletion-ui.js";
+
+export function installLocalDataUI(view, {stopVoice, itemBalances}) {
+  const deletionChannel = new BroadcastChannel("reorsg-local-deletion");
+  deletionChannel.onmessage = () => location.reload();
+  const dictionaryChannel = new BroadcastChannel("reorsg-dictionary");
+  dictionaryChannel.onmessage = ({data}) => {
+    const generationId = data?.generation_id;
+    if (!Number.isSafeInteger(generationId) || generationId < 1
+        || generationId === view.assets.dictionaryGenerationId) return;
+    stopVoice();
+    view.assets.invalidateDictionaries();
+  };
+  const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
+    stopVoice();view.assets.invalidateDictionaries();
+    deletionChannel.postMessage({changed:true});
+  },state=>{
+    const balances=itemBalances(state);
+    if(!balances.ok)throw new Error(balances.error);
+    return balances.value;
+  });
+  const deletionUI = new LocalDeletionUI(deletion,{onOpen:()=>view.cancelPointer(),onComplete:()=>location.reload()});
+  return {
+    deletionUI,
+    dispose() {
+      deletionChannel.close();
+      dictionaryChannel.close();
+      deletionUI.destroy();
+    },
+  };
+}
