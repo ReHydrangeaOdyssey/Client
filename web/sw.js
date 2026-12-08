@@ -73,7 +73,6 @@ async function activateDistribution(event) {
     await control.put(new URL("./active", self.location), new Response(name));
     return true;
   };
-  if (!replacement) return commit();
   if (!navigator.locks) return false;
   return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
 }

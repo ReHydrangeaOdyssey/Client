@@ -355,7 +355,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
       },
       put: async (url, response) => {
         assert.equal(String(url), "https://client.invalid/active");
-        if (journal.replacement) assert.equal(commitLocked, true);
+        assert.equal(commitLocked, true);
         if (activeWriteFails) throw new Error("synthetic Cache Storage write failure");
         activePointer = await response.text();
       },
@@ -423,6 +423,11 @@ test("Service Worker refuses a missing Active file without disabling explicit re
   assert.equal(await activate(2,{deadline:Date.now() + 10000}), false);
   assert.equal(activePointer, null);
   activeWriteFails = false;
+  beforeCommitLock = () => { journal.stage = "staging"; };
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.stage = "verified";
+  beforeCommitLock = () => {};
   replaceJournalDuringVerification = true;
   assert.equal(await activate(2), false);
   assert.equal(activePointer, null);
