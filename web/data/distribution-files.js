@@ -1,6 +1,6 @@
 import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
-import {corruptData} from "./data-validation.js";
+import {corruptData, missingData} from "./data-validation.js";
 
 export async function verifiedBytes(body, entry, kind) {
   if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
@@ -46,4 +46,13 @@ export async function storeStaticFile(parts, bytes, entry, kind) {
   const parent = await opfsDirectory(parts.slice(0, -1), true);
   const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), undefined, entry.sha256);
   return verifiedBytes(await handle.getFile(), entry, kind);
+}
+
+export async function readVerifiedScene(cache, files, baseUrl, name) {
+  const path = "assets/scene/" + name + ".json";
+  const entry = files.find(file => file.path === path);
+  if (!entry) return corruptData("scene", path, "unlisted_scene");
+  const response = await cache.match(new URL("./" + path, baseUrl));
+  if (!response) return missingData("scene", path, "missing_file");
+  return verifiedBytes(await response.blob(), entry, "scene");
 }
