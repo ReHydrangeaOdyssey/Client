@@ -146,8 +146,13 @@ impl RestoredWave {
         let damage = super::damage_math::secondary(attack, defense, &mut random)?;
         let mut victim = attacker.battle.actor.clone();
         let before = victim.hp.current_hp;
-        let survived = damage >= before
-            && super::damage_math::resolves_lethal_survival(&mut victim, sources, &mut random)?;
+        let survived = super::damage_math::resolves_lethal_survival(
+            &mut victim,
+            before,
+            damage,
+            sources,
+            &mut random,
+        )?;
         let hp_loss = super::damage_math::apply_resolved_damage(&mut victim.hp, damage, survived);
         let remaining_hp = victim.hp.current_hp;
         let knocked_out = remaining_hp == 0.0;

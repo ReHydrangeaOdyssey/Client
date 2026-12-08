@@ -322,13 +322,13 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut actor = target.battle.actor.clone();
         let before = actor.hp.current_hp;
-        let survived = before > 0.0
-            && amount >= before
-            && super::damage_math::resolves_lethal_survival(
-                &mut actor,
-                sources,
-                &mut self.controls.random,
-            )?;
+        let survived = super::damage_math::resolves_lethal_survival(
+            &mut actor,
+            before,
+            amount,
+            sources,
+            &mut self.controls.random,
+        )?;
         let hp_loss = super::damage_math::apply_resolved_damage(&mut actor.hp, amount, survived);
         let remaining_hp = actor.hp.current_hp;
         let knocked_out = before > 0.0 && remaining_hp == 0.0;

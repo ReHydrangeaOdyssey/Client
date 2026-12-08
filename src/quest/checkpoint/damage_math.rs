@@ -61,9 +61,15 @@ pub(super) fn secondary(
 
 pub(super) fn resolves_lethal_survival(
     actor: &mut CharacterBattle,
+    previous_hp: f32,
+    damage: f32,
     sources: &Sources,
     random: &mut Random,
 ) -> Result<bool, Error> {
+    // Only a hit that would reduce positive HP to zero can roll for survival.
+    if !(previous_hp > 0.0 && damage >= previous_hp) {
+        return Ok(false);
+    }
     for state in &mut actor.ability_states {
         if state.ability_id == 0 || state.activation_count != 0 || state.activated_this_turn {
             continue;

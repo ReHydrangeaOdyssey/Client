@@ -339,9 +339,13 @@ impl RestoredWave {
             super::normal_status::Outcome::default()
         };
         let damage = super::damage_math::normal(input, &mut random)?;
-        let survived = before_hp > 0.0
-            && damage >= before_hp
-            && super::damage_math::resolves_lethal_survival(&mut defender, sources, &mut random)?;
+        let survived = super::damage_math::resolves_lethal_survival(
+            &mut defender,
+            before_hp,
+            damage,
+            sources,
+            &mut random,
+        )?;
         // Survival fixes HP at min(before, 1); otherwise HP drops by at most its current value.
         let next_hp = if survived {
             before_hp.min(1.0)
