@@ -92,6 +92,20 @@ def committed_files(tree):
     return paths
 
 
+def read_classifications(source, unique_object):
+    if source is None:
+        return {}
+    records = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    classifications = {}
+    for entry in records["files"]:
+        path, kind = entry["path"], entry["kind"]
+        if path in classifications or not path.startswith("./assets/") or not (
+                kind == "repository_data" or allowed_path(kind, path[9:])):
+            raise ValueError("Invalid GameAssets classification: " + path)
+        classifications[path] = kind
+    return classifications
+
+
 def prepare_repository(client_root, root, classification_path, tag, unique_object):
     def git(directory, *args):
         return subprocess.check_output(["git", "-C", str(directory), *args])
@@ -100,15 +114,7 @@ def prepare_repository(client_root, root, classification_path, tag, unique_objec
     if not re.fullmatch("[0-9a-f]{40}", commit):
         raise ValueError("GameAssets の固定コミットを取得できません。")
     git(root, "cat-file", "-e", commit + "^{commit}")
-    classifications = {}
-    if classification_path is not None:
-        records = json.loads(classification_path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-        for entry in records["files"]:
-            path, kind = entry["path"], entry["kind"]
-            if path in classifications or not path.startswith("./assets/") or not (
-                    kind == "repository_data" or allowed_path(kind, path[9:])):
-                raise ValueError("Invalid GameAssets classification: " + path)
-            classifications[path] = kind
+    classifications = read_classifications(classification_path, unique_object)
     files, manifest, dictionaries = [], [], []
     dictionary_destinations = set()
     paths = committed_files(git(root, "ls-tree", "-rz", commit))
