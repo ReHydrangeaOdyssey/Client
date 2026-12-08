@@ -1,0 +1,71 @@
+import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
+import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
+import {CHARACTER_FALLBACK} from "./asset-source.js";
+
+export const DECODER = new TextDecoder("utf-8", {fatal: true});
+// Preserve BOM bytes so each CSV parser decides its own header contract.
+const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
+const SCENE_INDEX = "./assets/scene/scene_index.json";
+
+export function stagePath(source, revision) {
+  return ["cache", "game_assets", String(source.commit_sha), revision];
+}
+
+export async function readFile(directory, name) {
+  return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
+}
+
+export async function readQuestInput(entry) {
+  try {
+    const parts = entry.path.slice(2).split("/");
+    const directory = await opfsDirectory(parts.slice(0, -1));
+    return await checkedBytes(entry, await readFile(directory, parts.at(-1)));
+  } catch (error) {
+    if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
+    throw error;
+  }
+}
+
+export async function commonFile(entry) {
+  let parts = entry.path.slice(2).split("/");
+  if (entry.kind === "asset_dictionary") {
+    const dictionary = await opfsDirectory(["assets", "dict"]);
+    const active = assetPolicy("dictionaryGeneration", DECODER.decode(await readFile(dictionary, "active.json")));
+    if (!active.ok) return null;
+    parts = ["assets", "dict", "generations", String(active.value.generation_id), ...parts.slice(2)];
+  } else if (entry.kind !== "scene_json" && entry.path !== CHARACTER_FALLBACK && entry.path !== SCENE_INDEX) {
+    return null;
+  }
+  const directory = await opfsDirectory(parts.slice(0, -1));
+  return readFile(directory, parts.at(-1));
+}
+
+export async function checkedBytes(entry, bytes) {
+  if (bytes.byteLength !== entry.size_bytes) return corruptData("game_assets", entry.path, "size_mismatch");
+  if (await digest(bytes) !== entry.sha256) return corruptData("game_assets", entry.path, "hash_mismatch");
+  return ok(bytes);
+}
+
+export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) {
+  if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return ok(null);
+  if(entry.kind==="scene_json" && checkLocalScene) {
+    // Scene bytes also belong to the validated Client build; both expectations must agree.
+    const parts=entry.path.slice(2).split("/");
+    const directory=await opfsDirectory(parts.slice(0,-1));
+    const current=await checkedBytes(entry,await readFile(directory,parts.at(-1)));
+    if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
+  }
+  if(entry.kind==="fallback_asset") {
+    const mime=wasm.image_mime(entry.path.split(".").at(-1),bytes);
+    const bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
+    bitmap.close();
+    return ok(null);
+  }
+  const decoder = ["formation_csv","offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER;
+  try {
+    files[entry.path] = decoder.decode(bytes);
+  } catch {
+    return invalidPublishedData("game_assets", entry.path, "invalid_utf8");
+  }
+  return ok(null);
+}
