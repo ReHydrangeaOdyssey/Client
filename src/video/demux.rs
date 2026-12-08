@@ -24,13 +24,19 @@ fn primary_stream(streams: &[Stream]) -> Option<&Stream> {
         .or_else(|| streams.first())
 }
 
+enum MetadataTarget {
+    Container,
+    Video(u8),
+    Audio(u8),
+}
+
 #[derive(Default)]
 pub struct Demux {
     at: u64,
     videos: Vec<Stream>,
     audios: Vec<Stream>,
     ignored: Vec<String>,
-    pending: Option<(String, u8)>,
+    pending: Option<MetadataTarget>,
 }
 impl Demux {
     pub fn header(&mut self, data: &[u8], total: u64) -> Result<Value, &'static str> {
@@ -40,7 +46,7 @@ impl Demux {
         if data.len() != 32 || total.saturating_sub(self.at) < 32 {
             return Err("Truncated USM chunk header");
         }
-        let tag = String::from_utf8(data[..4].to_vec()).map_err(|_| "Invalid USM chunk tag")?;
+        let tag = std::str::from_utf8(&data[..4]).map_err(|_| "Invalid USM chunk tag")?;
         if self.at == 0 && tag != "CRID" {
             return Err("USM CRID header missing");
         }
@@ -58,11 +64,11 @@ impl Demux {
         if size < 24 || offset < 24 || next > total || start > end || end < self.at + 32 {
             return Err("Invalid USM chunk bounds");
         }
-        let metadata = if tag == "@SFV" || tag == "@SFA" {
-            let streams = if tag == "@SFV" {
-                &mut self.videos
+        self.pending = if tag == "@SFV" || tag == "@SFA" {
+            let (streams, target) = if tag == "@SFV" {
+                (&mut self.videos, MetadataTarget::Video(channel))
             } else {
-                &mut self.audios
+                (&mut self.audios, MetadataTarget::Audio(channel))
             };
             let index = streams
                 .iter()
@@ -83,31 +89,25 @@ impl Demux {
                     rate: utf::be(data, 20, 4)?,
                 });
             }
-            kind == 1
+            (kind == 1).then_some(target)
         } else if tag == "CRID" {
-            kind == 1 || self.at == 0
+            (kind == 1 || self.at == 0).then_some(MetadataTarget::Container)
         } else {
-            if !self.ignored.contains(&tag) {
-                self.ignored.push(tag.clone());
+            if !self.ignored.iter().any(|ignored| ignored == tag) {
+                self.ignored.push(tag.to_owned());
             }
-            false
+            None
         };
-        if metadata {
-            self.pending = Some((tag, channel));
-        }
         self.at = next;
+        let metadata = self.pending.is_some();
         Ok(json!({"next":next,"start":start,"end":end,"metadata":metadata}))
     }
     pub fn metadata(&mut self, data: &[u8]) -> Result<(), &'static str> {
         let value = utf::parse(data)?;
-        let (tag, channel) = self.pending.take().ok_or("Unexpected USM metadata")?;
-        if tag == "CRID" {
-            return Ok(());
-        }
-        let streams = if tag == "@SFV" {
-            &mut self.videos
-        } else {
-            &mut self.audios
+        let (streams, channel) = match self.pending.take().ok_or("Unexpected USM metadata")? {
+            MetadataTarget::Container => return Ok(()),
+            MetadataTarget::Video(channel) => (&mut self.videos, channel),
+            MetadataTarget::Audio(channel) => (&mut self.audios, channel),
         };
         let stream = streams
             .iter_mut()
