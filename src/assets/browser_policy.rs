@@ -1,4 +1,5 @@
 use crate::serialization::valid_sha256;
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -23,7 +24,6 @@ pub(super) use import::import_candidate;
 use import::{dictionary_import_plan, import_directory_entries, import_relative_order};
 
 const DICTIONARY_EXTENSIONS: [&str; 6] = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 pub fn local_path(path: &str) -> bool {
     !path.is_empty()

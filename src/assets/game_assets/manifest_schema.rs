@@ -1,9 +1,9 @@
 use crate::assets::{character_source, skill_quest_logic};
 use crate::serialization::valid_sha256;
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MANIFEST_SCHEMA_VERSION: u8 = 1;
 
 #[derive(Deserialize, Serialize)]

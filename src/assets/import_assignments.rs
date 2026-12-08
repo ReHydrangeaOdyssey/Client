@@ -1,7 +1,6 @@
 use super::browser_policy::{hash, local_path};
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
-
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 fn item(record: &Value) -> Result<(), &'static str> {
     let target = record

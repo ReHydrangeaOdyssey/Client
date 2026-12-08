@@ -1,8 +1,7 @@
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::Value;
 
 use super::browser_policy::hash;
-
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 fn id(value: &Value) -> Option<u64> {
     value

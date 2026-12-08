@@ -1,8 +1,7 @@
 use super::browser_policy::{hash, import_candidate, import_extension, local_path, safe_asset};
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::Value;
 use std::collections::BTreeSet;
-
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 pub fn destinations(value: &Value) -> Result<Value, &'static str> {
     let paths = value
