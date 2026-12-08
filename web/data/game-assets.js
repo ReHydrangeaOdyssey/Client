@@ -1,11 +1,10 @@
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
+import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {presentQuestRetirement} from "../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
-import {readSettingText} from "./settings-file.js";
-import {describeDisplayModel} from "../graphics/animation-assets.js";
+import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
 import {DECODER, checkedBytes, commonFile, decodeFile, readFile, readQuestInput, stagePath} from "./game-assets-files.js";
@@ -22,8 +21,6 @@ export class GameAssets {
   #source;
   #core;
   #displayModels;
-  #modelLoads = new Map();
-  #modelFiles = new Map();
   #published = null;
   #characterFallback = null;
   #questWaves = new WeakMap();
@@ -42,7 +39,7 @@ export class GameAssets {
     this.#playerId = playerId;
     this.#metadata = metadata;
     this.#core = new wasm.GameAssetsCore();
-    this.#displayModels = new wasm.DisplayModelRegistry();
+    this.#displayModels = new DisplayModelSessions(wasm);
   }
   get status() { return JSON.parse(this.#core.status()); }
   #distributionManifest(signal) {
@@ -471,39 +468,11 @@ export class GameAssets {
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }
-  async loadDisplayModel(id, file, assets, {restore = false} = {}) {
-    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
-    const attempt = Symbol();
-    this.#modelLoads.set(id, attempt);
-    try {
-      const inspected = await boundary(() => describeDisplayModel(file, assets));
-      if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
-      if (!inspected.ok) return inspected;
-      const {fingerprint, structureSha256, armatures} = inspected.value;
-      const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-        const [characters, enemies] = await Promise.all([
-          readSettingText("character_display_selections.json"),
-          readSettingText("enemy_display_selections.json"),
-        ]);
-        if (this.#modelLoads.get(id) !== attempt) return fail("Display model registration was superseded");
-        const registered = JSON.parse(this.#displayModels.register_session(id,
-          JSON.stringify({structure_sha256:structureSha256, armatures}),
-          characters ?? '{"schema_version":2,"selections":[]}',
-          enemies ?? '{"schema_version":1,"selections":[]}', restore));
-        if (registered.ok) this.#modelFiles.set(id, {file, fingerprint, structureSha256});
-        return registered;
-      }));
-      return result.ok ? result.value : result;
-    } finally {
-      if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);
-    }
+  async loadDisplayModel(id, file, assets, options) {
+    return this.#displayModels.load(id, file, assets, options);
   }
   invalidateDisplayModel(id) {
-    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
-    this.#displayModels.invalidate(id);
-    this.#modelLoads.delete(id);
-    this.#modelFiles.delete(id);
-    return ok(null);
+    return this.#displayModels.invalidate(id);
   }
   updateCharacterDisplay(saved, selection, remove = false) {
     return JSON.parse(this.#core.update_character_display(saved, JSON.stringify(selection), this.#displayModels.active(), remove));
@@ -512,17 +481,11 @@ export class GameAssets {
     return JSON.parse(this.#core.resolve_character_display(saved, JSON.stringify([characterId, orientation]), this.#displayModels.active()));
   }
   characterMovementModel(saved, characterId, orientation) {
-    return this.#movementModel(this.resolveCharacterDisplay(saved, characterId, orientation));
+    return this.#displayModels.movementModel(this.resolveCharacterDisplay(saved, characterId, orientation));
   }
   enemyMovementModel(saved, questId, enemyId, orientation) {
-    return this.#movementModel(JSON.parse(this.#core.resolve_enemy_display(saved,
+    return this.#displayModels.movementModel(JSON.parse(this.#core.resolve_enemy_display(saved,
       JSON.stringify([questId, enemyId, orientation]), this.#displayModels.active())));
-  }
-  #movementModel(resolved) {
-    if (!resolved.ok || !resolved.value) return resolved;
-    const {structure_ref, armature_name} = resolved.value;
-    const model = this.#modelFiles.get(structure_ref);
-    return ok(model ? {...model, armatureName:armature_name} : null);
   }
   async prepareCharacterFallback(staticEntry, {redownload = false, signal, onInitial = () => {}} = {}) {
     if (!this.#source) return {...fail("The fallback image release source is not configured"),
