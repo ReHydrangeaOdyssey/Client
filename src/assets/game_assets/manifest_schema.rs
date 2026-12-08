@@ -43,6 +43,16 @@ fn validated_manifest_path<'a>(
     Ok(path)
 }
 
+fn auxiliary_kind(path: &str) -> Option<&'static str> {
+    match path {
+        "data/character/character_quest_display.json" => Some("character_quest_display_json"),
+        "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
+        "data/skill/skill_quest_logic.json" => Some(skill_quest_logic::KIND),
+        _ if path.starts_with("data/quest_metadata/") => Some("quest_metadata_json"),
+        _ => None,
+    }
+}
+
 pub fn manifest(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest = crate::serialization::json::parse(text)?;
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION || manifest.files.is_empty() {
@@ -53,19 +63,7 @@ pub fn manifest(text: &str) -> Result<Manifest, String> {
     for entry in &manifest.files {
         let path = validated_manifest_path(&entry.path, previous)?;
         previous = Some(&entry.path);
-        let reserved_kind = if path.starts_with("data/quest_metadata/") {
-            Some("quest_metadata_json")
-        } else {
-            match path {
-                "data/character/character_quest_display.json" => {
-                    Some("character_quest_display_json")
-                }
-                "data/skill/skill_quest_display.json" => Some("skill_quest_display_json"),
-                "data/skill/skill_quest_logic.json" => Some(skill_quest_logic::KIND),
-                _ => None,
-            }
-        };
-        if reserved_kind.is_some_and(|kind| kind != entry.kind) {
+        if auxiliary_kind(path).is_some_and(|kind| kind != entry.kind) {
             return Err("invalid_auxiliary_kind".into());
         }
         if (entry.size_bytes == 0 && entry.kind != "repository_data")
@@ -152,8 +150,7 @@ fn validate_entry_kind<'a>(
             quest_metadata_id(&entry.path)?;
         }
         "character_quest_display_json" | "skill_quest_display_json" => {
-            let domain = entry.kind.split('_').next().unwrap_or_default();
-            if path != format!("data/{domain}/{domain}_quest_display.json") {
+            if auxiliary_kind(path) != Some(entry.kind.as_str()) {
                 return Err("invalid_quest_display_path".into());
             }
         }
