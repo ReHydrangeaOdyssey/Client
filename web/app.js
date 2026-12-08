@@ -32,7 +32,8 @@ import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
-import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
+import {importDirectFiles, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
+import {placeWaitingAssetJob} from "./data/asset-ready-placement.js";
 import {readReadyPlacement} from "./data/asset-import-records.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -1015,15 +1016,12 @@ async function placeWaitingAssets(job, selectedIds = null) {
   importResult.hidden = false;
   importResult.textContent = "配置待ちの素材を照合中…";
   try {
-    let failed = 0;
-    const result = await withAssetImportJob(recoveryAssets, await deletionGeneration(), controller.signal,
-      (_importFile, _plan, _preflight, place, readyPlan) => placeReadyImports({
-        id:job.id, attemptId:job.attemptId, selectedIds, signal:controller.signal, readyPlan, place,
-        chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
-        approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
-        onResult(_source, outcome) { if (outcome.result === "failed") failed++; },
-      }));
-    importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${failed} 件。`;
+    const result = await placeWaitingAssetJob(recoveryAssets, job, selectedIds, {
+      signal: controller.signal,
+      chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
+      approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
+    });
+    importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
   } catch (error) {
     importResult.textContent = controller.signal.aborted ? "配置を中止しました。"
       : importFailure({code:error.supportCode, reason:error.reason, error},
