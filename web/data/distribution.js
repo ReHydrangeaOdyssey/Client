@@ -1,10 +1,11 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
-import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory} from "../shared/io.js";
+import {boundary, fail, assetPolicy, ok, opfsDirectory} from "../shared/io.js";
 import {storeStaticFile, verifiedBytes} from "./distribution-files.js";
 import {requestActivation, waitForWorker} from "./distribution-worker.js";
 import {readDistributionManifest} from "./distribution-metadata.js";
+import {collectDistributionFiles} from "./distribution-downloads.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
@@ -73,54 +74,12 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const stagingName = "reorsg-staging-" + manifestHash;
     const stagingCache = reuseActive ? null : await caches.open(stagingName);
     const priorCache = stageRevision && activeName ? await caches.open(activeName) : null;
-    const staged = new Map();
-    const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
-    const bytesTotal = manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
-    let receivedBytes = 0;
-    onProgress(task, 0, manifest.files.length);
-    for (const entry of manifest.files) {
-      signal?.throwIfAborted();
-      const acquired = await (async () => {
-      const url = new URL("./" + entry.path, baseUrl);
-      let bytes;
-      if (reuseActive) {
-        const cached = await cache.match(url);
-        if (!cached) return missingData("static", entry.path, "missing_cached_file");
-        bytes = await verifiedBytes(await cached.blob(), entry, "static");
-      } else {
-        const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
-        if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
-        if (!bytes?.ok && priorCache) {
-          const previous = await priorCache.match(url);
-          if (previous) bytes = await verifiedBytes(await previous.blob(), entry, "static");
-          if (bytes?.ok) await stagingCache.put(url, new Response(bytes.value));
-        }
-        if (!bytes?.ok) {
-          let currentBytes = 0;
-          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes: count => {
-            currentBytes = count;
-            onProgress(task, staged.size, manifest.files.length,
-              {received: receivedBytes + currentBytes, total: bytesTotal});
-          }});
-          receivedBytes += currentBytes;
-          signal?.throwIfAborted();
-          if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
-          if (!bytes.ok) return bytes;
-          if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
-            return corruptData("static", entry.path, "size_or_hash_mismatch");
-          await stagingCache.put(url, new Response(bytes.value));
-        }
-      }
-      return bytes;
-      })();
-      if (!acquired.ok) {
-        if (stageRevision || (!scenePaths.has(entry.path) && entry.required_for !== "optional")) return acquired;
-        unavailable.set(entry.path, acquired);
-        continue;
-      }
-      staged.set(entry.path, acquired.value);
-      onProgress(task, staged.size, manifest.files.length);
-    }
+    const collected = await collectDistributionFiles({
+      files: manifest.files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
+      signal, onProgress, scenePaths, unavailable,
+    });
+    if (!collected.ok) return collected;
+    const staged = collected.value;
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged, unavailable, scenePaths);
     signal?.throwIfAborted();
