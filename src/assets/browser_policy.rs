@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod dictionary;
@@ -94,10 +95,17 @@ fn valid_asset_basename(name: &str) -> bool {
             })
     })
 }
-fn asset_path_key(path: &str) -> String {
-    match path.rsplit_once('/') {
-        Some((directory, filename)) => format!("{directory}/{}", filename.to_ascii_lowercase()),
-        None => path.to_ascii_lowercase(),
+fn asset_path_key(path: &str) -> Cow<'_, str> {
+    let filename_start = path.rfind('/').map_or(0, |index| index + 1);
+    if path[filename_start..]
+        .bytes()
+        .any(|byte| byte.is_ascii_uppercase())
+    {
+        let mut normalized = path.to_owned();
+        normalized[filename_start..].make_ascii_lowercase();
+        Cow::Owned(normalized)
+    } else {
+        Cow::Borrowed(path)
     }
 }
 
@@ -199,7 +207,7 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
             .iter()
             .filter_map(|folder| {
                 canonical
-                    .get(&asset_path_key(&format!("{folder}{part}")))
+                    .get(asset_path_key(&format!("{folder}{part}")).as_ref())
                     .copied()
             })
             .collect();
