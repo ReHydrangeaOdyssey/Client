@@ -203,18 +203,15 @@ pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'
         reference.as_str(),
         reference.rsplit('/').next().unwrap_or_default(),
     ] {
-        let matches: Vec<&str> = folders
-            .iter()
-            .filter_map(|folder| {
-                canonical
-                    .get(asset_path_key(&format!("{folder}{part}")).as_ref())
-                    .copied()
-            })
-            .collect();
-        if matches.len() > 1 {
-            return Err("Ambiguous animation dependency");
-        }
-        if let Some(path) = matches.first() {
+        let mut matches = folders.iter().filter_map(|folder| {
+            canonical
+                .get(asset_path_key(&format!("{folder}{part}")).as_ref())
+                .copied()
+        });
+        if let Some(path) = matches.next() {
+            if matches.next().is_some() {
+                return Err("Ambiguous animation dependency");
+            }
             return Ok(json!(path));
         }
     }
