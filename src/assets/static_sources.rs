@@ -96,12 +96,14 @@ impl StaticSources {
             .iter()
             .filter(|path| path.as_str() != INDEX)
             .count();
+        let mut path = String::new();
         if scene_count != scenes.len()
-            || scenes.iter().any(|s| {
-                !self.scene_files.contains(&format!(
-                    "{SCENE_DIRECTORY}{}.json",
-                    s["scene_name"].as_str().unwrap_or_default()
-                ))
+            || scenes.iter().any(|scene| {
+                path.clear();
+                path.push_str(SCENE_DIRECTORY);
+                path.push_str(scene["scene_name"].as_str().unwrap_or_default());
+                path.push_str(".json");
+                !self.scene_files.contains(path.as_str())
             })
             || config["entry_scene"] != "title"
             || !scenes.iter().any(|s| s["scene_name"] == "title")
