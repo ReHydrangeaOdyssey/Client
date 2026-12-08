@@ -10,7 +10,8 @@ import {SceneView} from "./scene-view.js";
 export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView}) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
     const error = document.querySelector("#error");
-    error.textContent = userError(code, text, detail); error.hidden = false;
+    error.textContent = userError(code, text, detail, {component:"scene", operation:"display"});
+    error.hidden = false;
   };
   const sceneErrors = {
     ...sceneDataMessages,

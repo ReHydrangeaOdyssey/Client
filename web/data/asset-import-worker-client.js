@@ -1,5 +1,6 @@
 import {assetHash} from "./asset-blob.js";
 import {discardZipEntry, readZipEntries, withZipEntry} from "./asset-import-zip.js";
+import {reportError} from "../shared/error-log.js";
 
 export async function createAssetReader(signal) {
   const fallback = {hash: assetHash, zip: readZipEntries, withZipEntry, close() {}};
@@ -18,6 +19,9 @@ export async function createAssetReader(signal) {
   } catch (error) {
     worker?.terminate();
     signal?.throwIfAborted();
+    reportError("ASSET_IMPORT_WORKER_INITIALIZATION_FAILED", {
+      component:"asset_import_worker", operation:"initialize", exception:error, occurrence:error,
+    });
     console.error("Asset import worker initialization failed", error);
     return fallback;
   } finally {
@@ -32,8 +36,13 @@ export async function createAssetReader(signal) {
     for (const request of pending.values()) request.reject(error);
     pending.clear();
   };
-  const workerFailed = message => close(Object.assign(new Error(message),
-    {supportCode: "ASSET_IMPORT_WORKER_STOPPED"}));
+  const workerFailed = message => {
+    if (stopped) return;
+    const exception = Object.assign(new Error(message), {supportCode:"ASSET_IMPORT_WORKER_STOPPED"});
+    reportError(exception.supportCode, {component:"asset_import_worker", operation:"read_asset",
+      exception, occurrence:exception});
+    close(exception);
+  };
   worker.onerror = () => workerFailed("Asset import worker stopped");
   worker.onmessageerror = () => workerFailed("Invalid asset import worker result");
   worker.onmessage = ({data}) => {

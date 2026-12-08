@@ -1,5 +1,6 @@
 import {playbackPolicy} from "./playback-policy.js";
 import {digest} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 
 export class UsmPlayer {
   constructor(audio,{onFrame,onError=()=>{},onStatus=()=>{}}) {this.audio=audio;this.onFrame=onFrame;this.onError=onError;this.onStatus=onStatus;this.epoch=0;this.frames=[];}
@@ -31,7 +32,12 @@ export class UsmPlayer {
           this.audioResource.dispose();this.audioResource=null;throw error;
         }
         this.audioStatus="ready";
-      }catch(error){this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});}
+      }catch(error){
+        if(epoch===this.epoch)reportError("USM_AUDIO_PREPARATION_FAILED", {
+          component:"usm_player",operation:"prepare_audio",exception:error,occurrence:error,
+        });
+        this.audioStatus="failed";this.onStatus({audio:"failed",reason:error.message});
+      }
     }
     if(epoch!==this.epoch){this.audioResource?.dispose();throw new Error("USM request cancelled");}
     this.onStatus({audio:this.audioStatus,ignored:info.ignored});return info;
