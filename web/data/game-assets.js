@@ -9,7 +9,7 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
-import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, readFile, readQuestInput, readQuestManifest, readVerifiedEntry, stagePath} from "./game-assets-files.js";
+import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, readVerifiedEntry, stagePath} from "./game-assets-files.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -547,11 +547,11 @@ export class GameAssets {
     }
   }
   async #stageCandidate({source, manifest, sharedAssets, redownload = false, onProgress, signal, stageOnly = false}) {
-    const text = DECODER.decode(manifest);
-    const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
-    if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+    const parsed = parseGameAssetsManifest(this.#wasm, manifest);
+    if (!parsed.ok) return parsed;
+    const {text, files: entries} = parsed.value;
     if (sharedAssets !== undefined) {
-      const verified = assetPolicy("sharedDistributionAssets", sharedAssets, parsed.value.files);
+      const verified = assetPolicy("sharedDistributionAssets", sharedAssets, entries);
       if (!verified.ok) return invalidPublishedData("game_assets", MANIFEST, verified.error);
     }
     const checkLocalScene = sharedAssets === undefined;
@@ -567,7 +567,7 @@ export class GameAssets {
       operation_id: await allocateLocalId("operation_id"),
       target_identity: {unit: "game_assets_candidate", source},
       manifest_sha256: revision,
-      files: parsed.value.files,
+      files: entries,
     };
     const recordStage = status => writeFile(stage, "update-journal.json",
       JSON.stringify({...journal, stage: status}));
@@ -575,12 +575,12 @@ export class GameAssets {
     const files = {};
     const failures = [];
     let sharedFailure = false;
-    const total = parsed.value.files.length;
-    let bytesTotal = parsed.value.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+    const total = entries.length;
+    let bytesTotal = entries.reduce((sum, entry) => sum + entry.size_bytes, 0);
     let receivedBytes = 0;
     let completed = 0;
     onProgress("ゲームデータを取得・検証中", completed, total);
-    for (const entry of parsed.value.files) {
+    for (const entry of entries) {
       signal?.throwIfAborted();
       if (!redownload) {
         const saved = await this.#readEntry(stage, entry, files, checkLocalScene);
@@ -646,7 +646,7 @@ export class GameAssets {
         const ready = JSON.parse(candidate.revision_feature_status());
         if (!ready.ok) return ready;
         const control = await opfsDirectory(["cache", "game_assets"], true);
-        const inspected = await inspectManagedRevision(control, parsed.value.files);
+        const inspected = await inspectManagedRevision(control, entries);
         if (!inspected.ok) return inspected;
       }
       await writeFile(stage, MANIFEST, manifest);
@@ -663,7 +663,7 @@ export class GameAssets {
           return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
             kind: "deferred"};
         await requireSettledAssetOperations();
-        const published = await publishVerifiedAssets(control, stage, marker, parsed.value.files);
+        const published = await publishVerifiedAssets(control, stage, marker, entries);
         if (!published.ok) return published;
         result.publication = {stored: total - unavailable.length, total};
         candidate.set_status(JSON.stringify(result));
@@ -743,20 +743,20 @@ export class GameAssets {
     const stage = await opfsDirectory(stagePath(source, revision));
     const raw = await readFile(stage, MANIFEST);
     if (await digest(raw) !== revision) return corruptData("game_assets", MANIFEST, "hash_mismatch");
-    const text = DECODER.decode(raw);
-    const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(text));
-    if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
-    const featurePaths = new Set(parsed.value.files.filter(entry => FEATURE_FILES.has(entry.kind))
+    const parsed = parseGameAssetsManifest(this.#wasm, raw);
+    if (!parsed.ok) return parsed;
+    const {text, files: entries} = parsed.value;
+    const featurePaths = new Set(entries.filter(entry => FEATURE_FILES.has(entry.kind))
       .map(entry => entry.path));
     if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
       return corruptData("game_assets", MANIFEST, "invalid_local_marker");
     const skipped = new Set(unavailable);
     const failures = [];
     const files = {};
-    const total = parsed.value.files.length;
+    const total = entries.length;
     onProgress("保存済みゲームデータを検証中", 0, total);
     let completed = 0;
-    for (const entry of parsed.value.files) {
+    for (const entry of entries) {
       if (skipped.has(entry.path)) {
         failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
         continue;

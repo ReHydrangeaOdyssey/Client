@@ -18,6 +18,13 @@ export async function readFile(directory, name) {
   return fileBytes(await readDirectoryFile(directory, name));
 }
 
+export function parseGameAssetsManifest(wasm, bytes) {
+  const text = DECODER.decode(bytes);
+  const parsed = JSON.parse(wasm.validate_game_assets_manifest(text));
+  if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
+  return ok({text, files: parsed.value.files});
+}
+
 async function fileBytes(file) {
   return new Uint8Array(await file.arrayBuffer());
 }
