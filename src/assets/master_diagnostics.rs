@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use serde::Serialize;
 
@@ -20,10 +20,24 @@ pub struct DuplicateId<'a> {
     sha256: &'a str,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 struct Position<'a> {
     path: &'a str,
     line: usize,
+}
+
+enum IdPositions<'a> {
+    First(Position<'a>),
+    Repeated(Vec<Position<'a>>),
+}
+
+impl<'a> IdPositions<'a> {
+    fn record(&mut self, position: Position<'a>) {
+        match self {
+            Self::First(first) => *self = Self::Repeated(vec![*first, position]),
+            Self::Repeated(positions) => positions.push(position),
+        }
+    }
 }
 
 pub const MASTER_KINDS: [&str; 6] = [
@@ -63,7 +77,7 @@ pub fn inspect<'a>(
         let Some(text) = files.get(&entry.path) else {
             continue;
         };
-        let mut ids = BTreeMap::<u32, Vec<Position<'_>>>::new();
+        let mut ids = BTreeMap::<u32, IdPositions<'_>>::new();
         let mut header_valid = false;
         // Complete records have reliable positions even if a later record is malformed.
         let syntax = csv::positioned_rows(text, |line, row| {
@@ -73,10 +87,16 @@ pub fn inspect<'a>(
                 && row.len() == header.len()
                 && let Some(id) = master_id(master, &row[0])
             {
-                ids.entry(id).or_default().push(Position {
+                let position = Position {
                     path: &entry.path,
                     line,
-                });
+                };
+                match ids.entry(id) {
+                    Entry::Vacant(slot) => {
+                        slot.insert(IdPositions::First(position));
+                    }
+                    Entry::Occupied(mut slot) => slot.get_mut().record(position),
+                }
                 if master == "Character"
                     && let Ok(bp) = csv::integer(&row[2])
                     && let Some(reason) = character_source::variant_error(id, bp)
@@ -102,7 +122,10 @@ pub fn inspect<'a>(
         }
         duplicates.extend(
             ids.into_iter()
-                .filter(|(_, positions)| positions.len() > 1)
+                .filter_map(|(id, positions)| match positions {
+                    IdPositions::First(_) => None,
+                    IdPositions::Repeated(positions) => Some((id, positions)),
+                })
                 .map(|(id, positions)| DuplicateId {
                     code: "duplicate_id",
                     master,
