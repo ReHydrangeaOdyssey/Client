@@ -10,6 +10,7 @@ struct Enemy<'a> {
     plan: &'a PlannedEnemy,
     eligible_for_reservation: bool,
     evaluated: bool,
+    last_drop_item_id: u32,
 }
 
 pub(super) fn validate(
@@ -38,6 +39,7 @@ pub(super) fn validate(
                     plan: enemy,
                     eligible_for_reservation,
                     evaluated: false,
+                    last_drop_item_id: 0,
                 },
             );
         }
@@ -62,7 +64,7 @@ pub(super) fn validate(
         enemy.evaluated = true;
     }
     validate_initial_zero_hp(&snapshot["enemy_states"], &enemies, resume)?;
-    validate_results(&history, &enemies, reserved)
+    validate_results(&history, &mut enemies, reserved)
 }
 
 fn validate_initial_zero_hp(
@@ -99,17 +101,16 @@ fn validate_initial_zero_hp(
 
 fn validate_results(
     history: &DropHistory,
-    enemies: &BTreeMap<(u32, u8), Enemy<'_>>,
+    enemies: &mut BTreeMap<(u32, u8), Enemy<'_>>,
     reserved: bool,
 ) -> Result<(), String> {
     let invalid = "Invalid Quest checkpoint drop result";
     let mut latest_wave = 0;
-    let mut latest_item = BTreeMap::new();
     let mut claimed = false;
     for (index, result) in history.drop_results.iter().enumerate() {
         let key = (result.wave_index, result.enemy_position);
         let enemy = enemies
-            .get(&key)
+            .get_mut(&key)
             .filter(|enemy| enemy.evaluated)
             .ok_or(invalid)?;
         let drop = enemy
@@ -117,17 +118,16 @@ fn validate_results(
             .drop
             .get(&result.item_id.to_string())
             .ok_or(invalid)?;
+        // IDs must increase per enemy, starting above the initial sentinel of zero.
         if result.wave_index < latest_wave
-            || latest_item
-                .insert(key, result.item_id)
-                .is_some_and(|previous| previous >= result.item_id)
-            || result.item_id == 0
+            || result.item_id <= enemy.last_drop_item_id
             || !(1..=MAX_OFFLINE_AMOUNT).contains(&result.count)
             || result.count != drop.count
             || !(drop.probability > 0.0 && drop.probability <= 1.0)
         {
             return Err(invalid.into());
         }
+        enemy.last_drop_item_id = result.item_id;
         latest_wave = result.wave_index;
         claimed |= enemy.eligible_for_reservation && drop_runtime::is_guaranteed(drop.probability);
         if index >= drop_runtime::drop_slot_limit(reserved, claimed) {
