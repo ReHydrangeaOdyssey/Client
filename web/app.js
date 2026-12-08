@@ -1,7 +1,6 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
-import {SceneAssets} from "./scene/scene-assets.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
@@ -14,13 +13,13 @@ import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
-import {recoverAssetOperations,
-  withAssetImportJob} from "./data/asset-operation-recovery.js";
+import {withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
-import {importFailure, writerStopMessage} from "./data/asset-import-errors.js";
+import {importFailure} from "./data/asset-import-errors.js";
+import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
@@ -221,17 +220,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   validateDistributionSources ??= (files, unavailable, scenePaths) =>
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
-  const localAssets = new SceneAssets();
-  const localRecovery = await boundary(() => recoverAssetOperations(localAssets));
-  if (["committed_missing", "committed_hash_mismatch"].includes(localRecovery.reason)) repairAssets = localAssets;
-  if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
-    startupCode: localRecovery.reason, startupMessage: writerStopMessage};
-  if (repairAssets) return {...localRecovery, startupCode: localRecovery.code,
-    startupMessage: "保存した素材を修復する必要があります。"};
-  if (!localRecovery.ok) return {...localRecovery,
-    startupCode: "LOCAL_ASSET_RECOVERY_FAILED",
-    startupMessage: "ブラウザーに保存した素材の状態を確認できませんでした。ページを再読み込みしてください。"};
-  recoveryAssets = localAssets;
+  const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; });
+  if (!localRecovery.ok) return localRecovery;
+  recoveryAssets = localRecovery.value;
   let firstConnection = false;
   const distribution = await prepareDistribution({networkOnly,
     signal,
