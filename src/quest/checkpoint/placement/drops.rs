@@ -18,7 +18,7 @@ pub(super) fn validate(
     plans: &[WavePlan],
     metadata: &Metadata,
     resume: u32,
-) -> Result<(), String> {
+) -> Result<DropHistory, String> {
     let final_wave = plans.last().ok_or("Missing final Quest Wave")?.wave_index;
     let mut enemies = BTreeMap::new();
     for plan in plans {
@@ -64,7 +64,8 @@ pub(super) fn validate(
         enemy.evaluated = true;
     }
     validate_initial_zero_hp(&snapshot["enemy_states"], &enemies, resume)?;
-    validate_results(&history, &mut enemies, reserved)
+    validate_results(&history, &mut enemies, reserved)?;
+    Ok(history)
 }
 
 fn validate_initial_zero_hp(

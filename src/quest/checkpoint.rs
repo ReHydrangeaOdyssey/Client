@@ -166,15 +166,16 @@ pub fn restore_wave(
     queues
         .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
         .map_err(|error| error.to_string())?;
+    let (plans, metadata, drops) = placement::restore_wave_inputs(snapshot, quest, metadata)?;
     Ok(RestoredWave {
         wave_index,
         current_turn: 0,
-        plans: placement::restore_wave_plans(snapshot, quest, metadata)?,
+        plans,
         controls,
         queues,
         roster: restore_roster(snapshot, sources, ally_owner_id, enemy_owner_id)?,
-        drops: DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?,
-        metadata: crate::quest::metadata::Metadata::parse(quest_id, metadata)?,
+        drops,
+        metadata,
         ko_abilities: ko_ability::from_sources(sources),
         healing_abilities: periodic_heal::from_sources(sources),
         knockout_stats: knockout_stats::from_sources(sources),

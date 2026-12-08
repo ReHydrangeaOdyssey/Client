@@ -1,4 +1,5 @@
 use crate::quest::{
+    checkpoint::DropHistory,
     metadata::{Metadata, Wave},
     runtime::placement::BOARD_SIZE,
 };
@@ -38,14 +39,14 @@ pub struct PlannedEnemy {
 
 pub fn validate_wave_plans(snapshot: &str, quest: &str, metadata: &str) -> Result<(), String> {
     let snapshot: Value = json::parse(snapshot)?;
-    restore_wave_plans(&snapshot, quest, metadata).map(|_| ())
+    restore_wave_inputs(&snapshot, quest, metadata).map(|_| ())
 }
 
-pub(super) fn restore_wave_plans(
+pub(super) fn restore_wave_inputs(
     snapshot: &Value,
     quest: &str,
     metadata: &str,
-) -> Result<Vec<WavePlan>, String> {
+) -> Result<(Vec<WavePlan>, Metadata, DropHistory), String> {
     let quest: Value = json::parse(quest)?;
     let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|_| "Invalid saved QuestID")?;
     let metadata = Metadata::parse(quest_id, metadata)?;
@@ -93,8 +94,8 @@ pub(super) fn restore_wave_plans(
             validate_enemy_states(&snapshot["enemy_states"], plan)?;
         }
     }
-    drops::validate(snapshot, &plans, &metadata, resume)?;
-    Ok(plans)
+    let drops = drops::validate(snapshot, &plans, &metadata, resume)?;
+    Ok((plans, metadata, drops))
 }
 
 pub(super) fn validate_wave(
