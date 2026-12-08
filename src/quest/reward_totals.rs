@@ -14,6 +14,15 @@ pub(super) fn checked_reward_sum(total: u64, amount: u64) -> Option<u64> {
         .filter(|&sum| sum <= MAX_OFFLINE_AMOUNT)
 }
 
+pub(super) fn configured_enemy_gold(
+    enemy_status: &BTreeMap<String, EnemyData>,
+    enemy_id: u32,
+) -> Option<u64> {
+    enemy_status
+        .get(&enemy_id.to_string())
+        .map(|status| u64::from(status.gold))
+}
+
 pub fn enemy_gold(
     waves: &[Vec<PlannedEnemy>],
     enemy_status: &BTreeMap<String, EnemyData>,
@@ -43,12 +52,11 @@ pub(super) fn evaluated_enemy_gold(
 ) -> Result<u64, String> {
     let mut total = 0_u64;
     for &(wave, position) in evaluated {
-        let status = enemy_status
-            .get(&enemy_id(wave, position)?.to_string())
+        let gold = configured_enemy_gold(enemy_status, enemy_id(wave, position)?)
             .ok_or("Reward enemy has no status record")?;
         // Enemy Gold is the sum of each distinct evaluated enemy's configured Gold.
-        total = checked_reward_sum(total, u64::from(status.gold))
-            .ok_or("Quest Gold exceeds the safe integer limit")?;
+        total =
+            checked_reward_sum(total, gold).ok_or("Quest Gold exceeds the safe integer limit")?;
     }
     Ok(total)
 }

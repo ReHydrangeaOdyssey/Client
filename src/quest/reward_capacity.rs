@@ -1,9 +1,11 @@
 use super::{
     Definition,
-    data::{EnemyData, Reward},
+    data::{EnemyData, MAX_DROP_SLOTS, Reward},
     party::Snapshot,
     placement::{Enemy, Placement},
-    reward_totals::{GOLD_ITEM_ID, RewardMember, calculate, checked_reward_sum},
+    reward_totals::{
+        GOLD_ITEM_ID, RewardMember, calculate, checked_reward_sum, configured_enemy_gold,
+    },
 };
 use crate::assets::game_assets::Sources;
 use serde::Serialize;
@@ -63,9 +65,7 @@ fn inspect_enemy(
             *count = (*count).max(candidate.count);
         }
     }
-    enemy_status
-        .get(&enemy.id.to_string())
-        .map(|status| u64::from(status.gold))
+    configured_enemy_gold(enemy_status, enemy.id)
         .ok_or_else(|| "Questの敵データがありません".into())
 }
 
@@ -128,8 +128,10 @@ pub(crate) fn upper_bound_for(
         }
     }
     for (id, maximum) in drop_max {
-        // At most four adopted drops can contain any single Item.
-        let upper = maximum.checked_mul(4).ok_or("Quest drop amount overflow")?;
+        // The per-item upper bound is the largest single drop count times the slot limit.
+        let upper = maximum
+            .checked_mul(MAX_DROP_SLOTS as u64)
+            .ok_or("Quest drop amount overflow")?;
         add_amount(&mut amounts, id, upper)?;
     }
     let totals = calculate(
