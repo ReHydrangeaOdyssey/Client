@@ -19,6 +19,7 @@ import {assetPreferences, recoverAssetOperations, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
+import {importCandidate} from "./data/asset-import-candidate.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
@@ -738,31 +739,6 @@ function cancelAssetImport() {
   importResult.textContent = "中止処理中…";
 }
 
-async function importCandidate(file, importFile, job, count, planned) {
-  if (planned.hash === undefined && (file.name !== planned.name || file.size !== planned.size))
-    return {...fail("計画時と素材の名前またはサイズが異なります。"),
-      code: "ASSET_IMPORT_SELECTION_CHANGED"};
-  const selection = planned.group ? {generationId: planned.generationId, hash: planned.hash, group: planned.group} : null;
-  const signal = job.controller.signal;
-  const attempt = options => boundary(() => importFile({file, plannedHash: planned.hash,
-    selection, onSaving: job.onSaving, ...options}));
-  let result = await attempt();
-  if (result.ok && ["unmatched", "selection_required"].includes(result.value.status)) {
-    const {generationId, hash} = result.value;
-    const assignment = await choosePendingAssignment(file.name, result.value, job);
-    signal.throwIfAborted();
-    result = assignment === null ? ok({status: "skipped"}) :
-      await attempt({pending: {...assignment, generationId, hash}});
-  }
-  if (result.ok && result.value.status === "overwrite_confirmation_required") {
-    const {receipt} = result.value;
-    const decision = job.overwrite === "ask" ? await chooseImportOverwrite(file.name, receipt, count, job) : job.overwrite;
-    signal.throwIfAborted();
-    result = decision === "overwrite" ? await attempt({confirmed: receipt}) : ok({status: "skipped"});
-  }
-  return result;
-}
-
 async function deleteMovedSources(completed, reader, signal) {
   if (!completed.length || !window.confirm(`取り込みが完了した ${completed.length} 件の元ファイルを削除しますか？`))
     return "";
@@ -928,7 +904,9 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         progress(`読み込み・検証中… ${processed} / ${total}（${Math.floor(processed * 100 / total)}%）\n${source.path}`);
         job.onSaving = () => progress(`OPFSへ保存中… ${processed} / ${total}\n${source.path}`);
         const attempt = skipped.has(item) ? ok(ok({status: "skipped"})) :
-          await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan)));
+          await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan, {
+            choosePendingAssignment, chooseImportOverwrite,
+          })));
         const result = attempt.ok ? attempt.value : attempt;
         if (!result.ok && signal.aborted && result.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
         if (!result.ok) {
