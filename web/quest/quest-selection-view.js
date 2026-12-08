@@ -14,7 +14,7 @@ export class QuestSelectionView {
     this.start.onclick = () => {
       const entry = this.#selected();
       if (!this.#visit?.canStart || !entry?.readiness.ok) return;
-      return this.#run(() => start(entry.quest_id));
+      return this.#run(() => start(entry.quest_id), undefined, true, entry.quest_id);
     };
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
     this.revision.onclick = () => {
@@ -59,7 +59,7 @@ export class QuestSelectionView {
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
     const kind = entry?.readiness.kind;
-    this.revision.hidden = !["invalid_published_data", "missing", "unavailable"].includes(kind);
+    this.revision.hidden = !["invalid_published_data", "missing", "unavailable", "corrupt"].includes(kind);
     this.revision.textContent = kind === "invalid_published_data" ? "修正版を確認" : "再ダウンロード";
     this.revision.disabled = visit.busy;
     this.status.textContent = !entry ? "利用できるクエストデータがありません。"
@@ -67,7 +67,7 @@ export class QuestSelectionView {
         : !visit.canStart ? "戦闘画面を準備できません。" : "";
   }
 
-  async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true) {
+  async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true, questId = null) {
     const visit = this.#visit;
     if (!visit || visit.busy) return;
     visit.busy = true;
@@ -77,6 +77,10 @@ export class QuestSelectionView {
     if (outcome.ok && outcome.value.ok && closeOnSuccess) this.close();
     else {
       visit.busy = false;
+      const failure = outcome.ok && outcome.value;
+      if (questId !== null && failure?.dataType === "game_assets" && !failure.ok) {
+        visit.entries = visit.entries.map(entry => entry.quest_id === questId ? {...entry, readiness:failure} : entry);
+      }
       this.#renderSelection();
       const message = outcome.ok ? outcome.value.userMessage ?? (outcome.value.ok ? null : error) : error;
       if (message) {

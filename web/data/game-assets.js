@@ -273,8 +273,14 @@ export class GameAssets {
     const ready = this.questReady(questId);
     if (!ready.ok) return ready;
     const started = await boundary(async () => {
-      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-      const manifest = await readFile(stage, MANIFEST);
+      let manifest;
+      try {
+        const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+        manifest = await readFile(stage, MANIFEST);
+      } catch (error) {
+        if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, "quest_manifest_missing");
+        throw error;
+      }
       if (await digest(manifest) !== marker.revision)
         return corruptData("game_assets", MANIFEST, "hash_mismatch");
       const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest)));

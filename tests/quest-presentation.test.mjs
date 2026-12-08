@@ -177,8 +177,10 @@ test("Quest selection disables unavailable entries and starts only the selected 
   const started = [];
   let checks = 0;
   let downloads = 0;
+  let failOnStart = true;
   const view = new QuestSelectionView(panel, async id => {
     started.push(id);
+    if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",error:"SHA-256 不一致"};
     return {ok:true};
   }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
   async () => { downloads++; return {ok:true}; });
@@ -213,7 +215,16 @@ test("Quest selection disables unavailable entries and starts only the selected 
   view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
   assert.equal(list.selectedIndex,1);
   await start.onclick();
-  assert.deepEqual(started,[9]);
+  assert.equal(panel.hidden,false);
+  assert.equal(start.disabled,true);
+  assert.equal(revision.textContent,"再ダウンロード");
+  assert.equal(revision.hidden,false);
+  await revision.onclick();
+  assert.equal(downloads,2);
+  failOnStart = false;
+  view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
+  await start.onclick();
+  assert.deepEqual(started,[9,9]);
   assert.equal(panel.hidden,true);
 });
 
