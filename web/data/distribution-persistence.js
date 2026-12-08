@@ -1,5 +1,5 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
-import {boundary, ok, opfsDirectory} from "../shared/io.js";
+import {boundary, ok, readOpfsFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
@@ -16,11 +16,7 @@ export async function verifyPublishedFiles(manifest, planned, unavailable) {
   for (const [index, entry] of manifest.files.entries()) {
     if (!writesToOpfs(entry.path, unavailable)) continue;
     const parts = planned.files[index].parts;
-    const readback = await boundary(async () => {
-      const parent = await opfsDirectory(parts.slice(0, -1));
-      const handle = await parent.getFileHandle(parts.at(-1));
-      return verifiedBytes(await handle.getFile(), entry, "static");
-    });
+    const readback = await boundary(async () => verifiedBytes(await readOpfsFile(parts), entry, "static"));
     if (!readback.ok) return corruptData("static", entry.path, readback.error);
     if (!readback.value.ok) return readback.value;
   }

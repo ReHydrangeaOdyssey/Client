@@ -1,6 +1,6 @@
 import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readOpfsFile, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
@@ -775,11 +775,7 @@ export class GameAssets {
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total, candidate);
   }
   async #readInstalledEntry(entry, files) {
-    return readVerifiedEntry(this.#wasm, entry, files, async () => {
-      const parts = entry.path.slice(2).split("/");
-      const directory = await opfsDirectory(parts.slice(0, -1));
-      return (await directory.getFileHandle(parts.at(-1))).getFile();
-    });
+    return readVerifiedEntry(this.#wasm, entry, files, () => readOpfsFile(entry.path.slice(2).split("/")));
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
     const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));

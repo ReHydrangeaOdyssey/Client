@@ -64,19 +64,25 @@ export async function opfsDirectory(parts, create = false) {
   for (const part of parts) directory = await directory.getDirectoryHandle(part, {create});
   return directory;
 }
+export async function readOpfsFile(parts) {
+  const directory = await opfsDirectory(parts.slice(0, -1));
+  return readFile(directory, parts.at(-1));
+}
 export async function readOpfsFileIfPresent(parts) {
-  let directory;
   try {
-    directory = await opfsDirectory(parts.slice(0, -1));
+    return await readOpfsFile(parts);
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
   }
-  return readFileIfPresent(directory, parts.at(-1));
+}
+async function readFile(directory, name) {
+  const handle = await directory.getFileHandle(name);
+  return handle.getFile();
 }
 export async function readFileIfPresent(directory, name) {
   try {
-    return await (await directory.getFileHandle(name)).getFile();
+    return await readFile(directory, name);
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
