@@ -53,13 +53,13 @@ async function acquireDistributionFile(entry, {
     const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
     if (verified.ok) return verified;
   }
-  if (priorCache) {
-    const verified = await verifyCachedStaticFile(priorCache, url, entry, "static");
-    if (verified.ok) {
-      await stagingCache.put(url, new Response(verified.value));
-      return verified;
-    }
-  }
+  const previous = priorCache && await verifyCachedStaticFile(priorCache, url, entry, "static");
+  const acquired = previous?.ok ? previous : await fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes});
+  if (acquired.ok) await stagingCache.put(url, new Response(acquired.value));
+  return acquired;
+}
+
+async function fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes}) {
   const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes});
   signal?.throwIfAborted();
   const logContext = {source:"network", redownload:networkOnly, http_status:bytes.httpStatus,
@@ -71,6 +71,5 @@ async function acquireDistributionFile(entry, {
   if (!verified.ok)
     return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
       logContext:{...logContext, ...verified.logContext}};
-  await stagingCache.put(url, new Response(bytes.value));
   return bytes;
 }
