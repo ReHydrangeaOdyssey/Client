@@ -105,6 +105,7 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
 function browser() {
   const records=new Map([["asset-writer-store-uninitialized", true]]);
   const files=new Map(),held=new Set(),failures=new Set(),removed=[];
+  const directories = new Set();
   const writes = [];
   const readbacks = new Map();
   const abortFailures = new Set();
@@ -114,11 +115,12 @@ function browser() {
   const directory=(prefix="")=>({kind:"directory", prefix,
     async getDirectoryHandle(name,{create=false}={}) {
       const path=prefix+name+"/";
-      if(!create&&![...files.keys()].some(key=>key.startsWith(path)))throw notFound();
+      if (!create && !directories.has(path) && ![...files.keys()].some(key => key.startsWith(path))) throw notFound();
+      if (create) directories.add(path);
       return directory(path);
     },
     async *entries(){
-      const names=new Set([...files.keys()].filter(key=>key.startsWith(prefix)).map(key=>key.slice(prefix.length).split('/')[0]));
+      const names=new Set([...files.keys(), ...directories].filter(key=>key !== prefix && key.startsWith(prefix)).map(key=>key.slice(prefix.length).split('/')[0]));
       for(const name of names){const path=prefix+name;
         yield [name,files.has(path)?await this.getFileHandle(name):directory(path+"/")];}
     },
@@ -154,8 +156,13 @@ function browser() {
       const path = prefix + name;
       if (failures.has(path)) throw new Error("synthetic delete failure");
       const matches = [...files.keys()].filter(key => key === path || (recursive && key.startsWith(path + "/")));
-      if (!matches.length) throw notFound();
+      const child = path + "/";
+      if (directories.has(child) && !recursive && [...files.keys(), ...directories].some(key => key !== child && key.startsWith(child)))
+        throw Object.assign(new Error("directory is not empty"), {name:"InvalidModificationError"});
+      if (!matches.length && !directories.has(child)) throw notFound();
       for (const key of matches) files.delete(key);
+      for (const key of directories)
+        if (key === child || (recursive && key.startsWith(child))) directories.delete(key);
       removed.push(path);
     }
   });
@@ -656,6 +663,7 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")), ["assets/" + otherPath]);
     assert.ok(env.writes.some(path => path.includes("/backup/")));
     assert.equal([...env.files.keys()].some(path => path.includes("/backup/")), false);
+    assert.notEqual(env.removed.find(path => /^cache\/temp\/asset_ops\/\d+$/.test(path)), undefined);
     assert.deepEqual(Buffer.from(env.files.get("assets/" + otherPath)), png);
   });
 

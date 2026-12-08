@@ -252,6 +252,18 @@ export async function placeDirectImportBatch({job, generationId, targets, signal
   }
 }
 
+async function removeEmptyBackupDirectory(parts) {
+  const name = parts.at(-1);
+  try {
+    const parent = await opfsDirectory(parts.slice(0, -1));
+    const directory = await parent.getDirectoryHandle(name);
+    for await (const _entry of directory.entries()) return;
+    await parent.removeEntry(name);
+  } catch (error) {
+    if (error.name !== "NotFoundError") throw error;
+  }
+}
+
 async function cleanPlacement(batch, items) {
   const placed = batch.items.flatMap((plan, index) =>
     plan.mode === "payload" && ["new_saved", "overwritten", "identical"].includes(plan.result_on_commit) ? [items[index]] : []);
@@ -262,10 +274,21 @@ async function cleanPlacement(batch, items) {
     ...placed.map(item => importPayloadPath(item.import_id))];
   await trackDestinationWrites(batch.operation_id, paths, async () => {
     for (const item of placed) await removeCommittedPayload(item);
+    const backupParents = new Set();
     for (const path of backupPaths) {
       const backup = await readDestination(path);
       if (backup) await backup.directory.removeEntry(backup.name);
+      backupParents.add(path.slice(2, path.lastIndexOf("/")));
     }
+    // OPFS retains empty directories. An orphaned operation directory would
+    // be treated as an interrupted file-journal operation on the next startup.
+    for (const path of backupParents) {
+      const parts = path.split("/");
+      await removeEmptyBackupDirectory(parts);
+      await removeEmptyBackupDirectory(parts.slice(0, -1));
+    }
+    if (backupPaths.length)
+      await removeEmptyBackupDirectory(["cache", "temp", "asset_ops", String(batch.operation_id)]);
   }, batch);
 }
 
