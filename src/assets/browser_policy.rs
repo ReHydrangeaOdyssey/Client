@@ -108,6 +108,23 @@ pub fn voice_reference(reference: &str, data: &Value) -> Result<Value, &'static 
     audio_reference(reference, data, true)
 }
 
+fn export_json_dictionary(data: &Value) -> Result<Value, &'static str> {
+    let paths = dictionary(data, "exportjson")?;
+    let mut effects = BTreeMap::new();
+    for (name, entry) in data.as_object().ok_or("Invalid AssetDictionary")? {
+        let name_key = name.to_ascii_lowercase();
+        let Some(effect) = name_key
+            .strip_suffix(".exportjson")
+            .filter(|name| name.starts_with("effect_"))
+        else {
+            continue;
+        };
+        let destinations = dictionary(&json!({(name):entry}), "exportjson")?;
+        effects.insert(effect.to_owned(), destinations);
+    }
+    Ok(json!({"paths":paths,"effects":effects}))
+}
+
 fn audio_reference(reference: &str, data: &Value, voice: bool) -> Result<Value, &'static str> {
     let paths = dictionary(data, "hca")?;
     let mut candidates = BTreeSet::new();
@@ -832,6 +849,12 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         ),
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
+        "exportJsonDictionaryText" => {
+            let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
+            let data = crate::serialization::json::parse(text)
+                .map_err(|_| "Invalid AssetDictionary JSON")?;
+            export_json_dictionary(&data)
+        }
         "assetPathKey" => {
             let path = a[0]
                 .as_str()

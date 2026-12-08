@@ -124,6 +124,11 @@ async function readAnimation(data, assets) {
     }
     selected = data.armatureName;
   } else if (model.kind === "armature") {
+    if (![...model.armatures.values()].some(armature => armature.movements.has(data.key))) {
+      const error = new Error("Movement not found");
+      error.name = "MissingMovementError";
+      throw error;
+    }
     selected = plan("armature",[...model.armatures.values()].map(a=>({name:a.name,movements:[...a.movements.keys()]})),data.key);
   }
   return {model, selected, loaded};

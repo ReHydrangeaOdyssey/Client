@@ -81,9 +81,11 @@ export class SceneAssets {
     }
     try {
       const text = await dictionaryText(dictionary, active?.files[key]);
-      const result = assetPolicy("dictionaryText", text, extension);
+      const result = assetPolicy(key === "exportjson" ? "exportJsonDictionaryText" : "dictionaryText", text, extension);
       if (!result.ok) throw new Error(result.error);
-      return {paths: new Set(result.value), voiceText: extension === "hca" ? text : null};
+      return {paths:new Set(key === "exportjson" ? result.value.paths : result.value),
+        effects:key === "exportjson" ? new Map(Object.entries(result.value.effects)) : null,
+        voiceText:key === "hca" ? text : null};
     }
     catch(error){
       throw Object.assign(new Error("素材辞書の内容が不正です: " + path.join("/") + "（" + error.message + "）",
@@ -252,6 +254,13 @@ export class SceneAssets {
   async animation(data) {
     if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
     return this.animationDecoder(data,this);
+  }
+  async attackEffect(name) {
+    await this.paths("exportjson");
+    const paths = this.dictionaries.get("exportjson")?.effects.get(name);
+    if (!paths?.length) return null;
+    if (paths.length !== 1) throw new Error("攻撃エフェクトの配布先を一意に解決できません: " + name);
+    return this.animation({file:"./assets/" + paths[0], key:"action"});
   }
   async audio(data) {
     if(!this.audioDecoder)throw new Error("unsupported_format: HCA decoder is not connected");
