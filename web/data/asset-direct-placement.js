@@ -1,6 +1,6 @@
 import {opfsDirectory} from "../shared/io.js";
 import {allocateLocalId} from "./offline-store.js";
-import {assetHash, writeAssetSource} from "./asset-blob.js";
+import {assetHash, assetMatches, writeAssetSource} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems,
@@ -50,7 +50,7 @@ async function placeOne(target, plan, signal) {
         throw Object.assign(new Error("素材の内容が記録と一致しません。"), {supportCode:"ASSET_IMPORT_SELECTION_CHANGED"});
       sha256 = written;
       const saved = await handle.getFile();
-      if (saved.size !== file.size || await assetHash(saved, signal) !== sha256)
+      if (!await assetMatches(saved, file.size, sha256, signal))
         throw new Error("配置した素材の読戻し検証に失敗しました。");
       if (!formatVerified) {
         await validateImportFormat(saved, file.name.split(".").at(-1));

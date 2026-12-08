@@ -1,5 +1,5 @@
 import {opfsDirectory} from "../shared/io.js";
-import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {assetHash, assetMatches, writeAssetBlob} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {importPayloadPath, removeCommittedPayload, restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
@@ -114,7 +114,7 @@ async function verifiedMoveDestination(item, entry) {
   const destination = await readDestination(entry.destination_path);
   if (!destination) return {exists:false};
   const file = await destination.handle.getFile();
-  const valid = file.size === item.size_bytes && await assetHash(file) === item.content_sha256;
+  const valid = await assetMatches(file, item.size_bytes, item.content_sha256);
   return {exists:true, file:valid ? file : null};
 }
 

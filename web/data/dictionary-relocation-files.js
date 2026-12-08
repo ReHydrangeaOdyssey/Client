@@ -1,5 +1,5 @@
 import {opfsDirectory, readOpfsFileIfPresent} from "../shared/io.js";
-import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {assetMatches, writeAssetBlob} from "./asset-blob.js";
 import {readAssetVerification, recordAssetVerification, restoreAssetVerification} from "./asset-verification.js";
 
 export async function dictionaryAssetFile(path) {
@@ -86,7 +86,7 @@ async function restoreDictionaryRelocationTarget(entry, id, target, file, snapsh
 }
 
 export async function matchesObsoleteFile(file, entry) {
-  return file && file.size === entry.size_bytes && await assetHash(file) === entry.sha256;
+  return file && await assetMatches(file, entry.size_bytes, entry.sha256);
 }
 
 async function storeObsoleteFile(path, file, entry) {
