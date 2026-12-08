@@ -49,19 +49,15 @@ async function acquireDistributionFile(entry, {
   if (reuseActive) {
     return verifyCachedStaticFile(cache, url, entry, "static");
   }
-  const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
-  if (cached) {
-    const verified = await verifiedBytes(await cached.blob(), entry, "static");
+  if (!networkOnly || stageRevision) {
+    const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
     if (verified.ok) return verified;
   }
   if (priorCache) {
-    const previous = await priorCache.match(url);
-    if (previous) {
-      const verified = await verifiedBytes(await previous.blob(), entry, "static");
-      if (verified.ok) {
-        await stagingCache.put(url, new Response(verified.value));
-        return verified;
-      }
+    const verified = await verifyCachedStaticFile(priorCache, url, entry, "static");
+    if (verified.ok) {
+      await stagingCache.put(url, new Response(verified.value));
+      return verified;
     }
   }
   const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes});
