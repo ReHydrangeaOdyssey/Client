@@ -30,6 +30,11 @@ def unique_object(pairs):
         result[key] = value
     return result
 
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+
+
 def scenes(source, *, write=True, destination=DIST):
     if not source.is_dir():
         raise SceneInputError("BUILD_SCENE_DIRECTORY_MISSING",
@@ -90,7 +95,7 @@ def runtime_configuration(path):
     result = {"entry_scene": ENTRY_SCENE}
     if path is None:
         return result
-    settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    settings = read_json(path)
     origins = ("client_origin", "public_api_origin")
     limits = ("api_timeout_ms", "api_max_response_bytes", "api_max_frame_bytes")
     if not isinstance(settings, dict) or set(settings) != set(origins + limits):
@@ -114,7 +119,7 @@ def runtime_configuration(path):
 
 
 def game_assets_configuration(path):
-    settings = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    settings = read_json(path)
     if not isinstance(settings, dict) or set(settings) != {"schema_version", "commit_sha", "release_tag"}:
         raise ValueError("GameAssets source requires schema_version, commit_sha and release_tag")
     if type(settings["schema_version"]) is not int or settings["schema_version"] != 2:
@@ -180,7 +185,7 @@ def reserve_build_identity(history, version, candidate):
         with path.open("x", encoding="utf-8") as stream:
             json.dump(record, stream, ensure_ascii=False, separators=(",", ":"))
     except FileExistsError:
-        existing = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        existing = read_json(path)
         if existing != record:
             raise ValueError("Client Build ID is already reserved for another version or content") from None
 
@@ -290,7 +295,7 @@ def main():
                     for path in sorted(paths)]
         version, candidate = finalize_static_manifest(args.client_version, manifest, output)
         marker = DIST / "static_manifest.json"
-        existing = json.loads(marker.read_text(encoding="utf-8"), object_pairs_hook=unique_object) if marker.is_file() else None
+        existing = read_json(marker) if marker.is_file() else None
         verify_existing_build(existing, candidate)
         reserve_build_identity(ROOT / ".build-history", version, candidate)
         write_json("static_manifest.json", candidate, output)
