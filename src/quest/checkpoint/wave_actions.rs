@@ -1,13 +1,28 @@
 use super::{AllySkillResult, AutoMode, PendingTurnReaction, RestoredWave};
 use crate::quest::runtime::{
-    Panel, gauge,
-    queue::{Candidate, Side},
+    PANEL_COUNT, Panel, gauge,
+    queue::{Candidate, Queues, Side},
 };
 use game_logic::{
     Error,
     model::{CharacterBattle, StatusAbnormalityID},
+    pseudorandom::Random,
     status_abnormality,
 };
+use std::collections::BTreeMap;
+
+pub(super) fn clear_incapacitated_actions(
+    queues: &mut Queues,
+    reserved_skills: &mut BTreeMap<u32, SkillReservation>,
+    panels: &mut [Panel; PANEL_COUNT],
+    instance_id: u32,
+    random: &mut Random,
+) -> Result<(), Error> {
+    queues.remove_incapacitated(instance_id, random)?;
+    reserved_skills.remove(&instance_id);
+    *panels = *queues.panels();
+    Ok(())
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NormalAction {

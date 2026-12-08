@@ -89,10 +89,13 @@ impl RestoredWave {
             )?;
         }
         if immediate_knockout {
-            self.queues
-                .remove_incapacitated(recipient_id, &mut random)?;
-            self.reserved_skills.remove(&recipient_id);
-            self.controls.panels = *self.queues.panels();
+            super::wave_actions::clear_incapacitated_actions(
+                &mut self.queues,
+                &mut self.reserved_skills,
+                &mut self.controls.panels,
+                recipient_id,
+                &mut random,
+            )?;
         }
         if knocked_out {
             recipient.battle.timing.enabled = false;

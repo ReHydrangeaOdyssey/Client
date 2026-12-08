@@ -410,10 +410,13 @@ impl RestoredWave {
         if immediate_knockout
             || (next_hp > 0.0 && status.applied == Some(StatusAbnormalityID::Coma))
         {
-            self.queues
-                .remove_incapacitated(target_instance, &mut random)?;
-            self.reserved_skills.remove(&target_instance);
-            self.controls.panels = *self.queues.panels();
+            super::wave_actions::clear_incapacitated_actions(
+                &mut self.queues,
+                &mut self.reserved_skills,
+                &mut self.controls.panels,
+                target_instance,
+                &mut random,
+            )?;
             target.battle.timing.enabled = false;
         }
         source.battle.skill_gauge = gauge::add(

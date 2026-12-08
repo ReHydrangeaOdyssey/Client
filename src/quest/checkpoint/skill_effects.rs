@@ -305,10 +305,13 @@ impl RestoredWave {
             }
             if crate::quest::runtime::status::apply(&mut target.battle.actor, status) {
                 if status == StatusAbnormalityID::Coma {
-                    self.queues
-                        .remove_incapacitated(target.instance_id, &mut self.controls.random)?;
-                    self.reserved_skills.remove(&target.instance_id);
-                    self.controls.panels = *self.queues.panels();
+                    super::wave_actions::clear_incapacitated_actions(
+                        &mut self.queues,
+                        &mut self.reserved_skills,
+                        &mut self.controls.panels,
+                        target.instance_id,
+                        &mut self.controls.random,
+                    )?;
                     target.battle.timing.enabled = false;
                 }
                 applied.push(target.instance_id);

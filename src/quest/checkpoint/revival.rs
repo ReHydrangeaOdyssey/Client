@@ -114,10 +114,13 @@ impl RestoredWave {
         timing.speed_current = timing.speed_base;
         timing.set(wait)?;
         timing.enabled = true;
-        self.queues
-            .remove_incapacitated(instance_id, &mut next_random)?;
-        self.reserved_skills.remove(&instance_id);
-        self.controls.panels = *self.queues.panels();
+        super::wave_actions::clear_incapacitated_actions(
+            &mut self.queues,
+            &mut self.reserved_skills,
+            &mut self.controls.panels,
+            instance_id,
+            &mut next_random,
+        )?;
         // Revival HP = min(maximum HP, max(1, trunc(maximum HP × adjusted rate))).
         hp.current_hp = (hp.max_hp * rate).trunc().max(1.0).min(hp.max_hp);
         battle.actor.status_abnormalities.clear();

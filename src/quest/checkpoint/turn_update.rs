@@ -214,10 +214,13 @@ impl RestoredWave {
                     &mut self.controls.random,
                 )?;
             }
-            self.queues
-                .remove_incapacitated(target.instance_id, &mut self.controls.random)?;
-            self.reserved_skills.remove(&target.instance_id);
-            self.controls.panels = *self.queues.panels();
+            super::wave_actions::clear_incapacitated_actions(
+                &mut self.queues,
+                &mut self.reserved_skills,
+                &mut self.controls.panels,
+                target.instance_id,
+                &mut self.controls.random,
+            )?;
             target.battle.timing.enabled = false;
         }
         actor.hp.current_hp -= damage;

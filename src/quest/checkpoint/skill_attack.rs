@@ -358,10 +358,13 @@ impl RestoredWave {
             )?;
         }
         if knocked_out {
-            self.queues
-                .remove_incapacitated(cell.instance_id, &mut self.controls.random)?;
-            self.reserved_skills.remove(&cell.instance_id);
-            self.controls.panels = *self.queues.panels();
+            super::wave_actions::clear_incapacitated_actions(
+                &mut self.queues,
+                &mut self.reserved_skills,
+                &mut self.controls.panels,
+                cell.instance_id,
+                &mut self.controls.random,
+            )?;
             target.battle.timing.enabled = false;
         }
         target.battle.actor = actor;

@@ -103,9 +103,13 @@ impl RestoredWave {
                 &mut random,
             )?;
         }
-        self.queues.remove_incapacitated(holder, &mut random)?;
-        self.reserved_skills.remove(&holder);
-        self.controls.panels = *self.queues.panels();
+        super::wave_actions::clear_incapacitated_actions(
+            &mut self.queues,
+            &mut self.reserved_skills,
+            &mut self.controls.panels,
+            holder,
+            &mut random,
+        )?;
         self.controls.random = random;
         self.record_ally_ko(holder, side);
         self.evaluate_knockout_abilities(holder, side);
