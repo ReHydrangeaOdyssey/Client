@@ -422,8 +422,7 @@ impl RestoredWave {
         allowed: impl FnMut(u32) -> bool,
         additional: &[AdditionalEffect],
     ) -> bool {
-        let friends = self.roster.combatants(side);
-        let Some(source) = friends.iter().find(|placed| placed.instance_id == caster) else {
+        let Some(source) = self.roster.find(side, caster) else {
             return false;
         };
         let actor = &source.battle.actor;

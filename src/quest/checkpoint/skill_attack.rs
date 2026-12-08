@@ -141,10 +141,9 @@ impl RestoredWave {
         side: Side,
         sources: &Sources,
     ) -> Result<f32, Error> {
-        let roster = self.roster.combatants_mut(side);
-        let actor = &mut roster
-            .iter_mut()
-            .find(|placed| placed.instance_id == caster)
+        let actor = &mut self
+            .roster
+            .find_mut(side, caster)
             .ok_or(Error::InvalidFormation)?
             .battle
             .actor;
@@ -273,10 +272,9 @@ impl RestoredWave {
             } else {
                 None
             };
-            let defenders = self.roster.combatants(target_side);
-            let defender = defenders
-                .iter()
-                .find(|placed| placed.instance_id == target.instance_id)
+            let defender = self
+                .roster
+                .find(target_side, target.instance_id)
                 .ok_or(Error::InvalidFormation)?;
             let timing = SkillHitTiming::new(
                 target.position,
@@ -318,10 +316,9 @@ impl RestoredWave {
         timing: SkillHitTiming,
         sources: &Sources,
     ) -> Result<AttackSkillHit, Error> {
-        let defenders = self.roster.combatants_mut(side);
-        let target = defenders
-            .iter_mut()
-            .find(|placed| placed.instance_id == cell.instance_id)
+        let target = self
+            .roster
+            .find_mut(side, cell.instance_id)
             .ok_or(Error::InvalidFormation)?;
         let mut actor = target.battle.actor.clone();
         let before = actor.hp.current_hp;

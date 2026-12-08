@@ -87,10 +87,9 @@ impl RestoredWave {
             .chain(&self.roster.enemies)
             .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
             .count();
-        let roster = self.roster.combatants_mut(side);
-        let target = roster
-            .iter_mut()
-            .find(|target| target.instance_id == instance_id)
+        let target = self
+            .roster
+            .find_mut(side, instance_id)
             .ok_or(Error::InvalidFormation)?;
         let battle = &mut target.battle;
         let hp = &mut battle.actor.hp;

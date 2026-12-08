@@ -27,6 +27,22 @@ pub(super) fn opposing_side(side: Side) -> Side {
 }
 
 impl RestoredRoster {
+    pub(super) fn find(&self, side: Side, instance_id: u32) -> Option<&PlacedCombatant> {
+        self.combatants(side)
+            .iter()
+            .find(|placed| placed.instance_id == instance_id)
+    }
+
+    pub(super) fn find_mut(
+        &mut self,
+        side: Side,
+        instance_id: u32,
+    ) -> Option<&mut PlacedCombatant> {
+        self.combatants_mut(side)
+            .iter_mut()
+            .find(|placed| placed.instance_id == instance_id)
+    }
+
     pub(super) fn combatants(&self, side: Side) -> &[PlacedCombatant] {
         self.sides(side).0
     }

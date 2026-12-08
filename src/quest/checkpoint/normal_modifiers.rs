@@ -23,10 +23,9 @@ impl RestoredWave {
         action: &NormalAction,
         sources: &Sources,
     ) -> Result<ActionModifiers, Error> {
-        let roster = self.roster.combatants_mut(action.side);
-        let actor = &mut roster
-            .iter_mut()
-            .find(|placed| placed.instance_id == action.instance_id)
+        let actor = &mut self
+            .roster
+            .find_mut(action.side, action.instance_id)
             .ok_or(Error::InvalidFormation)?
             .battle
             .actor;

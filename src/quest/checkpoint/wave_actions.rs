@@ -344,10 +344,9 @@ impl RestoredWave {
             return Ok(None);
         }
         while let Some(&(instance_id, side)) = self.queues.normal().front() {
-            let roster = self.roster.combatants(side);
-            let actor = roster
-                .iter()
-                .find(|actor| actor.instance_id == instance_id)
+            let actor = self
+                .roster
+                .find(side, instance_id)
                 .ok_or(Error::InvalidFormation)?;
             if !can_act(&actor.battle.actor) {
                 self.queues
@@ -380,10 +379,9 @@ impl RestoredWave {
                 .as_ref()
                 .is_some_and(|action| action.panel == Panel::SkillGaugeUp)
             {
-                let roster = self.roster.combatants_mut(side);
-                let actor = roster
-                    .iter_mut()
-                    .find(|actor| actor.instance_id == instance_id)
+                let actor = self
+                    .roster
+                    .find_mut(side, instance_id)
                     .ok_or(Error::InvalidFormation)?;
                 let battle = &mut actor.battle;
                 const PANEL_GAUGE_GAIN: u16 = 50;
@@ -459,10 +457,9 @@ impl RestoredWave {
         } else {
             Vec::new()
         };
-        let roster = self.roster.combatants_mut(action.side);
-        let actor = roster
-            .iter_mut()
-            .find(|placed| placed.instance_id == action.instance_id)
+        let actor = self
+            .roster
+            .find_mut(action.side, action.instance_id)
             .ok_or(Error::InvalidFormation)?;
         if action.side == Side::Ally && !enemy_alive && can_act(&actor.battle.actor) {
             // The cleared Wave skips rewait, but the completed action must release its timing stop at the boundary.
