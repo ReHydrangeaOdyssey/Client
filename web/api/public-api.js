@@ -1,5 +1,5 @@
 import {ok, apiFailure} from "./api-result.js";
-import {protobufFrames} from "./protobuf-stream.js";
+import {cancelStreamReader, protobufFrames} from "./protobuf-stream.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
@@ -114,7 +114,7 @@ export class PublicApi {
     } catch {
       return apiFailure("response_read_failed", {sent: true, status: response.status});
     } finally {
-      await reader.cancel().catch(() => {});
+      await cancelStreamReader(reader);
       reader.releaseLock();
       buffer.free();
     }

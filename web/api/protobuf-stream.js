@@ -1,6 +1,10 @@
 import {ok, apiFailure} from "./api-result.js";
 import {rustCore} from "../shared/rust-core.js";
 
+export function cancelStreamReader(reader) {
+  return reader.cancel().catch(() => {});
+}
+
 // JS owns ReadableStream cancellation; Rust owns framing and its memory budget.
 export async function* protobufFrames(body, {signal, maxFrameBytes}) {
   if (!body?.getReader) {
@@ -13,7 +17,7 @@ export async function* protobufFrames(body, {signal, maxFrameBytes}) {
   let reader;
   try { reader = body.getReader(); }
   catch (error) { state.free(); throw error; }
-  const abort = () => { reader.cancel().catch(() => {}); };
+  const abort = () => { void cancelStreamReader(reader); };
   let completed = false;
   signal?.addEventListener("abort", abort, {once: true});
   try {
@@ -44,7 +48,7 @@ export async function* protobufFrames(body, {signal, maxFrameBytes}) {
   } finally {
     state.free();
     signal?.removeEventListener("abort", abort);
-    if (!completed) await reader.cancel().catch(() => {});
+    if (!completed) await cancelStreamReader(reader);
     reader.releaseLock();
   }
 }
