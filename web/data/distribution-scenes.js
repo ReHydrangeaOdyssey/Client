@@ -1,7 +1,8 @@
-import {boundary, digest, fail, fetchBytes, ok} from "../shared/io.js";
+import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {corruptData, invalidPublishedData} from "./data-validation.js";
-import {readActiveCacheName, readVerifiedScene, storeStaticFile} from "./distribution-files.js";
+import {readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
+  verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
 
@@ -11,10 +12,10 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     entry.required_for === "scene" && entry.path.startsWith("assets/scene/") && entry.path.endsWith(".json") &&
     !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
     .map(entry => entry.path));
-  const readScene = name => unavailable.get("assets/scene/" + name + ".json")
+  const readScene = name => unavailable.get(sceneDistributionPath(name))
     ?? readVerifiedScene(cache, manifest.files, baseUrl, name);
   async function repairScene(name, validateScene) {
-    const path = "assets/scene/" + name + ".json";
+    const path = sceneDistributionPath(name);
     if (!scenePaths.has(path)) return fail("このSceneは個別に再取得できません。");
     const previousFailure = unavailable.get(path);
     if (previousFailure?.kind === "invalid_published_data") return previousFailure;
@@ -25,7 +26,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         return fail("使用中の配布集合が変更されました。");
       const bytes = await fetchBytes(path, {networkOnly: true, limit: entry.size_bytes});
       if (!bytes.ok) return bytes;
-      if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+      if (!(await verifiedBytes(bytes.value, entry, "scene")).ok)
         return corruptData("scene", path, "size_or_hash_mismatch");
       const validated = validateScene(bytes.value, name);
       if (!validated.ok) {

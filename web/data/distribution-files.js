@@ -82,8 +82,12 @@ export async function storeCachedStaticFile(cache, entry, baseUrl) {
   if (!saved.ok) throw new Error(saved.error);
 }
 
+export function sceneDistributionPath(name) {
+  return "assets/scene/" + name + ".json";
+}
+
 export async function readVerifiedScene(cache, files, baseUrl, name) {
-  const path = "assets/scene/" + name + ".json";
+  const path = sceneDistributionPath(name);
   const entry = files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
   const response = await cache.match(new URL("./" + path, baseUrl));
