@@ -1,8 +1,10 @@
-use super::{CalculationFingerprints, DisplayFingerprints, restore_wave_controls, valid_sha256};
+use super::{
+    CalculationFingerprints, DisplayFingerprints, WaveControls, restore_wave_controls, valid_sha256,
+};
 use crate::quest::data::{F32Bits, U64Decimal};
 use serde::Deserialize;
 
-fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str> {
+fn validate_wave_start(snapshot: &serde_json::Value) -> Result<WaveControls, &'static str> {
     let invalid = "Invalid Quest checkpoint Wave-start boundary; saved data was preserved";
     if snapshot["quest_id"]
         .as_u64()
@@ -28,8 +30,7 @@ fn validate_wave_start(snapshot: &serde_json::Value) -> Result<(), &'static str>
             return Err(invalid);
         }
     }
-    restore_wave_controls(snapshot)?;
-    Ok(())
+    restore_wave_controls(snapshot)
 }
 
 #[derive(Deserialize)]
@@ -65,10 +66,16 @@ pub fn restore_timing(
 /// Validate the scheduling wire contract without inventing defaults for older Schema 4 data.
 /// Full state/master adapters must also check HP against resolved maximum HP and effect references.
 pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static str> {
-    validate_wave_start(snapshot)?;
+    validated_wave_schedule(snapshot).map(|_| ())
+}
+
+pub(super) fn validated_wave_schedule(
+    snapshot: &serde_json::Value,
+) -> Result<(WaveControls, u32), &'static str> {
+    let controls = validate_wave_start(snapshot)?;
     let error = "Quest保存データの行動順・HP形式が不正です。保存データを保持しました。";
     let float = |value: &serde_json::Value| {
-        serde_json::from_value::<F32Bits>(value.clone())
+        F32Bits::deserialize(value)
             .map(F32Bits::value)
             .map_err(|_| error)
     };
@@ -76,10 +83,10 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
         return Err(error);
     }
     let calculation: CalculationFingerprints =
-        serde_json::from_value(snapshot["calculation_master_fingerprints"].clone())
+        CalculationFingerprints::deserialize(&snapshot["calculation_master_fingerprints"])
             .map_err(|_| error)?;
     let display: DisplayFingerprints =
-        serde_json::from_value(snapshot["display_metadata_fingerprints"].clone())
+        DisplayFingerprints::deserialize(&snapshot["display_metadata_fingerprints"])
             .map_err(|_| error)?;
     if !calculation.valid() || !display.valid() {
         return Err(error);
@@ -124,7 +131,7 @@ pub fn validate_scheduling(snapshot: &serde_json::Value) -> Result<(), &'static 
             }
         }
     }
-    Ok(())
+    Ok((controls, wave))
 }
 
 pub(super) fn valid_individual_turn_count(count: u32, ally: bool, wave: u32) -> bool {

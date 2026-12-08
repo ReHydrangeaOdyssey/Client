@@ -159,16 +159,14 @@ pub fn restore_wave(
     if snapshot["schema_version"].as_u64() != Some(u64::from(SCHEMA_VERSION)) {
         return Err("Unsupported checkpoint schema; saved data was preserved".into());
     }
-    validate_scheduling(snapshot)?;
-    let controls = restore_wave_controls(snapshot)?;
+    let (controls, wave_index) = scheduling::validated_wave_schedule(snapshot)?;
     let quest_id = u32::deserialize(&snapshot["quest_id"]).map_err(|error| error.to_string())?;
     let mut queues = crate::quest::runtime::queue::Queues::new(controls.panels);
     queues
         .restore_enemy_registration(controls.enemy_registration_remaining_seconds.value())
         .map_err(|error| error.to_string())?;
     Ok(RestoredWave {
-        wave_index: u32::deserialize(&snapshot["resume_wave_index"])
-            .map_err(|error| error.to_string())?,
+        wave_index,
         current_turn: 0,
         plans: placement::restore_wave_plans(snapshot, quest, metadata)?,
         controls,
