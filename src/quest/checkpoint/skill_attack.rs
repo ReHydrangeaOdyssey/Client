@@ -344,14 +344,8 @@ impl RestoredWave {
                 sources,
                 &mut self.controls.random,
             )?;
-        // A lethal-survival hit sets HP to min(previous HP, 1); other hits subtract at most current HP.
-        if survived {
-            actor.hp.current_hp = before.min(1.0);
-        } else {
-            actor.hp.damage(amount);
-        }
+        let hp_loss = super::damage_math::apply_resolved_damage(&mut actor.hp, amount, survived);
         let remaining_hp = actor.hp.current_hp;
-        let hp_loss = before - remaining_hp;
         let knocked_out = before > 0.0 && remaining_hp == 0.0;
         if knocked_out && side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(

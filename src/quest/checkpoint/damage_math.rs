@@ -1,6 +1,7 @@
 use game_logic::{
     Error,
     damage::{self, Normal, Samples},
+    model::HitPoints,
 };
 
 const DEF_COEFFICIENT: f32 = f32::from_bits(0x3eaa_aaab);
@@ -54,6 +55,17 @@ pub(super) fn secondary(
     // D = min(MinimumAdjust((ATK − F) × R), cap) for Quest's unmodified reactions.
     let base = rolled_base(attack, defense, samples)?;
     Ok(damage::minimum_adjust(base, samples)?.min(damage::MAX_DAMAGE))
+}
+
+pub(super) fn apply_resolved_damage(hp: &mut HitPoints, damage: f32, survived: bool) -> f32 {
+    let before = hp.current_hp;
+    // HP loss = previous HP − resulting HP, with lethal survival leaving min(previous HP, 1).
+    if survived {
+        hp.current_hp = before.min(1.0);
+    } else {
+        hp.damage(damage);
+    }
+    before - hp.current_hp
 }
 
 #[cfg(test)]

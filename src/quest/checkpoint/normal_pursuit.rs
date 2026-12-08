@@ -71,14 +71,8 @@ impl RestoredWave {
         let survived = previous_hp > 0.0
             && damage >= previous_hp
             && super::normal_hit::resolves_lethal_survival(&mut victim, sources, &mut random)?;
-        // Pursuit HP loss = min(current HP, damage), or HP − min(HP, 1) on lethal survival.
-        if survived {
-            victim.hp.current_hp = previous_hp.min(1.0);
-        } else {
-            victim.hp.damage(damage);
-        }
+        let hp_loss = super::damage_math::apply_resolved_damage(&mut victim.hp, damage, survived);
         let remaining_hp = victim.hp.current_hp;
-        let hp_loss = previous_hp - remaining_hp;
         let knocked_out = previous_hp > 0.0 && remaining_hp == 0.0;
         let covered = self.active_normal.as_ref().is_some_and(|active| {
             matches!(active.cover, super::normal_cover::Cover::Resolved(Some(_)))

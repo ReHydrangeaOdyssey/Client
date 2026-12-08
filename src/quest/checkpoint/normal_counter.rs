@@ -154,14 +154,8 @@ impl RestoredWave {
         let before = victim.hp.current_hp;
         let survived = damage >= before
             && super::normal_hit::resolves_lethal_survival(&mut victim, sources, &mut random)?;
-        // Counter HP loss = min(HP, damage), or HP − min(HP, 1) on lethal survival.
-        if survived {
-            victim.hp.current_hp = before.min(1.0);
-        } else {
-            victim.hp.damage(damage);
-        }
+        let hp_loss = super::damage_math::apply_resolved_damage(&mut victim.hp, damage, survived);
         let remaining_hp = victim.hp.current_hp;
-        let hp_loss = before - remaining_hp;
         let knocked_out = remaining_hp == 0.0;
         if knocked_out && action.side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(
