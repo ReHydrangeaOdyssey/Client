@@ -1,8 +1,12 @@
 import {ok, apiFailure} from "./api-result.js";
 import {rustCore} from "../shared/rust-core.js";
 
+export function bigIntAsString(value) {
+  return typeof value === "bigint" ? value.toString() : value;
+}
+
 export function stringifyApiValue(value) {
-  return JSON.stringify(value, (_, item) => typeof item === "bigint" ? item.toString() : item);
+  return JSON.stringify(value, (_, item) => bigIntAsString(item));
 }
 
 export function publicMethod(method) {

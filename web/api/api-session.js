@@ -1,8 +1,9 @@
 import {ok, apiFailure} from "./api-result.js";
+import {bigIntAsString} from "./protobuf-codec.js";
 import {rustCore} from "../shared/rust-core.js";
 
 export function uint64(value, {player = false, nonzero = false} = {}) {
-  const input = typeof value === "bigint" ? value.toString() : value;
+  const input = bigIntAsString(value);
   return JSON.parse(rustCore().validate_decimal_id(JSON.stringify(input) ?? "null", player, nonzero));
 }
 
@@ -34,7 +35,7 @@ export class ApiSession {
 
   completeAuthentication(epoch, {access_token, player_id}) {
     const response = {access_token: typeof access_token === "string" ? access_token : null,
-      player_id: typeof player_id === "bigint" ? player_id.toString() : player_id};
+      player_id: bigIntAsString(player_id)};
     const result = JSON.parse(this.#core.complete_authentication(epoch, JSON.stringify(response)));
     return result.ok ? ok(this.#finishTransition()) : result;
   }
