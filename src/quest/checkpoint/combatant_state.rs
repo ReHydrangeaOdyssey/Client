@@ -99,6 +99,20 @@ pub struct RestoredCombatant {
     pub next_normal_attack: Vec<SavedNextAttack>,
 }
 
+impl RestoredCombatant {
+    pub(super) fn new_battle(actor: CharacterBattle, speed: u8) -> Result<Self, game_logic::Error> {
+        Ok(Self {
+            actor,
+            timing: crate::quest::runtime::order::Timing::new(speed, speed)?,
+            individual_turn_count: 0,
+            skill_gauge: 0,
+            temporary_skills: Vec::new(),
+            skill_reaction_used_effects: BTreeSet::new(),
+            next_normal_attack: Vec::new(),
+        })
+    }
+}
+
 /// Restores saved battle state into an actor built from the verified static inputs.
 pub fn restore_combatant(
     state: &serde_json::Value,

@@ -103,8 +103,8 @@ pub(super) fn build_wave_enemies(
             instance_id: identity.character_instance_id,
             formation_slot: identity.formation_slot_id,
             occupied_slots: identity.occupied_slots.clone(),
-            battle: RestoredCombatant {
-                actor: CharacterBattle {
+            battle: RestoredCombatant::new_battle(
+                CharacterBattle {
                     id: stats.id,
                     attribute: CharacterAttribute::try_from(u32::from(source.attribute))?,
                     hp: HitPoints {
@@ -119,13 +119,8 @@ pub(super) fn build_wave_enemies(
                     owner_player_id: enemy_owner,
                     ..Default::default()
                 },
-                timing: order::Timing::new(source.speed, source.speed)?,
-                individual_turn_count: 0,
-                skill_gauge: 0,
-                temporary_skills: Vec::new(),
-                skill_reaction_used_effects: Default::default(),
-                next_normal_attack: Vec::new(),
-            },
+                source.speed,
+            )?,
         });
     }
     enemies.sort_by_key(|enemy| enemy.formation_slot);

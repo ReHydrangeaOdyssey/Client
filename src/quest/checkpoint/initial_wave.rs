@@ -226,8 +226,8 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
                 instance_id: index as u32 + 1,
                 formation_slot: member.position_no,
                 occupied_slots: vec![member.position_no],
-                battle: RestoredCombatant {
-                    actor: CharacterBattle {
+                battle: RestoredCombatant::new_battle(
+                    CharacterBattle {
                         id: stats.id,
                         attribute: CharacterAttribute::try_from(u32::from(source.attribute))
                             .map_err(|error| error.to_string())?,
@@ -252,14 +252,9 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
                         owner_player_id: u64::from(ALLY_PLAYER_ID),
                         ..Default::default()
                     },
-                    timing: order::Timing::new(source.speed, source.speed)
-                        .map_err(|error| error.to_string())?,
-                    individual_turn_count: 0,
-                    skill_gauge: 0,
-                    temporary_skills: vec![],
-                    skill_reaction_used_effects: Default::default(),
-                    next_normal_attack: vec![],
-                },
+                    source.speed,
+                )
+                .map_err(|error| error.to_string())?,
             })
         })
         .collect()
