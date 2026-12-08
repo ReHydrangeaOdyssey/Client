@@ -20,6 +20,7 @@ import {assetPreferences, recoverAssetOperations, saveAssetPreference,
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {importCandidate} from "./data/asset-import-candidate.js";
+import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
@@ -739,26 +740,9 @@ function cancelAssetImport() {
   importResult.textContent = "中止処理中…";
 }
 
-async function deleteMovedSources(completed, reader, signal) {
-  if (!completed.length || !window.confirm(`取り込みが完了した ${completed.length} 件の元ファイルを削除しますか？`))
-    return "";
-  let removed = 0;
-  let retained = 0;
-  for (const {source, receipt} of completed) {
-    if (signal.aborted) {
-      retained = completed.length - removed;
-      break;
-    }
-    try {
-      await source.removeFile(reader, receipt.hash, signal);
-      removed++;
-    } catch (error) {
-      retained++;
-      importEntries.find(item => item.source === source).description += " " +
-        userError("ASSET_IMPORT_SOURCE_DELETE_FAILED", "コピー済みです。元ファイルは削除できませんでした。", error);
-    }
-  }
-  return `元ファイルを削除 ${removed}件 ／ 元ファイルを保持 ${retained}件`;
+function reportSourceDeleteFailure(source, error) {
+  importEntries.find(item => item.source === source).description += " " +
+    userError("ASSET_IMPORT_SOURCE_DELETE_FAILED", "コピー済みです。元ファイルは削除できませんでした。", error);
 }
 
 async function importRecoveryFiles(move = false, resume = null, stageOnly = false) {
@@ -842,7 +826,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             }
           },
         });
-        if (move) moveResult = await deleteMovedSources(completed, reader, signal);
+        if (move) moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
         return;
       }
       const candidates = [];
@@ -925,7 +909,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         }
         importProgress.value = ++processed;
       }
-      if (move && !stopped && !signal.aborted) moveResult = await deleteMovedSources(completed, reader, signal);
+      if (move && !stopped && !signal.aborted)
+        moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
       else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;
     }, reader.hash);
   } catch (error) {
