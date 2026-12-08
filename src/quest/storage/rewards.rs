@@ -5,45 +5,46 @@ use crate::quest::reward_totals::{GOLD_ITEM_ID, checked_reward_sum};
 use crate::serialization::value::incrementable_safe_u64;
 use serde_json::{Value, json};
 
-fn reward_items<'a>(
-    fixed: &'a Value,
-    drops: &'a Value,
-    gold: &'a Value,
-) -> Result<impl Iterator<Item = &'a Value>, &'static str> {
+fn reward_totals(
+    fixed: &Value,
+    drops: &Value,
+    gold: &Value,
+) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
     let error = "不正な報酬明細です";
     let fixed = fixed.as_array().ok_or(error)?;
     let drops = drops
         .as_array()
         .filter(|drops| drops.len() <= MAX_DROP_SLOTS)
         .ok_or(error)?;
-    let items = fixed.iter().chain(drops);
-    if items.clone().any(|item| {
-        count(&item["item_id"])
-            .is_none_or(|id| id > u64::from(u32::MAX) || id == u64::from(GOLD_ITEM_ID))
-            || count(&item["count"]).is_none()
-    }) || (!gold.is_null()
-        && (gold["item_id"] != GOLD_ITEM_ID || count(&gold["count"]).is_none()))
-    {
-        return Err(error);
-    }
-    Ok(items.chain((!gold.is_null()).then_some(gold)))
-}
-
-fn reward_totals(
-    fixed: &Value,
-    drops: &Value,
-    gold: &Value,
-) -> Result<std::collections::BTreeMap<u64, u64>, &'static str> {
+    let lines = fixed
+        .iter()
+        .chain(drops)
+        .map(|item| (item, false))
+        .chain((!gold.is_null()).then_some((gold, true)));
     let mut totals = std::collections::BTreeMap::<u64, u64>::new();
-    for line in reward_items(fixed, drops, gold)? {
-        let id = count(&line["item_id"]).ok_or("Invalid reward Item ID")?;
-        let amount = count(&line["count"]).ok_or("Invalid reward count")?;
-        let total = totals.entry(id).or_default();
-        // Item total = sum of its awarded lines.
-        *total = checked_reward_sum(*total, amount)
-            .ok_or("Quest reward total exceeds the amount limit")?;
+    let mut exceeds_limit = false;
+    for (line, is_gold) in lines {
+        let id = count(&line["item_id"]).ok_or(error)?;
+        if id > u64::from(u32::MAX) || (id == u64::from(GOLD_ITEM_ID)) != is_gold {
+            return Err(error);
+        }
+        let amount = count(&line["count"]).ok_or(error)?;
+        // A malformed line takes precedence over a total that exceeds the limit.
+        if !exceeds_limit {
+            let total = totals.entry(id).or_default();
+            // Item total = sum of its awarded lines.
+            if let Some(sum) = checked_reward_sum(*total, amount) {
+                *total = sum;
+            } else {
+                exceeds_limit = true;
+            }
+        }
     }
-    Ok(totals)
+    if exceeds_limit {
+        Err("Quest reward total exceeds the amount limit")
+    } else {
+        Ok(totals)
+    }
 }
 
 fn validate_gold_breakdown(value: Option<&Value>) -> Result<(), &'static str> {
