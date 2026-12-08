@@ -1,0 +1,79 @@
+use super::{Selections, valid_fingerprint};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+pub struct ModelRegistry {
+    identities: BTreeMap<u32, String>,
+    active: BTreeMap<u32, RegisteredModel>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegisteredModel {
+    pub structure_sha256: String,
+    pub armatures: BTreeSet<String>,
+}
+
+impl RegisteredModel {
+    pub(in crate::quest) fn matches(&self, fingerprint: &str, armature: &str) -> bool {
+        self.structure_sha256 == fingerprint && self.armatures.contains(armature)
+    }
+}
+
+impl ModelRegistry {
+    pub fn register_session(
+        &mut self,
+        id: u32,
+        model: RegisteredModel,
+        characters: &Selections,
+        enemies: &crate::quest::enemy_display::Selections,
+        restore: bool,
+    ) -> Result<(), String> {
+        let mut saved = characters
+            .selections
+            .iter()
+            .filter(|entry| entry.structure_ref == id)
+            .map(|entry| entry.structure_sha256.as_str())
+            .chain(enemies.fingerprints(id))
+            .peekable();
+        if restore {
+            if saved.peek().is_none() || saved.any(|hash| hash != model.structure_sha256) {
+                return Err("Saved display selections do not match the resupplied model".into());
+            }
+        } else if saved.peek().is_some() || self.identities.contains_key(&id) {
+            return Err("Display model registration ID is already in use".into());
+        }
+        self.register(id, model)
+    }
+
+    fn register(&mut self, id: u32, model: RegisteredModel) -> Result<(), String> {
+        let fingerprint = &model.structure_sha256;
+        if !valid_fingerprint(fingerprint)
+            || model.armatures.is_empty()
+            || model.armatures.iter().any(String::is_empty)
+        {
+            return Err("Invalid display model registration".into());
+        }
+        if self
+            .identities
+            .get(&id)
+            .is_some_and(|previous| previous != fingerprint)
+        {
+            return Err("Display model registration ID is bound to different content".into());
+        }
+        self.identities
+            .entry(id)
+            .or_insert_with(|| fingerprint.to_owned());
+        self.active.insert(id, model);
+        Ok(())
+    }
+
+    pub fn invalidate(&mut self, id: u32) {
+        self.active.remove(&id);
+    }
+
+    pub fn active(&self) -> &BTreeMap<u32, RegisteredModel> {
+        &self.active
+    }
+}
