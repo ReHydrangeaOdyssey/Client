@@ -25,7 +25,7 @@ import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
-import {excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
+import {createImportProgress, excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
@@ -750,7 +750,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   const choice = importChoice;
   stageAssetSelection(null);
   importing = true;
-  const job = {controller: new AbortController(), overwrite: "ask", lastProgress: -Infinity};
+  const job = {controller: new AbortController(), overwrite: "ask"};
   importJob = job;
   const signal = job.controller.signal;
   const buttons = [recoveryFiles, recoveryFilePicker, recoveryFolder, recoveryFolderInput,
@@ -772,13 +772,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let reader;
   let moveResult = "";
   const completed = [];
-  const progress = (message, force = false) => {
-    if (signal.aborted) return;
-    const now = performance.now();
-    if (!force && now - job.lastProgress < 100) return;
-    job.lastProgress = now;
-    importResult.textContent = message;
-  };
+  const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
   try {
     if (move && (!choice.requestMove || await choice.requestMove() !== "granted"))
       throw Object.assign(new Error("The user did not grant access to remove external files"),
@@ -802,14 +796,14 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             description: importFailure({code: outcome.reason, error: outcome.error},
               "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
         }
-        importProgress.value = ++processed;
+        setCompleted(++processed);
       };
       const onStageResult = (source, outcome) => {
         const ready = outcome.state === "ready";
         importEntries.push({source, path: source.path, kind: ready ? "保留" : "失敗",
           description: ready ? "配置待ちに保存しました。" :
             importFailure({code: outcome.reason, error: outcome.error}, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。")});
-        importProgress.value = ++processed;
+        setCompleted(++processed);
       };
       if (resume) {
         progress("未読込みの素材を照合中…", true);
@@ -819,11 +813,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
           onTotal(count) {
             total = count;
-            importProgress.hidden = count === 0;
-            if (count) {
-              importProgress.max = count;
-              importProgress.value = 0;
-            }
+            setTotal(count);
           },
         });
         if (move) moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
@@ -838,11 +828,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       }
       total = candidates.length;
       const totalBytes = candidates.reduce((sum, source) => sum + source.size, 0);
-      importProgress.hidden = total === 0;
-      if (total) {
-        importProgress.max = total;
-        importProgress.value = 0;
-      }
+      setTotal(total);
       if (stageOnly && total > 0) {
         progress("素材を配置待ちに保存中…", true);
         await stageImportFiles({
@@ -907,7 +893,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           importEntries.push({source, path: source.path, kind, description});
           if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
         }
-        importProgress.value = ++processed;
+        setCompleted(++processed);
       }
       if (move && !stopped && !signal.aborted)
         moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);

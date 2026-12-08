@@ -34,3 +34,27 @@ export function importSummary(results, total, stopped) {
     : ["保留", "スキップ", "失敗", "除外"].some(kind => counts.has(kind))
       ? "確認が必要な項目があります" : "取り込み完了"), parts.join(" ／ ")].join("\n");
 }
+const PROGRESS_MESSAGE_INTERVAL_MS = 100;
+
+export function createImportProgress(progressBar, output, signal) {
+  let lastMessageAt = -Infinity;
+  return {
+    message(text, force = false) {
+      if (signal.aborted) return;
+      const now = performance.now();
+      if (!force && now - lastMessageAt < PROGRESS_MESSAGE_INTERVAL_MS) return;
+      lastMessageAt = now;
+      output.textContent = text;
+    },
+    setTotal(total) {
+      progressBar.hidden = total === 0;
+      if (total) {
+        progressBar.max = total;
+        progressBar.value = 0;
+      }
+    },
+    setCompleted(completed) {
+      progressBar.value = completed;
+    },
+  };
+}
