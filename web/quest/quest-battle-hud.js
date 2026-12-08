@@ -154,7 +154,7 @@ export class QuestBattleHud {
       }));
     };
     render(this.panels, panels.map(({type, actor}) =>
-      `${panelNames[type]} · ${actor ? `${actor.ally ? "味方" : "敵"} ID ${actor.id}` : "空き"}`));
+      `${panelNames[type]} · ${actor ? actor.ally ? `味方 ID ${actor.id}` : `Enemy #${actor.id}` : "空き"}`));
     render(this.skillQueue, skills.map(({skill_id, uf}) => `${uf ? "UF" : "Skill"} ID ${skill_id}`));
     this.skillQueue.hidden = skills.length === 0;
   }
@@ -180,8 +180,8 @@ export class QuestBattleHud {
         controls = {row, label, hp, status, wait};
         this.#enemies.set(enemy.instance_id, controls);
       }
-      controls.label.textContent = `敵 ID ${enemy.id}`;
-      controls.hp.setAttribute("aria-label", `敵 ${enemy.id} の HP`);
+      controls.label.textContent = `Enemy #${enemy.id}`;
+      controls.hp.setAttribute("aria-label", `Enemy #${enemy.id} の HP`);
       controls.hp.max = enemy.max_hp || 1;
       controls.hp.value = this.#deferredHp.get(enemy.instance_id) ?? enemy.hp;
       controls.status.textContent = enemy.statuses.map(id => statusNames[id]).join("・");

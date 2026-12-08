@@ -76,7 +76,7 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
   const list = controls.get("#quest-battle-enemies");
   const panels = controls.get("#quest-battle-panels");
   assert.equal(panels.children.length,5);
-  assert.equal(panels.children[0].textContent,"攻撃×1.5 · 敵 ID 7");
+  assert.equal(panels.children[0].textContent,"攻撃×1.5 · Enemy #7");
   assert.deepEqual(controls.get("#quest-battle-skill-queue").children.map(item => item.textContent),
     ["Skill ID 2","UF ID 3"]);
   assert.equal(list.children.length,2);
