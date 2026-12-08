@@ -88,6 +88,24 @@ pub(super) fn dictionary_import_plan(arguments: &Value) -> Result<Value, &'stati
     )
 }
 
+enum ImportMatch<'a> {
+    Invalid(Value),
+    Unmatched,
+    Direct(&'a str),
+    Grouped(&'a Value),
+}
+
+impl ImportMatch<'_> {
+    fn preflight(self) -> Value {
+        match self {
+            Self::Invalid(reason) => json!({"status": "invalid", "reason": reason}),
+            Self::Unmatched => json!({"status": "unmatched"}),
+            Self::Direct(path) => json!({"status": "matched", "paths": [path]}),
+            Self::Grouped(_) => json!({"status": "hash_required"}),
+        }
+    }
+}
+
 pub struct DictionaryImportIndex {
     extension: String,
     entries: BTreeMap<String, Value>,
@@ -115,21 +133,25 @@ impl DictionaryImportIndex {
     }
 
     pub fn preflight(&self, name: &Value, size: &Value) -> Result<Value, &'static str> {
+        self.find_candidate(name, size).map(ImportMatch::preflight)
+    }
+
+    fn find_candidate(&self, name: &Value, size: &Value) -> Result<ImportMatch<'_>, &'static str> {
         let reason = import_candidate(name, size)?;
         if !reason.is_null() {
-            return Ok(json!({"status": "invalid", "reason": reason}));
+            return Ok(ImportMatch::Invalid(reason));
         }
         let name = name.as_str().ok_or("Invalid asset import name")?;
         if import_extension(name) != Some(self.extension.as_str()) {
             return Err("Invalid asset extension for dictionary");
         }
         let Some(entry) = self.entries.get(dictionary_name_key(name).as_ref()) else {
-            return Ok(json!({"status": "unmatched"}));
+            return Ok(ImportMatch::Unmatched);
         };
         if let Some(path) = entry["path"].as_str().filter(|path| !path.is_empty()) {
-            return Ok(json!({"status": "matched", "paths": [path]}));
+            return Ok(ImportMatch::Direct(path));
         }
-        Ok(json!({"status": "hash_required"}))
+        Ok(ImportMatch::Grouped(&entry["paths"]))
     }
 
     pub fn plan(
@@ -139,23 +161,17 @@ impl DictionaryImportIndex {
         digest: &Value,
         group: &Value,
     ) -> Result<Value, &'static str> {
-        let preflight = self.preflight(name, size)?;
-        if preflight["status"] == "invalid" {
-            return Ok(preflight);
+        let candidate = self.find_candidate(name, size)?;
+        if matches!(candidate, ImportMatch::Invalid(_)) {
+            return Ok(candidate.preflight());
         }
         let content_hash = digest
             .as_str()
             .filter(|_| hash(digest))
             .ok_or("Invalid imported asset hash")?;
-        if preflight["status"] != "hash_required" {
-            return Ok(preflight);
-        }
-        let name = name.as_str().ok_or("Invalid asset import name")?;
-        let entry = self
-            .entries
-            .get(dictionary_name_key(name).as_ref())
-            .ok_or("Missing AssetDictionary entry")?;
-        let groups = &entry["paths"];
+        let ImportMatch::Grouped(groups) = candidate else {
+            return Ok(candidate.preflight());
+        };
         let selection = if groups.get(content_hash).is_some() {
             content_hash
         } else if group.is_null() {
