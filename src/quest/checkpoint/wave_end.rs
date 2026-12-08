@@ -95,10 +95,8 @@ impl RestoredWave {
                 .enemy(enemy.battle.actor.id)
                 .ok_or(Error::InvalidValue("Quest Wave enemy metadata"))?
                 .objecttype;
-            if enemy.battle.actor.hp.current_hp > 0.0 {
-                if object == 2 {
-                    boxes.push((enemy.formation_slot, enemy.instance_id));
-                }
+            if enemy.battle.actor.hp.current_hp > 0.0 && object == 2 {
+                boxes.push((enemy.formation_slot, enemy.instance_id));
             }
         }
         if normal_alive && ally_alive {
