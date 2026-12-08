@@ -1,4 +1,4 @@
-use crate::serialization::value::MAX_SAFE_INTEGER;
+use crate::serialization::value::is_positive_safe_integer;
 
 const VARINT_PAYLOAD_BITS: u32 = 7;
 const VARINT_PAYLOAD_MASK: u8 = 0x7f;
@@ -16,10 +16,7 @@ pub struct FrameDecoder {
 
 impl FrameDecoder {
     pub fn new(maximum: f64) -> Result<Self, &'static str> {
-        if !maximum.is_finite()
-            || maximum.fract() != 0.0
-            || !(1.0..=MAX_SAFE_INTEGER as f64).contains(&maximum)
-        {
+        if !is_positive_safe_integer(maximum) {
             return Err("invalid_stream_configuration");
         }
         Ok(Self {

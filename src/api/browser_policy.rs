@@ -1,5 +1,5 @@
 use super::session::result;
-use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
+use crate::serialization::value::{is_positive_safe_integer, positive_safe_u64};
 use serde_json::{Value, json};
 
 pub fn positive_safe(value: &Value) -> bool {
@@ -104,8 +104,7 @@ pub struct ResponseBody {
 }
 impl ResponseBody {
     pub fn new(max: f64) -> Result<Self, &'static str> {
-        if !max.is_finite() || !(1.0..=MAX_SAFE_INTEGER as f64).contains(&max) || max.fract() != 0.0
-        {
+        if !is_positive_safe_integer(max) {
             return Err("response_memory_budget_exceeded");
         }
         Ok(Self {
