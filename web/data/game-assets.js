@@ -8,13 +8,12 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
-import {DECODER, FEATURE_FILES, checkedBytes, commonFile, readFile, readQuestInput, readVerifiedEntry, stagePath} from "./game-assets-files.js";
+import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, readFile, readQuestInput, readQuestManifest, readVerifiedEntry, stagePath} from "./game-assets-files.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
 import {download, expectedManifest, clientDataUrl} from "./asset-source.js";
 
-const MANIFEST = "game_assets_manifest.json";
 
 export class GameAssets {
   #wasm;
@@ -123,17 +122,9 @@ export class GameAssets {
     const marker = this.#published;
     if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
     const verified = await boundary(async () => {
-      let stage, manifest;
-      try {
-        stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-        manifest = await readFile(stage, MANIFEST);
-      } catch (error) {
-        if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, "checkpoint_manifest_missing");
-        throw error;
-      }
-      if (await digest(manifest) !== marker.revision)
-        return corruptData("game_assets", MANIFEST, "hash_mismatch");
-      const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest)));
+      const manifest = await readQuestManifest(marker, "checkpoint_manifest_missing");
+      if (!manifest.ok) return manifest;
+      const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
       if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
       let quest, metadata;
@@ -220,17 +211,9 @@ export class GameAssets {
     const ready = this.questReady(questId);
     if (!ready.ok) return ready;
     const started = await boundary(async () => {
-      let manifest;
-      try {
-        const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-        manifest = await readFile(stage, MANIFEST);
-      } catch (error) {
-        if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, "quest_manifest_missing");
-        throw error;
-      }
-      if (await digest(manifest) !== marker.revision)
-        return corruptData("game_assets", MANIFEST, "hash_mismatch");
-      const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest)));
+      const manifest = await readQuestManifest(marker, "quest_manifest_missing");
+      if (!manifest.ok) return manifest;
+      const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
       let quest, metadata;
       for (const entry of plan.value.entries) {

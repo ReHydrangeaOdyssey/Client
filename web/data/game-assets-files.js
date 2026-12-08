@@ -5,6 +5,7 @@ import {CHARACTER_FALLBACK} from "./asset-source.js";
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
+export const MANIFEST = "game_assets_manifest.json";
 export const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
 
 const SCENE_INDEX = "./assets/scene/scene_index.json";
@@ -15,6 +16,20 @@ export function stagePath(source, revision) {
 
 export async function readFile(directory, name) {
   return new Uint8Array(await (await (await directory.getFileHandle(name)).getFile()).arrayBuffer());
+}
+
+export async function readQuestManifest(marker, missingReason) {
+  let manifest;
+  try {
+    const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+    manifest = await readFile(stage, MANIFEST);
+  } catch (error) {
+    if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, missingReason);
+    throw error;
+  }
+  if (await digest(manifest) !== marker.revision)
+    return corruptData("game_assets", MANIFEST, "hash_mismatch");
+  return ok(manifest);
 }
 
 export async function readQuestInput(entry) {
