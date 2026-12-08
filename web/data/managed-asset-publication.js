@@ -1,4 +1,4 @@
-import {fail, ok, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
+import {fail, ok, opfsDirectory, readFileIfPresent, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetHash, writeAssetBlob} from "./asset-blob.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
@@ -27,15 +27,6 @@ function stageMismatch(path) {
     path, kind:"corrupt", code:"MANAGED_ASSET_STAGE_MISMATCH"};
 }
 
-async function stagedFile(stage, sha256) {
-  try {
-    return await (await stage.getFileHandle(sha256)).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-}
-
 function staticOwned(entry) {
   return ["scene_json", "fallback_asset"].includes(entry.kind) || entry.path === "./assets/scene/scene_index.json";
 }
@@ -61,7 +52,7 @@ export async function inspectManagedRevision(control, entries) {
     }
     if (!await matches(previous, current)) return collision(entry.path);
     if (previous.sha256 === entry.sha256 && previous.size_bytes === entry.size_bytes) continue;
-    if (!await matches(previous, await stagedFile(inventory.directory, previous.sha256)))
+    if (!await matches(previous, await readFileIfPresent(inventory.directory, previous.sha256)))
       return {...stageMismatch(entry.path), code:"MANAGED_ASSET_ROLLBACK_SOURCE_INVALID"};
     replaced.push(entry.path);
   }
@@ -86,7 +77,7 @@ export async function replaceVerifiedAssets(control, marker) {
   const paths = new Set([...created, ...replaced]);
   const entries = next.entries.filter(entry => paths.has(entry.path));
   for (const entry of entries) {
-    if (!await matches(entry, await stagedFile(next.directory, entry.sha256))) return stageMismatch(entry.path);
+    if (!await matches(entry, await readFileIfPresent(next.directory, entry.sha256))) return stageMismatch(entry.path);
   }
   const operationId = await allocateLocalId("operation_id");
   const journal = {...marker, operation_id:operationId, previous:active, created_paths:created, replaced_paths:replaced};
@@ -137,7 +128,7 @@ async function restoreManagedFiles(active, pending) {
     const old = oldByPath.get(path);
     if (await matches(old, current)) continue;
     if (!await matches(newByPath.get(path), current) ||
-        !await matches(old, await stagedFile(previous.directory, old.sha256))) throw new Error(collision(path).error);
+        !await matches(old, await readFileIfPresent(previous.directory, old.sha256))) throw new Error(collision(path).error);
     restore.push(old);
   }
   for (const path of pending.created_paths) {
@@ -193,7 +184,7 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
     const verifiedSizes = new Map();
     for (const entry of write) {
       if (verifiedSizes.get(entry.sha256) === entry.size_bytes) continue;
-      if (!await matches(entry, await stagedFile(stage, entry.sha256))) return stageMismatch(entry.path);
+      if (!await matches(entry, await readFileIfPresent(stage, entry.sha256))) return stageMismatch(entry.path);
       verifiedSizes.set(entry.sha256, entry.size_bytes);
     }
     const operationId = await allocateLocalId("operation_id");
@@ -210,7 +201,7 @@ export async function publishVerifiedAssets(control, stage, marker, entries) {
 
 async function materialize(stage, entries) {
   for (const entry of entries) {
-    const staged = await stagedFile(stage, entry.sha256);
+    const staged = await readFileIfPresent(stage, entry.sha256);
     if (!staged || staged.size !== entry.size_bytes) return stageMismatch(entry.path);
     const parts = entry.path.slice(2).split("/");
     const directory = await opfsDirectory(parts.slice(0, -1), true);

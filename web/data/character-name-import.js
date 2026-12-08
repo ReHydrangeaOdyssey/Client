@@ -1,4 +1,4 @@
-import {digest, opfsDirectory, writeFile} from "../shared/io.js";
+import {digest, opfsDirectory, readFileIfPresent, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {assetPreferences} from "./asset-preferences.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
@@ -7,15 +7,6 @@ import {generation, guardedWrite} from "./offline-store.js";
 const DIRECTORY = ["assets", "memorial", "json", "collection"];
 const DECODER = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
 const MAX_JSON_BYTES = 8_000_000;
-
-async function read(directory, name) {
-  try {
-    return await (await directory.getFileHandle(name)).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-}
 
 export async function importCharacterNames(file, confirmReplacement) {
   const expectedGeneration = await generation();
@@ -27,7 +18,7 @@ export async function importCharacterNames(file, confirmReplacement) {
   return guardedWrite(expectedGeneration, async () => {
     await requireSettledAssetOperations();
     const directory = await opfsDirectory(DIRECTORY, true);
-    const previous = await read(directory, file.name);
+    const previous = await readFileIfPresent(directory, file.name);
     const previousBytes = previous ? await previous.arrayBuffer() : null;
     if (previousBytes && await digest(previousBytes) === checksum) return {ok:true};
     if (previous) {
@@ -38,16 +29,16 @@ export async function importCharacterNames(file, confirmReplacement) {
     const staging = file.name + ".pending";
     try {
       await writeFile(directory, staging, bytes);
-      const staged = await read(directory, staging);
+      const staged = await readFileIfPresent(directory, staging);
       if (!staged || await digest(await staged.arrayBuffer()) !== checksum)
         throw new Error("名称ファイルの一時保存を確認できませんでした。");
       try {
         await writeFile(directory, file.name, staged);
-        const saved = await read(directory, file.name);
+        const saved = await readFileIfPresent(directory, file.name);
         if (!saved || await digest(await saved.arrayBuffer()) !== checksum)
           throw new Error("名称ファイルの保存を確認できませんでした。");
       } catch (error) {
-        const current = await read(directory, file.name);
+        const current = await readFileIfPresent(directory, file.name);
         if (previousBytes) {
           if (!current || await digest(await current.arrayBuffer()) !== await digest(previousBytes))
             await writeFile(directory, file.name, previousBytes);
@@ -58,7 +49,7 @@ export async function importCharacterNames(file, confirmReplacement) {
       }
       return {ok:true};
     } finally {
-      if (await read(directory, staging)) await directory.removeEntry(staging);
+      if (await readFileIfPresent(directory, staging)) await directory.removeEntry(staging);
     }
   });
 }

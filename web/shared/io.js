@@ -65,9 +65,18 @@ export async function opfsDirectory(parts, create = false) {
   return directory;
 }
 export async function readOpfsFileIfPresent(parts) {
+  let directory;
   try {
-    const directory = await opfsDirectory(parts.slice(0, -1));
-    return await (await directory.getFileHandle(parts.at(-1))).getFile();
+    directory = await opfsDirectory(parts.slice(0, -1));
+  } catch (error) {
+    if (error.name === "NotFoundError") return null;
+    throw error;
+  }
+  return readFileIfPresent(directory, parts.at(-1));
+}
+export async function readFileIfPresent(directory, name) {
+  try {
+    return await (await directory.getFileHandle(name)).getFile();
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
