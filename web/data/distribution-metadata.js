@@ -2,6 +2,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} fr
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {staticPrefix} from "./distribution-cache-names.js";
+import {relativeManifestFiles} from "./distribution-files.js";
 
 export async function checkDistributionRevision(currentGameData) {
   const path = "static_manifest.json";
@@ -96,7 +97,7 @@ export async function readDistributionManifest({
     return corrupt("client_build_id_mismatch", "compare_build_ids",
       {...measured, expected_build_id:Number(clientBuildId), actual_build_id:identity.value.client_build_id});
   const {files} = JSON.parse(parsed.value);
-  const manifest = {version: manifestHash, files: files.map(entry => ({...entry, path: entry.path.slice(2)}))};
+  const manifest = {version: manifestHash, files:relativeManifestFiles(files)};
   if (manifest.files.some(entry => entry.path === manifestPath))
     return corrupt("invalid_manifest_entry", "validate_manifest_entries", measured);
   const planned = assetPolicy("manifest", JSON.stringify(manifest));

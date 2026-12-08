@@ -2,6 +2,10 @@ import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {corruptData, missingData} from "./data-validation.js";
 
+export function relativeManifestFiles(files) {
+  return files.map(entry => ({...entry, path:entry.path.slice(2)}));
+}
+
 export async function verifiedBytes(body, entry, kind) {
   const logContext = {stage:"verify_file", expected_size:entry.size_bytes, actual_size:body.size,
     expected_sha256:entry.sha256};
@@ -21,7 +25,7 @@ export async function staticInventory(cache, version, baseUrl) {
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
   const identity = assetPolicy("staticManifestV2", text);
   if (!identity.ok) throw new Error(identity.error);
-  const files = JSON.parse(text).files.map(entry => ({...entry, path:entry.path.slice(2)}));
+  const files = relativeManifestFiles(JSON.parse(text).files);
   const plan = assetPolicy("manifest", JSON.stringify({version, files}));
   if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
   return {files:new Map(files.map((entry, index) => [entry.path, {...entry, ...plan.value.files[index]}])), bytes};
