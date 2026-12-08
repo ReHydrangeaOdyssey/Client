@@ -847,6 +847,15 @@ async function checkCommittedImportRepair(t, provideFile) {
     env.files.delete(`cache/temp/user_import/${first.import_id}/payload`);
     env.files.delete("assets/images/first.png");
     env.files.delete("assets/images/last.png");
+    const verification = env.imports.get("asset_verification");
+    const path = "./assets/images/last.png";
+    const expected = structuredClone(verification.get(path));
+    const conflicting = {...expected, import_id:first.import_id};
+    verification.set(path, conflicting);
+    await assert.rejects(recoverAssetOperations(dictionary), /配置と検証記録が一致しません/);
+    assert.equal(env.files.has(path.slice(2)), false);
+    assert.deepEqual(verification.get(path), conflicting);
+    verification.delete(path);
     await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
     assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
     assert.equal(env.files.has("assets/images/first.png"), false);
@@ -858,6 +867,7 @@ async function checkCommittedImportRepair(t, provideFile) {
       {size:png.length, useFile:use => use(new Blob([png]))},
     ]);
     assert.deepEqual(Buffer.from(env.files.get("assets/images/first.png")), png);
+    assert.deepEqual(verification.get(path), expected);
     assert.deepEqual(store.get(last.import_id),durable);
     assert.equal(batches.size,0);
     assert.equal(repairs.size,0);

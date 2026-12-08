@@ -583,7 +583,7 @@ export async function recoverDirectImportBatches(sceneAssets) {
       if (batch.phase === "committed") {
         await recoverCommittedRepairs(batch, items, [...paths, ...nativePayloads]);
         await cleanPlacement(batch, items);
-        await finishDirectImportBatch(batch);
+        await finishDirectImportBatch(batch, items);
       } else if (batch.phase === "prepared" || batch.phase === "planned") {
         for (const [index, plan] of batch.items.entries()) {
           if (plan.mode === "payload" && (!plan.native_move ||

@@ -85,6 +85,34 @@ function pathsMatch(record, plan) {
     plan.entries.every((entry, index) => record.destination_paths[index] === entry.destination_path);
 }
 
+function placementVerification(batch, item, plan, path) {
+  return {
+    schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
+    sha256: item.content_sha256, size_bytes: item.size_bytes,
+    dictionary_generation_id: batch.dictionary_generation_id,
+    candidate_group_sha256: plan.candidate_group_sha256, approved_at: plan.approved_at,
+  };
+}
+
+function reconcileVerification(verification, batch, items, handle, done, restore = false) {
+  const expected = batch.items.flatMap((plan, index) => {
+    const item = items[index];
+    return item.destination_paths.map(path => placementVerification(batch, item, plan, path));
+  });
+  let remaining = expected.length;
+  if (!remaining) return done();
+  for (const record of expected) {
+    const request = verification.get(record.path);
+    request.onsuccess = handle(() => {
+      const saved = request.result;
+      if (saved !== undefined && Object.entries(record).some(([key, value]) => saved?.[key] !== value))
+        throw new Error("素材の配置と検証記録が一致しません: " + record.path);
+      if (restore && saved === undefined) verification.put(record, record.path);
+      if (--remaining === 0) done();
+    });
+  }
+}
+
 function commitDirectItem(record, batch, plan, outcome) {
   const entry = plan.entries[0];
   const ready = plan.mode === "payload";
@@ -138,12 +166,7 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
             items.put(item, item.import_id);
             if (!["new_saved", "overwritten", "identical"].includes(item.result)) continue;
             for (const path of item.destination_paths) {
-              verification.put({
-                schema_version: 1, path, import_id: item.import_id, original_filename: item.original_filename,
-                sha256: item.content_sha256, size_bytes: item.size_bytes,
-                dictionary_generation_id: batch.dictionary_generation_id,
-                candidate_group_sha256: plan.candidate_group_sha256, approved_at: plan.approved_at,
-              }, path);
+              verification.put(placementVerification(committed, item, plan, path), path);
             }
           }
           batches.put(committed, operationId);
@@ -162,7 +185,7 @@ export function pendingImportBatches() {
 }
 
 export function readDirectRecoveryItems(batch) {
-  return assetImportTransaction(({jobs, items, handle, complete}) => {
+  return assetImportTransaction(({jobs, items, verification, handle, complete}) => {
     const job = jobs.get(batch.job_id);
     job.onsuccess = handle(() => {
       checkJob(job.result, batch.job_id, batch.attempt_id);
@@ -186,7 +209,9 @@ export function readDirectRecoveryItems(batch) {
             throw new Error("直接配置の確定記録が耐久記録と一致しません。");
           return item;
         });
-        complete(verified);
+        if (batch.phase === "committed")
+          reconcileVerification(verification, batch, verified, handle, () => complete(verified));
+        else complete(verified);
       });
     });
   });
@@ -240,8 +265,8 @@ export function storeBatchRepair(batch, plan, previous = null) {
   }, true);
 }
 
-export function finishDirectImportBatch(committed) {
-  return assetImportTransaction(({batches, repairs, handle, complete}) => {
+export function finishDirectImportBatch(committed, verifiedItems = null) {
+  return assetImportTransaction(({batches, repairs, verification, handle, complete}) => {
     const request = batches.get(committed.operation_id);
     request.onsuccess = handle(() => {
       const current = checkedBatch(request.result);
@@ -254,8 +279,12 @@ export function finishDirectImportBatch(committed) {
           if (plan.phase !== "committed") throw new Error("未確定の素材修復があります。");
           repairs.delete(plan.repair_id);
         }
-        batches.delete(committed.operation_id);
-        complete(null);
+        const finish = () => {
+          batches.delete(committed.operation_id);
+          complete(null);
+        };
+        if (verifiedItems) reconcileVerification(verification, current, verifiedItems, handle, finish, true);
+        else finish();
       });
     });
   }, true);
