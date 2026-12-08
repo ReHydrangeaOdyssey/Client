@@ -232,6 +232,21 @@ def stage_scenes(managed, extra_scenes, scene_source):
     scenes(scene_source, write=False)
 
 
+def copy_web_files(web_root, output):
+    paths = []
+    for source in sorted(path for path in web_root.rglob("*") if path.is_file()):
+        relative = source.relative_to(web_root)
+        path = relative.as_posix()
+        root, _, name = path.partition("/")
+        if root.lower() == "assets" and managed_assets.local_collection_path(name):
+            raise ValueError("Character collection files must be imported locally: " + path)
+        target = output / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        paths.append(path)
+    return paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
@@ -277,16 +292,7 @@ def main():
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "--lib",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         output.mkdir(exist_ok=True)
-        web_root = ROOT / "web"
-        web_files = sorted(path for path in web_root.rglob("*") if path.is_file())
-        for path in web_files:
-            relative = path.relative_to(web_root)
-            root, _, name = relative.as_posix().partition("/")
-            if root.lower() == "assets" and managed_assets.local_collection_path(name):
-                raise ValueError("Character collection files must be imported locally: " + relative.as_posix())
-            target = output / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
+        paths = copy_web_files(ROOT / "web", output)
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(output / "pkg"),
@@ -297,7 +303,6 @@ def main():
         managed_assets.write(managed, output)
         managed_assets.verify_publication(inventory, output)
         write_json("runtime_config.json", configuration, output)
-        paths = [path.relative_to(web_root).as_posix() for path in web_files]
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   SCENE_INDEX, "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
