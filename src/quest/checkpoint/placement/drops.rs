@@ -4,11 +4,12 @@ use crate::quest::data::{F32Bits, MAX_DROP_SLOTS, MAX_OFFLINE_AMOUNT};
 use crate::quest::metadata::Metadata;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 struct Enemy<'a> {
     plan: &'a PlannedEnemy,
     eligible_for_reservation: bool,
+    evaluated: bool,
 }
 
 pub(super) fn validate(
@@ -36,6 +37,7 @@ pub(super) fn validate(
                 Enemy {
                     plan: enemy,
                     eligible_for_reservation,
+                    evaluated: false,
                 },
             );
         }
@@ -51,20 +53,21 @@ pub(super) fn validate(
     {
         return Err("Invalid Quest checkpoint drop reservation or slot count".into());
     }
-    let mut evaluated = BTreeSet::new();
     for record in &history.drop_evaluated_enemies {
         let key = (record.wave_index, record.enemy_position);
-        if record.wave_index > resume || !enemies.contains_key(&key) || !evaluated.insert(key) {
-            return Err("Invalid or duplicate Quest evaluated enemy".into());
-        }
+        let enemy = enemies
+            .get_mut(&key)
+            .filter(|enemy| record.wave_index <= resume && !enemy.evaluated)
+            .ok_or("Invalid or duplicate Quest evaluated enemy")?;
+        enemy.evaluated = true;
     }
-    validate_initial_zero_hp(&snapshot["enemy_states"], &evaluated, resume)?;
-    validate_results(&history, &enemies, &evaluated, reserved)
+    validate_initial_zero_hp(&snapshot["enemy_states"], &enemies, resume)?;
+    validate_results(&history, &enemies, reserved)
 }
 
 fn validate_initial_zero_hp(
     states: &Value,
-    evaluated: &BTreeSet<(u32, u8)>,
+    enemies: &BTreeMap<(u32, u8), Enemy<'_>>,
     resume: u32,
 ) -> Result<(), String> {
     let states = states
@@ -74,7 +77,10 @@ fn validate_initial_zero_hp(
         let hp = F32Bits::deserialize(&enemy["state"]["hp"]).map_err(|error| error.to_string())?;
         let position =
             u8::deserialize(&enemy["formation_slot_id"]).map_err(|error| error.to_string())?;
-        match (hp.value() == 0.0, evaluated.contains(&(resume, position))) {
+        let evaluated = enemies
+            .get(&(resume, position))
+            .is_some_and(|enemy| enemy.evaluated);
+        match (hp.value() == 0.0, evaluated) {
             (true, false) => {
                 return Err(format!(
                     "Missing initial HP-zero reward entry for Wave {resume}, slot {position}"
@@ -94,7 +100,6 @@ fn validate_initial_zero_hp(
 fn validate_results(
     history: &DropHistory,
     enemies: &BTreeMap<(u32, u8), Enemy<'_>>,
-    evaluated: &BTreeSet<(u32, u8)>,
     reserved: bool,
 ) -> Result<(), String> {
     let invalid = "Invalid Quest checkpoint drop result";
@@ -105,7 +110,7 @@ fn validate_results(
         let key = (result.wave_index, result.enemy_position);
         let enemy = enemies
             .get(&key)
-            .filter(|_| evaluated.contains(&key))
+            .filter(|enemy| enemy.evaluated)
             .ok_or(invalid)?;
         let drop = enemy
             .plan
