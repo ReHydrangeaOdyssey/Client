@@ -44,6 +44,18 @@ pub struct CharacterSource {
 }
 
 impl CharacterSource {
+    pub(super) fn party_label(&self, collections: &Value) -> String {
+        let id = self.id;
+        let identity = match collection_name(id, collections) {
+            Some(name) => format!("{name} / ID {id}"),
+            None => format!("Character ID {id}"),
+        };
+        match character_flag_label(id) {
+            Some(flag) => format!("{identity} (BP {}, {flag})", self.bp),
+            None => format!("{identity} (BP {})", self.bp),
+        }
+    }
+
     pub fn battle_stats(
         &self,
     ) -> Result<game_logic::model::PartyCharacterStatus, game_logic::Error> {
@@ -65,7 +77,17 @@ pub(crate) fn base_character_id(character_id: u32) -> u32 {
     character_id % 10_000
 }
 
-pub(super) fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
+fn character_flag_label(character_id: u32) -> Option<&'static str> {
+    // The digit immediately before the base ID is the flag: (ID / 10000) % 10.
+    match (character_id / 10_000) % 10 {
+        0 => Some("通常"),
+        1 => Some("神技"),
+        2 => Some("鬼謀"),
+        _ => None,
+    }
+}
+
+fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
     // Display lookup: file = base / 1000; index = (base % 1000) - 1.
     let base = base_character_id(character_id);
     let file = match base / 1_000 {
@@ -166,7 +188,7 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{collection_name, parse_name_collection};
+    use super::{collection_name, parse, parse_name_collection};
     use serde_json::json;
 
     #[test]
@@ -180,6 +202,24 @@ mod tests {
         for id in [1_000, 1_002, 2_002, 3_001] {
             assert_eq!(collection_name(id, &collections), None);
         }
+        let records = parse(concat!(
+            "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
+            "1001,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+            "1311001,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+            "21001,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+        )).unwrap();
+        assert_eq!(
+            records[&1001].party_label(&collections),
+            "Cut name / ID 1001 (BP 13, 通常)"
+        );
+        assert_eq!(
+            records[&1_311_001].party_label(&collections),
+            "Cut name / ID 1311001 (BP 13, 神技)"
+        );
+        assert_eq!(
+            records[&21_001].party_label(&serde_json::Value::Null),
+            "Character ID 21001 (BP 13, 鬼謀)"
+        );
     }
 
     #[test]

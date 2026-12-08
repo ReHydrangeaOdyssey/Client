@@ -695,11 +695,7 @@ impl Catalog {
             .characters
             .values()
             .map(|character| {
-                let name = super::character_source::collection_name(character.id, collections);
-                let label = name.map_or_else(
-                    || format!("Character ID {}", character.id),
-                    |name| format!("{name} (BP {}, ID {})", character.bp, character.id),
-                );
+                let label = character.party_label(collections);
                 json!({"character_id":character.id,"attribute":character.attribute,"label":label})
             })
             .collect::<Vec<_>>();
