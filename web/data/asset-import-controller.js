@@ -2,6 +2,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../shared/io.js";
+import {addImportName, isUniqueImportName} from "./asset-import-directory.js";
 import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
@@ -146,15 +147,14 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
     }
     if (byPath.has(source.path)) throw sourceChanged();
     byPath.set(source.path, source);
-    const key = source.name.toLowerCase();
-    names.set(key, (names.get(key) ?? 0) + 1);
+    addImportName(names, source.name);
   }
   const entries = [];
   for (const item of items) {
     signal.throwIfAborted();
     const source = byPath.get(item.source_relative_path);
     if (!source || source.name !== item.original_filename || source.size !== item.size_bytes ||
-        (!staging && names.get(source.name.toLowerCase()) !== 1)) throw sourceChanged();
+        (!staging && !isUniqueImportName(names, source.name))) throw sourceChanged();
     const match = staging ? null : await preflight(source.name, source.size);
     if (!staging && !match) throw sourceChanged();
     if (!staging && item.content_sha256 !== null) {
@@ -168,7 +168,7 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
     const registered = new Set(entries.map(entry => entry.source.path));
     for (const source of byPath.values()) {
       signal.throwIfAborted();
-      if (registered.has(source.path) || (!staging && names.get(source.name.toLowerCase()) !== 1)) continue;
+      if (registered.has(source.path) || (!staging && !isUniqueImportName(names, source.name))) continue;
       const result = staging ? null : await preflight(source.name, source.size);
       if (staging || result) additions.push({source, result});
     }
@@ -184,14 +184,11 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
   if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
     throw new Error("選択した配置待ち素材の状態が更新されました。");
   const names = new Map();
-  for (const item of eligible) {
-    const key = item.original_filename.toLowerCase();
-    names.set(key, (names.get(key) ?? 0) + 1);
-  }
+  for (const item of eligible) addImportName(names, item.original_filename);
   const entries = [];
   for (const item of eligible) {
     signal.throwIfAborted();
-    if (names.get(item.original_filename.toLowerCase()) !== 1) continue;
+    if (!isUniqueImportName(names, item.original_filename)) continue;
     let result = await readyPlan(item);
     if (result?.status === "selection_required") {
       const group = await chooseGroup(item.original_filename, result.groups);

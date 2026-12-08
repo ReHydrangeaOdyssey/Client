@@ -1,5 +1,14 @@
 import {assetPolicy} from "../shared/io.js";
 
+export function addImportName(names, name) {
+  const key = name.toLowerCase();
+  names.set(key, (names.get(key) ?? 0) + 1);
+}
+
+export function isUniqueImportName(names, name) {
+  return names.get(name.toLowerCase()) === 1;
+}
+
 async function children(directory, signal) {
   const handles = [];
   for await (const handle of directory.values()) {

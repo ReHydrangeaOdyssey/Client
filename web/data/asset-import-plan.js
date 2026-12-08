@@ -1,6 +1,7 @@
 import {assetPolicy, boundary, ok} from "../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
+import {addImportName, isUniqueImportName} from "./asset-import-directory.js";
 
 export function selectImportCandidates(sources, onExcluded) {
   const candidates = [];
@@ -43,15 +44,12 @@ export async function savePlannedImports(planned, {
 export async function planImportCandidates(candidates, {plan, preflight, signal, progress, onFailure, chooseGroup}) {
   const planned = [];
   const names = new Map();
-  for (const {name} of candidates) {
-    const key = name.toLowerCase();
-    names.set(key, (names.get(key) ?? 0) + 1);
-  }
+  for (const {name} of candidates) addImportName(names, name);
   for (const source of candidates) {
     signal.throwIfAborted();
     progress(`取込計画の確認中…\n${source.path}`);
     const attempt = await boundary(async () => {
-      const match = names.get(source.name.toLowerCase()) === 1 ? await preflight(source.name, source.size) : null;
+      const match = isUniqueImportName(names, source.name) ? await preflight(source.name, source.size) : null;
       return match ?? source.useFile(file => plan(file));
     });
     if (!attempt.ok) {
