@@ -1,6 +1,7 @@
 use crate::quest::{
     checkpoint::DropHistory,
     metadata::{Metadata, Wave},
+    placement::OccupiedSlots,
     runtime::placement::BOARD_SIZE,
 };
 use crate::serialization::json;
@@ -132,15 +133,12 @@ pub(super) fn validate_wave(
     if count == 0 || count > u64::from(BOARD_SIZE) {
         return Err(bad());
     }
-    let mut occupied = BTreeSet::new();
+    let mut occupied = OccupiedSlots::default();
     for enemy in &plan.enemies {
         let id = &enemy.identity;
         if id.character_instance_id == 0
             || !instances.insert(id.character_instance_id)
-            || id
-                .occupied_slots
-                .iter()
-                .any(|slot| !(1..=BOARD_SIZE).contains(slot) || !occupied.insert(*slot))
+            || id.occupied_slots.iter().any(|&slot| !occupied.insert(slot))
         {
             return Err(bad());
         }

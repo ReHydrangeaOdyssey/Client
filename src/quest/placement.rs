@@ -1,6 +1,18 @@
 use super::{data::MAX_OFFLINE_AMOUNT, runtime::placement::BOARD_SIZE};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub(super) struct OccupiedSlots([bool; BOARD_SIZE as usize]);
+
+impl OccupiedSlots {
+    pub(super) fn insert(&mut self, slot: u8) -> bool {
+        // Board slots are numbered from one, so the array index is slot − 1.
+        slot.checked_sub(1)
+            .and_then(|index| self.0.get_mut(usize::from(index)))
+            .is_some_and(|occupied| !std::mem::replace(occupied, true))
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -42,10 +54,10 @@ impl Placement {
                 if enemies.is_empty() || enemies.len() > usize::from(BOARD_SIZE) {
                     return Err("Invalid fixed Quest enemy count");
                 }
-                let mut occupied = BTreeSet::new();
+                let mut occupied = OccupiedSlots::default();
                 for enemy in enemies {
                     for &slot in std::iter::once(&enemy.slot).chain(&enemy.multi) {
-                        if !(1..=BOARD_SIZE).contains(&slot) || !occupied.insert(slot) {
+                        if !occupied.insert(slot) {
                             return Err("Invalid fixed Quest enemy occupancy");
                         }
                     }
