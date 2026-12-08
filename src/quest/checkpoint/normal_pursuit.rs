@@ -1,6 +1,6 @@
-use super::{NormalAction, RestoredWave, SecondaryHitResult, normal_evasion};
+use super::{NormalAction, RestoredWave, SecondaryHitResult, skill_reactions::ReactionCandidate};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, damage, pseudorandom::shuffle};
+use game_logic::{Error, damage, model::AbilityEffectID, pseudorandom::shuffle};
 
 impl RestoredWave {
     pub(super) fn resolve_normal_pursuit(
@@ -21,40 +21,28 @@ impl RestoredWave {
             Side::Ally => &self.roster.allies,
             Side::Enemy => &self.roster.enemies,
         };
-        let mut candidates: Vec<_> = roster
+        let mut candidates = Vec::new();
+        let effect = AbilityEffectID::Pursuit;
+        for holder in roster
             .iter()
-            .filter(|holder| {
-                holder.instance_id != action.instance_id
-                    && holder.battle.actor.hp.current_hp > 0.0
-                    && holder.battle.actor.ability_states.iter().any(|state| {
-                        state.activation_count < u32::MAX
-                            && sources
-                                .abilities
-                                .get(&state.ability_id)
-                                .is_some_and(|source| {
-                                    source.effect == "FOLLOW_UP_ATTACK"
-                                        && source.condition == "ON_ALLY_ATTACK"
-                                })
-                    })
-            })
-            .collect();
-        candidates.sort_by_key(|holder| holder.formation_slot);
+            .filter(|holder| holder.instance_id != action.instance_id)
+        {
+            if let Some(candidate) = ReactionCandidate::for_actor(&holder.battle, effect, sources)?
+            {
+                candidates.push((holder.formation_slot, holder.instance_id, candidate));
+            }
+        }
+        candidates.sort_by_key(|candidate| candidate.0);
         let mut random = self.controls.random.clone();
         shuffle(&mut candidates, &mut random);
-        let Some(holder) = candidates.first() else {
+        let Some((_, attacker_id, candidate)) = candidates.first() else {
             return Ok(None);
         };
-        let Some(slot) = normal_evasion::roll(
-            &holder.battle.actor,
-            "FOLLOW_UP_ATTACK",
-            "ON_ALLY_ATTACK",
-            sources,
-            &mut random,
-        ) else {
+        let Some(origin) = candidate.roll(&mut random) else {
             self.controls.random = random;
             return Ok(None);
         };
-        let attacker_id = holder.instance_id;
+        let attacker_id = *attacker_id;
         let side = match action.side {
             Side::Ally => Side::Enemy,
             Side::Enemy => Side::Ally,
@@ -116,7 +104,7 @@ impl RestoredWave {
             recipient.battle.timing.enabled = false;
         }
         recipient.battle.actor = victim;
-        normal_evasion::mark(&mut holder.battle.actor, Some(slot));
+        origin.mark(&mut holder.battle, effect);
         self.controls.random = random;
         if immediate_knockout {
             self.record_ally_ko(recipient_id, side);

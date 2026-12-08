@@ -1,6 +1,6 @@
-use super::{NormalAction, RestoredWave};
+use super::{NormalAction, RestoredWave, skill_reactions::ReactionCandidate};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, formation::Position, pseudorandom::shuffle};
+use game_logic::{Error, formation::Position, model::AbilityEffectID, pseudorandom::shuffle};
 
 impl RestoredWave {
     pub(super) fn normal_taunt_origin(
@@ -30,39 +30,21 @@ impl RestoredWave {
             return Ok(None);
         }
         let mut candidates = Vec::new();
+        let effect = AbilityEffectID::DrawAggro;
         for (index, holder) in defenders.iter().enumerate() {
-            if holder.battle.actor.hp.current_hp <= 0.0 {
-                continue;
-            }
-            if let Some(slot) = holder.battle.actor.ability_states.iter().position(|state| {
-                state.activation_count < u32::MAX
-                    && sources
-                        .abilities
-                        .get(&state.ability_id)
-                        .is_some_and(|source| {
-                            source.effect == "SELF_TAKE_ALL_DAMAGE"
-                                && source.condition == "ON_ENEMY_ATTACK"
-                        })
-            }) {
-                candidates.push((Position::new(holder.formation_slot)?, index, slot));
+            if let Some(candidate) = ReactionCandidate::for_actor(&holder.battle, effect, sources)?
+            {
+                candidates.push((Position::new(holder.formation_slot)?, index, candidate));
             }
         }
         candidates.sort_unstable_by_key(|candidate| candidate.0);
         shuffle(&mut candidates, &mut self.controls.random);
-        let Some(&(position, index, slot)) = candidates.first() else {
+        let Some((position, index, candidate)) = candidates.first() else {
             return Ok(None);
         };
-        let holder = &mut defenders[index].battle.actor;
-        let activated = super::normal_evasion::roll(
-            holder,
-            "SELF_TAKE_ALL_DAMAGE",
-            "ON_ENEMY_ATTACK",
-            sources,
-            &mut self.controls.random,
-        );
-        if activated == Some(slot) {
-            super::normal_evasion::mark(holder, activated);
-            return Ok(Some(position));
+        if let Some(origin) = candidate.roll(&mut self.controls.random) {
+            origin.mark(&mut defenders[*index].battle, effect);
+            return Ok(Some(*position));
         }
         Ok(None)
     }

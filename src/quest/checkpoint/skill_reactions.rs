@@ -39,3 +39,80 @@ pub(super) fn roll_skill_reaction(rate: u16, random: &mut Random) -> bool {
     // The ten-thousandths threshold is the authored per-mille rate × 10.
     random.next_bounded(10_000) < u32::from(rate) * 10
 }
+
+pub(super) struct ReactionCandidate {
+    skill_rate: Option<u16>,
+    equipped: Vec<(usize, f32)>,
+}
+
+impl ReactionCandidate {
+    pub(super) fn for_actor(
+        battle: &RestoredCombatant,
+        effect: AbilityEffectID,
+        sources: &Sources,
+    ) -> Result<Option<Self>, Error> {
+        if battle.actor.hp.current_hp <= 0.0 || battle.skill_reaction_used_effects.contains(&effect)
+        {
+            return Ok(None);
+        }
+        let (name, condition) = match effect {
+            AbilityEffectID::DrawAggro => ("SELF_TAKE_ALL_DAMAGE", "ON_ENEMY_ATTACK"),
+            AbilityEffectID::Pursuit => ("FOLLOW_UP_ATTACK", "ON_ALLY_ATTACK"),
+            _ => return Err(Error::InvalidValue("Invalid Quest reaction effect")),
+        };
+        let skill_rate = battle.skill_reaction_rate(effect, sources)?;
+        let equipped: Vec<_> = battle
+            .actor
+            .ability_states
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, state)| {
+                let source = sources.abilities.get(&state.ability_id)?;
+                if state.activated_this_turn
+                    || source.effect != name
+                    || source.condition != condition
+                {
+                    return None;
+                }
+                let values = source.battle_values()?;
+                if state.activation_count >= values.max_activations {
+                    return None;
+                }
+                Some((slot, values.probability_if_required?))
+            })
+            .collect();
+        Ok(
+            (skill_rate.is_some() || !equipped.is_empty()).then_some(Self {
+                skill_rate,
+                equipped,
+            }),
+        )
+    }
+
+    pub(super) fn roll(&self, random: &mut Random) -> Option<ReactionOrigin> {
+        if self
+            .skill_rate
+            .is_some_and(|rate| roll_skill_reaction(rate, random))
+        {
+            return Some(ReactionOrigin::Skill);
+        }
+        self.equipped
+            .iter()
+            .find(|(_, probability)| random.probability(*probability))
+            .map(|&(slot, _)| ReactionOrigin::Equipped(slot))
+    }
+}
+
+pub(super) enum ReactionOrigin {
+    Skill,
+    Equipped(usize),
+}
+
+impl ReactionOrigin {
+    pub(super) fn mark(self, battle: &mut RestoredCombatant, effect: AbilityEffectID) {
+        if let Self::Equipped(slot) = self {
+            super::normal_evasion::mark(&mut battle.actor, Some(slot));
+        }
+        battle.skill_reaction_used_effects.insert(effect);
+    }
+}

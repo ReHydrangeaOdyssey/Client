@@ -1778,6 +1778,18 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ability_id: 29,
             ..Default::default()
         });
+    let pursuit_effect = game_logic::model::AbilityEffectID::Pursuit;
+    follower
+        .battle
+        .temporary_skills
+        .push(reorsg_client::quest::checkpoint::SavedTemporarySkill {
+            source_skill_id: 10,
+            ability_effect_id: pursuit_effect as u32,
+            remaining_turns: 10,
+        });
+    sources
+        .skill_quest_logic
+        .insert(10, CalculationInput::ReactionRatePermille(1000));
     cover_wave.roster.enemies.push(follower);
     let seed = (0..100)
         .map(game_logic::pseudorandom::Random::from_state)
@@ -1827,6 +1839,21 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         (91, 90, 0.0)
     );
     assert!(second_cover_hit.pursuit.is_none());
+    let follower = &cover_wave.roster.enemies.last().unwrap().battle;
+    assert!(
+        follower
+            .skill_reaction_used_effects
+            .contains(&pursuit_effect)
+    );
+    assert_eq!(
+        follower
+            .actor
+            .ability_states
+            .last()
+            .unwrap()
+            .activation_count,
+        0
+    );
     assert!(!first_cover_hit.knocked_out);
     assert_eq!(second_cover_hit.hp_loss, 0.0);
     assert_eq!(cover_wave.roster.allies[0].battle.actor.hp.current_hp, 25.0);
@@ -1891,6 +1918,31 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ability_id: 16,
             ..Default::default()
         };
+    let draw_aggro = game_logic::model::AbilityEffectID::DrawAggro;
+    transition.roster.allies[0].battle.temporary_skills.push(
+        reorsg_client::quest::checkpoint::SavedTemporarySkill {
+            source_skill_id: 9,
+            ability_effect_id: draw_aggro as u32,
+            remaining_turns: 10,
+        },
+    );
+    sources
+        .skill_quest_logic
+        .insert(9, CalculationInput::ReactionRatePermille(1000));
+    let before_taunt = transition.controls.random.clone();
+    let mut taunt_random = before_taunt.clone();
+    taunt_random.next_bounded(10_000);
+    transition
+        .prepare_normal_targets(&enemy_action, None, &sources)
+        .unwrap();
+    assert_eq!(transition.controls.random.state(), taunt_random.state());
+    assert!(
+        transition.roster.allies[0]
+            .battle
+            .skill_reaction_used_effects
+            .contains(&draw_aggro)
+    );
+    transition.controls.random = before_taunt;
     let landed = transition
         .apply_normal_hit(&enemy_action, 1, NormalHitModifiers::default(), &sources)
         .unwrap();
