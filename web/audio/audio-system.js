@@ -1,31 +1,8 @@
 import {rustCore} from "../shared/rust-core.js";
-import {opfsDirectory,writeFile} from "../shared/io.js";
-import {generation,guardedWrite} from "../data/offline-store.js";
-import {HcaWorker} from "./decode-worker-client.js";
+import {prepareDecodedAudio, validatePcm} from "./decoded-audio.js";
 
-export {HcaWorker};
+export {HcaWorker} from "./decode-worker-client.js";
 
-function cachePolicy(method,...args) {
-  const result=JSON.parse(rustCore().audio_cache(method,JSON.stringify(args)));
-  if(!result.ok)throw new Error(result.error);
-  return result.value;
-}
-async function keyCache() {
-  try {const directory=await opfsDirectory(["cache","temp","decode"]);const file=await(await directory.getFileHandle("keys.json")).getFile();
-    return cachePolicy("normalize",await file.text());
-  }catch(error){if(error.name!=="NotFoundError")throw error;return cachePolicy("normalize","");}
-}
-async function saveKey(epoch,id,filename,hash,key,expected) {
-  if(!navigator.locks)return;
-  const saved=await guardedWrite(epoch,()=>navigator.locks.request("reorsg-hca-key-cache",async()=>{
-    const value=cachePolicy("update",await keyCache(),id,filename,hash,key,expected);
-    if(value===null)return;
-    const directory=await opfsDirectory(["cache","temp","decode"],true);
-    await writeFile(directory,"keys.json",new TextEncoder().encode(JSON.stringify(value)));
-    return {ok:true};
-  }));
-  if(saved&&!saved.ok)throw new Error(saved.error);
-}
 export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
   #policy(method, ...args) {
@@ -39,23 +16,8 @@ export class AudioSystem {
   async prepare(data,assets) {
     const loaded=await assets.bytes(data.file);return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1));
   }
-  async prepareBytes(bytes,hash,filename,codec="hca") {
-    const epoch=await generation();
-    const id=cachePolicy("id",filename,hash),cache=await keyCache();
-    const cached=cachePolicy("select",cache,id,filename,hash);
-    const worker=new HcaWorker();
-    try {
-      const copy=bytes.slice(0),info=await worker.request("open",{bytes:copy,cachedKey:cached,codec},[copy]);
-      const first=await worker.request("pull");validatePcm(first.pcm,info.sampleRate);
-      if(info.verifiedKey)await saveKey(epoch,id,filename,hash,info.verifiedKey);
-      else if(cached)await saveKey(epoch,id,filename,hash,null,cached);
-      return {hash,sampleRate:info.sampleRate,channels:info.channels,dispose(){ /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
-        async open(){const session=new HcaWorker(),copy=bytes.slice(0);
-          try{await session.request("open",{bytes:copy,cachedKey:info.verifiedKey,codec},[copy]);return session;}catch(error){session.close();throw error;}}};
-    }catch(error){
-      if(cached)await saveKey(epoch,id,filename,hash,null,cached);
-      throw error;
-    }finally{worker.close();}
+  async prepareBytes(bytes, hash, filename, codec = "hca") {
+    return prepareDecodedAudio(bytes, hash, filename, codec);
   }
   unlock() {
     if(!this.context)this.context=new AudioContext();
@@ -149,5 +111,3 @@ function schedulePcm(context, gain, playback, samples, resource) {
   playback.startedAt = playback.clock.started();
   node.start(start);
 }
-
-function validatePcm(pcm,rate){if(!(pcm instanceof Float32Array)||typeof rate!=="number"||!rustCore().validate_audio_pcm(pcm,rate))throw new Error("Invalid worker PCM");}
