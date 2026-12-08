@@ -1,8 +1,5 @@
 use super::{NormalAction, RestoredWave};
-use crate::{
-    assets::{ability_source::Magnitude, game_assets::Sources},
-    quest::runtime::queue::Side,
-};
+use crate::assets::{ability_source::Magnitude, game_assets::Sources};
 use game_logic::Error;
 
 #[derive(Clone, Copy)]
@@ -26,10 +23,7 @@ impl RestoredWave {
         action: &NormalAction,
         sources: &Sources,
     ) -> Result<ActionModifiers, Error> {
-        let roster = match action.side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(action.side);
         let actor = &mut roster
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)

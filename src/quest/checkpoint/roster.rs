@@ -20,6 +20,14 @@ pub struct RestoredRoster {
 }
 
 impl RestoredRoster {
+    pub(super) fn combatants(&self, side: Side) -> &[PlacedCombatant] {
+        self.sides(side).0
+    }
+
+    pub(super) fn combatants_mut(&mut self, side: Side) -> &mut [PlacedCombatant] {
+        self.sides_mut(side).0
+    }
+
     pub(super) fn sides(&self, side: Side) -> (&[PlacedCombatant], &[PlacedCombatant]) {
         match side {
             Side::Ally => (&self.allies, &self.enemies),

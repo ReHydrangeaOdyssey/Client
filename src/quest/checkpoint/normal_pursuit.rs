@@ -17,10 +17,7 @@ impl RestoredWave {
         if !active.pursuit_checked.insert(original_id) {
             return Ok(None);
         }
-        let roster = match action.side {
-            Side::Ally => &self.roster.allies,
-            Side::Enemy => &self.roster.enemies,
-        };
+        let roster = self.roster.combatants(action.side);
         let mut candidates = Vec::new();
         let effect = AbilityEffectID::Pursuit;
         for holder in roster

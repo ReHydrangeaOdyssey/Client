@@ -40,10 +40,7 @@ pub(super) fn correction(placed: &PlacedCombatant, abilities: &KoAbilities) -> (
 
 impl RestoredWave {
     pub(super) fn record_ally_ko(&mut self, fallen: u32, side: Side) {
-        let roster = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(side);
         for holder in roster.iter_mut().filter(|placed| {
             placed.instance_id != fallen && placed.battle.actor.hp.current_hp > 0.0
         }) {

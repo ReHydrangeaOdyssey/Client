@@ -344,10 +344,7 @@ impl RestoredWave {
             return Ok(None);
         }
         while let Some(&(instance_id, side)) = self.queues.normal().front() {
-            let roster = match side {
-                Side::Ally => &self.roster.allies,
-                Side::Enemy => &self.roster.enemies,
-            };
+            let roster = self.roster.combatants(side);
             let actor = roster
                 .iter()
                 .find(|actor| actor.instance_id == instance_id)
@@ -383,10 +380,7 @@ impl RestoredWave {
                 .as_ref()
                 .is_some_and(|action| action.panel == Panel::SkillGaugeUp)
             {
-                let roster = match side {
-                    Side::Ally => &mut self.roster.allies,
-                    Side::Enemy => &mut self.roster.enemies,
-                };
+                let roster = self.roster.combatants_mut(side);
                 let actor = roster
                     .iter_mut()
                     .find(|actor| actor.instance_id == instance_id)
@@ -465,10 +459,7 @@ impl RestoredWave {
         } else {
             Vec::new()
         };
-        let roster = match action.side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(action.side);
         let actor = roster
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)

@@ -140,10 +140,7 @@ impl RestoredWave {
         self.skill_plan(instance, side, skill, sources)
             .is_some_and(|plan| {
                 let Some(main) = &plan.main else {
-                    let roster = match side {
-                        Side::Ally => &self.roster.allies,
-                        Side::Enemy => &self.roster.enemies,
-                    };
+                    let roster = self.roster.combatants(side);
                     let Some(actor) = roster.iter().find(|placed| placed.instance_id == instance)
                     else {
                         return false;

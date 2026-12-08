@@ -32,10 +32,7 @@ impl RestoredWave {
         if !rate.is_finite() || rate <= 0.0 {
             return Ok(None);
         }
-        let roster = match side {
-            Side::Ally => &self.roster.allies,
-            Side::Enemy => &self.roster.enemies,
-        };
+        let roster = self.roster.combatants(side);
         if !roster.iter().any(|target| target.instance_id == caster) {
             return Err(Error::InvalidFormation);
         }
@@ -90,10 +87,7 @@ impl RestoredWave {
             .chain(&self.roster.enemies)
             .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
             .count();
-        let roster = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(side);
         let target = roster
             .iter_mut()
             .find(|target| target.instance_id == instance_id)

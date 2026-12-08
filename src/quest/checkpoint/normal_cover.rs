@@ -116,10 +116,7 @@ impl RestoredWave {
         if let Some(active) = &mut self.active_normal {
             active.cover_knocked_out = false;
         }
-        let defenders = match side {
-            Side::Ally => &self.roster.allies,
-            Side::Enemy => &self.roster.enemies,
-        };
+        let defenders = self.roster.combatants(side);
         let target = defenders
             .iter()
             .find(|target| target.instance_id == holder)

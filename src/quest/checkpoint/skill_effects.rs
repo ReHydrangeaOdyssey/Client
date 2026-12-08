@@ -360,10 +360,7 @@ impl RestoredWave {
         if !rate.is_finite() || rate < 0.0 {
             return Err(Error::InvalidValue("Quest recovery rate"));
         }
-        let targets = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let targets = self.roster.combatants_mut(side);
         if !targets.iter().any(|target| target.instance_id == caster) {
             return Err(Error::InvalidFormation);
         }
@@ -425,10 +422,7 @@ impl RestoredWave {
         allowed: impl FnMut(u32) -> bool,
         additional: &[AdditionalEffect],
     ) -> bool {
-        let friends = match side {
-            Side::Ally => &self.roster.allies,
-            Side::Enemy => &self.roster.enemies,
-        };
+        let friends = self.roster.combatants(side);
         let Some(source) = friends.iter().find(|placed| placed.instance_id == caster) else {
             return false;
         };

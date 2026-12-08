@@ -141,10 +141,7 @@ impl RestoredWave {
         side: Side,
         sources: &Sources,
     ) -> Result<f32, Error> {
-        let roster = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(side);
         let actor = &mut roster
             .iter_mut()
             .find(|placed| placed.instance_id == caster)
@@ -279,10 +276,7 @@ impl RestoredWave {
             } else {
                 None
             };
-            let defenders = match target_side {
-                Side::Ally => &self.roster.allies,
-                Side::Enemy => &self.roster.enemies,
-            };
+            let defenders = self.roster.combatants(target_side);
             let defender = defenders
                 .iter()
                 .find(|placed| placed.instance_id == target.instance_id)
@@ -327,10 +321,7 @@ impl RestoredWave {
         timing: SkillHitTiming,
         sources: &Sources,
     ) -> Result<AttackSkillHit, Error> {
-        let defenders = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let defenders = self.roster.combatants_mut(side);
         let target = defenders
             .iter_mut()
             .find(|placed| placed.instance_id == cell.instance_id)

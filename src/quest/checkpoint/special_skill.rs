@@ -17,10 +17,7 @@ impl RestoredWave {
         let values = skill
             .battle_values()
             .map_err(|_| Error::InvalidValue("Quest special Skill"))?;
-        let roster = match side {
-            Side::Ally => &mut self.roster.allies,
-            Side::Enemy => &mut self.roster.enemies,
-        };
+        let roster = self.roster.combatants_mut(side);
         let target = roster
             .iter_mut()
             .find(|target| target.instance_id == caster)

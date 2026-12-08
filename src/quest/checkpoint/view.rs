@@ -125,10 +125,7 @@ impl RestoredWave {
             "enemies": enemies,
             "panels":self.queues.panels().iter().enumerate().map(|(index, panel)| {
                 let actor = self.queues.normal().get(index).and_then(|&(instance, side)| {
-                    let roster = match side {
-                        Side::Ally => &self.roster.allies,
-                        Side::Enemy => &self.roster.enemies,
-                    };
+                    let roster = self.roster.combatants(side);
                     roster.iter().find(|actor| actor.instance_id == instance)
                         .map(|actor| json!({"id":actor.battle.actor.id,"ally":side == Side::Ally}))
                 });
