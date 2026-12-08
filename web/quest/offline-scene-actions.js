@@ -1,0 +1,54 @@
+import {fail, ok} from "../shared/io.js";
+
+export function installOfflineSceneActions(runtime, {
+  current, enterQuestScene, checkReady, openTitleAssetImport, partyView,
+  questSelection, receiveRewards, closeResult, retryQuest,
+}) {
+  runtime.openOfflineQuestSelection = ({sceneOwnsTransition = false} = {}) => {
+    if (!current() || (runtime.questBattle && !runtime.questBattle.completed))
+      return fail("現在はクエストを選択できません。");
+    if (sceneOwnsTransition) return {...ok(null), allowTransition:true};
+    return enterQuestScene("quest_select");
+  };
+  runtime.registerOfflineQuestSelectionAction = (registry, action, handlers = new Map()) => {
+    if (typeof action !== "string" || !action || !(handlers instanceof Map) || handlers.has(action))
+      return Promise.resolve(fail("クエスト選択のActionを登録できません。"));
+    const actions = new Map(handlers);
+    actions.set(action, {kind:"button", execute:runtime.openOfflineQuestSelection});
+    return runtime.loadBindings(registry, actions);
+  };
+  runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
+    const actions = new Map(otherHandlers);
+    const displayed = (scene, execute) => context => {
+      if (!current() || runtime.active?.scene !== scene)
+        return fail("画面が変更されました。");
+      return execute(context);
+    };
+    const sameScene = execute => context => context.sceneOwnsTransition
+      ? fail("この操作にはScene遷移を設定できません。") : execute();
+    const navigate = name => async ({continueTransition}) => {
+      if (!continueTransition) return enterQuestScene(name);
+      const ready = await checkReady(name);
+      return ready.ok ? continueTransition(name) : ready;
+    };
+    const handlers = [
+      ["start_game", "title", navigate("home")],
+      ["open_asset_import", "title", openTitleAssetImport, true],
+      ["open_quest_select", "home", navigate("quest_select")],
+      ["open_quest_party", "quest_select", () => partyView.open(), true],
+      ["save_quest_party", "quest_select", () => partyView.saveParty(), true],
+      ["start_quest", "quest_select", ({continueTransition}) =>
+        questSelection.startSelected(questId => runtime.startOfflineQuest(questId, continueTransition))],
+      ["return_home", "quest_select", navigate("home")],
+      ["receive_quest_rewards", "result_quest", receiveRewards, true],
+      ["close_quest_result", "result_quest", ({continueTransition}) => closeResult(continueTransition)],
+      ["retry_quest", "result_quest", ({continueTransition}) => retryQuest(continueTransition)],
+    ];
+    for (const [action, scene, execute, staysOnScene] of handlers) {
+      if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));
+      actions.set(action, {kind:"button",scene,sameScene:staysOnScene,
+        execute:displayed(scene, staysOnScene ? sameScene(execute) : execute)});
+    }
+    return runtime.loadBindings(registry, actions);
+  };
+}

@@ -1,0 +1,52 @@
+import {boundary} from "../shared/io.js";
+import {userError} from "../shared/user-error.js";
+import {readQuestRecovery} from "./quest-storage.js";
+
+export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, questRecoveryStatus}) {
+  let resumeCandidate = null;
+
+  const restoreQuest = async () => {
+    const visit = getHomeVisit();
+    if (!visit) return false;
+    const attempt = await boundary(readQuestRecovery);
+    const recovery = attempt.ok ? attempt.value : attempt;
+    if (!current() || getHomeVisit() !== visit) return false;
+    resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
+    showQuestRecovery(resumeCandidate ? null : recovery);
+    if (!recovery.ok) {
+      if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && recovery.kind !== "checkpoint_cleanup_pending" &&
+          !["corrupt", "unsupported"].includes(recovery.kind))
+        showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
+      return false;
+    }
+    if (recovery.value.kind !== "reward") return true;
+    const entered = await runtime.questResults.clear(recovery.value.result);
+    if (!entered.ok && current() && getHomeVisit() === visit) {
+      showQuestRecovery({...entered, kind:"reward_scene_pending"});
+      questRecoveryStatus.textContent = userError("QUEST_REWARD_SCENE_FAILED",
+        "クエスト報酬の画面を開けませんでした。", entered.error);
+    }
+    return false;
+  };
+
+  const verifyQuestResume = async () => {
+    const candidate = resumeCandidate;
+    if (!getHomeVisit() || !candidate) return;
+    const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
+    if (!current() || resumeCandidate !== candidate) return;
+    const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
+    showQuestRecovery(verified.ok ? {
+      kind: candidate.value.kind === "defeat_confirmation" ? "defeat_verified" : "resume_verified",
+      waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
+    } : {
+      ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
+      ...(dependencyFailure ? {kind: verified.kind === "invalid_published_data" ? verified.kind : "missing"} : {}),
+      checkpointDigest: dependencyFailure || verified.kind === "unsupported" ? undefined : candidate.checkpointDigest,
+    });
+  };
+  return {
+    restoreQuest,
+    verifyQuestResume,
+    clearCandidate() { resumeCandidate = null; },
+  };
+}
