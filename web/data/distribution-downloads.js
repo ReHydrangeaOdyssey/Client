@@ -13,39 +13,16 @@ export async function collectDistributionFiles({
   onProgress(task, 0, files.length);
   for (const entry of files) {
     signal?.throwIfAborted();
-    const acquired = await (async () => {
-      const url = new URL("./" + entry.path, baseUrl);
-      let bytes;
-      if (reuseActive) {
-        const cached = await cache.match(url);
-        if (!cached) return missingData("static", entry.path, "missing_cached_file");
-        bytes = await verifiedBytes(await cached.blob(), entry, "static");
-      } else {
-        const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
-        if (cached) bytes = await verifiedBytes(await cached.blob(), entry, "static");
-        if (!bytes?.ok && priorCache) {
-          const previous = await priorCache.match(url);
-          if (previous) bytes = await verifiedBytes(await previous.blob(), entry, "static");
-          if (bytes?.ok) await stagingCache.put(url, new Response(bytes.value));
-        }
-        if (!bytes?.ok) {
-          let currentBytes = 0;
-          bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes: count => {
-            currentBytes = count;
-            onProgress(task, staged.size, files.length,
-              {received: receivedBytes + currentBytes, total: bytesTotal});
-          }});
-          receivedBytes += currentBytes;
-          signal?.throwIfAborted();
-          if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
-          if (!bytes.ok) return bytes;
-          if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
-            return corruptData("static", entry.path, "size_or_hash_mismatch");
-          await stagingCache.put(url, new Response(bytes.value));
-        }
-      }
-      return bytes;
-    })();
+    let currentBytes = 0;
+    const acquired = await acquireDistributionFile(entry, {
+      baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal,
+      onBytes(count) {
+        currentBytes = count;
+        onProgress(task, staged.size, files.length,
+          {received: receivedBytes + currentBytes, total: bytesTotal});
+      },
+    });
+    receivedBytes += currentBytes;
     if (!acquired.ok) {
       if (stageRevision || (!scenePaths.has(entry.path) && entry.required_for !== "optional")) return acquired;
       unavailable.set(entry.path, acquired);
@@ -55,4 +32,38 @@ export async function collectDistributionFiles({
     onProgress(task, staged.size, files.length);
   }
   return ok(staged);
+}
+
+async function acquireDistributionFile(entry, {
+  baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal, onBytes,
+}) {
+  const url = new URL("./" + entry.path, baseUrl);
+  if (reuseActive) {
+    const cached = await cache.match(url);
+    if (!cached) return missingData("static", entry.path, "missing_cached_file");
+    return verifiedBytes(await cached.blob(), entry, "static");
+  }
+  const cached = networkOnly && !stageRevision ? null : await stagingCache.match(url);
+  if (cached) {
+    const verified = await verifiedBytes(await cached.blob(), entry, "static");
+    if (verified.ok) return verified;
+  }
+  if (priorCache) {
+    const previous = await priorCache.match(url);
+    if (previous) {
+      const verified = await verifiedBytes(await previous.blob(), entry, "static");
+      if (verified.ok) {
+        await stagingCache.put(url, new Response(verified.value));
+        return verified;
+      }
+    }
+  }
+  const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes});
+  signal?.throwIfAborted();
+  if (bytes.diagnostic === "size_mismatch") return corruptData("static", entry.path, bytes.diagnostic);
+  if (!bytes.ok) return bytes;
+  if (bytes.value.byteLength !== entry.size_bytes || await digest(bytes.value) !== entry.sha256)
+    return corruptData("static", entry.path, "size_or_hash_mismatch");
+  await stagingCache.put(url, new Response(bytes.value));
+  return bytes;
 }
