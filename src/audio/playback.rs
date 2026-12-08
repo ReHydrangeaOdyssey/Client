@@ -1,6 +1,16 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+const MAX_JS_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+const MAX_ACTIVE_SE: usize = 5;
+
+fn next_generation(current: u64, error: &'static str) -> Result<u64, &'static str> {
+    current
+        .checked_add(1)
+        .filter(|next| *next <= MAX_JS_SAFE_INTEGER)
+        .ok_or(error)
+}
+
 struct Playback {
     kind: String,
     hash: Value,
@@ -29,6 +39,13 @@ impl Default for Mixer {
     }
 }
 impl Mixer {
+    fn stop(&mut self, id: u64) {
+        self.active.remove(&id);
+        if self.bgm == Some(id) {
+            self.bgm = None;
+        }
+    }
+
     fn begin(&mut self, kind: &str, hash: &Value, running: bool) -> Result<Value, &'static str> {
         let volume = *self.volumes.get(kind).ok_or("Invalid audio category")?;
         let mut stop = None;
@@ -41,26 +58,23 @@ impl Mixer {
             {
                 return Ok(json!({"duplicate":true}));
             }
-            stop = self.bgm.take();
+            stop = self.bgm;
             if let Some(id) = stop {
-                self.active.remove(&id);
+                self.stop(id);
             }
             self.pending = Some(hash.clone());
         }
         if !running {
             return Ok(json!({"permission_pending":true,"pending":kind=="bgm","stop":stop}));
         }
-        if kind == "se" && self.active.values().filter(|p| p.kind == "se").count() >= 5 {
+        if kind == "se" && self.active.values().filter(|p| p.kind == "se").count() >= MAX_ACTIVE_SE
+        {
             return Ok(json!({"dropped":true}));
         }
         if kind == "bgm" {
             self.pending = None;
         }
-        self.serial = self
-            .serial
-            .checked_add(1)
-            .filter(|n| *n <= 9_007_199_254_740_991)
-            .ok_or("Audio request generation exhausted")?;
+        self.serial = next_generation(self.serial, "Audio request generation exhausted")?;
         let id = self.serial;
         self.active.insert(
             id,
@@ -92,11 +106,7 @@ impl Mixer {
                 Ok(json!(volume))
             }
             "transition" => {
-                self.epoch = self
-                    .epoch
-                    .checked_add(1)
-                    .filter(|n| *n <= 9_007_199_254_740_991)
-                    .ok_or("Audio epoch exhausted")?;
+                self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
                 let next_bgm = &a[0];
                 let silence = a[1] == true;
                 if silence || (!next_bgm.is_null() && self.pending.as_ref() != Some(next_bgm)) {
@@ -120,10 +130,7 @@ impl Mixer {
                 )))
             }
             "stop" => {
-                self.active.remove(&id);
-                if self.bgm == Some(id) {
-                    self.bgm = None;
-                }
+                self.stop(id);
                 Ok(Value::Null)
             }
             "clearPending" => {
