@@ -751,11 +751,24 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ..Default::default()
         },
     );
+    let counter_effect = game_logic::model::AbilityEffectID::Counter;
+    restored.roster.enemies[0].battle.temporary_skills.push(
+        reorsg_client::quest::checkpoint::SavedTemporarySkill {
+            source_skill_id: 8,
+            ability_effect_id: counter_effect as u32,
+            remaining_turns: 10,
+        },
+    );
+    sources
+        .skill_quest_logic
+        .insert(8, CalculationInput::ReactionRatePermille(0));
     let counter_seed = (0..100)
         .map(game_logic::pseudorandom::Random::from_state)
         .find(|seed| {
             let mut trial = seed.clone();
-            !trial.probability(0.5) && trial.probability(0.625)
+            let missed = !trial.probability(0.5);
+            trial.next_bounded(10_000);
+            missed && trial.probability(0.625)
         })
         .unwrap();
     assert!(game_logic::quest::status::apply(
@@ -765,6 +778,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     restored.controls.random = counter_seed.clone();
     let mut expected_counter = counter_seed;
     assert!(!expected_counter.probability(0.5));
+    expected_counter.next_bounded(10_000);
     assert!(expected_counter.probability(0.625));
     let expected_counter_damage =
         game_logic::damage::secondary(1.0, 1.0, 1.0, 0.0, &mut expected_counter).unwrap();
@@ -787,6 +801,13 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .is_none()
     );
     assert_eq!(restored.controls.random.state(), expected_counter.state());
+    assert!(
+        restored.roster.enemies[0]
+            .battle
+            .skill_reaction_used_effects
+            .contains(&counter_effect)
+    );
+    restored.roster.enemies[0].battle.temporary_skills.clear();
     restored.roster.allies[0].battle.actor.hp = original_hp;
     restored.roster.allies[0]
         .battle

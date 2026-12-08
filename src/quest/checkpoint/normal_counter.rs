@@ -1,6 +1,9 @@
-use super::{NormalAction, RestoredWave, normal_cover::Cover, normal_evasion};
+use super::{
+    NormalAction, RestoredWave, normal_cover::Cover, normal_evasion,
+    skill_reactions::roll_skill_reaction,
+};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, damage};
+use game_logic::{Error, damage, model::AbilityEffectID};
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct SecondaryHitResult {
@@ -78,40 +81,64 @@ impl RestoredWave {
             CounterKind::Ordinary => "SELF_COUNTER",
             CounterKind::Evasion => "SELF_EVADE_COUNTER",
         };
-        if !defender.battle.actor.ability_states.iter().any(|state| {
-            sources
-                .abilities
-                .get(&state.ability_id)
-                .is_some_and(|source| {
-                    source.effect == effect && source.condition == "ON_ENEMY_ATTACK"
-                })
-        }) {
+        let ordinary = kind == CounterKind::Ordinary;
+        if ordinary
+            && defender
+                .battle
+                .skill_reaction_used_effects
+                .contains(&AbilityEffectID::Counter)
+        {
+            return Ok(None);
+        }
+        let skill_rate = if ordinary {
+            defender
+                .battle
+                .skill_reaction_rate(AbilityEffectID::Counter, sources)?
+        } else {
+            None
+        };
+        if skill_rate.is_none()
+            && !defender.battle.actor.ability_states.iter().any(|state| {
+                sources
+                    .abilities
+                    .get(&state.ability_id)
+                    .is_some_and(|source| {
+                        source.effect == effect && source.condition == "ON_ENEMY_ATTACK"
+                    })
+            })
+        {
             return Ok(None);
         }
         let mut random = self.controls.random.clone();
-        let counter = normal_evasion::roll(
-            &defender.battle.actor,
-            effect,
-            "ON_ENEMY_ATTACK",
-            sources,
-            &mut random,
-        );
-        let disabled = counter
-            .filter(|_| kind == CounterKind::Ordinary)
-            .and_then(|_| {
-                normal_evasion::roll(
-                    &attacker.battle.actor,
-                    "IGNORE_ENEMY_COUNTER",
-                    "ON_ATTACK",
-                    sources,
-                    &mut random,
-                )
-            });
+        let skill_counter = skill_rate.is_some_and(|rate| roll_skill_reaction(rate, &mut random));
+        let equipped_counter = if skill_counter {
+            None
+        } else {
+            normal_evasion::roll(
+                &defender.battle.actor,
+                effect,
+                "ON_ENEMY_ATTACK",
+                sources,
+                &mut random,
+            )
+        };
+        let counter = skill_counter || equipped_counter.is_some();
+        let disabled = if counter && ordinary {
+            normal_evasion::roll(
+                &attacker.battle.actor,
+                "IGNORE_ENEMY_COUNTER",
+                "ON_ATTACK",
+                sources,
+                &mut random,
+            )
+        } else {
+            None
+        };
         let active = self
             .active_normal
             .as_mut()
             .ok_or(Error::InvalidValue("active Quest normal action"))?;
-        if counter.is_none() || disabled.is_some() {
+        if !counter || disabled.is_some() {
             normal_evasion::mark(&mut attacker.battle.actor, disabled);
             active.counter_checked.insert((defender_id, kind));
             self.controls.random = random;
@@ -149,7 +176,13 @@ impl RestoredWave {
             attacker.battle.timing.enabled = false;
         }
         attacker.battle.actor = victim;
-        normal_evasion::mark(&mut defender.battle.actor, counter);
+        normal_evasion::mark(&mut defender.battle.actor, equipped_counter);
+        if ordinary {
+            defender
+                .battle
+                .skill_reaction_used_effects
+                .insert(AbilityEffectID::Counter);
+        }
         active.counter_used = true;
         active.counter_knocked_out_attacker = knocked_out;
         self.controls.random = random;

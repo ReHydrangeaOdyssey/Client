@@ -30,6 +30,7 @@ mod saved_party;
 mod saved_stats;
 mod skill_attack;
 mod skill_effects;
+mod skill_reactions;
 mod skill_targets;
 mod special_skill;
 mod stats;

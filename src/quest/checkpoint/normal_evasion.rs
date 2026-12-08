@@ -24,10 +24,11 @@ pub(super) fn roll(
                 (source.effect == effect && source.condition == condition)
                     .then_some((index, state, source))
             })?;
-    if state.activated_this_turn {
+    let values = source.battle_values()?;
+    if state.activated_this_turn || state.activation_count >= values.max_activations {
         return None;
     }
-    let probability = source.battle_values()?.probability_if_required?;
+    let probability = values.probability_if_required?;
     random.probability(probability).then_some(index)
 }
 
