@@ -25,7 +25,7 @@ export async function staticChanges(previous, current) {
   return {created, replaced};
 }
 
-async function restoreStaticFiles(journal, previous, current, previousCache, baseUrl) {
+async function planStaticRestore(journal, previous, current, previousCache, baseUrl) {
   if (!Array.isArray(journal.created) || !Array.isArray(journal.replaced))
     throw new Error("起動データの復元記録が不正です。");
   const changed = [...journal.created, ...journal.replaced];
@@ -49,6 +49,11 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
       remove.push(entry);
     }
   }
+  return {restore, remove};
+}
+
+async function restoreStaticFiles(journal, previous, current, previousCache, baseUrl) {
+  const {restore, remove} = await planStaticRestore(journal, previous, current, previousCache, baseUrl);
   if (!restore.length && !remove.length) return;
   const id = await allocateLocalId("operation_id");
   await trackDestinationWrites(id, [...restore, ...remove].map(entry => "./" + entry.parts.join("/")), async () => {
