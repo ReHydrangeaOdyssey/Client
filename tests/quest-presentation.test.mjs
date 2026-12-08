@@ -379,6 +379,23 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     "restart","resume","resume","wave ready"]);
 });
 
+test("Quest can finish Wave preparation without a display notification handler", async () => {
+  const decisions = ["begin_preparation", "wait", "resume_battle"];
+  let stopped = 0;
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify({ok:true,value:decisions.shift()}),
+  };
+  const battle = new QuestBattleController({questForeground:true}, {wave,storage:{}},
+    {readiness:() => ({})}, {stopWaveInput:() => stopped++});
+  assert.equal((await battle.update()).ok, true);
+  assert.equal(battle.acceptsInput, false);
+  assert.equal((await battle.update()).ok, true);
+  assert.equal(battle.acceptsInput, false);
+  assert.equal((await battle.update()).ok, true);
+  assert.equal(battle.acceptsInput, true);
+  assert.equal(stopped, 1);
+});
+
 test("Quest stops before action completion if normal presentation reports a failure", async () => {
   const ok = value => ({ok:true,value});
   const failed = {ok:false,error:"normal display failed"};

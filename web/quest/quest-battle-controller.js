@@ -159,7 +159,7 @@ export class QuestBattleController {
     if (decision === "begin_preparation" || decision === "resume_battle") {
       this.#endingPreparation = decision === "begin_preparation";
       if (this.#endingPreparation) this.#results?.stopWaveInput?.();
-      checkDisplay(await this.#display.waveState(decision));
+      checkDisplay(await this.#display.waveState?.(decision));
       return null;
     }
     if (decision?.broke_poor_boxes) {
