@@ -29,6 +29,14 @@ async function fileBytes(file) {
   return new Uint8Array(await file.arrayBuffer());
 }
 
+function openInstalledEntry(entry) {
+  return readOpfsFile(entry.path.slice(2).split("/"));
+}
+
+async function checkedInstalledBytes(entry) {
+  return checkedBytes(entry, await fileBytes(await openInstalledEntry(entry)));
+}
+
 export async function readQuestManifest(marker, missingReason) {
   let manifest;
   try {
@@ -45,8 +53,7 @@ export async function readQuestManifest(marker, missingReason) {
 
 export async function readQuestInput(entry) {
   try {
-    const parts = entry.path.slice(2).split("/");
-    return await checkedBytes(entry, await fileBytes(await readOpfsFile(parts)));
+    return await checkedInstalledBytes(entry);
   } catch (error) {
     if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
     throw error;
@@ -81,8 +88,7 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
   if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return ok(null);
   if(entry.kind==="scene_json" && checkLocalScene) {
     // Scene bytes also belong to the validated Client build; both expectations must agree.
-    const parts = entry.path.slice(2).split("/");
-    const current = await checkedBytes(entry, await fileBytes(await readOpfsFile(parts)));
+    const current = await checkedInstalledBytes(entry);
     if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
   }
   if(entry.kind==="fallback_asset") {
@@ -97,6 +103,10 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
     return invalidPublishedData("game_assets", entry.path, "invalid_utf8");
   }
   return ok(null);
+}
+
+export function readInstalledEntry(wasm, entry, files) {
+  return readVerifiedEntry(wasm, entry, files, () => openInstalledEntry(entry));
 }
 
 export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocalScene) {

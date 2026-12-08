@@ -1,6 +1,6 @@
 import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readOpfsFile, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
@@ -9,7 +9,7 @@ import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
-import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, readVerifiedEntry, stagePath} from "./game-assets-files.js";
+import {DECODER, FEATURE_FILES, MANIFEST, checkedBytes, commonFile, parseGameAssetsManifest, readFile, readInstalledEntry, readQuestInput, readQuestManifest, readVerifiedEntry, stagePath} from "./game-assets-files.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
@@ -774,7 +774,7 @@ export class GameAssets {
         continue;
       }
       const checked = materialized
-        ? await this.#readInstalledEntry(entry, files)
+        ? await readInstalledEntry(this.#wasm, entry, files)
         : await this.#readEntry(stage, entry, files);
       if (!checked.ok) {
         if (!FEATURE_FILES.has(entry.kind) || checked.kind === "invalid_published_data") return checked;
@@ -784,9 +784,6 @@ export class GameAssets {
       onProgress("保存済みゲームデータを検証中", ++completed, total);
     }
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, total, candidate);
-  }
-  async #readInstalledEntry(entry, files) {
-    return readVerifiedEntry(this.#wasm, entry, files, () => readOpfsFile(entry.path.slice(2).split("/")));
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
     const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
