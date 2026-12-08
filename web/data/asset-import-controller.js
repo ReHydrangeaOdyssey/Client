@@ -187,6 +187,21 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
   const eligible = selected === null ? saved.items : saved.items.filter(item => selected.has(item.import_id));
   if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
     throw new Error("選択した配置待ち素材の状態が更新されました。");
+  const entries = await planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite});
+  if (!entries.length) return {placed:0, waiting:saved.items.length};
+  const job = await startReadyPlacement(saved.job);
+  let placed = 0;
+  await runAttempt(job, signal, async () => {
+    const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
+      if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
+      onResult(source, outcome);
+    });
+    return issues || saved.hasIssues;
+  }, issues => entries.length < saved.items.length ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));
+  return {placed, waiting:saved.items.length - entries.length};
+}
+
+async function planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite}) {
   const names = new Map();
   for (const item of eligible) addImportName(names, item.original_filename);
   const entries = [];
@@ -212,15 +227,5 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
       useFile:async use => use(await readImportPayload(item))};
     entries.push({item, source, result});
   }
-  if (!entries.length) return {placed:0, waiting:saved.items.length};
-  const job = await startReadyPlacement(saved.job);
-  let placed = 0;
-  await runAttempt(job, signal, async () => {
-    const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
-      if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
-      onResult(source, outcome);
-    });
-    return issues || saved.hasIssues;
-  }, issues => entries.length < saved.items.length ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));
-  return {placed, waiting:saved.items.length - entries.length};
+  return entries;
 }
