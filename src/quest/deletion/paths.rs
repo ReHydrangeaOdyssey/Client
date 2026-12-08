@@ -30,9 +30,7 @@ pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'stati
     if let Some((id, name)) = path
         .strip_prefix("cache/temp/user_import/")
         .and_then(|relative| relative.split_once('/'))
-        && id
-            .parse::<u64>()
-            .is_ok_and(|value| value > 0 && value.to_string() == id)
+        && crate::serialization::json::canonical_u64(id).is_some_and(|value| value > 0)
     {
         return (name == "payload" && allowed.contains(path)).then_some("queued_imports");
     }

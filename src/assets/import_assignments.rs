@@ -1,4 +1,5 @@
 use super::browser_policy::{hash, local_path};
+use crate::serialization::json::canonical_positive_safe_u64;
 use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
 
@@ -43,10 +44,7 @@ pub fn validate(text: &str) -> Result<Value, &'static str> {
         .as_object()
         .ok_or("Invalid asset assignments collection")?;
     for (key, record) in items.iter() {
-        if !key
-            .parse::<u64>()
-            .is_ok_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id) && id.to_string() == *key)
-        {
+        if canonical_positive_safe_u64(key).is_none() {
             return Err("Invalid asset assignment ID");
         }
         item(record)?;

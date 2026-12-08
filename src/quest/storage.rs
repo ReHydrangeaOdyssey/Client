@@ -1,4 +1,7 @@
-use crate::serialization::value::{positive_safe_u64 as count, safe_u64 as integer};
+use crate::serialization::{
+    json::canonical_u32,
+    value::{positive_safe_u64 as count, safe_u64 as integer},
+};
 use serde_json::{Value, json};
 
 mod resume;
@@ -80,9 +83,7 @@ pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
 fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     let points = value.as_object().ok_or("Invalid Episode Pt details")?;
     if points.iter().any(|(key, value)| {
-        !key.parse::<u32>()
-            .is_ok_and(|id| id != u32::MAX && id.to_string() == *key)
-            || integer(value).is_none()
+        !canonical_u32(key).is_ok_and(|id| id != u32::MAX) || integer(value).is_none()
     }) {
         return Err("Invalid Episode Pt details");
     }

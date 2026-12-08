@@ -1,3 +1,4 @@
+use crate::serialization::json::canonical_positive_safe_u64;
 use serde_json::{Value, json};
 
 pub fn resolve(input: &Value) -> Result<Value, &'static str> {
@@ -9,11 +10,7 @@ pub fn resolve(input: &Value) -> Result<Value, &'static str> {
     let handlers = &input["handlers"];
     let mut bindings = Vec::new();
     for (key, entries) in registry {
-        let id = key
-            .parse::<u64>()
-            .ok()
-            .filter(|id| *id > 0 && *id <= 9_007_199_254_740_991 && id.to_string() == *key)
-            .ok_or("不正なSceneIDまたはAction対応表です")?;
+        let id = canonical_positive_safe_u64(key).ok_or("不正なSceneIDまたはAction対応表です")?;
         let entries = entries
             .as_object()
             .ok_or("不正なSceneIDまたはAction対応表です")?;
