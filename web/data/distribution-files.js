@@ -72,6 +72,12 @@ export async function storeStaticFile(parts, bytes, entry, kind) {
   return verifiedBytes(await handle.getFile(), entry, kind);
 }
 
+export async function storeCachedStaticFile(cache, entry, baseUrl) {
+  const bytes = await cacheFile(cache, entry, baseUrl);
+  const saved = await storeStaticFile(entry.parts, bytes, entry, "static");
+  if (!saved.ok) throw new Error(saved.error);
+}
+
 export async function readVerifiedScene(cache, files, baseUrl, name) {
   const path = "assets/scene/" + name + ".json";
   const entry = files.find(file => file.path === path);

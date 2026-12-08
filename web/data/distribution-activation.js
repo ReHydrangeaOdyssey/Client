@@ -3,7 +3,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {cacheDistributionManifest, cacheFile, readActiveCacheName, readVerifiedScene, staticInventory,
-  storeStaticFile} from "./distribution-files.js";
+  storeCachedStaticFile} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
@@ -101,10 +101,7 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   let invalidTitle;
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
-      for (const entry of entries) {
-        const saved = await storeStaticFile(entry.parts, await cacheFile(cache, entry, baseUrl), entry, "static");
-        if (!saved.ok) throw new Error(saved.error);
-      }
+      for (const entry of entries) await storeCachedStaticFile(cache, entry, baseUrl);
       if (journal.dictionary) {
         await applyDictionaryObsoleteFiles(journal.dictionary, operationId, "archive");
         if (dictionary.value.relocatedTitle) {

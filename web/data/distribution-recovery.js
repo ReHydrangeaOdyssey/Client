@@ -3,7 +3,8 @@ import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "./dictionary-staging.js";
-import {cacheFile, readActiveCacheName, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
+import {cacheFile, readActiveCacheName, staticFile, staticInventory, storeCachedStaticFile,
+  verifiedBytes} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 
 const staticActivationLock = "reorsg-static-activation";
@@ -57,10 +58,7 @@ async function restoreStaticFiles(journal, previous, current, previousCache, bas
   if (!restore.length && !remove.length) return;
   const id = await allocateLocalId("operation_id");
   await trackDestinationWrites(id, [...restore, ...remove].map(entry => "./" + entry.parts.join("/")), async () => {
-    for (const entry of restore) {
-      const saved = await storeStaticFile(entry.parts, await cacheFile(previousCache, entry, baseUrl), entry, "static");
-      if (!saved.ok) throw new Error(saved.error);
-    }
+    for (const entry of restore) await storeCachedStaticFile(previousCache, entry, baseUrl);
     for (const entry of remove) {
       const directory = await opfsDirectory(entry.parts.slice(0, -1));
       await directory.removeEntry(entry.parts.at(-1));
