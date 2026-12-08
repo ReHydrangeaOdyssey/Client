@@ -88,10 +88,7 @@ impl RestoredWave {
         if !active.cover_knocked_out {
             return Ok(None);
         }
-        let side = match attacker_side {
-            Side::Ally => Side::Enemy,
-            Side::Enemy => Side::Ally,
-        };
+        let side = super::roster::opposing_side(attacker_side);
         let mut random = self.controls.random.clone();
         if side == Side::Enemy {
             super::drop_runtime::evaluate_enemy(

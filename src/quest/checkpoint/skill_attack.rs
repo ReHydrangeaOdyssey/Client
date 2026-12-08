@@ -241,10 +241,7 @@ impl RestoredWave {
                 _ => None,
             }),
         };
-        let target_side = match side {
-            Side::Ally => Side::Enemy,
-            Side::Enemy => Side::Ally,
-        };
+        let target_side = super::roster::opposing_side(side);
         let attack = if plan.fixed {
             None
         } else {

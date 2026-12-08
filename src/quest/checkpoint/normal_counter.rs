@@ -56,10 +56,7 @@ impl RestoredWave {
         {
             return Ok(None);
         }
-        let counter_side = match action.side {
-            Side::Ally => Side::Enemy,
-            Side::Enemy => Side::Ally,
-        };
+        let counter_side = super::roster::opposing_side(action.side);
         let (attack, _) = self
             .effective_stats(defender_id, counter_side, sources)
             .map_err(|_| Error::InvalidValue("Quest counter attacker stats"))?;

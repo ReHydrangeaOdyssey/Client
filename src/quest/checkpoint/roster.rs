@@ -19,6 +19,13 @@ pub struct RestoredRoster {
     pub enemies: Vec<PlacedCombatant>,
 }
 
+pub(super) fn opposing_side(side: Side) -> Side {
+    match side {
+        Side::Ally => Side::Enemy,
+        Side::Enemy => Side::Ally,
+    }
+}
+
 impl RestoredRoster {
     pub(super) fn combatants(&self, side: Side) -> &[PlacedCombatant] {
         self.sides(side).0

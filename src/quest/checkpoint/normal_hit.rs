@@ -191,10 +191,7 @@ impl RestoredWave {
         };
         let target_instance = cover.unwrap_or(original_target_instance);
         let already_hit = active.reactions.contains(target_instance);
-        let target_side = match action.side {
-            Side::Ally => Side::Enemy,
-            Side::Enemy => Side::Ally,
-        };
+        let target_side = super::roster::opposing_side(action.side);
         let (effective_attack, _) = self
             .effective_stats(action.instance_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest attacker stats"))?;

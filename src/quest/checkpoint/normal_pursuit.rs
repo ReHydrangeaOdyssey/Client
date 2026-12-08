@@ -40,10 +40,7 @@ impl RestoredWave {
             return Ok(None);
         };
         let attacker_id = *attacker_id;
-        let side = match action.side {
-            Side::Ally => Side::Enemy,
-            Side::Enemy => Side::Ally,
-        };
+        let side = super::roster::opposing_side(action.side);
         let (attack, _) = self
             .effective_stats(attacker_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest pursuit attacker stats"))?;
