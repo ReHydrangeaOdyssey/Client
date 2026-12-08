@@ -6,7 +6,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     use reorsg_client::assets::{character_source, game_assets::Sources};
     use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
     let header = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
-    let duplicate = format!("{header}9,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
+    let duplicate = format!("{header}1009,0,0,100,1,1,1,1,1,0,0,0,0,0\n");
     assert!(
         character_source::parse(&duplicate)
             .err()
@@ -14,7 +14,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
             .contains("duplicate SkillID")
     );
     let mut sources = Sources {
-        characters: character_source::parse(&format!("{header}9,0,0,100,1,1,1,1,0,0,0,0,0,0\n2,0,1,100,1,1,1,1,0,0,0,0,0,0\n3,0,0,100,1,1,1,1,0,0,0,0,0,0\n")).unwrap(),
+        characters: character_source::parse(&format!("{header}1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n1002,0,1,100,1,1,1,1,0,0,0,0,0,0\n1003,0,0,100,1,1,1,1,0,0,0,0,0,0\n")).unwrap(),
         ..Default::default()
     };
     for id in 1..=4 {
@@ -30,11 +30,11 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
     assert_eq!(
         initial["owned_characters"][0],
-        json!({"owned_instance_id":1,"character_id":3})
+        json!({"owned_instance_id":1,"character_id":1003})
     );
     assert_eq!(
         initial["owned_characters"][1],
-        json!({"owned_instance_id":2,"character_id":9})
+        json!({"owned_instance_id":2,"character_id":1009})
     );
     assert_eq!(initial["next_owned_instance_id"], 3);
     let mut catalog = reorsg_client::assets::catalog::Catalog::default();
@@ -73,7 +73,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         "seed":"9223372036854777042", "player_id":"9223372036854775808",
         "gacha_id":0, "manifest_sha256":"b".repeat(64),
         "game_assets_commit":"c".repeat(40), "table_path":"./assets/gacha/gacha_rare_0.json",
-        "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
+        "table_sha256":"a".repeat(64), "character_ids":vec![1003;10]
     }]);
     assert!(apply(initial.clone(), "commitGacha", &draw).is_err());
     for (field, invalid) in [
@@ -110,7 +110,8 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(apply(future, "gachaClock", &json!([1.5])).is_err());
     let mut full = issued["state"].clone();
     for index in 0..991 {
-        full["owned_characters"][index] = json!({"owned_instance_id":index + 1,"character_id":3});
+        full["owned_characters"][index] =
+            json!({"owned_instance_id":index + 1,"character_id":1003});
     }
     full["next_owned_instance_id"] = json!(992);
     assert!(apply(full, "commitGacha", &draw).is_err());
@@ -136,7 +137,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(last_ids["next_gacha_operation_id"].is_null());
     let mut last_draw = draw.clone();
     last_draw[0]["operation_id"] = json!(LAST_ID);
-    last_draw[0]["character_ids"] = json!([3]);
+    last_draw[0]["character_ids"] = json!([1003]);
     let last = apply(last_ids, "commitGacha", &last_draw).unwrap();
     assert_eq!(last["answer"]["awarded"][0]["owned_instance_id"], LAST_ID);
     assert!(last["state"]["next_owned_instance_id"].is_null());
@@ -146,11 +147,11 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     );
     assert_eq!(
         committed["state"]["owned_characters"][2],
-        json!({"owned_instance_id":3,"character_id":3})
+        json!({"owned_instance_id":3,"character_id":1003})
     );
     assert_eq!(
         committed["state"]["owned_characters"][11],
-        json!({"owned_instance_id":12,"character_id":3})
+        json!({"owned_instance_id":12,"character_id":1003})
     );
     assert_eq!(
         apply(committed["state"].clone(), "commitGacha", &draw).unwrap(),
@@ -161,7 +162,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(apply(corrupt_receipt.clone(), "latestGachaReceipt", &json!([])).is_err());
     assert!(apply(corrupt_receipt.clone(), "gachaReceipt", &json!([1])).is_err());
     assert!(apply(corrupt_receipt, "commitGacha", &draw).is_err());
-    let rows = (0..1001)
+    let rows = (1000..2001)
         .map(|id| format!("{id},0,0,100,1,1,1,1,0,0,0,0,0,0\n"))
         .collect::<String>();
     sources.characters = character_source::parse(&format!("{header}{rows}")).unwrap();

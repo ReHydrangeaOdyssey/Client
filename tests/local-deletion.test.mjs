@@ -1557,12 +1557,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   }});
   const paths = ["gacha_normal_0.json", "gacha_rare_0.json", "gacha_rare_1.json"]
     .map(name => "./assets/gacha/" + name);
-  const table = JSON.stringify({R:[1],SR:[2],SSR:[3],UR:[4]});
+  const table = JSON.stringify({R:[1001],SR:[1002],SSR:[1003],UR:[1004]});
   const itemNames = ["聖王石", "ゴールド", "騎士ポイント", "騎士メダル"];
   const masterEntries = [
     ["./assets/data/character/character_master.csv", "character_csv",
       "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n" +
-      [1,2,3,4].map(id => `${id},0,1,100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
+      [1001,1002,1003,1004].map(id => `${id},0,1,100,1,1,1,1,0,0,0,0,0,0\n`).join("")],
     ["./assets/data/items.csv", "offline_item_csv",
       "ID,Name,Description\n" + itemNames.map((name,index) => `${index+1},${name},\n`).join("")],
     ["./assets/data/skill/skill_master.csv", "skill_csv",
@@ -1571,8 +1571,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   ];
   const distinctTables = [
     table,
-    JSON.stringify({R:[2],SR:[3],SSR:[4],UR:[1]}),
-    JSON.stringify({R:[3],SR:[4],SSR:[1],UR:[2]}),
+    JSON.stringify({R:[1002],SR:[1003],SSR:[1004],UR:[1001]}),
+    JSON.stringify({R:[1003],SR:[1004],SSR:[1001],UR:[1002]}),
   ];
   const entries = [...masterEntries, ...paths.map((path,index) => [path,"gacha_json",distinctTables[index]])];
   const bodies = new Map(entries.map(([path,,body]) => [path,body]));
@@ -1810,25 +1810,25 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,true);
     const structureHash = createHash("sha256").update(core.structure_model_preimage(
       "client.exportjson.v1",["exportjson"],[modelBytes])).digest("hex");
-    const selection = {character_id:1,orientation:"right",structure_ref:17,armature_name:"FixtureArmature",
+    const selection = {character_id:1001,orientation:"right",structure_ref:17,armature_name:"FixtureArmature",
       structure_sha256:structureHash};
     const epoch = await generation();
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
-    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
-    assert.deepEqual((await readCharacterMovementModel(resumed,1,"right")).value,
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    assert.deepEqual((await readCharacterMovementModel(resumed,1001,"right")).value,
       {file:modelFile,armatureName:names[0],fingerprint:modelDigest,structureSha256:structureHash});
-    assert.equal((await resolveCharacterDisplay(resumed,1,"left")).value,null);
+    assert.equal((await resolveCharacterDisplay(resumed,1001,"left")).value,null);
     const changedModel = {...modelAssets,bytes:async () => ({
       bytes:new TextEncoder().encode(new TextDecoder().decode(modelBytes)+"\n"),hash:"b".repeat(64),
     })};
     assert.equal((await resumed.loadDisplayModel(17,modelFile,changedModel,{restore:true})).ok,false);
-    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.equal(resumed.invalidateDisplayModel(17).ok,true);
-    assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
-    assert.equal((await readCharacterMovementModel(resumed,1,"right")).value,null);
+    assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
+    assert.equal((await readCharacterMovementModel(resumed,1001,"right")).value,null);
     const restarted = new GameAssets(core, source, "fixture-build");
     await restarted.prepare();
-    assert.equal((await resolveCharacterDisplay(restarted,1,"right")).value,null);
+    assert.equal((await resolveCharacterDisplay(restarted,1001,"right")).value,null);
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets)).ok,false);
     const enemySettings = "settings/enemy_display_selections.json";
     env.files.set(enemySettings,JSON.stringify({schema_version:1,selections:[{
@@ -1838,11 +1838,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,false);
     env.files.delete(enemySettings);
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
-    assert.deepEqual((await resolveCharacterDisplay(restarted,1,"right")).value,selection);
+    assert.deepEqual((await resolveCharacterDisplay(restarted,1001,"right")).value,selection);
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
-    assert.deepEqual((await resolveCharacterDisplay(resumed,1,"right")).value,selection);
-    assert.equal((await removeCharacterDisplaySelection(resumed,1,"right",epoch)).ok,true);
-    assert.equal((await resolveCharacterDisplay(resumed,1,"right")).value,null);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch)).ok,true);
+    assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
     assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
     assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);
@@ -1896,7 +1896,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
     const startQuest = () => newBuild.startQuestWave(1, async () => ({ok:true,value:{
-      party_snapshot:{formation_id:1,members:[{character_id:1,position_no:1,ability_ids:[0,0]}]},
+      party_snapshot:{formation_id:1,members:[{character_id:1001,position_no:1,ability_ids:[0,0]}]},
       party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},epochMicroseconds:1000000n,
     }}));
     const started = await startQuest();

@@ -98,7 +98,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
     assert!(catalog.gacha_draw_input("rare", 0, None).is_err());
 
     let characters = "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n";
-    let characters = (1..=4).fold(characters.to_owned(), |mut csv, id| {
+    let characters = (1001..=1004).fold(characters.to_owned(), |mut csv, id| {
         use std::fmt::Write;
         writeln!(csv, "{id},0,0,100,1,1,1,1,0,0,0,0,0,0").unwrap();
         csv
@@ -109,7 +109,7 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
             reorsg_client::assets::offline_item_source::known_name(1).unwrap())),
         ("./assets/data/skill/skill_master.csv", "skill_csv",
          "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,ENEMY_ONE_ATTACK,,1,0,0\n".into()),
-        (path, "gacha_json", r#"{"R":[1],"SR":[2],"SSR":[3],"UR":[4]}"#.into()),
+        (path, "gacha_json", r#"{"R":[1001],"SR":[1002],"SSR":[1003],"UR":[1004]}"#.into()),
     ];
     let manifest_text = json!({"schema_version":1,"files": rows.iter().map(|(path,kind,text)| {
         json!({"path":path,"kind":kind,"size_bytes":text.len(),"sha256":"a".repeat(64)})
@@ -124,12 +124,17 @@ fn permanent_gacha_failures_are_separate_from_quest_readiness() {
             &serde_json::to_string(&files).unwrap(),
         )
         .unwrap();
-    let input = catalog.gacha_draw_input("rare", 0, Some(&[2, 2])).unwrap();
+    let input = catalog
+        .gacha_draw_input("rare", 0, Some(&[1002, 1002]))
+        .unwrap();
     assert_eq!(input["table_sha256"], "a".repeat(64));
     assert_eq!(input["currency"], "HolyStone");
     assert!(catalog.gacha_draw_input("rare", 0, Some(&[5])).is_err());
     let draw = catalog.gacha_draw("rare", 0, 10, 42).unwrap();
-    assert_eq!(draw["character_ids"], json!([1, 1, 1, 1, 1, 1, 1, 1, 1, 2]));
+    assert_eq!(
+        draw["character_ids"],
+        json!([1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1001, 1002])
+    );
 }
 
 #[test]
@@ -197,11 +202,12 @@ fn invalid_character_variants_report_path_line_id_and_bp() {
         "1311234,0,12,100,1,1,1,1,0,0,0,0,0,0\n",
         "31234,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
         "1311234,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+        "999,0,0,100,1,1,1,1,0,0,0,0,0,0\n",
     );
     let files = std::collections::BTreeMap::from([(path.to_owned(), records.to_owned())]);
     let (duplicates, invalid) = inspect(&inventory, &files);
     assert_eq!(duplicates.len(), 1);
-    assert_eq!(invalid.len(), 2);
+    assert_eq!(invalid.len(), 3);
     let invalid = serde_json::to_value(invalid).unwrap();
     assert_eq!(invalid[0]["path"], path);
     assert_eq!(
@@ -211,6 +217,10 @@ fn invalid_character_variants_report_path_line_id_and_bp() {
     assert_eq!(
         invalid[1]["reason"],
         "line 3 CharacterID=31234 BP=13: unsupported CharacterID flag"
+    );
+    assert_eq!(
+        invalid[2]["reason"],
+        "line 5 CharacterID=999 BP=0: CharacterID base ID must have four digits"
     );
     assert!(
         character_source::parse(records)

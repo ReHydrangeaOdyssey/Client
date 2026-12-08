@@ -50,7 +50,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let mut sources = Sources {
         characters: character_source::parse(concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
-            "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
+            "1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         )).unwrap(),
         formations: [(7, Formation {
             name: String::new(), description: String::new(), positions: [(3, None)].into(),
@@ -127,8 +127,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     let snapshot = json!({
         "quest_id":23,"resume_wave_index":1,
         "party_revision":7,
-        "party_snapshot":{"formation_id":7,"members":[{"character_id":9,"position_no":3,"ability_ids":[15,12]}]},
-        "ally_states":[{"character_instance_id":1,"character_id":9,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
+        "party_snapshot":{"formation_id":7,"members":[{"character_id":1009,"position_no":3,"ability_ids":[15,12]}]},
+        "ally_states":[{"character_instance_id":1,"character_id":1009,"formation_slot_id":3,"state":state("42c80000",1,100,json!([usage(15),usage(12)]))}],
         "enemy_states":[{"character_instance_id":2,"enemy_id":9,"formation_slot_id":4,"occupied_slots":[4,5],"state":state("3f000000",0,0,json!([]))}]
     });
     assert!(validate_saved_party(&snapshot, &sources).is_ok());
@@ -267,7 +267,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         assert_eq!(
             settled["rewards"]["episode_pt_by_character_id"],
-            json!({"9":100})
+            json!({"1009":100})
         );
         use reorsg_client::quest::storage::apply;
         let rewards = &settled["rewards"];
@@ -306,7 +306,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         );
         assert_eq!(
             received["state"]["episode_pt_by_character_id"],
-            json!({"9":100})
+            json!({"1009":100})
         );
         assert_eq!(
             apply(received["state"].clone(), "receive", &json!([1])).unwrap(),
@@ -2453,13 +2453,13 @@ fn unresolved_skill_blocks_only_its_quest() {
     let mut files = BTreeMap::from([
         (logic_path.into(), r#"{"schema_version":1,"skills":{"3":{"main_effect":"FLAT_RND_3","fixed_damage_ability_enabled":false}}}"#.into()),
         (metadata_path.into(), metadata.to_string()),
-        (display_path.into(), json!({"schema_version":1,"characters":{"9":{"animationeffect":17}}}).to_string()),
+        (display_path.into(), json!({"schema_version":1,"characters":{"1009":{"animationeffect":17}}}).to_string()),
         (skill_display_path.into(), json!({"schema_version":1,"skills":{
             "1":{"voice":17,"skillcost":null},"3":{"voice":0,"skillcost":100}
         }}).to_string()),
         (character_path.into(), concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
-            "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
+            "1009,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
         ).into()),
         (rewards_path.into(), json!({"quest_rewards":{"1":[{"item_id":99,"count":1}],"2":[]}}).to_string()),
         ("./assets/data/skill/skill_master.csv".into(), concat!(
@@ -2515,7 +2515,7 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(catalog.quest_skill_voice(4).unwrap(), None);
     assert!(catalog.quest_skill_voice(2).is_err());
     let ally = catalog
-        .quest_attack_effect(2, 9, true, effect_input.clone(), None)
+        .quest_attack_effect(2, 1009, true, effect_input.clone(), None)
         .unwrap();
     assert_eq!(ally["effect"], "effect_hit_17_b");
     let enemy = catalog
@@ -2698,7 +2698,7 @@ fn unresolved_skill_blocks_only_its_quest() {
             {"formation_id":1,"name":"Example","positions":[1]}
         ])
     );
-    assert_eq!(options["characters"][0]["character_id"], 9);
+    assert_eq!(options["characters"][0]["character_id"], 1009);
     assert_eq!(options["abilities"][0]["ability_id"], 1);
     assert_eq!(
         options["abilities"][0]["allowed_attributes"],

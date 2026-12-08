@@ -99,6 +99,7 @@ pub(super) fn variant_error(id: u32, bp: u8) -> Option<&'static str> {
             Some("CharacterID exceeds the supported digit range")
         }
         _ if character_flag(id) > 2 => Some("unsupported CharacterID flag"),
+        _ if base_character_id(id) < 1_000 => Some("CharacterID base ID must have four digits"),
         _ if variant_bp != 0 && variant_bp != u32::from(bp) => {
             Some("CharacterID variant BP does not match BP")
         }
