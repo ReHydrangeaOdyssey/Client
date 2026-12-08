@@ -37,7 +37,15 @@ export async function checkRecoveryDictionary(sceneAssets, batch, items) {
   }
 }
 
-async function planCommittedRepairs(batch, items, existing = [], provided = null) {
+function indexRepairPlans(plans) {
+  const byItem = new Map();
+  for (const plan of plans) {
+    if (!byItem.has(plan.scope_import_id)) byItem.set(plan.scope_import_id, plan);
+  }
+  return byItem;
+}
+
+async function planCommittedRepairs(batch, items, existingByItem, provided = null) {
   const repairs = [];
   let unresolved = null;
   for (const [index, item] of items.entries()) {
@@ -46,7 +54,7 @@ async function planCommittedRepairs(batch, items, existing = [], provided = null
     const extension = item.original_filename.split(".").at(-1);
     const missing = [];
     const damaged = new Map();
-    const saved = existing.find(record => record.scope_import_id === item.import_id);
+    const saved = existingByItem.get(item.import_id);
     const offered = provided?.size === item.size_bytes && provided.sha256 === item.content_sha256;
     let sourcePath;
     for (const entry of plan.entries) {
@@ -138,9 +146,10 @@ export async function prepareProvidedAssetRepair(sceneAssets, file, confirmRepla
     const existing = await readBatchRepairs(batch);
     if (existing.some(plan => plan.phase !== "committed")) continue;
     await checkRecoveryDictionary(sceneAssets, batch, items);
-    const {repairs} = await planCommittedRepairs(batch, items, existing, provided);
+    const existingByItem = indexRepairPlans(existing);
+    const {repairs} = await planCommittedRepairs(batch, items, existingByItem, provided);
     for (const repair of repairs) {
-      if (repair.sourcePath === null && !existing.some(plan => plan.scope_import_id === repair.item.import_id))
+      if (repair.sourcePath === null && !existingByItem.has(repair.item.import_id))
         matches.push({batch, repair});
     }
   }
@@ -170,9 +179,10 @@ export async function prepareProvidedAssetRepair(sceneAssets, file, confirmRepla
 export async function recoverCommittedRepairs(batch, items, writerPaths) {
   const existing = await readBatchRepairs(batch);
   const pending = existing.filter(plan => plan.phase !== "committed");
-  if (pending.length > 1 || new Set(existing.map(plan => plan.scope_import_id)).size !== existing.length)
+  const existingByItem = indexRepairPlans(existing);
+  if (pending.length > 1 || existingByItem.size !== existing.length)
     throw new Error("同じ素材操作に競合する修復記録があります。");
-  const {repairs:needed, unresolved} = await planCommittedRepairs(batch, items, existing);
+  const {repairs:needed, unresolved} = await planCommittedRepairs(batch, items, existingByItem);
   const ordered = needed.sort((left, right) =>
     Number(right.item.import_id === pending[0]?.scope_import_id) -
     Number(left.item.import_id === pending[0]?.scope_import_id));
@@ -183,7 +193,7 @@ export async function recoverCommittedRepairs(batch, items, writerPaths) {
       await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
   }
   for (const repair of ordered) {
-    const prior = existing.find(plan => plan.scope_import_id === repair.item.import_id);
+    const prior = existingByItem.get(repair.item.import_id);
     await verifyBatchWriterStopped(batch, writerPaths);
     const plan = prior ?? await committedRepairPlan(batch, repair);
     const entries = plan.entries.filter(entry => repair.paths.includes(entry.path));
