@@ -34,7 +34,7 @@ import {installOfflineEconomyUI} from "./data/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
-import {createQuestRecoveryUI, installQuestRecoveryActions} from "./quest/quest-recovery-ui.js";
+import {mountQuestRecoveryUI} from "./quest/quest-recovery-ui.js";
 import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
@@ -291,17 +291,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {refreshOfflineEconomy} = economyUI;
   const {getHomeVisit, installCommit} = createOfflineSceneVisit();
   let prepareQuestBattle = null;
-  const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
-  const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
-  const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
-  const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
-  const questResume = document.querySelector("#offline-quest-resume");
-  questRecoveryPanel.hidden = true;
-  questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
-  const showQuestRecovery = createQuestRecoveryUI(runtime, {
-    questRecoveryPanel, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
+  const questRecoveryUI = mountQuestRecoveryUI(runtime, {
     getBattleEntry: () => prepareQuestBattle, isBusy: () => isQuestRecoveryBusy(),
   });
+  const {questRecoveryStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
@@ -372,8 +365,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {
-    questRecoveryPanel.hidden = true;
-    questRecoveryRetry.onclick = questRecoveryDelete.onclick = questResume.onclick = null;
+    questRecoveryUI.dispose();
     economyUI.dispose();
     rewardView.destroy();
     defeatView.destroy();
@@ -388,10 +380,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
     restoreQuest, verifyQuestResume,
   });
-  const isQuestRecoveryBusy = installQuestRecoveryActions(runtime, {
-    current: isCurrentRuntime, getHomeVisit, getBattleEntry: () => prepareQuestBattle,
-    questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
-    restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
+  const isQuestRecoveryBusy = questRecoveryUI.installActions({
+    current: isCurrentRuntime, getHomeVisit,
+    restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError,
   });
   const sceneVersion = distribution.value.version;
   installSceneRetry(view, {

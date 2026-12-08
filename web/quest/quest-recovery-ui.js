@@ -4,6 +4,31 @@ import {discardUnavailableCheckpoint} from "./quest-storage.js";
 export const canDiscardQuestData = result =>
   ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
 
+export function mountQuestRecoveryUI(runtime, {getBattleEntry, isBusy}) {
+  const questRecoveryPanel = document.querySelector("#offline-quest-recovery");
+  const questRecoveryStatus = document.querySelector("#offline-quest-recovery-status");
+  const questRecoveryRetry = document.querySelector("#offline-quest-recovery-retry");
+  const questRecoveryDelete = document.querySelector("#offline-quest-recovery-delete");
+  const questResume = document.querySelector("#offline-quest-resume");
+  questRecoveryPanel.hidden = true;
+  questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
+  const controls = {questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume};
+  const showQuestRecovery = createQuestRecoveryUI(runtime, {
+    ...controls, questRecoveryPanel, getBattleEntry, isBusy,
+  });
+  return {
+    questRecoveryStatus,
+    showQuestRecovery,
+    installActions: actions => installQuestRecoveryActions(runtime, {
+      ...controls, ...actions, getBattleEntry, showQuestRecovery,
+    }),
+    dispose() {
+      questRecoveryPanel.hidden = true;
+      questRecoveryRetry.onclick = questRecoveryDelete.onclick = questResume.onclick = null;
+    },
+  };
+}
+
 export function createQuestRecoveryUI(runtime, {
   questRecoveryPanel, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume, getBattleEntry, isBusy,
 }) {
