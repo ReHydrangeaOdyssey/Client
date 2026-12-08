@@ -6,7 +6,7 @@ import {confirmedImport, importReceipt, replacesExistingAsset, requireUserAssetD
 import {createAssetImportPlans} from "./asset-import-plans.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash} from "./asset-blob.js";
-import {createAssetImportDictionaries, dictionaryGenerationChanged} from "./asset-import-dictionaries.js";
+import {createAssetImportDictionaries} from "./asset-import-dictionaries.js";
 import {managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
@@ -164,7 +164,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     const generation = await sceneAssets.assetImportDictionaryGeneration();
     const managed = await managedAssetPathKeys();
     const allowOverwrite = (await assetPreferences()).allow_user_asset_override === true;
-    const {readDictionary, dispose} = createAssetImportDictionaries(sceneAssets, generation);
+    const {readDictionary, requireDirectDestinations, dispose} = createAssetImportDictionaries(sceneAssets, generation);
     const importFile = options => {
       signal.throwIfAborted();
       const extension = options.file.name.split(".").at(-1);
@@ -175,19 +175,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
     });
     const direct = (job, targets) => placeDirectImportBatch({
       job, targets, generationId: generation, signal,
-      async requireDictionary(expected, entries) {
-        if (expected !== await sceneAssets.assetImportDictionaryGeneration())
-          throw dictionaryGenerationChanged();
-        for (const {file, item, paths, group} of entries) {
-          const dictionary = await readDictionary(file.name.split(".").at(-1));
-          const match = item.state === "ready"
-            ? dictionary && JSON.parse(dictionary.index.plan(JSON.stringify([file.name, file.size, item.content_sha256, group])))
-            : dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
-          if (!match?.ok || match.value.status !== "matched" || (match.value.group ?? null) !== group ||
-              match.value.paths.length !== paths.length || paths.some(path => !match.value.paths.includes(path.slice(9))))
-            throw new Error("直接配置先を素材辞書で再確認できません。");
-        }
-      },
+      requireDictionary: requireDirectDestinations,
     });
     try {
       return await run(importFile, plan, preflight, direct, readyPlan);

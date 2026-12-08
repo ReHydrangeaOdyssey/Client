@@ -23,6 +23,20 @@ export function createAssetImportDictionaries(sceneAssets, generation) {
   };
   return {
     readDictionary,
+    async requireDirectDestinations(expected, entries) {
+      if (expected !== await sceneAssets.assetImportDictionaryGeneration())
+        throw dictionaryGenerationChanged();
+      for (const {file, item, paths, group} of entries) {
+        const dictionary = await readDictionary(file.name.split(".").at(-1));
+        const match = item.state === "ready"
+          ? dictionary && dictionaryPlan(dictionary, file, item.content_sha256, group)
+          : dictionary && JSON.parse(dictionary.index.preflight(JSON.stringify([file.name, file.size])));
+        if (!match?.ok || match.value.status !== "matched" || (match.value.group ?? null) !== group ||
+            match.value.paths.length !== paths.length ||
+            paths.some(path => !match.value.paths.includes(path.slice("./assets/".length))))
+          throw new Error("直接配置先を素材辞書で再確認できません。");
+      }
+    },
     dispose() {
       for (const dictionary of indexes.values()) dictionary?.index.free();
     },
