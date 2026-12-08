@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} fr
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {staticPrefix} from "./distribution-cache-names.js";
-import {relativeManifestFiles} from "./distribution-files.js";
+import {manifestHashHeader, relativeManifestFiles} from "./distribution-files.js";
 
 export async function checkDistributionRevision(currentGameData) {
   const path = "static_manifest.json";
@@ -62,7 +62,7 @@ export async function readDistributionManifest({
     const saved = await activeCache.match(manifestUrl);
     if (!saved) return {...missingData("manifest", manifestPath, "missing_cached_file"),
       logContext:{...context, stage:"read_manifest"}};
-    savedManifestHash = saved.headers.get("X-ReORSG-Manifest-SHA256");
+    savedManifestHash = saved.headers.get(manifestHashHeader);
     downloaded = await readBoundedBody(saved, limit);
   } else {
     downloaded = await fetchBytes(manifestPath, {networkOnly, limit: limit, signal});

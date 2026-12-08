@@ -2,6 +2,14 @@ import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {corruptData, missingData} from "./data-validation.js";
 
+export const manifestHashHeader = "X-ReORSG-Manifest-SHA256";
+
+export function cacheDistributionManifest(cache, url, bytes, sha256) {
+  return cache.put(url, new Response(bytes, {
+    headers:{"Content-Type":"application/json", [manifestHashHeader]:sha256},
+  }));
+}
+
 export function relativeManifestFiles(files) {
   return files.map(entry => ({...entry, path:entry.path.slice(2)}));
 }

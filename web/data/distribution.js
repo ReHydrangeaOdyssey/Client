@@ -6,6 +6,7 @@ import {requestActivation, waitForWorker} from "./distribution-worker.js";
 import {readDistributionManifest} from "./distribution-metadata.js";
 import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
+import {cacheDistributionManifest} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix} from "./distribution-cache-names.js";
@@ -91,9 +92,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     }
     if (stageRevision) {
       if (unavailable.size) return unavailable.values().next().value;
-      await stagingCache.put(manifestUrl, new Response(manifestBytes, {
-        headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256":manifestHash},
-      }));
+      await cacheDistributionManifest(stagingCache, manifestUrl, manifestBytes, manifestHash);
       const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
         (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
          entry.path !== "./assets/scene/scene_index.json"));
@@ -129,9 +128,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     });
     if (!written.ok) return written;
     // The completion marker is published only after the entire immutable set is verified.
-    await cache.put(manifestUrl, new Response(manifestBytes, {
-      headers: {"Content-Type": "application/json", "X-ReORSG-Manifest-SHA256": manifestHash},
-    }));
+    await cacheDistributionManifest(cache, manifestUrl, manifestBytes, manifestHash);
     await recordStage("verified");
     const workerContext = {stage:"activate_service_worker", api:"service_worker",
       manifest_sha256:manifestHash, operation_id:journal.operation_id, has_active:activeName !== null};
