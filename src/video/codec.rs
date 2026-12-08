@@ -31,6 +31,15 @@ fn vp9_key(data: &[u8]) -> Result<bool, &'static str> {
     Ok(read()? == 0)
 }
 
+fn vp9_frame(data: &[u8], start: usize, end: usize, timestamp: f64) -> Result<Value, &'static str> {
+    let kind = if vp9_key(&data[start..end])? {
+        "key"
+    } else {
+        "delta"
+    };
+    Ok(json!({"start":start,"end":end,"timestamp":timestamp,"type":kind}))
+}
+
 pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> Result<Value, &'static str> {
     if !rate.is_finite() || rate <= 0.0 || !index.is_finite() || index < 0.0 {
         return Err("Invalid VP9 frame rate or index");
@@ -63,7 +72,7 @@ pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> Result<Value, &'static 
                 .try_into()
                 .map_err(|_| "Truncated IVF frames")?,
         );
-        if ticks > 9_007_199_254_740_991 {
+        if ticks > crate::serialization::value::MAX_SAFE_INTEGER {
             break;
         }
         // WebCodecs timestamp = round(IVF ticks * microseconds per second / clock frequency).
@@ -79,11 +88,19 @@ pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> Result<Value, &'static 
             return Err("Truncated IVF frames");
         }
         // Raw packet timestamp = round(frame index * microseconds per second / frame rate).
-        records = vec![(0, data.len(), (index * 1_000_000.0 / rate).round())];
+        let timestamp = (index * 1_000_000.0 / rate).round();
+        return Ok(Value::Array(vec![vp9_frame(
+            data,
+            0,
+            data.len(),
+            timestamp,
+        )?]));
     }
-    records.into_iter().map(|(start,end,timestamp)| {
-        Ok(json!({"start":start,"end":end,"timestamp":timestamp,"type":if vp9_key(&data[start..end])? {"key"} else {"delta"}}))
-    }).collect::<Result<Vec<_>,_>>().map(|frames|json!(frames))
+    records
+        .into_iter()
+        .map(|(start, end, timestamp)| vp9_frame(data, start, end, timestamp))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Value::Array)
 }
 
 pub fn h264_packet(data: &[u8]) -> Result<Value, &'static str> {
