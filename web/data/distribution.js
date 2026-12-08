@@ -3,7 +3,7 @@ import {corruptData, invalidPublishedData, missingData} from "./data-validation.
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, digest, fail, fetchBytes, assetPolicy, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {writeAssetBlob} from "./asset-blob.js";
+import {cacheFile, staticFile, staticInventory, storeStaticFile, verifiedBytes} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {assetPreferences, requireSettledAssetOperations} from "./asset-operation-recovery.js";
@@ -71,46 +71,6 @@ async function waitForWorker(signal) {
   } finally {
     if (abort) signal.removeEventListener("abort", abort);
   }
-}
-
-async function verifiedBytes(body, entry, kind) {
-  if (body.size !== entry.size_bytes) return corruptData(kind, entry.path, "size_mismatch");
-  const bytes = await body.arrayBuffer();
-  if (await digest(bytes) !== entry.sha256) return corruptData(kind, entry.path, "hash_mismatch");
-  return ok(bytes);
-}
-
-async function staticInventory(cache, version, baseUrl) {
-  const response = await cache.match(new URL("./static_manifest.json", baseUrl));
-  if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
-  const bytes = await response.arrayBuffer();
-  if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
-  const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
-  const identity = assetPolicy("staticManifestV2", text);
-  if (!identity.ok) throw new Error(identity.error);
-  const files = JSON.parse(text).files.map(entry => ({...entry, path:entry.path.slice(2)}));
-  const plan = assetPolicy("manifest", JSON.stringify({version, files}));
-  if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
-  return {files:new Map(files.map((entry, index) => [entry.path, {...entry, ...plan.value.files[index]}])), bytes};
-}
-
-async function staticFile(parts) {
-  try {
-    const directory = await opfsDirectory(parts.slice(0, -1));
-    return await (await directory.getFileHandle(parts.at(-1))).getFile();
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-}
-
-async function cacheFile(cache, entry, baseUrl) {
-  if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
-  const response = await cache.match(new URL("./" + entry.path, baseUrl));
-  if (!response) throw new Error("起動ファイルがありません: " + entry.path);
-  const result = await verifiedBytes(await response.blob(), entry, "static");
-  if (!result.ok) throw new Error("起動ファイルの照合に失敗しました: " + entry.path);
-  return result.value;
 }
 
 async function staticChanges(previous, current) {
@@ -638,10 +598,4 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return ok(distribution);
   });
   return result.ok ? result.value : result;
-}
-
-async function storeStaticFile(parts, bytes, entry, kind) {
-  const parent = await opfsDirectory(parts.slice(0, -1), true);
-  const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), undefined, entry.sha256);
-  return verifiedBytes(await handle.getFile(), entry, kind);
 }
