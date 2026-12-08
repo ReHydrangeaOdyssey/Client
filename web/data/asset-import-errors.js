@@ -24,3 +24,20 @@ export function importFailure(failure, fallbackCode, fallbackMessage) {
     return userError(failure.code, importErrorMessages[failure.code], failure.error);
   return gameDataError(failure, fallbackCode, fallbackMessage);
 }
+
+export function describeImportInterruption(error, aborted, total, discovered) {
+  const code = error?.supportCode;
+  const blockedRecovery = code === "ASSET_IMPORT_RECOVERY_REQUIRED";
+  if (aborted && !blockedRecovery) {
+    return {blockedRecovery, stopped: total === null
+      ? `取り込みを中止しました。発見済み ${discovered}件` : "取り込みを中止しました。"};
+  }
+  if (code === "ASSET_IMPORT_FOLDER_READ_FAILED") {
+    return {blockedRecovery, stopped: userError(code,
+      "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error)};
+  }
+  return {blockedRecovery, stopped: importFailure({
+    code, reason: error?.reason, error,
+    kind: error?.name === "QuotaExceededError" ? "storage_full" : undefined,
+  }, "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。")};
+}

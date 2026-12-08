@@ -18,7 +18,7 @@ import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
-import {importFailure} from "./data/asset-import-errors.js";
+import {describeImportInterruption, importFailure} from "./data/asset-import-errors.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
@@ -589,16 +589,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;
     }, reader.hash);
   } catch (error) {
-    blockedRecovery = error?.supportCode === "ASSET_IMPORT_RECOVERY_REQUIRED";
-    if (signal.aborted && error?.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
-      stopped = total === null ? `取り込みを中止しました。発見済み ${discovered}件` : "取り込みを中止しました。";
-    } else if (error?.supportCode === "ASSET_IMPORT_FOLDER_READ_FAILED") {
-      stopped = userError(error.supportCode, "フォルダー内のファイルを確認できませんでした。フォルダーを選び直してください。", error);
-    } else {
-      stopped = importFailure({code: error?.supportCode, reason: error?.reason, error,
-        kind: error?.name === "QuotaExceededError" ? "storage_full" : undefined},
-      "ASSET_IMPORT_FAILED", "素材を取り込めませんでした。");
-    }
+    ({blockedRecovery, stopped} = describeImportInterruption(error, signal.aborted, total, discovered));
   } finally {
     reader?.close();
     if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
