@@ -1,9 +1,9 @@
 use super::{
     Definition,
-    data::{EnemyData, MAX_OFFLINE_AMOUNT, Reward},
+    data::{EnemyData, Reward},
     party::Snapshot,
     placement::{Enemy, Placement},
-    reward_totals::{GOLD_ITEM_ID, RewardMember, calculate},
+    reward_totals::{GOLD_ITEM_ID, RewardMember, calculate, checked_reward_sum},
 };
 use crate::assets::game_assets::Sources;
 use serde::Serialize;
@@ -46,9 +46,7 @@ pub fn equipped_rewards(
 fn add_amount(amounts: &mut BTreeMap<u32, u64>, id: u32, amount: u64) -> Result<(), String> {
     let sum = amounts.entry(id).or_default();
     // An Item upper bound is the sum of its possible reward sources.
-    *sum = sum
-        .checked_add(amount)
-        .filter(|total| *total <= MAX_OFFLINE_AMOUNT)
+    *sum = checked_reward_sum(*sum, amount)
         .ok_or_else(|| format!("Quest報酬の上界が上限を超えています: Item #{id}"))?;
     Ok(())
 }

@@ -1,9 +1,18 @@
-use super::{data::EnemyData, runtime::placement::PlannedEnemy};
+use super::{
+    data::{EnemyData, MAX_OFFLINE_AMOUNT},
+    runtime::placement::PlannedEnemy,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 pub(super) const GOLD_ITEM_ID: u32 = 2;
+
+pub(super) fn checked_reward_sum(total: u64, amount: u64) -> Option<u64> {
+    // Combined reward amount = total so far + the next amount, within the offline limit.
+    total
+        .checked_add(amount)
+        .filter(|&sum| sum <= MAX_OFFLINE_AMOUNT)
+}
 
 pub fn enemy_gold(
     waves: &[Vec<PlannedEnemy>],
@@ -38,9 +47,7 @@ pub(super) fn evaluated_enemy_gold(
             .get(&enemy_id(wave, position)?.to_string())
             .ok_or("Reward enemy has no status record")?;
         // Enemy Gold is the sum of each distinct evaluated enemy's configured Gold.
-        total = total
-            .checked_add(u64::from(status.gold))
-            .filter(|total| *total <= MAX_SAFE_INTEGER)
+        total = checked_reward_sum(total, u64::from(status.gold))
             .ok_or("Quest Gold exceeds the safe integer limit")?;
     }
     Ok(total)
@@ -87,7 +94,7 @@ pub fn finalize(
     gold_effect_levels: &[u8],
     members: &[RewardMember],
 ) -> Result<FinalizedRewards, String> {
-    if drops.len() > 4 || enemy_gold > MAX_SAFE_INTEGER {
+    if drops.len() > 4 || enemy_gold > MAX_OFFLINE_AMOUNT {
         return Err("Invalid Quest reward input".into());
     }
     let gold_breakdown = GoldBreakdown {
@@ -120,13 +127,11 @@ pub fn finalize(
 fn sum_reward_gold(lines: &[RewardLine]) -> Result<u64, String> {
     let mut gold = 0_u64;
     for line in lines {
-        if line.item_id == 0 || !(1..=MAX_SAFE_INTEGER).contains(&line.count) {
+        if line.item_id == 0 || !(1..=MAX_OFFLINE_AMOUNT).contains(&line.count) {
             return Err("Invalid Quest reward line".into());
         }
         if line.item_id == GOLD_ITEM_ID {
-            gold = gold
-                .checked_add(line.count)
-                .filter(|amount| *amount <= MAX_SAFE_INTEGER)
+            gold = checked_reward_sum(gold, line.count)
                 .ok_or("Quest Gold exceeds the safe integer limit")?;
         }
     }
@@ -138,7 +143,7 @@ pub(super) fn calculate(
     gold_effect_levels: &[u8],
     members: &[RewardMember],
 ) -> Result<RewardTotals, String> {
-    if base_gold > MAX_SAFE_INTEGER || members.is_empty() {
+    if base_gold > MAX_OFFLINE_AMOUNT || members.is_empty() {
         return Err("Invalid Quest reward input".into());
     }
     // Gold = floor(base gold × (10 + sum of all active effect levels) / 10).
@@ -148,7 +153,7 @@ pub(super) fn calculate(
             .map(|&level| u128::from(level))
             .sum::<u128>();
     let gold = u128::from(base_gold) * gold_factor / 10;
-    if gold > u128::from(MAX_SAFE_INTEGER) {
+    if gold > u128::from(MAX_OFFLINE_AMOUNT) {
         return Err("Quest Gold exceeds the safe integer limit".into());
     }
     let mut episode_pt_by_character_id = BTreeMap::new();

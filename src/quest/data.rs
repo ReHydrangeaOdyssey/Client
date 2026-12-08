@@ -244,7 +244,7 @@ pub struct Reward {
     pub count: u64,
 }
 
-pub const MAX_OFFLINE_AMOUNT: u64 = 9_007_199_254_740_991;
+pub const MAX_OFFLINE_AMOUNT: u64 = crate::serialization::value::MAX_SAFE_INTEGER;
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
