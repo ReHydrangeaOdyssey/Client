@@ -1,16 +1,13 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {AudioSystem} from "./audio/audio-system.js";
-import {SceneRuntime} from "./scene/scene-runtime.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
-import {SceneView} from "./scene/scene-view.js";
+import {prepareSceneRuntime} from "./scene/scene-startup.js";
 import {SceneAssets} from "./scene/scene-assets.js";
-import {WebGLRenderer} from "./graphics/webgl-renderer.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {GameAssets} from "./data/game-assets.js";
-import {audioErrorMessages, sceneDataMessages, showMasterDiagnostics} from "./data/game-data-diagnostics.js";
+import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
@@ -285,49 +282,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   activeRuntime = null;
   activeView?.destroy();
   activeAudio?.destroy();
-  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
-    const error = document.querySelector("#error");
-    error.textContent = userError(code, text, detail); error.hidden = false;
-  };
-  const sceneErrors = {
-    ...sceneDataMessages,
-    SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
-    SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
-    AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
-    VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
-    GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
-    GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
-    GRAPHICS_DRAW_FAILED: "ゲーム画面を描画できませんでした。",
-    SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
-  };
-  const showSceneError = (detail, code) => {
-    if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
-    else showError(detail);
-  };
-  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
-  if (!rendering.ok) return {...rendering,
-    startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
-    startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
-      ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
-      : "ゲーム画面の描画を開始できませんでした。"};
-  const renderer = rendering.value;
-  const audio = new AudioSystem((detail, code) =>
-    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
-  activeAudio = audio;
-  const sceneAssets = new SceneAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
-  const view = new SceneView(renderer, sceneAssets, {
-    audio,
-    setLoading: value => { document.querySelector("#loading").hidden = !value; },
-    onError: showSceneError,
-    isCurrent: ticket => ticket.version === distribution.value.version
-      && ticket.generation === sceneAssets.dictionaryGenerationId,
+  const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
+    onAudio: audio => { activeAudio = audio; },
+    onView: view => { activeView = view; },
   });
-  activeView = view;
-  const runtime = new SceneRuntime(wasm, view, distribution.value.readScene);
-  const questSceneTransition = Symbol();
-  view.canTransition = (name, authorization) => runtime.questBattle && !runtime.questBattle.completed
-    && !(authorization === questSceneTransition && ["battle_quest", "result_quest"].includes(name))
-    ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
+  if (!sceneSetup.ok) return sceneSetup;
+  const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   const {deletionUI}=installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings});
   pendingDispose=runtime.disposeLocalControllers;
   runtime.gameAssets = gameAssets;

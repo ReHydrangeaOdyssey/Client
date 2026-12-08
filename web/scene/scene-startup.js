@@ -1,0 +1,55 @@
+import {AudioSystem} from "../audio/audio-system.js";
+import {audioErrorMessages, sceneDataMessages} from "../data/game-data-diagnostics.js";
+import {WebGLRenderer} from "../graphics/webgl-renderer.js";
+import {boundary, fail, ok} from "../shared/io.js";
+import {userError} from "../shared/user-error.js";
+import {SceneAssets} from "./scene-assets.js";
+import {SceneRuntime} from "./scene-runtime.js";
+import {SceneView} from "./scene-view.js";
+
+export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView}) {
+  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
+    const error = document.querySelector("#error");
+    error.textContent = userError(code, text, detail); error.hidden = false;
+  };
+  const sceneErrors = {
+    ...sceneDataMessages,
+    SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
+    SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
+    AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
+    VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
+    GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",
+    GRAPHICS_RESTORE_FAILED: "画面の描画を再開できませんでした。",
+    GRAPHICS_DRAW_FAILED: "ゲーム画面を描画できませんでした。",
+    SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
+  };
+  const showSceneError = (detail, code) => {
+    if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
+    else showError(detail);
+  };
+  const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
+  if (!rendering.ok) return {...rendering,
+    startupCode: rendering.code ?? "GRAPHICS_INITIALIZE_FAILED",
+    startupMessage: rendering.code === "GRAPHICS_UNSUPPORTED"
+      ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
+      : "ゲーム画面の描画を開始できませんでした。"};
+  const renderer = rendering.value;
+  const audio = new AudioSystem((detail, code) =>
+    showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
+  onAudio(audio);
+  const sceneAssets = new SceneAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const view = new SceneView(renderer, sceneAssets, {
+    audio,
+    setLoading: value => { document.querySelector("#loading").hidden = !value; },
+    onError: showSceneError,
+    isCurrent: ticket => ticket.version === distribution.version
+      && ticket.generation === sceneAssets.dictionaryGenerationId,
+  });
+  onView(view);
+  const runtime = new SceneRuntime(wasm, view, distribution.readScene);
+  const questSceneTransition = Symbol();
+  view.canTransition = (name, authorization) => runtime.questBattle && !runtime.questBattle.completed
+    && !(authorization === questSceneTransition && ["battle_quest", "result_quest"].includes(name))
+    ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
+  return ok({runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError});
+}
