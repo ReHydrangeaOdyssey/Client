@@ -98,6 +98,10 @@ fn score(
     handle.decode_reset();
     total
 }
+fn valid_samples(samples: &[f32]) -> bool {
+    samples.iter().all(|sample| sample.is_finite())
+}
+
 fn validate_decode(bytes: &[u8], key: u64, subkey: u16) -> Result<(), String> {
     let mut decoder =
         HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|_| "Invalid HCA header")?;
@@ -108,11 +112,8 @@ fn validate_decode(bytes: &[u8], key: u64, subkey: u16) -> Result<(), String> {
         let (pcm, count) = decoder
             .decode_frame()
             .map_err(|_| "HCA frame decode failed")?;
-        if pcm.len() < count * channels
-            || pcm[..count * channels]
-                .iter()
-                .any(|sample| !sample.is_finite())
-        {
+        // Interleaved sample count = decoded frame count * channel count.
+        if !pcm.get(..count * channels).is_some_and(valid_samples) {
             return Err("Invalid HCA PCM".into());
         }
     }
@@ -227,7 +228,7 @@ impl HcaStream {
         self.blocks_left -= 1;
         let mut stereo = Vec::with_capacity(count * 2);
         for sample in samples[..count * channels].chunks_exact(channels) {
-            if sample.iter().any(|value| !value.is_finite()) {
+            if !valid_samples(sample) {
                 return Err(playback_error("pcm_decode_failed", "Invalid HCA PCM"));
             }
             stereo.extend_from_slice(&[sample[0], sample[channels - 1]]);
