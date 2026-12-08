@@ -110,14 +110,23 @@ fn validate_members(
         if !formation.positions.contains_key(&member.position_no) {
             return Err("unoccupied Quest Formation position".into());
         }
-        let mut groups = BTreeSet::new();
-        for id in member.ability_ids.iter().filter(|id| **id != 0) {
+        let mut groups = [None; SLOT_COUNT];
+        for (slot, id) in member
+            .ability_ids
+            .iter()
+            .enumerate()
+            .filter(|(_, id)| **id != 0)
+        {
             let ability = sources.abilities.get(id).ok_or("unknown Quest Ability")?;
-            if !ability.allowed_attributes.contains(&character.attribute)
-                || !groups.insert(effect_group(ability)?)
-            {
-                return Err("invalid Quest Ability attribute or duplicate effect".into());
+            let invalid = "invalid Quest Ability attribute or duplicate effect";
+            if !ability.allowed_attributes.contains(&character.attribute) {
+                return Err(invalid.into());
             }
+            let group = Some(effect_group(ability)?);
+            if groups[..slot].contains(&group) {
+                return Err(invalid.into());
+            }
+            groups[slot] = group;
         }
     }
     Ok(())
