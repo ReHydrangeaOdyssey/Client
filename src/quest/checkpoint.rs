@@ -3,6 +3,7 @@
 use crate::quest::data::{F32Bits, U64Decimal};
 use crate::quest::runtime::{PANEL_COUNT, Panel};
 use crate::serialization::valid_sha256;
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 
@@ -192,7 +193,6 @@ pub fn restore_wave(
 }
 
 pub(super) const SCHEMA_VERSION: u32 = 4;
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_DROP_SLOTS: usize = 4;
 
 #[derive(Clone, Deserialize, Serialize)]

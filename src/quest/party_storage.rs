@@ -1,9 +1,10 @@
+use super::party::MAX_REVISION;
 use serde_json::{Value, json};
 
 pub fn revision(value: &Value) -> Result<u64, &'static str> {
     value
         .as_u64()
-        .filter(|v| *v < 9_007_199_254_740_991)
+        .filter(|v| *v < MAX_REVISION)
         .ok_or("編成Revisionが不正です。")
 }
 pub fn candidate(current: &Value, edited: &Value, expected: &Value) -> Result<Value, &'static str> {

@@ -1,9 +1,10 @@
 //! Offline equipment belongs to the saved party, independently of Server ownership.
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const SCHEMA_VERSION: u32 = 3;
-pub const MAX_REVISION: u64 = 9_007_199_254_740_991;
+pub const MAX_REVISION: u64 = MAX_SAFE_INTEGER;
 pub(crate) const UNSUPPORTED_SCHEMA: &str = "unsupported Quest party schema";
 const SLOT_COUNT: usize = 2;
 
