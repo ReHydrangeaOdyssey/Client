@@ -175,11 +175,12 @@ export class SceneRuntime {
   async #activateBinding(binding, scene, transition, context) {
     let delegated = false;
     let active = true;
-    const continueTransition = transition ? async expectedScene => {
+    const continueTransition = transition ? async (expectedScenes, authorization) => {
       if (!active || delegated || this.#active !== scene)
         return fail("Sceneの遷移要求が更新されました");
       delegated = true;
-      return this.#followTransition(transition, context, expectedScene, () => active && this.#active === scene);
+      return this.#followTransition(transition, context, expectedScenes, authorization,
+        () => active && this.#active === scene);
     } : undefined;
     this.#call("setJsonOwnsTransition", Boolean(transition));
     let action;
@@ -196,7 +197,7 @@ export class SceneRuntime {
       return fail("Controllerが画面遷移を許可していません");
     return this.#followTransition(transition, context);
   }
-  async #followTransition(transition, context, expectedScene, pendingBinding) {
+  async #followTransition(transition, context, expectedScenes, authorization, pendingBinding) {
     const values = Object.create(null);
     for (const route of transition.routes ?? []) {
       const evaluate = this.#conditions.get(route.condition);
@@ -209,12 +210,12 @@ export class SceneRuntime {
     }
     const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(transition), JSON.stringify(values)));
     if (!destination.ok || destination.value === null) return destination;
-    if (expectedScene !== undefined && expectedScene !== destination.value)
+    if (expectedScenes !== undefined && ![expectedScenes].flat().includes(destination.value))
       return fail("Controllerが要求したSceneと遷移先が一致しません");
     if (pendingBinding && !pendingBinding()) return fail("Sceneの遷移要求が更新されました");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);
     try {
-      return await this.transition(destination.value, context.version, context.generation);
+      return await this.transition(destination.value, context.version, context.generation, authorization);
     } finally {
       if (pendingBinding?.()) this.#call("setJsonOwnsTransition", true);
     }

@@ -422,7 +422,8 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
       choices = actions;
       return ok(null);
     },
-    retryScene: () => ++retryEntries === 1 ? {ok:false,error:"battle Scene unavailable"} : ok(null),
+    retryScene: continuation => continuation ? continuation("battle_quest")
+      : ++retryEntries === 1 ? {ok:false,error:"battle Scene unavailable"} : ok(null),
   });
   assert.equal((await controller.update()).error,"defeat display unavailable");
   assert.equal(controller.canRetryWaveEnd,true);
@@ -431,6 +432,13 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
   assert.equal(choices,undefined);
   assert.equal((await controller.update()).value,"defeat");
   assert.equal(controller.canRetryWaveEnd,false);
+  const deferred = await choices.retry(async scene => {
+    assert.equal(scene,"battle_quest");
+    return ok(null);
+  });
+  assert.equal(deferred.noRoute,true);
+  assert.equal(restarted,0);
+  assert.equal(saved,1);
   assert.equal((await choices.retry()).error,"battle Scene unavailable");
   assert.equal((await choices.decline()).ok,false);
   assert.equal((await choices.retry()).error,"display unavailable");
@@ -456,6 +464,13 @@ test("Quest defeat retries home navigation without deleting the checkpoint again
   });
   const retry = controls.get("#offline-quest-defeat-retry");
   const decline = controls.get("#offline-quest-defeat-decline");
+  const alone = await display.close(async allowed => {
+    assert.deepEqual(allowed,["home","quest_select"]);
+    assert.equal(deletes,1);
+    return {ok:true,value:null};
+  });
+  assert.equal(alone.ok,true);
+  assert.equal(panel.hidden,false);
   await decline.onclick();
   assert.equal(panel.hidden,false);
   assert.equal(retry.disabled,true);
@@ -489,6 +504,15 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   assert.deepEqual(controls.get("#offline-quest-reward-reductions-list").children.map(item => item.textContent),
     ["2 −7","Character ID 13 の Episode Pt −2"]);
   const button = controls.get("#offline-quest-reward-action");
+  assert.equal((await view.receive()).ok,false);
+  const deferred = await view.close(async allowed => {
+    assert.deepEqual(allowed,["home","quest_select"]);
+    assert.equal(acknowledged,1);
+    return {ok:true,value:null};
+  });
+  assert.equal(deferred.ok,true);
+  assert.equal(panel.hidden,false);
+  assert.equal(visits,0);
   await button.onclick();
   assert.equal(panel.hidden,false);
   assert.equal(button.textContent,"ホームに戻る");

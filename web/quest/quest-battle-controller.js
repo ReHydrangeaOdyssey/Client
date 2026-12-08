@@ -55,7 +55,7 @@ export class QuestBattleController {
     }
   }
 
-  async retry() {
+  async retry(continueTransition) {
     if (!this.#canChooseDefeat()) return fail("現在は再挑戦できません。");
     this.#busy = true;
     try {
@@ -70,7 +70,9 @@ export class QuestBattleController {
         this.signal.throwIfAborted();
         await this.#display.waitForForeground(this.signal);
         this.signal.throwIfAborted();
-        checkDisplay(await this.#results?.retryScene?.());
+        const scene = await this.#results?.retryScene?.(continueTransition);
+        checkDisplay(scene);
+        if (continueTransition && scene?.value === null) return {...ok(null), noRoute:true};
         this.signal.throwIfAborted();
         if (this.#results?.wave) value(this.#results.wave(this.#wave));
         const restarted = await this.#display.restart(this.#wave);
@@ -252,7 +254,7 @@ export class QuestBattleController {
           this.#defeatSaved = true;
         }
         const choices = {
-          retry: () => this.retry(),
+          retry: continueTransition => this.retry(continueTransition),
           decline: () => this.declineRetry(),
         };
         const shown = await this.#display.defeat?.(choices);

@@ -848,6 +848,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       ["start_quest", "quest_select", ({continueTransition}) =>
         questSelection.startSelected(questId => runtime.startOfflineQuest(questId, continueTransition))],
       ["return_home", "quest_select", navigate("home")],
+      ["receive_quest_rewards", "result_quest", sameScene(() => rewardView.receive())],
+      ["close_quest_result", "result_quest", ({continueTransition}) => rewardView.visible
+        ? rewardView.close(continueTransition) : defeatView.close(continueTransition)],
+      ["retry_quest", "result_quest", ({continueTransition}) => defeatView.chooseRetry(continueTransition)],
     ];
     for (const [action, scene, execute] of handlers) {
       if (actions.has(action)) return Promise.resolve(fail("Actionが重複しています: " + action));
@@ -964,9 +968,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       if (entered.ok) rewardView.show(reward);
       return entered;
     },
-    async retryScene() {
+    async retryScene(continueTransition) {
       enteringDefeatRetry = true;
-      try { return await enterQuestScene("battle_quest"); }
+      try {
+        if (continueTransition && runtime.active?.scene !== "battle_quest")
+          return await continueTransition("battle_quest", questSceneTransition);
+        return runtime.active?.scene === "battle_quest" ? ok(runtime.active) : await enterQuestScene("battle_quest");
+      }
       finally { enteringDefeatRetry = false; }
     },
     waveTransition: pending => {

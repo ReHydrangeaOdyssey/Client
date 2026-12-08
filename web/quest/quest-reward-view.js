@@ -1,4 +1,4 @@
-import {boundary} from "../shared/io.js";
+import {boundary, fail} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {updateQuestReward} from "./quest-storage.js";
 
@@ -13,6 +13,7 @@ function renderLines(list, lines) {
 export class QuestRewardView {
   #display = null;
   #result = null;
+  #action = null;
   constructor(panel, itemLabel, onAcknowledged) {
     this.panel = panel;
     this.itemLabel = itemLabel;
@@ -31,7 +32,7 @@ export class QuestRewardView {
     const display = Symbol();
     this.#display = display;
     this.button.disabled = false;
-    this.button.onclick = null;
+    this.button.onclick = this.#action = null;
     this.panel.hidden = !result || result.reward_receipt_acknowledged === true;
     this.#result = this.panel.hidden ? null : result;
     if (this.panel.hidden) return;
@@ -45,18 +46,17 @@ export class QuestRewardView {
     this.refreshItems();
     let acknowledged = false;
     let readOnly = false;
-    this.button.onclick = async () => {
-      if (readOnly || this.button.disabled) return;
+    this.#action = async transition => {
+      if (readOnly || this.button.disabled) return fail("現在は報酬を操作できません。");
       const current = () => !this.destroyed && this.#display === display;
       this.button.disabled = true;
       try {
         if (acknowledged) {
-          await this.#leaveAcknowledged(current);
-          return;
+          return await this.#leaveAcknowledged(current, transition);
         }
         const saved = await boundary(() => this.apply(result.quest_run_id, received, current));
-        if (!current()) return;
         const outcome = saved.ok ? saved.value : saved;
+        if (!current()) return outcome;
         if (outcome.kind === "read_only_recovery") {
           readOnly = true;
           this.status.textContent = userError("QUEST_REWARD_READ_ONLY_RECOVERY",
@@ -72,27 +72,43 @@ export class QuestRewardView {
         if (outcome.ok) {
           if (received) {
             acknowledged = true;
-            await this.#leaveAcknowledged(current);
+            return await this.#leaveAcknowledged(current, transition);
           } else {
             this.show(outcome.value);
           }
         }
+        return outcome;
       } finally {
         if (current()) this.button.disabled = readOnly;
       }
     };
+    this.button.onclick = () => this.#action?.();
   }
 
-  async #leaveAcknowledged(current) {
-    const left = await boundary(this.onAcknowledged);
-    if (!current()) return;
+  get visible() { return this.#action !== null && !this.destroyed; }
+  receive() {
+    return this.visible && this.#result.reward_applied !== true
+      ? this.#action() : fail("受け取れる報酬がありません。");
+  }
+  close(transition) {
+    return this.visible && this.#result.reward_applied === true
+      ? this.#action(transition) : fail("報酬を受け取ってから閉じてください。");
+  }
+
+  async #leaveAcknowledged(current, transition) {
+    const left = await boundary(() => transition
+      ? transition(["home", "quest_select"]) : this.onAcknowledged());
     const outcome = left.ok ? left.value : left;
-    if (outcome.ok) this.show(null);
+    if (!current()) return outcome;
+    if (outcome.ok) {
+      if (!transition || outcome.value !== null) this.show(null);
+    }
     else {
       this.status.textContent = storageError(outcome, "QUEST_REWARD_RETURN_FAILED",
         "報酬の確認は保存済みです。ホームに戻れませんでした。");
       this.button.textContent = "ホームに戻る";
     }
+    return outcome;
   }
 
   refreshItems() {
@@ -146,5 +162,6 @@ export class QuestRewardView {
     this.panel.hidden = true;
     this.button.disabled = false;
     this.button.onclick = null;
+    this.#action = null;
   }
 }
