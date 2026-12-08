@@ -198,14 +198,32 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let current = json!([snapshot.to_string()]);
     assert!(apply(state.clone(), "canSave", &current).is_ok());
     let identity = json!({"quest_run_id":1,"quest_id":23,"wave_index":1});
+    assert!(
+        apply(
+            state.clone(),
+            "retryCheckpoint",
+            &json!([snapshot.to_string(), identity, capacity[0]])
+        )
+        .is_err()
+    );
+    let defeated =
+        apply(state.clone(), "finalizeDefeat", &json!([identity])).unwrap()["state"].clone();
+    assert_eq!(
+        apply(defeated.clone(), "recovery", &current).unwrap()["answer"]["kind"],
+        "defeat_confirmation"
+    );
+    assert_eq!(
+        apply(defeated.clone(), "pendingReward", &json!([])).unwrap()["answer"],
+        Value::Null
+    );
     let retry = apply(
-        state.clone(),
+        defeated.clone(),
         "retryCheckpoint",
         &json!([snapshot.to_string(), identity, capacity[0]]),
     )
     .unwrap();
     assert_eq!(retry["state"]["next_run_id"], 3);
-    assert_eq!(retry["state"]["results"], state["results"]);
+    assert_eq!(retry["state"]["results"], defeated["results"]);
     let changed: Value = serde_json::from_str(retry["answer"].as_str().unwrap()).unwrap();
     let mut expected = snapshot.clone();
     expected["quest_run_id"] = json!(2);

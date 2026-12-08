@@ -278,6 +278,20 @@ class QuestStorage {
         rewards.drops, rewards.episode_pt_by_character_id, rewards.gold_reward, rewards.gold_breakdown));
     });
   }
+  finalizeDefeat(identity, matchesCheckpoint) {
+    return this.#exclusive(async () => {
+      const directory = await opfsDirectory([".cache"]);
+      const restored = await recoverCheckpointWrite(directory);
+      if (!restored.ok) return restored;
+      const text = checkpointDecoder.decode(await readCheckpointBytes(directory, checkpointName));
+      const verified = matchesCheckpoint(text);
+      if (!verified.ok) return verified;
+      return transaction(state => {
+        const matched = reduce(state, "matchesCheckpoint", text, identity.quest_run_id, identity);
+        return matched.ok ? reduce(state, "finalizeDefeat", identity) : matched;
+      });
+    });
+  }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
   rewardRecoveryPlan(runId) {
     return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
@@ -339,7 +353,7 @@ class QuestStorage {
           kind:"corrupt", checkpointDigest:await digest(bytes)};
       }
       const recovered = reduce(state.value, "recovery", text);
-      if (!recovered.ok || recovered.value.kind === "resume_confirmation") {
+      if (!recovered.ok || ["resume_confirmation", "defeat_confirmation"].includes(recovered.value.kind)) {
         const checkpointDigest = await digest(bytes);
         return recovered.ok ? {...recovered, checkpointDigest} :
           {...recovered, kind:recovered.kind??"corrupt", checkpointDigest};

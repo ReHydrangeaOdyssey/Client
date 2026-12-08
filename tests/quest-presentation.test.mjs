@@ -353,6 +353,7 @@ test("Quest retry shares the saved Wave when restarting the display fails", asyn
   const storage = {};
   const assets = {
     questForeground:true,
+    finalizeQuestDefeat: () => ok(null),
     async retryQuestWave(source, lease) {
       assert.equal(source,wave);
       assert.equal(lease,storage);

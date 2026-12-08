@@ -423,22 +423,59 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
+  async finalizeQuestDefeat(wave, storage) {
+    const input = this.#questWaves.get(wave);
+    if (!input || input.marker !== this.#published)
+      return fail("Questの検証済みデータが更新されました。");
+    const identity = JSON.parse(wave.retry_identity());
+    if (!identity.ok) return identity;
+    return storage.finalizeDefeat(identity.value,
+      checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+  }
   async retryQuestWave(wave, storage) {
     const input = this.#questWaves.get(wave);
     if (!input || input.marker !== this.#published)
       return fail("Questの検証済みデータが更新されました。");
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
     this.#advancingQuestWaves.add(wave);
-    let prepared = null;
-    let adopted = false;
     try {
       const identity = JSON.parse(wave.retry_identity());
       if (!identity.ok) return identity;
-      const {quest_id, party} = identity.value;
+      const restored = await this.#saveQuestRetry(storage, identity.value, input.marker);
+      if (restored.ok) {
+        this.detachQuestClock(wave);
+        this.#questWaves.delete(wave);
+      }
+      return restored;
+    } finally {
+      this.#advancingQuestWaves.delete(wave);
+    }
+  }
+  async retrySavedQuest(expectedDigest) {
+    const acquired = await acquireQuestLease();
+    if (!acquired.ok) return acquired;
+    const storage = acquired.value;
+    let retried;
+    try {
+      const saved = await storage.recoveryState();
+      if (!saved.ok) return saved;
+      if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
+        return fail("再挑戦する保存データが更新されました。");
+      retried = await this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party}, this.#published);
+      return retried.ok ? ok({wave:retried.value, storage}) : retried;
+    } finally {
+      if (!retried?.ok) await storage.release();
+    }
+  }
+  async #saveQuestRetry(storage, identity, marker) {
+    let prepared = null;
+    let adopted = false;
+    try {
+      const {quest_id, party} = identity;
       const capacity = this.questRewardCapacity(quest_id, JSON.stringify(party));
       if (!capacity.ok) return capacity;
-      const saved = await storage.retryCheckpoint(identity.value, capacity.value, async checkpoint => {
-        if (input.marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
+      const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
+        if (marker !== this.#published) return fail("Questの検証済みデータが更新されました。");
         if (prepared?.text === checkpoint) return ok(null);
         const restored = await this.verifyQuestCheckpoint(checkpoint, {restore:true});
         if (!restored.ok) return restored;
@@ -451,8 +488,6 @@ export class GameAssets {
       });
       if (!saved.ok) return saved;
       if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
-      this.detachQuestClock(wave);
-      this.#questWaves.delete(wave);
       adopted = true;
       return ok(prepared.wave);
     } finally {
@@ -460,7 +495,6 @@ export class GameAssets {
         this.#questWaves.delete(prepared.wave);
         prepared.wave.free();
       }
-      this.#advancingQuestWaves.delete(wave);
     }
   }
   async abandonDefeatedQuest(wave, storage) {

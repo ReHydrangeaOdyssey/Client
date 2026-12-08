@@ -23,6 +23,7 @@ export class QuestBattleController {
   #retryPrepared = false;
   #nextWaveSaved = false;
   #finalReward = null;
+  #defeatSaved = false;
   #lifecycle = new AbortController();
   #release = null;
 
@@ -77,6 +78,7 @@ export class QuestBattleController {
         if (!activated.ok) return activated;
         this.#retryPrepared = false;
         this.#outcome = null;
+        this.#defeatSaved = false;
         this.#finished = false;
         return ok(null);
       });
@@ -242,6 +244,11 @@ export class QuestBattleController {
   async #finish() {
     const result = await boundary(async () => {
       if (this.#outcome === "defeat") {
+        if (!this.#defeatSaved) {
+          const saved = await this.#assets.finalizeQuestDefeat(this.#wave, this.#storage);
+          if (!saved.ok) return saved;
+          this.#defeatSaved = true;
+        }
         const choices = {
           retry: () => this.retry(),
           decline: () => this.declineRetry(),

@@ -589,23 +589,27 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   questRecoveryPanel.hidden = true;
   questRecoveryRetry.disabled = questRecoveryDelete.disabled = false;
   const canDiscardQuestData = result =>
-    ["corrupt", "unsupported", "resume_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
+    ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";
   const showQuestRecovery = result => {
     runtime.questRecovery = result;
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
+    const defeated = result?.kind === "defeat_verified";
+    const canEnter = defeated || result?.kind === "resume_verified";
     questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup &&
-      !["corrupt", "unsupported", "missing", "invalid_published_data", "resume_verified"].includes(result?.kind);
+      !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
     questRecoveryTitle.textContent = pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
-      : result?.kind === "resume_verified" ? "Quest の保存データ" : "Quest の再開データを利用できません";
-    questRecoveryRetry.hidden = result?.kind === "resume_verified";
+      : defeated ? "クエスト失敗"
+      : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
+    questRecoveryRetry.hidden = canEnter;
     questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
       : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
-    questResume.hidden = result?.kind !== "resume_verified";
+    questResume.hidden = !canEnter;
+    questResume.textContent = defeated ? "再挑戦" : "再開";
     questResume.disabled = prepareQuestBattle === null || questRecoveryBusy;
-    questRecoveryDelete.textContent = result?.kind === "resume_verified" ? "再開しない" : "保存データを削除";
+    questRecoveryDelete.textContent = defeated ? "再挑戦しない" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
       if (pendingCleanup) {
@@ -614,7 +618,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       } else if (interruptedWrite) {
         questRecoveryStatus.textContent = userError(result.code,
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
-      } else if (result.kind === "resume_verified") {
+      } else if (canEnter) {
         questRecoveryStatus.textContent = "Wave " + result.waveIndex + " の保存データを確認しました。";
         if (!prepareQuestBattle) questRecoveryStatus.textContent += " 戦闘画面を準備できません。";
       } else if (result.kind === "missing") {
@@ -799,7 +803,8 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     if (activeRuntime !== runtime || resumeCandidate !== candidate) return;
     const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
     showQuestRecovery(verified.ok ? {
-      kind: "resume_verified", waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
+      kind: candidate.value.kind === "defeat_confirmation" ? "defeat_verified" : "resume_verified",
+      waveIndex: verified.value.wave_index, checkpointDigest: candidate.checkpointDigest,
     } : {
       ...verified, kind: ["unsupported", "missing"].includes(verified.kind) ? verified.kind : "corrupt",
       ...(dependencyFailure ? {kind: verified.kind === "invalid_published_data" ? verified.kind : "missing"} : {}),
@@ -932,7 +937,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     const attempt = await boundary(readQuestRecovery);
     const recovery = attempt.ok ? attempt.value : attempt;
     if (activeRuntime !== runtime || homeVisit !== visit) return false;
-    resumeCandidate = recovery.ok && recovery.value.kind === "resume_confirmation" ? recovery : null;
+    resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
       if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && recovery.kind !== "checkpoint_cleanup_pending" &&
@@ -988,8 +993,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   questResume.onclick = () => runQuestRecovery(async () => {
     const visit = homeVisit;
     const candidate = runtime.questRecovery;
-    if (candidate?.kind !== "resume_verified" || !prepareQuestBattle) return;
-    const resumed = await enterQuest(() => runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
+    if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !prepareQuestBattle) return;
+    const resumed = await enterQuest(() => candidate.kind === "defeat_verified"
+      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest)
+      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
     if (!resumed.ok && activeRuntime === runtime && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
       showError(resumed.sceneRecoveryError || resumed.questCleanupError
         ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,

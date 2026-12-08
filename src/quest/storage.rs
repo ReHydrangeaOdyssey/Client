@@ -93,7 +93,32 @@ fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static st
 pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
     Ok(results(state)?
         .values()
-        .any(|v| v["reward_receipt_acknowledged"] != true))
+        .any(|v| v["outcome"] != "defeat" && v["reward_receipt_acknowledged"] != true))
+}
+
+fn finalize_defeat(state: &mut Value, identity: &Value) -> Result<Value, &'static str> {
+    let run = count(&identity["quest_run_id"])
+        .filter(|run| *run < integer(&state["next_run_id"]).unwrap_or(0))
+        .ok_or("不正なQuest敗北結果です")?;
+    let quest = identity["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("不正なQuest敗北結果です")?;
+    let wave = count(&identity["wave_index"])
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("不正なQuest敗北結果です")?;
+    let key = run.to_string();
+    let result = json!({"quest_run_id":run,"quest_id":quest,"wave_index":wave,
+        "result_finalized":true,"outcome":"defeat"});
+    let existing = results(state)?.get(&key);
+    if existing == Some(&result) {
+        return Ok(result);
+    }
+    if existing.is_some() || applied(state, run)? {
+        return Err("確定済み結果と一致しません");
+    }
+    state["results"][key] = result.clone();
+    Ok(result)
 }
 fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
     let ledger = state["applied_runs"]
@@ -235,7 +260,8 @@ fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static str> {
     reward_totals(&a[2], &a[3], gold)?;
     let existing = &state["results"][&key];
     if !existing.is_null() {
-        if existing["quest_id"] != a[1]
+        if existing["outcome"] == "defeat"
+            || existing["quest_id"] != a[1]
             || existing["fixed_rewards"] != a[2]
             || existing["drops"] != a[3]
             || existing["gold_reward"] != *gold
@@ -263,7 +289,7 @@ fn receive(state: &mut Value, run: &Value) -> Result<Value, &'static str> {
         .ok_or("確定したQuest結果がありません")?
         .to_string();
     let mut result = state["results"][&key].clone();
-    if result["result_finalized"] != true {
+    if result["result_finalized"] != true || result["outcome"] == "defeat" {
         return Err("確定したQuest結果がありません");
     }
     if result["reward_applied"] == true {
@@ -414,7 +440,11 @@ fn receive_recovered(
 fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     let pending = results(state)?
         .values()
-        .filter(|r| r["result_finalized"] == true && r["reward_receipt_acknowledged"] != true)
+        .filter(|r| {
+            r["result_finalized"] == true
+                && r["outcome"] != "defeat"
+                && r["reward_receipt_acknowledged"] != true
+        })
         .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE));
     if let Some(result) = pending {
         validate_gold_breakdown(result.get("gold_breakdown"))?;
@@ -522,12 +552,16 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             let next_run = count(&state["next_run_id"])
                 .filter(|next| run < *next && *next < MAX_SAFE)
                 .ok_or("Invalid Quest run counter")?;
+            let defeated = &state["results"][run.to_string()];
             if snapshot["quest_run_id"] != a[1]["quest_run_id"]
                 || snapshot["quest_id"] != a[1]["quest_id"]
                 || snapshot["resume_wave_index"] != a[1]["wave_index"]
                 || pending(&state)?
                 || applied(&state, run)?
-                || state["results"][run.to_string()]["result_finalized"] == true
+                || defeated["result_finalized"] != true
+                || defeated["outcome"] != "defeat"
+                || defeated["quest_id"] != a[1]["quest_id"]
+                || defeated["wave_index"] != a[1]["wave_index"]
             {
                 return Err("保存したWaveが再挑戦対象と一致しません。".into());
             }
@@ -546,6 +580,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         }
         "results" => state.clone(),
         "finalize" => finalize(&mut state, a)?,
+        "finalizeDefeat" => finalize_defeat(&mut state, &a[0])?,
         "receive" => receive(&mut state, &a[0])?,
         "rewardRecoveryPlan" => match recovery_plan(&state, &a[0]) {
             Ok(plan) => plan,
@@ -580,7 +615,21 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
                 {
                     return Err("確定した結果と再開データのQuest IDが一致しません。".into());
                 }
-                json!({"kind":"completed","result":result})
+                if result["outcome"] == "defeat" {
+                    if snapshot["resume_wave_index"] != result["wave_index"] {
+                        return Err("確定した敗北結果と再開データのWaveが一致しません。".into());
+                    }
+                    if snapshot["schema_version"] != json!(super::checkpoint::SCHEMA_VERSION) {
+                        return Err(UNSUPPORTED_CHECKPOINT_SCHEMA.into());
+                    }
+                    super::checkpoint::validate_scheduling(&snapshot)?;
+                    json!({"kind":"defeat_confirmation","result":result,"checkpoint":a[0],"party":{
+                        "schema_version":super::party::SCHEMA_VERSION,"revision":snapshot["party_revision"],
+                        "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
+                    }})
+                } else {
+                    json!({"kind":"completed","result":result})
+                }
             } else {
                 let version = snapshot["schema_version"]
                     .as_u64()
