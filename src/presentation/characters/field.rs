@@ -1,0 +1,102 @@
+use super::{Characters, RETIREMENT_DRAW_STATE, RETIREMENT_SECONDS};
+use crate::presentation::{Outcome, animation, geometry, point};
+use crate::serialization::value::number;
+use serde_json::{Value, json};
+
+#[derive(serde::Deserialize)]
+struct FormationActor {
+    instance_id: u32,
+    formation_slot: u8,
+    ally: bool,
+    conditions: Value,
+}
+
+#[derive(serde::Deserialize)]
+struct FieldActor {
+    instance_id: u32,
+    ally: bool,
+    boss_type: Option<u8>,
+    state: u8,
+}
+
+#[derive(serde::Deserialize)]
+struct FieldLayout {
+    parent_matrix: animation::Matrix,
+    origin: Value,
+    size: Value,
+}
+
+impl Characters {
+    pub fn field_models(&self, roster: &Value, layout: &Value, camera: &Value) -> Outcome {
+        let error = "Invalid Quest field layout";
+        let units: Vec<FieldActor> = serde::Deserialize::deserialize(roster).map_err(|_| error)?;
+        let layout: FieldLayout = serde::Deserialize::deserialize(layout).map_err(|_| error)?;
+        let scale = number(&camera["scale"]).ok_or(error)?;
+        let mut models = Vec::new();
+        for unit in units {
+            let actor = self
+                .values
+                .get(&unit.instance_id.to_string())
+                .ok_or(error)?;
+            if !actor.display.visible() || actor.retirement_remaining == Some(0.0) {
+                continue;
+            }
+            let world = json!(actor.current);
+            let state = actor
+                .retirement_remaining
+                .map_or(unit.state, |_| RETIREMENT_DRAW_STATE);
+            let flags =
+                json!({"sideFlag":unit.ally,"state":state,"bossType":unit.boss_type.unwrap_or(0)});
+            let Some(z) = number(&geometry::draw_order(&world, &flags)?) else {
+                continue;
+            };
+            let projected = geometry::dispatch(
+                "fieldPosition",
+                &json!([world, layout.origin, layout.size, camera]),
+            )?;
+            let p = point(&projected).ok_or(error)?;
+            // Model root = parent × translate(projected) × scale(field scale × character scale).
+            let s = scale * actor.scale;
+            let matrix = animation::multiply(layout.parent_matrix, [s, 0.0, 0.0, s, p.x, p.y]);
+            // Linear root alpha = remaining retirement time / total retirement time.
+            let alpha = actor
+                .retirement_remaining
+                .map_or(1.0, |remaining| remaining / RETIREMENT_SECONDS);
+            models.push((
+                z,
+                json!({"instance_id":unit.instance_id,"matrix":matrix,"alpha":alpha}),
+            ));
+        }
+        models.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        Ok(json!(
+            models.into_iter().map(|(_, item)| item).collect::<Vec<_>>()
+        ))
+    }
+
+    pub fn initialize_wave(&mut self, roster: &Value) -> Outcome {
+        let units: Vec<FormationActor> = serde::Deserialize::deserialize(roster)
+            .map_err(|_| "Invalid Quest presentation roster")?;
+        let mut next = Self {
+            last_request: self.last_request,
+            ..Self::default()
+        };
+        for unit in units {
+            let id = json!(unit.instance_id);
+            let position = geometry::dispatch(
+                "formationPosition",
+                &json!([
+                    unit.formation_slot,
+                    if unit.ally { "RIGHT" } else { "LEFT" },
+                ]),
+            )?;
+            next.add(&id, &position, &Value::Null)?;
+            let character = next
+                .values
+                .get_mut(&id.to_string())
+                .ok_or("Invalid Quest presentation roster")?;
+            character.display.initialize_wave(&unit.conditions)?;
+        }
+        *self = next;
+        Ok(Value::Null)
+    }
+}
