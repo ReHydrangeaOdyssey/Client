@@ -55,12 +55,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 keys.extend(a[1].as_array().into_iter().flatten().cloned());
                 keys
             };
-            if candidates.iter().any(|k| {
-                !k.is_null()
-                    && !k
-                        .as_str()
-                        .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            }) {
+            if candidates
+                .iter()
+                .any(|key| !key.is_null() && !key.as_str().is_some_and(super::mask::valid_key_hex))
+            {
                 return Err("Invalid trusted USM key candidates");
             }
             Ok(json!(candidates))

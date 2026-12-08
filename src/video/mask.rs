@@ -1,6 +1,10 @@
+pub(super) fn valid_key_hex(key: &str) -> bool {
+    key.len() == 16 && key.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 // CRI mask derivation follows cridecoder 0.3.6 (MIT); see third-party-licenses.txt.
 pub fn unmask(packet: &[u8], key_hex: &str) -> Result<Vec<u8>, &'static str> {
-    if key_hex.len() != 16 || !key_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !valid_key_hex(key_hex) {
         return Err("Invalid USM key representation");
     }
     let key = u64::from_str_radix(key_hex, 16).map_err(|_| "Invalid USM key representation")?;
