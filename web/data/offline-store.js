@@ -13,11 +13,12 @@ const WRITER_UNINITIALIZED = "asset-writer-store-uninitialized";
 const IMPORT_JOBS = "asset_import_jobs";
 const IMPORT_ITEMS = "asset_import_items";
 const IMPORT_BATCHES = "asset_import_batches";
+const ASSET_REPAIR_OPERATIONS = "asset_repair_operations";
 const ASSET_VERIFICATION = "asset_verification";
 
 function openDatabase() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",8);
+    const request=indexedDB.open("reorsg-offline",9);
     request.onupgradeneeded=event=>{
       const db=request.result;
       if (event.oldVersion === 0) db.createObjectStore("quest");
@@ -41,6 +42,8 @@ function openDatabase() {
         request.transaction.objectStore(IMPORT_ITEMS).createIndex("job", "job_id");
       if (event.oldVersion < 8)
         request.transaction.objectStore(IMPORT_ITEMS).createIndex("state", "state");
+      if (event.oldVersion < 9)
+        db.createObjectStore(ASSET_REPAIR_OPERATIONS).createIndex("operation", "operation_id");
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
@@ -52,7 +55,7 @@ export async function assetImportTransaction(work, write = false, verificationOn
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const stores = verificationOnly ? [ASSET_VERIFICATION]
-      : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, "quest", ASSET_VERIFICATION];
+      : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, ASSET_REPAIR_OPERATIONS, "quest", ASSET_VERIFICATION];
     const tx = db.transaction(stores, write ? "readwrite" : "readonly");
     let answer, failure;
     const handle = callback => event => {
@@ -71,6 +74,7 @@ export async function assetImportTransaction(work, write = false, verificationOn
       jobs: tx.objectStore(IMPORT_JOBS),
       items: tx.objectStore(IMPORT_ITEMS),
       batches: tx.objectStore(IMPORT_BATCHES),
+      repairs: tx.objectStore(ASSET_REPAIR_OPERATIONS),
       counters: tx.objectStore("quest"),
       verification,
       handle,

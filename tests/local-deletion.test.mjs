@@ -158,7 +158,8 @@ function browser() {
       removed.push(path);
     }
   });
-  const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches", "asset_verification"]
+  const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches",
+    "asset_verification", "asset_repair_operations"]
     .map(name => [name, new Map()]));
   const db={close(){},transaction(_name,mode){
     const writes = [];
@@ -205,6 +206,8 @@ function browser() {
             return {count: ([job, state]) => read([...store.values()].filter(item => item.job_id === job && item.state === state).length)};
           if (indexName === "job")
             return {getAll: job => read([...store.values()].filter(item => item.job_id === job))};
+          if (indexName === "operation")
+            return {getAll: operation => read([...store.values()].filter(plan => plan.operation_id === operation))};
           const find = (job, source) => [...store.values()].find(item => item.job_id === job && item.source_index === source);
           return {contains:find, getKey:([job, source]) => read(find(job, source)?.import_id)};
         },
@@ -835,11 +838,20 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   assert.equal(env.files.has("assets/images/last.png"),false);
   assert.equal(env.files.get("assets/images/replica.png"),"unexpected bytes");
   env.files.set("assets/images/replica.png",png);
+  const repairRecords = env.imports.get("asset_repair_operations");
+  env.failures.add("assets/images/last.png");
+  await assert.rejects(recoverAssetOperations(dictionary), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  const [pendingRepair] = repairRecords.values();
+  assert.equal(pendingRepair.phase,"prepared");
+  assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica.png");
+  assert.equal(pendingRepair.entries[1].source_path,null);
+  env.failures.delete("assets/images/last.png");
   env.writes.length = 0;
   await recoverAssetOperations(dictionary);
   assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),["assets/images/last.png"]);
   assert.deepEqual(store.get(last.import_id),durable);
   assert.equal(batches.size,0);
+  assert.equal(repairRecords.size,0);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.files.has("assets/images/first.png"), false);
   assert.equal(store.get(first.import_id).state, "ready");

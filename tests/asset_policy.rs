@@ -28,6 +28,25 @@ fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
     assert!(validate(&batch).is_err());
     batch["items"][0]["entries"][0]["new_sha256"] = json!("a".repeat(64));
     assert!(validate(&batch).is_ok());
+    let repair = json!({
+        "schema_version":1,"repair_id":10,"operation_id":9,"phase":"prepared","action":"repair",
+        "scope_import_id":1,"base_phase":"committed","confirmed_at":null,"entries":[{
+            "path":"./assets/a.png","expected_before_sha256":null,"expected_after_sha256":"a".repeat(64),
+            "source_path":"./cache/temp/asset_ops/9/repair/10/payload","import_id":1
+        }]
+    });
+    let validate_repair =
+        |plan: &serde_json::Value| dispatch("assetRepairOperation", &json!([plan, batch]));
+    assert!(validate_repair(&repair).is_ok());
+    let mut altered = repair.clone();
+    altered["entries"][0]["source_path"] = json!("./cache/temp/asset_ops/8/repair/10/payload");
+    assert!(validate_repair(&altered).is_err());
+    altered = repair.clone();
+    altered["entries"][0]["expected_after_sha256"] = json!("b".repeat(64));
+    assert!(validate_repair(&altered).is_err());
+    altered = repair.clone();
+    altered["entries"][0]["expected_before_sha256"] = json!("a".repeat(64));
+    assert!(validate_repair(&altered).is_err());
     batch["items"][0]["native_move"] = json!(true);
     assert!(validate(&batch).is_err());
 }

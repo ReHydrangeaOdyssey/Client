@@ -9,6 +9,7 @@ pub mod image_source;
 mod import_assignments;
 mod import_batch;
 mod import_journal;
+mod import_repair;
 pub mod master_diagnostics;
 pub mod master_source;
 pub mod offline_item_source;

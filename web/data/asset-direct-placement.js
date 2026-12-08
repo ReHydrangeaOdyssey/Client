@@ -4,7 +4,8 @@ import {allocateLocalId} from "./offline-store.js";
 import {assetHash, writeAssetBlob, writeAssetSource} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
-  prepareDirectImportBatch, readDirectRecoveryItems, transitionPlannedImportBatch} from "./asset-import-batches.js";
+  prepareDirectImportBatch, readBatchRepairs, readDirectRecoveryItems, storeBatchRepair,
+  transitionPlannedImportBatch} from "./asset-import-batches.js";
 import {trackDestinationWrites, verifyBatchWriterStopped} from "./asset-writer-state.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {importPayloadPath, readImportPayload, removeCommittedPayload,
@@ -304,7 +305,7 @@ async function planCommittedRepairs(batch, items) {
     const successful = ["new_saved", "overwritten", "identical"].includes(item.result);
     const extension = item.original_filename.split(".").at(-1);
     const missing = [];
-    let source;
+    let sourcePath;
     for (const entry of plan.entries) {
       const path = entry.destination_path;
       const destination = await readDestination(path);
@@ -322,23 +323,72 @@ async function planCommittedRepairs(batch, items) {
         throw Object.assign(new Error("確定済みの素材が配置記録と一致しません: " + path),
           {reason:"committed_hash_mismatch"});
       await validateImportFormat(file, extension);
-      source ??= file;
+      sourcePath ??= path;
     }
     if (!missing.length) continue;
     if (plan.mode === "payload") {
       try {
         const payload = (await verifiedPayloadHandle(item)).file;
         await validateImportFormat(payload, extension);
-        source = payload;
+        sourcePath = importPayloadPath(item.import_id);
       } catch (error) {
         if (error.name !== "NotFoundError") throw error;
       }
     }
-    if (!source) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + missing[0]),
+    if (!sourcePath) throw Object.assign(new Error("確定済み素材を復元する正常なコピーがありません: " + missing[0]),
       {reason:"committed_missing"});
-    repairs.push({paths:missing, source, sha256:item.content_sha256, size:item.size_bytes});
+    repairs.push({paths:missing, sourcePath, plan, item});
   }
   return repairs;
+}
+
+async function committedRepairPlan(batch, repair) {
+  const missing = new Set(repair.paths);
+  return storeBatchRepair(batch, {
+    schema_version:1, repair_id:await allocateLocalId("operation_id"), operation_id:batch.operation_id,
+    phase:"prepared", action:"repair", scope_import_id:repair.item.import_id, base_phase:"committed", confirmed_at:null,
+    entries:repair.plan.entries.map(({destination_path:path,new_sha256:sha256}) => ({
+      path, expected_before_sha256:missing.has(path) ? null : sha256, expected_after_sha256:sha256,
+      source_path:missing.has(path) ? repair.sourcePath : null, import_id:repair.item.import_id,
+    })),
+  });
+}
+
+async function recoverCommittedRepairs(batch, items, writerPaths) {
+  const existing = await readBatchRepairs(batch);
+  const pending = existing.filter(plan => plan.phase !== "committed");
+  if (pending.length > 1 || new Set(existing.map(plan => plan.scope_import_id)).size !== existing.length)
+    throw new Error("同じ素材操作に競合する修復記録があります。");
+  const needed = await planCommittedRepairs(batch, items);
+  const ordered = needed.sort((left, right) =>
+    Number(right.item.import_id === pending[0]?.scope_import_id) -
+    Number(left.item.import_id === pending[0]?.scope_import_id));
+  for (const plan of pending) {
+    if (plan.phase !== "prepared" || plan.action !== "repair" || plan.confirmed_at !== null)
+      throw new Error("既存の素材修復を再開できません。");
+    if (!needed.some(repair => repair.item.import_id === plan.scope_import_id))
+      await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
+  }
+  for (const repair of ordered) {
+    const prior = existing.find(plan => plan.scope_import_id === repair.item.import_id);
+    if (prior?.phase === "committed") throw new Error("確定した素材修復の保存先が欠落しています。");
+    await verifyBatchWriterStopped(batch, writerPaths);
+    const plan = prior ?? await committedRepairPlan(batch, repair);
+    const entries = new Map(plan.entries.map(entry => [entry.path, entry]));
+    await trackDestinationWrites(batch.operation_id, [...writerPaths, ...repair.paths], async () => {
+      for (const path of repair.paths) {
+        const sourcePath = entries.get(path)?.source_path;
+        const source = sourcePath && await readDestination(sourcePath);
+        const file = await source?.handle.getFile();
+        if (file?.size !== repair.item.size_bytes || await assetHash(file) !== repair.item.content_sha256)
+          throw new Error("修復計画の入力を確認できません: " + path);
+        await validateImportFormat(file, repair.item.original_filename.split(".").at(-1));
+        await restoreMissingCommittedPath(path, {source:file, sha256:repair.item.content_sha256,
+          size:repair.item.size_bytes});
+      }
+    }, batch);
+    await storeBatchRepair(batch, {...plan, phase:"committed"}, plan);
+  }
 }
 
 async function restoreMissingCommittedPath(path, repair) {
@@ -384,15 +434,7 @@ export async function recoverDirectImportBatches(sceneAssets) {
       if (mutated.length || items.some(item => ["new_saved", "overwritten"].includes(item.result)))
         await verifyBatchWriterStopped(batch, [...paths, ...nativePayloads]);
       if (batch.phase === "committed") {
-        const repairs = await planCommittedRepairs(batch, items);
-        if (repairs.length) {
-          const repairPaths = [...paths, ...nativePayloads, ...repairs.flatMap(repair => repair.paths)];
-          await verifyBatchWriterStopped(batch, [...paths, ...nativePayloads]);
-          await trackDestinationWrites(batch.operation_id, repairPaths, async () => {
-            for (const repair of repairs)
-              for (const path of repair.paths) await restoreMissingCommittedPath(path, repair);
-          }, batch);
-        }
+        await recoverCommittedRepairs(batch, items, [...paths, ...nativePayloads]);
         await cleanPlacement(batch, items);
         await finishDirectImportBatch(batch);
       } else if (batch.phase === "prepared" || batch.phase === "planned") {

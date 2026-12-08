@@ -206,15 +206,57 @@ export function transitionPlannedImportBatch(batch) {
   }, true);
 }
 
+export function validateAssetRepair(plan, batch) {
+  const checked = assetPolicy("assetRepairOperation", plan, batch);
+  if (!checked.ok) throw new Error(checked.error);
+  return checked.value;
+}
+
+export function readBatchRepairs(batch) {
+  return assetImportTransaction(({repairs, handle, complete}) => {
+    const request = repairs.index("operation").getAll(batch.operation_id);
+    request.onsuccess = handle(() => complete(request.result.map(plan => validateAssetRepair(plan, batch))));
+  });
+}
+
+export function storeBatchRepair(batch, plan, previous = null) {
+  const checked = validateAssetRepair(plan, batch);
+  if (previous === null ? checked.phase !== "prepared"
+    : previous.phase !== "prepared" || JSON.stringify(checked) !== JSON.stringify({...previous, phase:"committed"}))
+    throw new Error("素材修復の確定手順が不正です。");
+  return assetImportTransaction(({batches, repairs, handle, complete}) => {
+    const original = batches.get(batch.operation_id);
+    original.onsuccess = handle(() => {
+      if (JSON.stringify(checkedBatch(original.result)) !== JSON.stringify(batch))
+        throw new Error("修復元の配置バッチが変更されました。");
+      const request = repairs.get(plan.repair_id);
+      request.onsuccess = handle(() => {
+        if (JSON.stringify(request.result ?? null) !== JSON.stringify(previous))
+          throw new Error("素材修復の計画が変更されました。");
+        repairs.put(checked, plan.repair_id);
+        complete(checked);
+      });
+    });
+  }, true);
+}
+
 export function finishDirectImportBatch(committed) {
-  return assetImportTransaction(({batches, handle, complete}) => {
+  return assetImportTransaction(({batches, repairs, handle, complete}) => {
     const request = batches.get(committed.operation_id);
     request.onsuccess = handle(() => {
       const current = checkedBatch(request.result);
       if (current.phase !== "committed" || JSON.stringify(current) !== JSON.stringify(committed))
         throw new Error("配置バッチの確定記録が更新されました。");
-      batches.delete(committed.operation_id);
-      complete(null);
+      const pending = repairs.index("operation").getAll(committed.operation_id);
+      pending.onsuccess = handle(() => {
+        for (const record of pending.result) {
+          const plan = validateAssetRepair(record, current);
+          if (plan.phase !== "committed") throw new Error("未確定の素材修復があります。");
+          repairs.delete(plan.repair_id);
+        }
+        batches.delete(committed.operation_id);
+        complete(null);
+      });
     });
   }, true);
 }

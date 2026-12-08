@@ -897,6 +897,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         ),
         "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
         "assetImportBatch" => super::import_batch::validate(&a[0]),
+        "assetRepairOperation" => super::import_repair::validate(&a[0], &a[1]),
         "assetWriterState" => super::writer_state::validate(&a[0]),
         "assetWriterPaths" => super::writer_state::destination_paths(&a[0]),
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
