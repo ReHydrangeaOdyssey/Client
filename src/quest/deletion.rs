@@ -2,6 +2,11 @@
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod paths;
+
+pub use paths::file_category;
+use paths::{category, safe_deletion_path};
+
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
 const CATEGORIES: [&str; 14] = [
     "currency:1",
@@ -18,13 +23,6 @@ const CATEGORIES: [&str; 14] = [
     "settings",
     "cache",
     "queued_imports",
-];
-const SETTINGS: [&str; 5] = [
-    "settings/config_cfg_override.yaml",
-    "config.cnf",
-    "settings/quest_start.json",
-    "settings/character_display_selections.json",
-    "settings/enemy_display_selections.json",
 ];
 pub fn options() -> Value {
     json!([
@@ -131,59 +129,6 @@ fn selected_items(
         chosen
     })
 }
-fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
-    path.starts_with("assets/")
-        && allowed.contains(path)
-        && ![
-            "assets/scene/",
-            "assets/data/",
-            "assets/dict/",
-            "assets/fallback_assets/",
-            "assets/quest/",
-            "assets/gacha/",
-            "assets/formation/",
-            "assets/master_data/",
-            "assets/.scene_generated/",
-        ]
-        .iter()
-        .any(|prefix| path.starts_with(prefix))
-}
-fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'static str> {
-    if path
-        .strip_prefix("cache/temp/user_import/")
-        .and_then(|relative| relative.split_once('/'))
-        .is_some_and(|(id, _)| {
-            id.parse::<u64>()
-                .is_ok_and(|value| value > 0 && value.to_string() == id)
-        })
-    {
-        let exact_payload = path
-            .strip_prefix("cache/temp/user_import/")
-            .and_then(|relative| relative.split_once('/'))
-            .is_some_and(|(_, name)| name == "payload");
-        return (exact_payload && allowed.contains(path)).then_some("queued_imports");
-    }
-    if path == "settings/quest_party.json" {
-        Some("party")
-    } else if path == ".cache/quest.json" {
-        Some("checkpoint")
-    } else if SETTINGS.contains(&path) {
-        Some("settings")
-    } else if path.starts_with("cache/") && !path.starts_with("cache/game_assets/") {
-        Some("cache")
-    } else if user_asset(path, allowed) {
-        Some("assets")
-    } else {
-        None
-    }
-}
-pub fn file_category(path: &str, allowed: &Value) -> Result<Value, &'static str> {
-    if !crate::assets::browser_policy::local_path(path) || path.chars().any(char::is_control) {
-        return Err("Unsafe deletion path");
-    }
-    let allowed = serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")?;
-    Ok(json!(category(path, &allowed)))
-}
 fn available(state: &Value) -> Result<(), &'static str> {
     if state.is_null() {
         return Ok(());
@@ -220,8 +165,7 @@ pub fn prepare(
     let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
         .map_err(|_| "Invalid selected asset paths")?;
     if paths.iter().any(|p| {
-        !matches!(category(p, &allowed), Some("assets" | "queued_imports"))
-            || !category(p, &allowed).is_some_and(|kind| selected.contains(kind))
+        !matches!(category(p, &allowed), Some(kind @ ("assets" | "queued_imports")) if selected.contains(kind))
     }) {
         return Err("Unmanaged asset selected");
     }
@@ -229,10 +173,7 @@ pub fn prepare(
     let mut seen = BTreeSet::new();
     for file in files.as_array().ok_or("Invalid file inventory")? {
         let path = file["path"].as_str().ok_or("Invalid file path")?;
-        if !crate::assets::browser_policy::local_path(path)
-            || path.chars().any(char::is_control)
-            || !seen.insert(path)
-        {
+        if !safe_deletion_path(path) || !seen.insert(path) {
             return Err("Unsafe or duplicate deletion path");
         }
         if let Some(kind) = category(path, &allowed)
