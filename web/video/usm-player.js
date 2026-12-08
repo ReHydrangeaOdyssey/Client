@@ -2,26 +2,14 @@ import {playbackPolicy} from "./playback-policy.js";
 import {digest} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 
+const PREPARATION_TIMEOUT_MS = 120000;
+
 export class UsmPlayer {
   constructor(audio,{onFrame,onError=()=>{},onStatus=()=>{}}) {this.audio=audio;this.onFrame=onFrame;this.onError=onError;this.onStatus=onStatus;this.epoch=0;this.frames=[];}
   async prepare(blob,{keyHex,trustedKeys}={}) {
-    this.stop();const epoch=this.epoch;this.worker=new Worker(new URL("./usm-worker.js",import.meta.url),{type:"module"});
-    const info=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{reject(new Error("USM preparation timeout"));this.stop();},120000);this.pending={reject,timer};
-      this.worker.onmessage=event=>{
-        if(epoch!==this.epoch){event.data.frame?.close();return;}
-        const message=event.data;
-        if(message.id===1){clearTimeout(timer);this.pending=null;message.ok?resolve(message.value):reject(new Error(message.error));}
-        else if(message.type==="frame"){
-          try {const index=playbackPolicy("enqueue",this.frames.map(frame=>frame.timestamp),message.frame.timestamp);this.frames.splice(index,0,message.frame);}
-          catch(error){message.frame.close();this.fail(error.message);}
-        }else if(message.type==="end")this.ended=true;
-        else if(message.type==="error")this.fail(message.error);
-      };
-      this.worker.onerror=()=>{reject(new Error("USM worker failed"));this.fail("USM worker failed");};
-      this.worker.onmessageerror=()=>this.fail("Invalid USM worker message");
-      this.worker.postMessage({id:1,type:"open",blob,keyHex,trustedKeys});
-    });
+    this.stop();
+    const epoch = this.epoch;
+    const info = await this.#openWorker(epoch, blob, keyHex, trustedKeys);
     if(epoch!==this.epoch)throw new Error("USM request cancelled");
     this.audioResource=null;this.audioStatus="absent";
     if(info.audio) {
@@ -41,6 +29,50 @@ export class UsmPlayer {
     }
     if(epoch!==this.epoch){this.audioResource?.dispose();throw new Error("USM request cancelled");}
     this.onStatus({audio:this.audioStatus,ignored:info.ignored});return info;
+  }
+  #openWorker(epoch, blob, keyHex, trustedKeys) {
+    this.worker = new Worker(new URL("./usm-worker.js", import.meta.url), {type: "module"});
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("USM preparation timeout"));
+        this.stop();
+      }, PREPARATION_TIMEOUT_MS);
+      this.pending = {reject, timer};
+      this.worker.onmessage = event => {
+        const message = event.data;
+        if (epoch !== this.epoch) {
+          message.frame?.close();
+          return;
+        }
+        if (message.id === 1) {
+          clearTimeout(timer);
+          this.pending = null;
+          if (message.ok) resolve(message.value);
+          else reject(new Error(message.error));
+        } else if (message.type === "frame") {
+          this.#enqueueFrame(message.frame);
+        } else if (message.type === "end") {
+          this.ended = true;
+        } else if (message.type === "error") {
+          this.fail(message.error);
+        }
+      };
+      this.worker.onerror = () => {
+        reject(new Error("USM worker failed"));
+        this.fail("USM worker failed");
+      };
+      this.worker.onmessageerror = () => this.fail("Invalid USM worker message");
+      this.worker.postMessage({id: 1, type: "open", blob, keyHex, trustedKeys});
+    });
+  }
+  #enqueueFrame(frame) {
+    try {
+      const index = playbackPolicy("enqueue", this.frames.map(queued => queued.timestamp), frame.timestamp);
+      this.frames.splice(index, 0, frame);
+    } catch (error) {
+      frame.close();
+      this.fail(error.message);
+    }
   }
   async play() {
     if(!this.worker)throw new Error("USM not prepared");const epoch=this.epoch;
