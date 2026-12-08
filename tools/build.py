@@ -54,6 +54,11 @@ def scenes(source, *, write=True, destination=DIST):
                 or data["version"] != 2 or data.get("scene") != name):
             mismatches.append(f"{path.name} (expected version=2, scene={name})")
             continue
+        assets = data.get("assets")
+        bgm = assets.get("bgm") if isinstance(assets, dict) else None
+        if not isinstance(bgm, dict) or len(bgm) > 1:
+            raise SceneInputError("BUILD_SCENE_BGM_INVALID",
+                                  f"{path.name}: assets.bgm must register zero or one BGM.")
         # SceneID = big-endian integer of SHA-256(UTF-8(name))[0:6].
         scene_id = int.from_bytes(hashlib.sha256(name.encode("utf-8")).digest()[:6], "big")
         if scene_id == 0 or scene_id in ids:

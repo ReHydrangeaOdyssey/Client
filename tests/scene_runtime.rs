@@ -1,5 +1,30 @@
 use reorsg_client::ui::runtime::Runtime;
+use reorsg_client::ui::scene::{Scene, Transition};
 use serde_json::json;
+use std::collections::BTreeMap;
+
+#[test]
+fn scene_limits_bgm_and_chooses_the_first_true_route() {
+    let mut scene = json!({"version":2,"scene":"title",
+        "assets":{"bgm":{"one":{}},"se":{},"background":{},"animation":{},
+          "ui":{"image":{},"button":{},"toggle button":{},"window":{}}},
+        "asset_order":[],"critical":[],"prefetch":[]});
+    assert!(Scene::parse(&scene.to_string(), "title").is_ok());
+    scene["assets"]["bgm"]["two"] = json!({});
+    assert!(Scene::parse(&scene.to_string(), "title").is_err());
+
+    let transition: Transition = serde_json::from_value(json!({"mode":"conditional","routes":[
+        {"condition":"first","scene":"home"},{"condition":"second","scene":"options"}
+    ]}))
+    .unwrap();
+    let first_only = BTreeMap::from([("first".into(), true)]);
+    assert_eq!(
+        transition.resolve(&first_only).unwrap().as_deref(),
+        Some("home")
+    );
+    let all_false = BTreeMap::from([("first".into(), false), ("second".into(), false)]);
+    assert_eq!(transition.resolve(&all_false).unwrap(), None);
+}
 
 #[test]
 fn transition_tickets_and_activation_gates_reject_repetition() {

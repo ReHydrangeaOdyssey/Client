@@ -106,6 +106,14 @@ export class SceneRuntime {
     const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), ticket.name));
     if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
     const scene = result.value;
+    const index = this.#index;
+    for (const {transition} of Object.values(scene.assets.ui.button)) {
+      if (!transition) continue;
+      for (const route of transition.routes ?? [transition]) {
+        if (!index.has(route.scene) || (route.condition && !this.#conditions.has(route.condition)))
+          return {...fail("Invalid Scene transition registration: " + route.scene), code: "SCENE_DATA_INVALID"};
+      }
+    }
     const prepared = await this.#adapters.prepare(scene, ticket);
     if (!prepared.ok) return prepared;
     if (!this.#flag("isPending", ticket) || !this.#adapters.isCurrent(ticket)) {
@@ -153,7 +161,7 @@ export class SceneRuntime {
         return fail("Controllerが画面遷移を許可していません");
     }
     if (!button.transition) return ok(null);
-    const values = {};
+    const values = Object.create(null);
     for (const route of button.transition.routes ?? []) {
       const evaluate = this.#conditions.get(route.condition);
       if (!evaluate) return fail("未結線の遷移条件: " + route.condition);
@@ -161,6 +169,7 @@ export class SceneRuntime {
       if (!evaluated.ok) return evaluated;
       if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
       values[route.condition] = evaluated.value;
+      if (evaluated.value) break;
     }
     const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(button.transition), JSON.stringify(values)));
     if (!destination.ok || destination.value === null) return destination;

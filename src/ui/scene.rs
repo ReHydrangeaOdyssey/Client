@@ -87,6 +87,9 @@ impl Scene {
         entries
     }
     fn validate_references(&self) -> Result<(), String> {
+        if self.assets.bgm.len() > 1 {
+            return Err("a Scene can register at most one BGM".into());
+        }
         let entries = self.entries();
         let order: BTreeSet<_> = self.asset_order.iter().collect();
         if entries.len() > MAX_ASSETS
@@ -160,19 +163,15 @@ impl Transition {
         match self {
             Self::Normal { scene } => Ok(Some(scene.clone())),
             Self::Conditional { routes } => {
-                let mut selected = None;
                 for route in routes {
                     let active = *conditions
                         .get(&route.condition)
                         .ok_or_else(|| format!("unbound condition: {}", route.condition))?;
                     if active {
-                        if selected.is_some() {
-                            return Err("multiple transition conditions are true".into());
-                        }
-                        selected = Some(route.scene.clone());
+                        return Ok(Some(route.scene.clone()));
                     }
                 }
-                Ok(selected)
+                Ok(None)
             }
         }
     }
