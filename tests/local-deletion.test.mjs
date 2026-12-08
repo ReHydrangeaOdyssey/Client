@@ -17,7 +17,7 @@ import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
 import {opfsDirectory} from "../web/shared/io.js";
-import {checkOfflineDrawStorage, prepareOfflineEconomy, saveOfflineDraw} from "../web/data/offline-economy.js";
+import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawReceipt, saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
@@ -1080,7 +1080,12 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     const alreadySynced = await prepareOfflineEconomy(noReinitialization);
     assert.equal(alreadySynced.recoveredDraw,null);
     assert.deepEqual(alreadySynced.latestDraw,afterRestart.recoveredDraw);
-    const replayed = await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization});
+    assert.equal((await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization})).ok,false);
+    const replayed = await readOfflineDrawReceipt(draw.operationId);
+    const beforeLookup = structuredClone(env.records.get("state"));
+    assert.equal((await readOfflineDrawReceipt(1)).kind,"receipt_missing");
+    await assert.rejects(readOfflineDrawReceipt(3),/not issued/);
+    assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
     assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
     env.records.delete("state");

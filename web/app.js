@@ -16,7 +16,7 @@ import {assetPreferences, listPendingAssets, recoverAssetOperations, repairCommi
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
-import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
+import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawReceipt} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
@@ -549,13 +549,28 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   drawResult.open = false;
   inventoryRetry.disabled = false;
   let economyRefresh = null;
-  const refreshOfflineEconomy = () => {
+  let pendingDrawReceipt = null;
+  const refreshOfflineEconomy = (operationId = null) => {
+    if (operationId !== null) {
+      pendingDrawReceipt = operationId;
+      if (economyRefresh) return economyRefresh.then(() => refreshOfflineEconomy());
+    }
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
     economyRefresh = (async () => {
       const initializeEconomy = runtime.gameAssets.hasPublishedCandidate
         ? () => runtime.gameAssets.initialEconomyState() : null;
-      const economy = await boundary(() => prepareOfflineEconomy(initializeEconomy));
+      const receiptId = pendingDrawReceipt;
+      const economy = receiptId === null ? await boundary(() => prepareOfflineEconomy(initializeEconomy))
+        : await (async () => {
+          const attempt = await boundary(() => readOfflineDrawReceipt(receiptId));
+          const receipt = attempt.ok ? attempt.value : attempt;
+          if ((receipt.ok || receipt.kind === "receipt_missing") && pendingDrawReceipt === receiptId)
+            pendingDrawReceipt = null;
+          return ok({latestDraw:receipt.ok ? receipt.value : null,
+            recoveredDraw:receipt.ok ? receipt.value : null,
+            inventory:receipt.ok ? ok(null) : receipt});
+        })();
       if (economy.ok && economy.value === null) return;
       if (activeRuntime !== runtime) return;
       runtime.offlineEconomy = economy;
@@ -1315,7 +1330,7 @@ function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, curren
       if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return;
       result = await runtime.gameAssets.saveDraw(kind, 0, draws, quoted.value);
       if (!current()) return;
-      await refreshEconomy();
+      await refreshEconomy(result.kind === "recovery_required" ? result.operationId ?? null : null);
       if (!current()) return;
       if (result.ok) {
         showOfflineDraw(resultPanel, ok({latestDraw: result.value, inventory: ok(null), recoveredDraw: null}));

@@ -149,6 +149,9 @@ pub(super) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> 
         .ok_or("Invalid Gacha receipt ledger")?;
     let key = id.to_string();
     let Some(receipt) = ledger.get(&key) else {
+        if !issued(state, id)? {
+            return Err("Gacha operation was not issued");
+        }
         return Ok(Value::Null);
     };
     validate_receipt(&key, receipt)?;

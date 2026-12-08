@@ -89,22 +89,30 @@ export async function checkOfflineDrawStorage(currency = null, draws = null) {
   });
 }
 
-export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId = null, quote = null}) {
-  const locks = ["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS];
-  if (operationId === null) locks.unshift("reorsg-quest-run");
-  return withLocks(locks, async () => {
+export async function readOfflineDrawReceipt(operationId) {
+  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const snapshot = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       const inventory = checkedInventory(state);
-      const receipt = operationId === null ? null : economyOperation(state, "gachaReceipt", operationId).answer;
+      const receipt = economyOperation(state, "gachaReceipt", operationId).answer;
       return {answer: {inventory, receipt}};
     });
+    if (!snapshot.receipt) return {...fail("確定済みの抽選結果が見つかりません。"),kind:"receipt_missing"};
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
     if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
-    if (operationId !== null) {
-      return snapshot.receipt ? ok(snapshot.receipt) : fail("確定済みの抽選結果が見つかりません。");
-    }
+    return ok(snapshot.receipt);
+  }, {wait:true});
+}
 
+export async function saveOfflineDraw({currency, draws, prepareDraw, playerId = "0", operationId, quote = null}) {
+  if (operationId !== undefined) return fail("確定済みの抽選結果は照会操作で取得してください。");
+  return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const inventory = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      return {answer:checkedInventory(state)};
+    });
+    const repaired = await boundary(async () => synchronizeInventory(inventory, await inventoryCopy()));
+    if (!repaired.ok) return {...repaired, kind:"recovery_required"};
     const admitted = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       economyOperation(state, "gachaPreflight", currency, draws, quote);

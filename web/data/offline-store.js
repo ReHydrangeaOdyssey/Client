@@ -169,9 +169,10 @@ export async function offlineTransaction(change,write=false) {
 export async function generation() {
   return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}));
 }
-export async function withLocks(names,work) {
+export async function withLocks(names,work,{wait=false}={}) {
   if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
-  const next=index=>index===names.length?work():navigator.locks.request(names[index],{mode:"exclusive",ifAvailable:true},lock=>{
+  const next=index=>index===names.length?work():navigator.locks.request(names[index],
+    wait ? {mode:"exclusive"} : {mode:"exclusive",ifAvailable:true},lock=>{
     if(!lock)throw Object.assign(new Error("他の操作が実行中です。完了後に再試行してください。"), {supportCode:"STORAGE_BUSY"});
     return next(index+1);
   });
