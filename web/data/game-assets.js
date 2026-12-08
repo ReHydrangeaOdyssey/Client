@@ -18,6 +18,16 @@ import {download, expectedManifest, clientDataUrl, sameAssetSource} from "./asse
 
 const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
 
+function withGameAssetsWriter(write) {
+  return boundary(async () => guardedWrite(await generation(),
+    () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, write)));
+}
+
+function deferredGameAssetsSwitch() {
+  return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
+    kind: "deferred"};
+}
+
 export class GameAssets {
   #wasm;
   #source;
@@ -470,21 +480,19 @@ export class GameAssets {
 
   async prepare({redownload = false, onProgress = () => {}, signal} = {}) {
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
-    const result = await boundary(async () => guardedWrite(await generation(),
-      () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, async () => {
-        const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
-        const status = prepared.ok ? prepared.value : prepared;
-        if (!this.#published) this.#core.set_status(JSON.stringify(status));
-        return status;
-      })));
+    const result = await withGameAssetsWriter(async () => {
+      const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
+      const status = prepared.ok ? prepared.value : prepared;
+      if (!this.#published) this.#core.set_status(JSON.stringify(status));
+      return status;
+    });
     return result.ok ? result.value : result;
   }
   async stageRevision({source, manifest, sharedAssets}, onProgress = () => {}) {
     const validated = assetPolicy("source", source);
     if (!validated.ok) return validated;
-    const result = await boundary(async () => guardedWrite(await generation(),
-      () => navigator.locks.request("reorsg-game-assets", {mode:"exclusive"}, () =>
-        this.#stageCandidate({source:validated.value, manifest, sharedAssets, onProgress, stageOnly:true}))));
+    const result = await withGameAssetsWriter(() =>
+      this.#stageCandidate({source:validated.value, manifest, sharedAssets, onProgress, stageOnly:true}));
     return result.ok ? result.value : result;
   }
   async #prepare(redownload, onProgress, signal) {
@@ -530,8 +538,7 @@ export class GameAssets {
       if (!ready.ok) return ready;
       return await withLocks(["reorsg-quest-run"], async () => {
         signal?.throwIfAborted();
-        if (await questBlocksDataSwitch())
-          return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"), kind:"deferred"};
+        if (await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
         await requireSettledAssetOperations();
         const control = await opfsDirectory(["cache", "game_assets"]);
         const result = await replaceVerifiedAssets(control, marker);
@@ -613,9 +620,7 @@ export class GameAssets {
         const active = await managedAssetMarker(control, "candidate.json");
         // Restoring the same bytes does not change the checkpoint's input fingerprints.
         const sameRevision = sameInventory(active, marker) && active.build === marker.build;
-        if (!sameRevision && await questBlocksDataSwitch())
-          return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
-            kind: "deferred"};
+        if (!sameRevision && await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
         await requireSettledAssetOperations();
         const published = await publishVerifiedAssets(control, stage, marker, entries);
         if (!published.ok) return published;
