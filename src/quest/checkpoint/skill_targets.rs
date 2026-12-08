@@ -98,10 +98,7 @@ impl RestoredWave {
         if component.effect.effect_id != SkillEffectID::Attack {
             return Err(Error::InvalidValue("Quest attack Skill target plan"));
         }
-        let (friends, enemies) = match side {
-            Side::Ally => (&self.roster.allies, &self.roster.enemies),
-            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
-        };
+        let (friends, enemies) = self.roster.sides(side);
         let caster_slot = friends
             .iter()
             .find(|actor| actor.instance_id == caster)

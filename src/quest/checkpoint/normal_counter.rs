@@ -66,10 +66,7 @@ impl RestoredWave {
         let (_, defense) = self
             .effective_stats(action.instance_id, action.side, sources)
             .map_err(|_| Error::InvalidValue("Quest counter defender stats"))?;
-        let (attackers, defenders) = match action.side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (attackers, defenders) = self.roster.sides_mut(action.side);
         let attacker = attackers
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)

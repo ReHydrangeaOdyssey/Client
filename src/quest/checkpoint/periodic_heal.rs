@@ -54,10 +54,7 @@ pub(super) fn from_sources(sources: &Sources) -> HealingAbilities {
 
 impl RestoredWave {
     pub(super) fn evaluate_knockout_abilities(&mut self, fallen: u32, side: Side) {
-        let (roster, opponents) = match side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (roster, opponents) = self.roster.sides_mut(side);
         if let Some(holder) = roster
             .iter()
             .position(|placed| placed.instance_id == fallen)

@@ -8,10 +8,7 @@ impl RestoredWave {
         action: &NormalAction,
         sources: &Sources,
     ) -> Result<Option<Position>, Error> {
-        let (attackers, defenders) = match action.side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (attackers, defenders) = self.roster.sides_mut(action.side);
         let attacker = &mut attackers
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)

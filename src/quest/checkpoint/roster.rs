@@ -2,6 +2,7 @@ use super::{
     RestoredCombatant, combatant_state::CombatantState, saved_stats::validated_saved_stats,
 };
 use crate::assets::game_assets::Sources;
+use crate::quest::runtime::queue::Side;
 use game_logic::model::{CharacterAttribute, CharacterBattle, HitPoints, PartyCharacterStatus};
 use serde::Deserialize;
 use serde_json::Value;
@@ -16,6 +17,25 @@ pub struct PlacedCombatant {
 pub struct RestoredRoster {
     pub allies: Vec<PlacedCombatant>,
     pub enemies: Vec<PlacedCombatant>,
+}
+
+impl RestoredRoster {
+    pub(super) fn sides(&self, side: Side) -> (&[PlacedCombatant], &[PlacedCombatant]) {
+        match side {
+            Side::Ally => (&self.allies, &self.enemies),
+            Side::Enemy => (&self.enemies, &self.allies),
+        }
+    }
+
+    pub(super) fn sides_mut(
+        &mut self,
+        side: Side,
+    ) -> (&mut [PlacedCombatant], &mut [PlacedCombatant]) {
+        match side {
+            Side::Ally => (&mut self.allies, &mut self.enemies),
+            Side::Enemy => (&mut self.enemies, &mut self.allies),
+        }
+    }
 }
 
 struct SavedActor {

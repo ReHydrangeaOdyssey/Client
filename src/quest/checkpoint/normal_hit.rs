@@ -127,10 +127,7 @@ impl RestoredWave {
         }) {
             return Err(Error::InvalidValue("active Quest normal action"));
         }
-        let (attackers, defenders) = match action.side {
-            Side::Ally => (&self.roster.allies, &self.roster.enemies),
-            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
-        };
+        let (attackers, defenders) = self.roster.sides(action.side);
         let attacker = attackers
             .iter()
             .find(|placed| placed.instance_id == action.instance_id)
@@ -204,10 +201,7 @@ impl RestoredWave {
         let (_, effective_defense) = self
             .effective_stats(original_target_instance, target_side, sources)
             .map_err(|_| Error::InvalidValue("Quest defender stats"))?;
-        let (attackers, defenders) = match action.side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (attackers, defenders) = self.roster.sides_mut(action.side);
         let source = attackers
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)
@@ -359,10 +353,7 @@ impl RestoredWave {
             tray,
             reduction,
         };
-        let (attackers, defenders) = match action.side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (attackers, defenders) = self.roster.sides_mut(action.side);
         let source = attackers
             .iter_mut()
             .find(|placed| placed.instance_id == action.instance_id)

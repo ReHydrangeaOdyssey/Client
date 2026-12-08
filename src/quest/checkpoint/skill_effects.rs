@@ -189,10 +189,7 @@ impl RestoredWave {
         {
             return Err(Error::InvalidValue("Quest stat Skill target selection"));
         }
-        let (friends, enemies) = match side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (friends, enemies) = self.roster.sides_mut(side);
         if !friends.iter().any(|target| target.instance_id == caster) {
             return Err(Error::InvalidFormation);
         }
@@ -329,10 +326,7 @@ impl RestoredWave {
         main: &QuestMainComponent,
         mut allowed: impl FnMut(u32) -> bool,
     ) -> bool {
-        let (friends, enemies) = match side {
-            Side::Ally => (&self.roster.allies, &self.roster.enemies),
-            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
-        };
+        let (friends, enemies) = self.roster.sides(side);
         let skill = &main.component.effect;
         let targets = if skill.target_side == SkillTargetSide::Enemy {
             enemies
@@ -462,10 +456,7 @@ impl RestoredWave {
         additional: &[AdditionalEffect],
     ) -> bool {
         use AdditionalEffect::*;
-        let (friends, enemies) = match side {
-            Side::Ally => (&self.roster.allies, &self.roster.enemies),
-            Side::Enemy => (&self.roster.enemies, &self.roster.allies),
-        };
+        let (friends, enemies) = self.roster.sides(side);
         let Some(actor) = friends
             .iter()
             .find(|placed| placed.instance_id == caster)
@@ -515,10 +506,7 @@ impl RestoredWave {
             .chain(&self.roster.enemies)
             .filter(|placed| placed.battle.actor.hp.current_hp > 0.0)
             .count();
-        let (friends, enemies) = match side {
-            Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
-            Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),
-        };
+        let (friends, enemies) = self.roster.sides_mut(side);
         let source = friends
             .iter_mut()
             .find(|placed| placed.instance_id == caster)
