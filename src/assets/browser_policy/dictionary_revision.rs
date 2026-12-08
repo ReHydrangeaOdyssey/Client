@@ -1,0 +1,240 @@
+use super::import::dictionary_import_plan;
+use super::{DICTIONARY_EXTENSIONS, MAX_SAFE_INTEGER, dictionary, hash, safe_asset};
+use crate::assets::release_source;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
+    let record: Value = crate::serialization::json::parse(text)
+        .map_err(|_| "Invalid dictionary generation JSON")?;
+    for key in ["generation_id", "active_revision"] {
+        if !record[key]
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+        {
+            return Err("Invalid dictionary generation identity");
+        }
+    }
+    if release_source::source(&json!({
+        "schema_version": 2, "commit_sha": record["commit_sha"], "release_tag": record["release_tag"]
+    })).is_err()
+        || !matches!(
+            record["validation_level"].as_str(),
+            Some("schema_only" | "digest_verified")
+        )
+        || record
+            .get("manifest_sha256")
+            .is_some_and(|value| !hash(value))
+    {
+        return Err("Invalid dictionary generation metadata");
+    }
+    let files = record["files"]
+        .as_object()
+        .filter(|files| files.len() == DICTIONARY_EXTENSIONS.len())
+        .ok_or("Incomplete dictionary generation")?;
+    for extension in DICTIONARY_EXTENSIONS {
+        let file = files
+            .get(extension)
+            .ok_or("Incomplete dictionary generation")?;
+        if !file["size_bytes"].as_u64().is_some_and(|size| {
+            (1..=crate::serialization::json::MAX_JSON_BYTES as u64).contains(&size)
+        }) || !hash(&file["sha256"])
+        {
+            return Err("Invalid dictionary file metadata");
+        }
+    }
+    Ok(record)
+}
+
+pub(super) fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct List {
+        files: Vec<Entry>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        sha256: String,
+    }
+    let list: List =
+        crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_digests")?;
+    let mut digests = BTreeMap::new();
+    for entry in list.files {
+        let extension = entry
+            .path
+            .strip_suffix("/assets_dict.json")
+            .filter(|ext| DICTIONARY_EXTENSIONS.contains(ext))
+            .ok_or("invalid_dictionary_digest_path")?;
+        if !hash(&json!(entry.sha256))
+            || digests.insert(extension.to_owned(), entry.sha256).is_some()
+        {
+            return Err("invalid_or_duplicate_dictionary_digest");
+        }
+    }
+    if digests.len() != DICTIONARY_EXTENSIONS.len() {
+        return Err("incomplete_dictionary_digests");
+    }
+    Ok(json!(digests))
+}
+
+pub(super) fn dictionary_matches_manifest(
+    active: &Value,
+    manifest: &Value,
+) -> Result<Value, &'static str> {
+    let entries = manifest
+        .as_array()
+        .ok_or("Invalid GameAssets manifest entries")?;
+    let matches = DICTIONARY_EXTENSIONS.iter().all(|extension| {
+        let path = format!("./assets/dict/{extension}/assets_dict.json");
+        entries.iter().any(|entry| {
+            entry["kind"] == "asset_dictionary"
+                && entry["path"] == path
+                && entry["sha256"] == active["files"][*extension]["sha256"]
+                && entry["size_bytes"] == active["files"][*extension]["size_bytes"]
+        })
+    });
+    Ok(json!(matches))
+}
+
+struct DictionaryDestination {
+    name: String,
+    group: Option<usize>,
+}
+
+fn dictionary_destinations<'a>(
+    data: &'a Value,
+    groups: &mut BTreeMap<BTreeSet<&'a str>, usize>,
+) -> BTreeMap<&'a str, DictionaryDestination> {
+    // Both dictionaries have passed path and group validation before topology is compared.
+    let mut destinations = BTreeMap::new();
+    for (original, entry) in data.as_object().unwrap() {
+        let name = original.to_ascii_lowercase();
+        let path = entry["path"].as_str().unwrap();
+        if !path.is_empty() {
+            destinations.insert(path, DictionaryDestination { name, group: None });
+            continue;
+        }
+        for group in entry["paths"].as_object().unwrap().values() {
+            let paths = group
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|path| path.as_str().unwrap())
+                .collect::<BTreeSet<_>>();
+            let group_index = groups.len();
+            let group = *groups.entry(paths.clone()).or_insert(group_index);
+            for path in paths {
+                destinations.insert(
+                    path,
+                    DictionaryDestination {
+                        name: name.clone(),
+                        group: Some(group),
+                    },
+                );
+            }
+        }
+    }
+    destinations
+}
+
+pub(super) fn dictionary_transition(
+    previous: &Value,
+    next: &Value,
+    extension: &str,
+) -> Result<Value, &'static str> {
+    dictionary(previous, extension)?;
+    dictionary(next, extension)?;
+    let mut groups = BTreeMap::new();
+    let previous = dictionary_destinations(previous, &mut groups);
+    let next = dictionary_destinations(next, &mut groups);
+    let mut destinations_by_name = BTreeMap::<&str, Vec<&str>>::new();
+    for (&path, destination) in &next {
+        destinations_by_name
+            .entry(&destination.name)
+            .or_default()
+            .push(path);
+    }
+    let mut retained = Vec::new();
+    let mut recheck = Vec::new();
+    let mut removed = Vec::new();
+    let mut relocated = BTreeMap::new();
+    let mut relocation_destinations = BTreeMap::new();
+    for (path, old) in &previous {
+        match next.get(path) {
+            Some(new) if old.name == new.name && old.group == new.group => {
+                retained.push(path);
+                continue;
+            }
+            Some(new) => {
+                recheck.push(path);
+                if old.name != new.name {
+                    continue;
+                }
+            }
+            None => removed.push(path),
+        }
+        if let Some(destinations) = destinations_by_name.get(old.name.as_str()) {
+            relocated.insert(path, &old.name);
+            relocation_destinations
+                .entry(&old.name)
+                .or_insert(destinations);
+        }
+    }
+    let added: Vec<_> = next
+        .keys()
+        .filter(|path| !previous.contains_key(*path))
+        .collect();
+    Ok(json!({
+        "retained":retained,"recheck":recheck,"removed":removed,"added":added,
+        "relocated":relocated,"relocation_destinations":relocation_destinations
+    }))
+}
+
+pub(super) fn dictionary_relocation_evidence(a: &Value) -> Result<Value, &'static str> {
+    let receipt = &a[2];
+    let path = a[3]
+        .as_str()
+        .and_then(|path| path.strip_prefix("./assets/"))
+        .filter(|path| safe_asset(path))
+        .ok_or("Invalid dictionary relocation source")?;
+    let id = |key: &str| {
+        receipt[key]
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+    };
+    if receipt["schema_version"] != 1
+        || receipt["path"] != a[3]
+        || receipt["size_bytes"] != a[4]
+        || receipt["sha256"] != a[5]
+        || !hash(&receipt["sha256"])
+        || !id("import_id")
+        || !id("dictionary_generation_id")
+        || receipt["approved_at"]
+            .as_u64()
+            .is_none_or(|ms| ms > MAX_SAFE_INTEGER)
+    {
+        return Ok(Value::Null);
+    }
+    let group = &receipt["candidate_group_sha256"];
+    if receipt.get("candidate_group_sha256").is_none() || (!group.is_null() && !hash(group)) {
+        return Ok(Value::Null);
+    }
+    let name = &receipt["original_filename"];
+    let old = dictionary_import_plan(&json!([a[0], name, a[4], a[5], group]));
+    let Ok(old) = old else { return Ok(Value::Null) };
+    if old["status"] != "matched"
+        || &old["group"] != group
+        || !old["paths"]
+            .as_array()
+            .is_some_and(|paths| paths.iter().any(|saved| saved == path))
+    {
+        return Ok(Value::Null);
+    }
+    let plan = dictionary_import_plan(&json!([a[1], name, a[4], a[5], a[6]]))?;
+    Ok(json!({
+        "original_filename":name,"sha256":a[5],"size_bytes":a[4],"plan":plan,
+        "source_paths":old["paths"],"source_group":group,"import_id":receipt["import_id"]
+    }))
+}

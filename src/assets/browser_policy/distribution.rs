@@ -1,0 +1,151 @@
+use super::{MAX_SAFE_INTEGER, hash, local_path};
+use crate::assets::character_source;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn manifest(value: &Value) -> Result<Value, &'static str> {
+    if !hash(&value["version"]) {
+        return Err("invalid_manifest");
+    }
+    let files = value["files"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .ok_or("invalid_manifest")?;
+    let mut paths = BTreeSet::new();
+    let mut plan = Vec::new();
+    for entry in files {
+        let path = entry["path"].as_str().ok_or("invalid_reference_or_size")?;
+        if !local_path(path)
+            || !hash(&entry["sha256"])
+            || !paths.insert(path)
+            || entry["size_bytes"]
+                .as_u64()
+                .is_none_or(|n| n > MAX_SAFE_INTEGER)
+        {
+            return Err("invalid_reference_or_size");
+        }
+        if path.starts_with("assets/")
+            && !path.starts_with("assets/scene/")
+            && !path.starts_with("assets/fallback_assets/")
+        {
+            return Ok(json!({"invalid_path":path}));
+        }
+        let mut parts: Vec<&str> = path.split('/').collect();
+        if !path.starts_with("assets/") {
+            parts.insert(0, "game");
+        }
+        let content_type = match path.rsplit('.').next() {
+            Some("wasm") => "application/wasm",
+            Some("js") => "text/javascript",
+            Some("css") => "text/css",
+            Some("html") => "text/html; charset=utf-8",
+            Some("svg") => "image/svg+xml",
+            _ => "application/json",
+        };
+        plan.push(json!({"parts":parts,"content_type":content_type}));
+    }
+    Ok(json!({"files":plan}))
+}
+
+pub(super) fn static_manifest_v2(
+    text: &str,
+    active_game_data: &Value,
+) -> Result<Value, &'static str> {
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Manifest {
+        schema_version: u32,
+        client_build_id: u64,
+        files: Vec<Entry>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Entry {
+        path: String,
+        size_bytes: u64,
+        sha256: String,
+        required_for: String,
+    }
+
+    let manifest: Manifest = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
+    if manifest.schema_version != 2
+        || !(1..=(1 << 48) - 1).contains(&manifest.client_build_id)
+        || manifest.files.is_empty()
+    {
+        return Err("invalid_static_manifest_identity");
+    }
+    let mut previous = "";
+    let mut game_data = Vec::new();
+    for entry in &manifest.files {
+        let path = entry
+            .path
+            .strip_prefix("./")
+            .ok_or("invalid_static_manifest_path")?;
+        if path.split_once('/').is_some_and(|(root, relative)| {
+            root.eq_ignore_ascii_case("assets") && character_source::local_collection_path(relative)
+        }) {
+            return Err("local_character_collection_in_distribution");
+        }
+        if !local_path(path)
+            || path <= previous
+            || entry.size_bytes > MAX_SAFE_INTEGER
+            || !hash(&json!(entry.sha256))
+            || !matches!(entry.required_for.as_str(), "client" | "scene" | "optional")
+        {
+            return Err("invalid_static_manifest_entry");
+        }
+        if matches!(
+            path,
+            "game_assets_source.json"
+                | "game_assets_manifest.json"
+                | "asset_dictionary_sha256.json"
+        ) {
+            game_data
+                .push(json!({"path":path,"size_bytes":entry.size_bytes,"sha256":entry.sha256}));
+        }
+        previous = path;
+    }
+    let game_data = Value::Array(game_data);
+    Ok(json!({"client_build_id":manifest.client_build_id,
+        "game_data_changed":!active_game_data.is_null() && active_game_data != &game_data,
+        "game_data":game_data}))
+}
+
+pub(super) fn shared_distribution_assets(
+    client: &Value,
+    game: &Value,
+) -> Result<Value, &'static str> {
+    const MISMATCH: &str = "static_game_assets_manifest_mismatch";
+    let client = client.as_array().ok_or(MISMATCH)?;
+    let game = game.as_array().ok_or(MISMATCH)?;
+    let paths: BTreeMap<_, _> = game
+        .iter()
+        .filter_map(|entry| Some((entry["path"].as_str()?, entry)))
+        .collect();
+    let mut scenes: BTreeSet<_> = game
+        .iter()
+        .filter(|entry| entry["kind"] == "scene_json")
+        .filter_map(|entry| entry["path"].as_str())
+        .collect();
+    for entry in client {
+        let path = entry["path"].as_str().ok_or(MISMATCH)?;
+        let expected = paths.get(path).ok_or(MISMATCH)?;
+        if entry["size_bytes"] != expected["size_bytes"] || entry["sha256"] != expected["sha256"] {
+            return Err(MISMATCH);
+        }
+        if path == "./assets/fallback_assets/character.png" {
+            if expected["kind"] != "fallback_asset" {
+                return Err(MISMATCH);
+            }
+        } else if !scenes.remove(path) {
+            return Err(MISMATCH);
+        }
+    }
+    if !scenes.is_empty() {
+        return Err(MISMATCH);
+    }
+    Ok(Value::Null)
+}
