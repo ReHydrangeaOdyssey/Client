@@ -3,60 +3,9 @@ import {SceneInput} from "./scene-input.js";
 import {multiply} from "../graphics/sprite-animation.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
-import {transform, imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
-import {confirmPlistSpriteFiles} from "../graphics/plist-sprite.js";
-import {confirmAnimationFiles} from "../graphics/animation-assets.js";
-
-function imageStates(model) {
-  if (model.kind === "button") return ["idle", "on push"];
-  if (model.kind === "toggle button") return ["off", "on"];
-  return ["normal"];
-}
-
-function imageSource(model, state) {
-  const source = state === "normal" ? model.data : model.data.state?.[state];
-  if (!source || (state !== "normal" && !source.source && !source.uv))
-    throw new Error("Missing image state: " + state);
-  return source;
-}
-
-export async function confirmCriticalSceneFiles(scene, assets) {
-  const core = new (rustCore().SceneViewCore)();
-  let snapshot;
-  try {
-    snapshot = JSON.parse(core.call("initialize", JSON.stringify([scene])));
-  } finally {
-    core.free();
-  }
-  if (!snapshot.ok) return {...snapshot, code:"SCENE_DATA_INVALID"};
-  const models = new Map(snapshot.value.models);
-  for (const ref of scene.critical) {
-    let sources;
-    const model = models.get(ref);
-    try {
-      if (model?.kind === "animation") sources = [model.data];
-      else if (model) sources = imageStates(model).map(state => imageSource(model, state));
-      else {
-        const dot = ref.indexOf(".");
-        sources = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]];
-      }
-      for (const source of sources) {
-        const path = source?.source?.plist ?? source?.file;
-        if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-        try {
-          if (model?.kind === "animation") await confirmAnimationFiles(source, assets);
-          else if (source.source) await confirmPlistSpriteFiles(source.source, assets);
-          else await assets.file(path);
-        } catch (error) {
-          return {...fail(error.message), path:error.assetPath ?? path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-        }
-      }
-    } catch (error) {
-      return {...fail(error.message), path:ref, code:"SCENE_DATA_INVALID"};
-    }
-  }
-  return ok(null);
-}
+import {transform, imageGeometry} from "../graphics/scene-geometry.js";
+import {disposeSceneResources, loadSceneModel, queueSceneAudio} from "./scene-resources.js";
+export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
   constructor(renderer, assets, {
@@ -124,11 +73,7 @@ export class SceneView {
       for(const model of state.models.values()){
         if(!critical||critical.has(model.ref))model.pending=this.load(state,model,assets);
       }
-      for(const kind of ["bgm","se"])for(const [name,data] of Object.entries(scene.assets[kind])) {
-        const ref=kind+"."+name;
-        if(critical&&!critical.has(ref))continue;
-        state.audio.set(ref,assets.audio(data).then(value=>{if(state.disposed){value.dispose?.();return;}state.ready.add(ref);return value;}).catch(error=>{state.audioErrors??=new Map();state.audioErrors.set(ref,error);}));
-      }
+      queueSceneAudio(state, assets, critical);
       for (const ref of scene.critical) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         if (!state.ready.has(ref)) {
@@ -145,27 +90,8 @@ export class SceneView {
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
-  async load(state,model,assets) {
-    try {
-      if(model.kind==="animation"){
-        const animation=await assets.animation(model.data);
-        if(state.disposed){animation.dispose();return;}
-        state.animations.add(animation);this.renderer.prepareImages(animation.images);
-        model.animation=animation;state.ready.add(model.ref);
-        if(this.current===state)this.refresh();
-        return;
-      }
-      for(const key of imageStates(model)) {
-        const source=imageSource(model,key);
-        const image=await assets.image(source);
-        if(state.disposed){image.close?.();return;}
-        state.images.add(image);
-        const geometry=model.kind==="window"?windowGeometry(image,model.data):imageGeometry(image,source);
-        this.renderer.prepareImages([image]);model.states.set(key,{image,geometry});
-      }
-      state.ready.add(model.ref);
-    }catch(error){model.error=error.message;if(this.current===state)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");}
-    if(this.current===state&&!state.disposed)this.refresh();
+  load(state, model, assets) {
+    return loadSceneModel(this, state, model, assets);
   }
   presentation(state) {
     const value = this.logic(state, "visibility");
@@ -214,7 +140,7 @@ export class SceneView {
     if (state.selectedBgm) {
       const request = state.bgmRequest = Symbol();
       queueMicrotask(() => {
-        if (this.current === state && !state.disposed && state.bgmRequest === request)
+        if (this.#isCurrentBgmRequest(state, request))
           this.audio?.play(state.selectedBgm, "bgm").catch(error =>
             this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
       });
@@ -227,9 +153,7 @@ export class SceneView {
   async dispose(state) {
     if(state.disposed)return;
     state.disposed=true;state.core.free();
-    for(const image of state.images){this.renderer.release(image);image.close?.();}state.images.clear();
-    for(const animation of state.animations){for(const image of animation.images)this.renderer.release(image);animation.dispose();}state.animations.clear();
-    for(const promise of state.audio.values())promise.then(value=>value?.dispose?.());
+    disposeSceneResources(state, this.renderer);
   }
   applyEvents(events) {
     const state=this.current;if(!state)return fail("No active Scene");
@@ -282,6 +206,10 @@ export class SceneView {
     return JSON.parse(rustCore().select_scene_bgm(JSON.stringify(scene.assets.bgm), name));
   }
 
+  #isCurrentBgmRequest(state, request) {
+    return this.current === state && !state.disposed && state.bgmRequest === request;
+  }
+
   async switchBgm(name, signal) {
     const state = this.current;
     if (!state || state.disposed || typeof name !== "string" || signal?.aborted)
@@ -290,7 +218,7 @@ export class SceneView {
     if (!selected.ok) return selected;
     const request = state.bgmRequest = Symbol();
     const resource = await state.audio.get(selected.value);
-    if (this.current !== state || state.disposed || state.bgmRequest !== request || signal?.aborted)
+    if (!this.#isCurrentBgmRequest(state, request) || signal?.aborted)
       return fail("Scene BGM request is stale");
     if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
     try {

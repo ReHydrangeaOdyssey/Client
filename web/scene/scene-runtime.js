@@ -1,5 +1,6 @@
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
+import {decodeScene} from "./scene-schema.js";
 
 export function validateSceneIndex(wasm,index) {
   const core=new wasm.SceneRuntimeCore();
@@ -27,6 +28,9 @@ export class SceneRuntime {
   get #index() { return new Map(this.#flag("index")); }
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
+  #bindingFor(scene, reference) {
+    return this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
+  }
   setIndex(index) {
     this.#bindingLoad = null;
     return this.#call("setIndex",index);
@@ -60,8 +64,7 @@ export class SceneRuntime {
         const bytes = await this.#readScene(name);
         if (this.#bindingLoad !== token) return fail("Action対応表の登録が更新されました。");
         if (!bytes.ok) return bytes;
-        const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes.value);
-        const scene = JSON.parse(this.#wasm.validate_scene(text, name));
+        const scene = decodeScene(this.#wasm, bytes.value, name, {fatal: true});
         if (!scene.ok) return scene;
         scenes.set(name, scene.value);
       }
@@ -114,7 +117,7 @@ export class SceneRuntime {
       return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
         retryScene: name};
     }
-    const result = JSON.parse(this.#wasm.validate_scene(new TextDecoder().decode(bytes.value), name));
+    const result = decodeScene(this.#wasm, bytes.value, name);
     if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
     const scene = result.value;
     for (const {transition} of Object.values(scene.assets.ui.button)) {
@@ -190,7 +193,7 @@ export class SceneRuntime {
     if (!button) return fail("unknown Scene button");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;
-    const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
+    const binding = this.#bindingFor(scene, reference);
     if (binding) {
       return this.#activateBinding(binding, scene, button.transition, context);
     }
@@ -248,7 +251,7 @@ export class SceneRuntime {
     // The view also owns validated event-created toggles; only fixed UI has Registry bindings.
     const changed = await this.#adapters.toggle(reference);
     if (!changed.ok) return changed;
-    const binding = this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
+    const binding = this.#bindingFor(scene, reference);
     if (!binding) return changed;
     const result = await binding({...context, toggleOn: changed.value, sceneOwnsTransition: false});
     return typeof result?.ok === "boolean" ? result : fail("Controllerの処理結果が不正です");
