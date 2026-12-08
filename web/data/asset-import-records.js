@@ -241,11 +241,16 @@ export function readResumableImport(id, attemptId) {
 }
 
 export function startImportAttempt(job) {
+  return startValidatedAttempt(job, checkResumable);
+}
+
+function startValidatedAttempt(job, validate) {
   return assetImportTransaction(({jobs, handle, complete}) => {
     const request = jobs.get(job.job_id);
     request.onsuccess = handle(() => {
       const current = request.result;
-      checkResumable(current, job.job_id, job.attempt_id);
+      validate(current, job.job_id, job.attempt_id);
+      // The next attempt ID is the validated current ID plus one.
       const next = {...current, attempt_id: current.attempt_id + 1,
         status: current.enumeration_complete ? "planning" : "scanning"};
       jobs.put(next, next.job_id);
@@ -287,15 +292,7 @@ export function readReadyPlacement(id, attemptId) {
 }
 
 export function startReadyPlacement(job) {
-  return assetImportTransaction(({jobs, handle, complete}) => {
-    const request = jobs.get(job.job_id);
-    request.onsuccess = handle(() => {
-      checkReadyJob(request.result, job.job_id, job.attempt_id);
-      const next = {...request.result, attempt_id:job.attempt_id + 1, status:"planning"};
-      jobs.put(next, next.job_id);
-      complete(next);
-    });
-  }, true);
+  return startValidatedAttempt(job, checkReadyJob);
 }
 
 function canDiscardPayload(item, id, alreadyDiscarded = false) {
