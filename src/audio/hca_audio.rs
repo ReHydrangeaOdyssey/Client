@@ -176,8 +176,16 @@ impl HcaStream {
         } else {
             None
         };
-        let mut decoder = HcaDecoder::from_reader(Cursor::new(bytes))
-            .map_err(|_| playback_error("header_invalid", "HCA initialization failed"))?;
+        let mut decoder = HcaDecoder::from_reader(Cursor::new(bytes)).map_err(|error| {
+            if key.is_some() {
+                playback_error(
+                    "pcm_decode_failed",
+                    &format!("HCA decoder initialization failed (復号/フレームDecodeの原因未分離): {error}"),
+                )
+            } else {
+                playback_error("header_invalid", &format!("HCA initialization failed: {error}"))
+            }
+        })?;
         if let Some(key) = key {
             decoder.set_encryption_key(key, subkey as u64);
         }
@@ -208,10 +216,14 @@ impl HcaStream {
             return Ok(Vec::new());
         }
         let channels = self.decoder.info().channel_count as usize;
-        let (samples, count) = self
-            .decoder
-            .decode_frame()
-            .map_err(|_| playback_error("pcm_decode_failed", "HCA frame decode failed"))?;
+        let (samples, count) = self.decoder.decode_frame().map_err(|error| {
+            let context = if self.key.is_some() {
+                "HCA frame decode failed (復号/フレームDecodeの原因未分離)"
+            } else {
+                "HCA frame decode failed"
+            };
+            playback_error("pcm_decode_failed", &format!("{context}: {error}"))
+        })?;
         self.blocks_left -= 1;
         let mut stereo = Vec::with_capacity(count * 2);
         for sample in samples[..count * channels].chunks_exact(channels) {
