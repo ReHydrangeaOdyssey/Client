@@ -4,6 +4,19 @@ import {guardedWrite, generation} from "./offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
 import {CHARACTER_FALLBACK, clientDataUrl, download} from "./asset-source.js";
 
+const imageName = "character.png";
+const recordName = "character-fallback.json";
+
+async function readSavedBytes(directory, name, redownload) {
+  if (redownload) return null;
+  try {
+    return await readFile(directory, name);
+  } catch (error) {
+    if (error?.name === "NotFoundError") return null;
+    throw error;
+  }
+}
+
 export class CharacterFallback {
   #wasm;
   #source;
@@ -22,15 +35,8 @@ export class CharacterFallback {
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
       const directory = await opfsDirectory(["assets", "fallback_assets"], true);
       const control = await opfsDirectory(["cache", "game_assets", String(this.#source.commit_sha)], true);
-      const recordName = "character-fallback.json";
-      let record;
-      if (!redownload) {
-        try {
-          record = JSON.parse(DECODER.decode(await readFile(control, recordName)));
-        } catch (error) {
-          if (error?.name !== "NotFoundError") throw error;
-        }
-      }
+      const storedRecord = await readSavedBytes(control, recordName, redownload);
+      let record = storedRecord === null ? null : JSON.parse(DECODER.decode(storedRecord));
       const acquiredManifest = !record;
       if (acquiredManifest) {
         if (!redownload) onInitial();
@@ -50,14 +56,7 @@ export class CharacterFallback {
       if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "missing_manifest_entry");
       if (staticEntry && (staticEntry.size_bytes !== entry.size_bytes || staticEntry.sha256 !== entry.sha256))
         return corruptData("game_assets", CHARACTER_FALLBACK, "static_manifest_mismatch");
-      let image;
-      if (!redownload) {
-        try {
-          image = await readFile(directory, "character.png");
-        } catch (error) {
-          if (error?.name !== "NotFoundError") throw error;
-        }
-      }
+      const image = await readSavedBytes(directory, imageName, redownload);
       const received = image ? ok(image) : await download(clientDataUrl(CHARACTER_FALLBACK), entry.size_bytes, {signal});
       if (!received.ok) return {...received, path: CHARACTER_FALLBACK};
       const checked = await checkedBytes(entry, received.value);
@@ -67,8 +66,8 @@ export class CharacterFallback {
       if (!decoded.value.ok) return decoded.value;
       signal?.throwIfAborted();
       if (!image) {
-        await writeFile(directory, "character.png", checked.value);
-        const saved = await checkedBytes(entry, await readFile(directory, "character.png"));
+        await writeFile(directory, imageName, checked.value);
+        const saved = await checkedBytes(entry, await readFile(directory, imageName));
         if (!saved.ok) return saved;
       }
       if (acquiredManifest) await writeFile(control, recordName, JSON.stringify(record));
@@ -83,7 +82,7 @@ export class CharacterFallback {
     if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_not_ready");
     const result = await boundary(async () => {
       const directory = await opfsDirectory(["assets", "fallback_assets"]);
-      const checked = await checkedBytes(entry, await readFile(directory, "character.png"));
+      const checked = await checkedBytes(entry, await readFile(directory, imageName));
       if (!checked.ok) return checked;
       const bitmap = await decodeImageBitmap(this.#wasm, "png", checked.value);
       if (this.#entry === entry) return ok(bitmap);
