@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const SCENE_DIRECTORY: &str = "assets/scene/";
 const INDEX: &str = "assets/scene/scene_index.json";
+const TITLE: &str = "assets/scene/title.json";
 
 fn distributed_scene_name(path: &str) -> Option<&str> {
     path.strip_prefix(SCENE_DIRECTORY)?.strip_suffix(".json")
@@ -16,12 +17,16 @@ fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
 pub struct StaticSources {
     files: BTreeSet<String>,
     decoded: BTreeMap<String, Value>,
+    title_validated: bool,
 }
 impl StaticSources {
     pub fn declare_missing_scene(&mut self, path: &str) {
         if distributed_scene_name(path).is_some() {
             self.files.insert(path.to_owned());
             self.decoded.remove(path);
+            if path == TITLE {
+                self.title_validated = false;
+            }
         }
     }
     pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
@@ -38,11 +43,16 @@ impl StaticSources {
         };
         if let Some(name) = distributed_scene_name(path)
             && path != INDEX
-            && let Err(error) = crate::ui::scene::Scene::parse(text, name)
         {
-            return failure("scene", path, &error);
+            if let Err(error) = crate::ui::scene::Scene::parse(text, name) {
+                return failure("scene", path, &error);
+            }
+            if path == TITLE {
+                self.title_validated = true;
+            }
+        } else {
+            self.decoded.insert(path.to_owned(), value);
         }
-        self.decoded.insert(path.to_owned(), value);
         json!({"ok":true})
     }
     pub fn finish(&self) -> Value {
@@ -87,7 +97,7 @@ impl StaticSources {
             })
             || config["entry_scene"] != "title"
             || !scenes.iter().any(|s| s["scene_name"] == "title")
-            || !self.decoded.contains_key("assets/scene/title.json")
+            || !self.title_validated
         {
             return failure("scene", "runtime_config.json", "unresolved_scene");
         }
