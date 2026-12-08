@@ -10,8 +10,8 @@ export function sameAssetSource(stored, expected) {
   return stored?.commit_sha === expected.commit_sha && stored?.release_tag === expected.release_tag;
 }
 
-export async function download(url,limit,{signal,onBytes}={}) {
-  if (new URL(url,location.origin).origin !== location.origin)
+export async function download(url, limit, {signal, onBytes} = {}) {
+  if (new URL(url, location.origin).origin !== location.origin)
     return fail("Client と同じ配布元の URL が必要です。");
   const connectionFailure = error => {
     signal?.throwIfAborted();
@@ -32,22 +32,34 @@ export async function download(url,limit,{signal,onBytes}={}) {
     await response.body.cancel();
     return fail("Client と同じ配布元からの応答が必要です。");
   }
-  const reader=response.body.getReader(),buffer=new (rustCore().ApiResponseBody)(limit);
-  let received=0;
+  return readDownloadedBody(response.body, limit, onBytes, connectionFailure);
+}
+
+async function readDownloadedBody(body, limit, onBytes, connectionFailure) {
+  const reader = body.getReader();
+  const buffer = new (rustCore().ApiResponseBody)(limit);
+  let received = 0;
   try {
-    while(true){
+    while (true) {
       let chunk;
       try {
         chunk = await reader.read();
       } catch (error) {
         return connectionFailure(error);
       }
-      const {done,value}=chunk;
-      if(done)break;
-      if(!buffer.append(value)){await reader.cancel();return fail("配布データの受信量が上限を超えました。");}
-      received+=value.length;onBytes?.(received);}
-    return ok(buffer.take());
-  } finally {reader.releaseLock();buffer.free();}
+      const {done, value} = chunk;
+      if (done) return ok(buffer.take());
+      if (!buffer.append(value)) {
+        await reader.cancel();
+        return fail("配布データの受信量が上限を超えました。");
+      }
+      received += value.length;
+      onBytes?.(received);
+    }
+  } finally {
+    reader.releaseLock();
+    buffer.free();
+  }
 }
 export function expectedManifest(source, signal) {
   const valid = assetPolicy("source", source);
