@@ -15,8 +15,8 @@ fn dependency_search_folders(base: &str, paths: &BTreeSet<&str>) -> BTreeSet<Str
         }
     };
     children(directory, &mut folders);
-    let parts: Vec<&str> = directory.trim_end_matches('/').split('/').collect();
-    if parts.len() > 2
+    if let Some((parent, leaf)) = directory.trim_end_matches('/').rsplit_once('/')
+        && parent.contains('/')
         && [
             "export",
             "exportjson",
@@ -36,9 +36,10 @@ fn dependency_search_folders(base: &str, paths: &BTreeSet<&str>) -> BTreeSet<Str
             "sprites",
             "assets",
         ]
-        .contains(&parts.last().unwrap_or(&"").to_ascii_lowercase().as_str())
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(leaf))
     {
-        let parent = format!("{}/", parts[..parts.len() - 1].join("/"));
+        let parent = format!("{parent}/");
         folders.insert(parent.clone());
         children(&parent, &mut folders);
     }
