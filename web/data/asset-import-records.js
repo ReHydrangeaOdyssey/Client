@@ -6,6 +6,16 @@ const ACTIVE = ["scanning", "planning", "importing"];
 const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required"];
 const RESUMABLE = ["paused", "source_unavailable", "storage_failed"];
 
+function matchesJobAttempt(job, id, attemptId) {
+  return job?.schema_version === 1 && job.job_id === id && job.attempt_id === attemptId;
+}
+
+function requireScanningJob(job, id, attemptId) {
+  if (!matchesJobAttempt(job, id, attemptId) || job.status !== "scanning" ||
+      job.enumeration_complete !== false)
+    throw new Error("素材取込の列挙状態が更新されました。");
+}
+
 function reserveIds(counters, kind, count, handle, reserved) {
   const key = "local-id:" + kind;
   const request = counters.get(key);
@@ -54,9 +64,7 @@ export function appendImportItems(jobId, attemptId, firstIndex, sources) {
     const request = jobs.get(jobId);
     request.onsuccess = handle(() => {
       const job = request.result;
-      if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
-          job.status !== "scanning" || job.enumeration_complete !== false)
-        throw new Error("素材取込の列挙状態が更新されました。");
+      requireScanningJob(job, jobId, attemptId);
       const reserve = () => reserveIds(counters, "import_id", sources.length, handle, firstId => {
         const registered = sources.map((source, index) => ({
           schema_version: 1, import_id: firstId + index, job_id: jobId,
@@ -85,9 +93,7 @@ export function completeImportEnumeration(jobId, attemptId, count, excludedCount
     const request = jobs.get(jobId);
     request.onsuccess = handle(() => {
       const job = request.result;
-      if (job?.schema_version !== 1 || job.job_id !== jobId || job.attempt_id !== attemptId ||
-          job.status !== "scanning" || job.enumeration_complete !== false)
-        throw new Error("素材取込の列挙状態が更新されました。");
+      requireScanningJob(job, jobId, attemptId);
       const index = items.index("job_source");
       const extra = index.getKey([jobId, count]);
       const last = count === 0 ? null : index.getKey([jobId, count - 1]);
@@ -111,9 +117,7 @@ export function finishImportJob(job, status) {
     const request = jobs.get(job.job_id);
     request.onsuccess = handle(() => {
       const current = request.result;
-      if (current?.schema_version !== 1 || current.job_id !== job.job_id ||
-          current.attempt_id !== job.attempt_id ||
-          !["scanning", "planning", "importing"].includes(current.status))
+      if (!matchesJobAttempt(current, job.job_id, job.attempt_id) || !ACTIVE.includes(current.status))
         throw new Error("素材取込の試行状態が更新されました。");
       jobs.put({...current, status}, job.job_id);
     });
@@ -128,7 +132,7 @@ export function recordStagedImportItems(job, outcomes) {
     const parent = jobs.get(job.job_id);
     parent.onsuccess = handle(() => {
       const current = parent.result;
-      if (current?.schema_version !== 1 || current.job_id !== job.job_id || current.attempt_id !== job.attempt_id ||
+      if (!matchesJobAttempt(current, job.job_id, job.attempt_id) ||
           !["planning", "importing"].includes(current.status) || current.enumeration_complete !== true ||
           current.placement_mode !== "stage_only")
         throw new Error("配置待ちの取込試行が更新されました。");
@@ -205,7 +209,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
 }
 
 function checkResumable(job, id, attemptId) {
-  if (job?.schema_version !== 1 || job.job_id !== id || job.attempt_id !== attemptId ||
+  if (!matchesJobAttempt(job, id, attemptId) ||
       !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
       !RESUMABLE.includes(job.status) || typeof job.enumeration_complete !== "boolean" ||
       !["immediate", "stage_only"].includes(job.placement_mode))
@@ -251,7 +255,7 @@ export function startImportAttempt(job) {
 }
 
 function checkReadyJob(job, id, attemptId) {
-  if (job?.schema_version !== 1 || job.job_id !== id || job.attempt_id !== attemptId ||
+  if (!matchesJobAttempt(job, id, attemptId) ||
       job.placement_mode !== "stage_only" || job.enumeration_complete !== true ||
       !Number.isSafeInteger(attemptId) || attemptId < 1 || attemptId === Number.MAX_SAFE_INTEGER ||
       !["awaiting_placement", "paused", "source_unavailable", "storage_failed"].includes(job.status))
