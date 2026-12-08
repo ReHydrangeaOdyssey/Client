@@ -6,6 +6,7 @@ use game_logic::pseudorandom::Random;
 use serde::{Deserialize, Serialize};
 
 mod combatant_state;
+mod damage_math;
 mod drop_runtime;
 mod encode;
 mod initial_plan;

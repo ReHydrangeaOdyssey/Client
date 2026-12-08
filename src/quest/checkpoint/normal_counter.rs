@@ -3,7 +3,7 @@ use super::{
     skill_reactions::roll_skill_reaction,
 };
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, damage, model::AbilityEffectID};
+use game_logic::{Error, model::AbilityEffectID};
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct SecondaryHitResult {
@@ -149,7 +149,7 @@ impl RestoredWave {
             self.controls.random = random;
             return Ok(None);
         }
-        let damage = damage::secondary(attack, defense, 1.0, 0.0, &mut random)?;
+        let damage = super::damage_math::secondary(attack, defense, &mut random)?;
         let mut victim = attacker.battle.actor.clone();
         let before = victim.hp.current_hp;
         let survived = damage >= before

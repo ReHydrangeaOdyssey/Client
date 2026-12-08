@@ -1,6 +1,6 @@
 use super::{NormalAction, RestoredWave, SecondaryHitResult, skill_reactions::ReactionCandidate};
 use crate::{assets::game_assets::Sources, quest::runtime::queue::Side};
-use game_logic::{Error, damage, model::AbilityEffectID, pseudorandom::shuffle};
+use game_logic::{Error, model::AbilityEffectID, pseudorandom::shuffle};
 
 impl RestoredWave {
     pub(super) fn resolve_normal_pursuit(
@@ -53,7 +53,7 @@ impl RestoredWave {
         let (_, defense) = self
             .effective_stats(original_id, side, sources)
             .map_err(|_| Error::InvalidValue("Quest pursuit defender stats"))?;
-        let damage = damage::secondary(attack, defense, 1.0, 0.0, &mut random)?;
+        let damage = super::damage_math::secondary(attack, defense, &mut random)?;
         let (allies, defenders) = match action.side {
             Side::Ally => (&mut self.roster.allies, &mut self.roster.enemies),
             Side::Enemy => (&mut self.roster.enemies, &mut self.roster.allies),

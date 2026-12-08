@@ -4,7 +4,7 @@ use crate::quest::hit_options::CAMERA_SHAKE;
 use crate::quest::runtime::{Panel, gauge, queue::Side};
 use game_logic::{
     Error,
-    damage::{self, Normal},
+    damage::Normal,
     model::{CharacterBattle, StatusAbnormalityID},
     party::formation::{self, Position},
     pseudorandom::Random,
@@ -383,7 +383,7 @@ impl RestoredWave {
         } else {
             super::normal_status::Outcome::default()
         };
-        let damage = damage::normal(input, &mut random)?;
+        let damage = super::damage_math::normal(input, &mut random)?;
         let survived = before_hp > 0.0
             && damage >= before_hp
             && resolves_lethal_survival(&mut defender, sources, &mut random)?;
