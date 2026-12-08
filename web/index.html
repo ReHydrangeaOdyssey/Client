@@ -172,8 +172,18 @@
 <label>クエスト <select></select></label>
 <p role="status"></p>
 <button id="offline-quest-start" type="button">開始</button>
+<button id="offline-quest-edit-party" type="button">編成</button>
 <button id="offline-quest-check-revision" type="button" hidden>修正版を確認</button>
 <button id="offline-quest-selection-back" type="button">ホームに戻る</button>
+<section id="offline-quest-party" aria-labelledby="offline-quest-party-title" hidden>
+<h3 id="offline-quest-party-title">クエスト編成</h3>
+<label>陣形 <select></select></label>
+<fieldset data-party-members aria-label="配置と装備"></fieldset>
+<p role="status"></p>
+<button data-party-save type="button">編成を保存</button>
+<button data-party-replace type="button" hidden>旧編成を引き継がずに再編集</button>
+<button data-party-cancel type="button">閉じる</button>
+</section>
 </section>
 <section id="offline-quest-recovery" aria-labelledby="offline-quest-recovery-title" hidden>
 <h2 id="offline-quest-recovery-title">Quest の再開データを利用できません</h2>

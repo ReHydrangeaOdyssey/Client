@@ -2640,6 +2640,12 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     assert!(catalog.party_character_abilities().is_err());
     let options = complete_catalog.party_character_abilities().unwrap();
+    assert_eq!(
+        options["formations"],
+        json!([
+            {"formation_id":1,"name":"Example","positions":[1]}
+        ])
+    );
     assert_eq!(options["characters"][0]["character_id"], 9);
     assert_eq!(options["abilities"][0]["ability_id"], 1);
     assert_eq!(

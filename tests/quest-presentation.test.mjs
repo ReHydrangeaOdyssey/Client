@@ -8,6 +8,7 @@ import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
+import {QuestPartyView} from "../web/quest/quest-party-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
@@ -231,6 +232,43 @@ test("Quest selection disables unavailable entries and starts only the selected 
   view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
   await start.onclick();
   assert.deepEqual(started,[9,9]);
+  assert.equal(panel.hidden,true);
+});
+
+test("Quest party editor loads a saved Formation and preserves the second Ability slot", async () => {
+  const document = {createElement: () => ({
+    ownerDocument:document, children:[], selectedIndex:0,
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+  })};
+  const controls = new Map();
+  const panel = {querySelector(selector) {
+    const control = document.createElement();
+    controls.set(selector, control);
+    return control;
+  }};
+  const schema = {formation_id:1,members:[{character_id:7,position_no:3,ability_ids:[0,5]}]};
+  const token = Symbol();
+  const storage = {
+    beginEdit:async () => ({ok:true,value:{party:schema,token}}),
+    async save(edited, issued) {
+      assert.equal(issued,token);
+      assert.deepEqual(edited,schema);
+      return {ok:true,value:{...edited,revision:2}};
+    },
+  };
+  let saved;
+  const party = new QuestPartyView(panel,storage,() => ({ok:true,value:{
+    formations:[{formation_id:1,name:"Fixture",positions:[3]}],
+    characters:[{character_id:7,attribute:1},{character_id:9,attribute:0}],
+    abilities:[{ability_id:5,name:"Compatible",allowed_attributes:[1]}],
+  }}), result => { saved = result; });
+  assert.equal((await party.open()).ok,true);
+  const rows = controls.get("[data-party-members]").children;
+  const actor = rows[0].children[1].children[0];
+  assert.deepEqual(actor.children.map(option => option.value),["","7","9"]);
+  await controls.get("[data-party-save]").onclick();
+  assert.equal(saved.value.revision,2);
   assert.equal(panel.hidden,true);
 });
 

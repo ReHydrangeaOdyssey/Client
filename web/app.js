@@ -18,6 +18,7 @@ import {createAssetReader} from "./data/asset-import-worker-client.js";
 import {generation as deletionGeneration, offlineTransaction} from "./data/offline-store.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy} from "./data/offline-economy.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
+import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint, readQuestRecovery} from "./quest/quest-storage.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {listWaitingImportJobs, readReadyPlacement} from "./data/asset-import-records.js";
@@ -683,6 +684,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     id => runtime.startOfflineQuest(id),
     () => runtime.transition("home", distribution.value.version, sceneAssets.dictionaryGenerationId), checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
+  const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
+    runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
+    saved => { runtime.questPartyState = saved; });
+  document.querySelector("#offline-quest-edit-party").onclick = () => partyView.open();
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
@@ -772,6 +777,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
   });
   runtime.startOfflineQuest = async questId => {
+    if (partyView.editing) return {...fail("編成の編集中です。"), userMessage:"先に編成を保存するか、編成画面を閉じてください。"};
     const scene = runtime.active;
     const visit = homeVisit;
     const started = await enterQuest(canEnter => runtime.gameAssets.startQuestWave(questId, async () => {
@@ -957,6 +963,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     inventoryRetry.onclick = null;
     rewardView.destroy();
     defeatView.destroy();
+    partyView.close();
     questSelection.close();
     disposeLocal();
   };
@@ -987,6 +994,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const commitLocalScene = view.onCommit;
   view.onCommit = name => {
     commitLocalScene(name);
+    partyView.close();
     questSelection.close();
     homeVisit = name === "home" ? Symbol() : null;
     if (name === "quest_select")

@@ -697,7 +697,15 @@ impl Catalog {
                 "ability_id":id,"name":ability.name,"allowed_attributes":ability.allowed_attributes
             }))
             .collect::<Vec<_>>();
-        Ok(json!({"characters":characters,"abilities":abilities}))
+        let formations = sources
+            .formations
+            .iter()
+            .map(|(id, formation)| {
+                json!({"formation_id":id,"name":formation.name,
+                    "positions":formation.positions.keys().copied().collect::<Vec<_>>()})
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))
     }
     pub fn initial_economy_state(&self) -> Result<Value, String> {
         let sources = self
