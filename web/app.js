@@ -19,6 +19,7 @@ import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePend
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
+import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {chooseConflictingSources, planImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
@@ -1064,45 +1065,8 @@ async function selectWaitingAssets(job) {
     importResult.textContent = "配置待ちの素材が更新されました。一覧を開き直してください。";
     return;
   }
-  const dialog = document.querySelector("#recovery-ready-selection");
-  if (dialog.open) return;
-  const list = document.querySelector("#recovery-ready-items");
-  const status = document.querySelector("#recovery-ready-status");
-  const previous = document.querySelector("#recovery-ready-prev");
-  const next = document.querySelector("#recovery-ready-next");
-  const apply = document.querySelector("#recovery-ready-apply");
-  const items = listed.value.items;
-  const selected = new Set();
-  const pageSize = 25;
-  let offset = 0;
-  const updateStatus = () => {
-    status.textContent = `${offset + 1}–${Math.min(offset + pageSize, items.length)} / ${items.length} 件、選択 ${selected.size} 件`;
-    apply.disabled = selected.size === 0;
-  };
-  const render = () => {
-    list.replaceChildren(...items.slice(offset, offset + pageSize).map(item => {
-      const label = document.createElement("label");
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = selected.has(item.import_id);
-      checkbox.onchange = () => {
-        if (checkbox.checked) selected.add(item.import_id);
-        else selected.delete(item.import_id);
-        updateStatus();
-      };
-      label.append(checkbox, ` ${item.source_relative_path}（${item.size_bytes.toLocaleString("ja-JP")} バイト）`);
-      const row = document.createElement("p");
-      row.append(label);
-      return row;
-    }));
-    previous.disabled = offset === 0;
-    next.disabled = offset + pageSize >= items.length;
-    updateStatus();
-  };
-  previous.onclick = () => { offset -= pageSize; render(); };
-  next.onclick = () => { offset += pageSize; render(); };
-  render();
-  if (await importDialog(dialog) === "apply" && selected.size) await placeWaitingAssets(job, [...selected]);
+  const selected = await chooseWaitingAssets(listed.value.items, importDialog);
+  if (selected) await placeWaitingAssets(job, selected);
 }
 
 async function placeWaitingAssets(job, selectedIds = null) {
