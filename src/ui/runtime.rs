@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;
@@ -12,7 +13,7 @@ pub struct Runtime {
     json_owns_transition: bool,
     activation_transition_issued: bool,
 }
-pub fn index_names(value: &Value) -> Result<Vec<String>, &'static str> {
+fn index_names(value: &Value) -> Result<Vec<String>, &'static str> {
     let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
     let mut names = BTreeSet::new();
     let mut ordered = Vec::new();
@@ -42,13 +43,7 @@ impl Runtime {
                 Ok(Value::Null)
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
-            "indexNames" => {
-                if self.pending.is_some() {
-                    return Err("Scene transition pending");
-                }
-                Ok(json!(index_names(&a[0])?))
-            }
-            "setIndex" => self.set_index(&a[0], &a[1]),
+            "setIndex" => self.set_index(&a[0]),
             "beginTransition" => self.begin_transition(a),
             "isPending" => Ok(json!(self.pending.as_ref() == Some(&a[0]))),
             "finishTransition" => {
@@ -107,7 +102,7 @@ impl Runtime {
             _ => Err("Unknown Scene runtime operation"),
         }
     }
-    fn set_index(&mut self, index: &Value, hashes: &Value) -> Result<Value, &'static str> {
+    fn set_index(&mut self, index: &Value) -> Result<Value, &'static str> {
         if self.pending.is_some() {
             return Err("Scene transition pending");
         }
@@ -116,11 +111,10 @@ impl Runtime {
         let mut ids = BTreeSet::new();
         for (i, name) in names.into_iter().enumerate() {
             // SceneID is the first 48 bits of SHA-256(name), interpreted big endian.
-            let prefix = hashes[&name]
-                .as_str()
-                .and_then(|h| h.get(..12))
-                .ok_or("invalid SceneID")?;
-            let id = u64::from_str_radix(prefix, 16).map_err(|_| "invalid SceneID")?;
+            let hash = Sha256::digest(name.as_bytes());
+            let mut prefix = [0; 8];
+            prefix[2..].copy_from_slice(&hash[..6]);
+            let id = u64::from_be_bytes(prefix);
             if id == 0 || index["scenes"][i]["scene_id"].as_u64() != Some(id) || !ids.insert(id) {
                 return Err("invalid SceneID");
             }

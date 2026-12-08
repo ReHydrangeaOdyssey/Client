@@ -4,10 +4,18 @@ use serde_json::json;
 #[test]
 fn transition_tickets_and_activation_gates_reject_repetition() {
     let mut state = Runtime::default();
+    assert!(
+        state
+            .call(
+                "setIndex",
+                &json!([{"scenes":[{"scene_name":"title","scene_id":1}]},{"title":"000000000001"}])
+            )
+            .is_err()
+    );
     state
         .call(
             "setIndex",
-            &json!([{"scenes":[{"scene_name":"title","scene_id":1}]},{"title":"000000000001"}]),
+            &json!([{"scenes":[{"scene_name":"title","scene_id":187_957_198_079_504u64}]}]),
         )
         .unwrap();
     state.call("beginActivation", &json!([1])).unwrap();
