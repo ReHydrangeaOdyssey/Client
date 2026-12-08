@@ -225,16 +225,20 @@ export function readResumableImport(id, attemptId) {
       const all = items.index("job").getAll(id);
       all.onsuccess = handle(() => {
         const records = all.result.sort((left, right) => left.source_index - right.source_index);
+        const unread = [];
+        let hasIssues = false;
+        let hasReady = false;
         for (const [index, item] of records.entries()) {
           if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
               !["unread", "ready", "finished"].includes(item.state) ||
               (item.state === "ready" && job.placement_mode !== "stage_only") ||
               (!job.enumeration_complete && item.state !== "unread"))
             throw new Error("再開する素材の記録を確認できません。");
+          if (item.state === "unread") unread.push(item);
+          hasIssues ||= item.result === "failed";
+          hasReady ||= item.state === "ready";
         }
-        complete({job, items: records.filter(item => item.state === "unread"),
-          hasIssues: records.some(item => item.result === "failed"),
-          hasReady: records.some(item => item.state === "ready")});
+        complete({job, items:unread, hasIssues, hasReady});
       });
     });
   });
