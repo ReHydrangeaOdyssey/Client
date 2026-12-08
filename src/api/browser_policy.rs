@@ -1,10 +1,9 @@
 use super::session::result;
+use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64};
 use serde_json::{Value, json};
 
 pub fn positive_safe(value: &Value) -> bool {
-    value
-        .as_u64()
-        .is_some_and(|v| v > 0 && v <= 9_007_199_254_740_991)
+    positive_safe_u64(value).is_some()
 }
 pub fn check_request(method: &str, contract: &Value, input: &Value) -> Result<Value, &'static str> {
     if contract["auth"] == "origin" {
@@ -105,7 +104,7 @@ pub struct ResponseBody {
 }
 impl ResponseBody {
     pub fn new(max: f64) -> Result<Self, &'static str> {
-        if !max.is_finite() || !(1.0..=9_007_199_254_740_991.0).contains(&max) || max.fract() != 0.0
+        if !max.is_finite() || !(1.0..=MAX_SAFE_INTEGER as f64).contains(&max) || max.fract() != 0.0
         {
             return Err("response_memory_budget_exceeded");
         }

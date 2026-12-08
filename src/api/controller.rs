@@ -1,4 +1,5 @@
 use super::session::result;
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -72,7 +73,7 @@ impl Controller {
         self.serial = self
             .serial
             .checked_add(1)
-            .filter(|n| *n <= 9_007_199_254_740_991)
+            .filter(|n| *n <= MAX_SAFE_INTEGER)
             .ok_or("request_epoch_exhausted")?;
         Ok(self.serial)
     }
