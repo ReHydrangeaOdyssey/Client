@@ -24,8 +24,8 @@ export function cacheStaticFile(cache, url, bytes, contentType) {
   return cache.put(url, new Response(bytes, {headers:{"Content-Type":contentType}}));
 }
 
-export function relativeManifestFiles(files) {
-  return files.map(entry => ({...entry, path:entry.path.slice(2)}));
+export function manifestPlacementInput(version, files) {
+  return {version, files:files.map(entry => ({...entry, path:entry.path.slice(2)}))};
 }
 
 export async function verifiedBytes(body, entry, kind) {
@@ -49,10 +49,14 @@ export async function staticInventory(cache, version, baseUrl) {
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
   const identity = assetPolicy("staticManifestV2", text);
   if (!identity.ok) throw new Error(identity.error);
-  const files = relativeManifestFiles(JSON.parse(text).files);
-  const plan = assetPolicy("manifest", JSON.stringify({version, files}));
+  const manifest = manifestPlacementInput(version, JSON.parse(text).files);
+  const plan = assetPolicy("manifest", JSON.stringify(manifest));
   if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
-  return {files:new Map(files.map((entry, index) => [entry.path, {...entry, ...plan.value.files[index]}])), bytes};
+  const files = new Map();
+  manifest.files.forEach((entry, index) => {
+    files.set(entry.path, {...entry, ...plan.value.files[index]});
+  });
+  return {files, bytes};
 }
 
 export async function cacheFile(cache, entry, baseUrl) {

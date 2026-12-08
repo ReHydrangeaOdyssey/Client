@@ -3,7 +3,7 @@ import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_P
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
-import {manifestHashHeader, relativeManifestFiles, verifiedBytes} from "./distribution-files.js";
+import {manifestHashHeader, manifestPlacementInput, verifiedBytes} from "./distribution-files.js";
 
 export function readStagedDistributionMetadata(staged) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -113,7 +113,7 @@ export async function readDistributionManifest({
     return corrupt("client_build_id_mismatch", "compare_build_ids",
       {...measured, expected_build_id:Number(clientBuildId), actual_build_id:identity.value.client_build_id});
   const {files} = JSON.parse(parsed.value);
-  const manifest = {version: manifestHash, files:relativeManifestFiles(files)};
+  const manifest = manifestPlacementInput(manifestHash, files);
   if (manifest.files.some(entry => entry.path === manifestPath))
     return corrupt("invalid_manifest_entry", "validate_manifest_entries", measured);
   const planned = assetPolicy("manifest", JSON.stringify(manifest));
