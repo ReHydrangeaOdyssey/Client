@@ -19,12 +19,11 @@ import {assetPreferences, recoverAssetOperations, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
-import {importCandidate} from "./data/asset-import-candidate.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
 import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
-import {chooseConflictingSources, planImportCandidates, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
+import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {createImportProgress, excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
@@ -34,7 +33,7 @@ import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {discardUnavailableCheckpoint} from "./quest/quest-storage.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
-import {importDirectFiles, resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
+import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
 import {placeWaitingAssetJob} from "./data/asset-ready-placement.js";
 import {readReadyPlacement} from "./data/asset-import-records.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
@@ -853,43 +852,35 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       }
       const skipped = await chooseConflictingSources(planned, signal,
         (path, choices) => chooseInputConflict(path, choices, job));
-      const direct = new Set(planned.filter(item => item.result.hash === undefined && !skipped.has(item)));
-      if (direct.size) {
-        progress("OPFSへ直接保存中…", true);
-        await importDirectFiles({
-          sourceKind: choice.kind ?? "file", label: choice.name, move, entries: [...direct],
-          excludedCount: found.length - total, signal, place,
-          onResult: onDirectResult,
-        });
-      }
-      for (const item of planned) {
-        if (direct.has(item)) continue;
-        const {source, result: plan} = item;
-        signal.throwIfAborted();
-        progress(`読み込み・検証中… ${processed} / ${total}（${Math.floor(processed * 100 / total)}%）\n${source.path}`);
-        job.onSaving = () => progress(`OPFSへ保存中… ${processed} / ${total}\n${source.path}`);
-        const attempt = skipped.has(item) ? ok(ok({status: "skipped"})) :
-          await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan, {
-            choosePendingAssignment, chooseImportOverwrite,
-          })));
-        const result = attempt.ok ? attempt.value : attempt;
-        if (!result.ok && signal.aborted && result.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
-        if (!result.ok) {
-          const description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
-          importEntries.push({path: source.path, kind: "失敗", description});
-          if (stopImportAfter(result)) {
-            blockedRecovery = result.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
-            stopped = description;
-            break;
+      await savePlannedImports(planned, {
+        skipped, sourceKind: choice.kind ?? "file", label: choice.name, move,
+        excludedCount: found.length - total, job, place, importFile, total,
+        choosePendingAssignment, chooseImportOverwrite,
+        onDirectStart: () => progress("OPFSへ直接保存中…", true),
+        onDirectResult,
+        onCandidateStart(source) {
+          progress(`読み込み・検証中… ${processed} / ${total}（${Math.floor(processed * 100 / total)}%）\n${source.path}`);
+          job.onSaving = () => progress(`OPFSへ保存中… ${processed} / ${total}\n${source.path}`);
+        },
+        onCandidateResult(source, result) {
+          if (!result.ok) {
+            const description = importFailure(result, "ASSET_IMPORT_FAILED", "素材を保存できませんでした。");
+            importEntries.push({path: source.path, kind: "失敗", description});
+            if (stopImportAfter(result)) {
+              blockedRecovery = result.code === "ASSET_IMPORT_RECOVERY_REQUIRED";
+              stopped = description;
+              return false;
+            }
+          } else {
+            const [kind, description] = importOutcomes[result.value.status] ??
+              ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", result.value.status)];
+            importEntries.push({source, path: source.path, kind, description});
+            if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
           }
-        } else {
-          const [kind, description] = importOutcomes[result.value.status] ??
-            ["失敗", userError("ASSET_IMPORT_RESULT_UNKNOWN", "取り込み結果を確認できませんでした。", result.value.status)];
-          importEntries.push({source, path: source.path, kind, description});
-          if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
-        }
-        setCompleted(++processed);
-      }
+          setCompleted(++processed);
+          return true;
+        },
+      });
       if (move && !stopped && !signal.aborted)
         moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
       else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;

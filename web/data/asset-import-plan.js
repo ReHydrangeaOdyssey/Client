@@ -1,4 +1,6 @@
-import {assetPolicy, boundary} from "../shared/io.js";
+import {assetPolicy, boundary, ok} from "../shared/io.js";
+import {importCandidate} from "./asset-import-candidate.js";
+import {importDirectFiles} from "./asset-import-controller.js";
 
 export function selectImportCandidates(sources, onExcluded) {
   const candidates = [];
@@ -9,6 +11,33 @@ export function selectImportCandidates(sources, onExcluded) {
     else onExcluded(source, check.value);
   }
   return candidates;
+}
+
+export async function savePlannedImports(planned, {
+  skipped, sourceKind, label, move, excludedCount, job, place, importFile, total,
+  choosePendingAssignment, chooseImportOverwrite, onDirectStart, onDirectResult, onCandidateStart, onCandidateResult,
+}) {
+  const signal = job.controller.signal;
+  const direct = new Set(planned.filter(item => item.result.hash === undefined && !skipped.has(item)));
+  if (direct.size) {
+    onDirectStart();
+    await importDirectFiles({
+      sourceKind, label, move, entries: [...direct], excludedCount, signal, place, onResult: onDirectResult,
+    });
+  }
+  for (const item of planned) {
+    if (direct.has(item)) continue;
+    const {source, result: plan} = item;
+    signal.throwIfAborted();
+    onCandidateStart(source);
+    const attempt = skipped.has(item) ? ok(ok({status: "skipped"})) :
+      await boundary(() => source.useFile(file => importCandidate(file, importFile, job, total, plan, {
+        choosePendingAssignment, chooseImportOverwrite,
+      })));
+    const result = attempt.ok ? attempt.value : attempt;
+    if (!result.ok && signal.aborted && result.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
+    if (!onCandidateResult(source, result)) break;
+  }
 }
 
 export async function planImportCandidates(candidates, {plan, preflight, signal, progress, onFailure, chooseGroup}) {
