@@ -1,4 +1,19 @@
-export async function deleteMovedSources(completed, reader, signal, onFailure) {
+export function createImportMove(enabled, signal, onFailure) {
+  const completed = [];
+  return {
+    record(source, receipt) {
+      if (enabled && source.removeFile && receipt) completed.push({source, receipt});
+    },
+    remove(reader) {
+      return deleteMovedSources(completed, reader, signal, onFailure);
+    },
+    retainedMessage() {
+      return `元ファイルを保持 ${completed.length}件`;
+    },
+  };
+}
+
+async function deleteMovedSources(completed, reader, signal, onFailure) {
   if (!completed.length || !window.confirm(`取り込みが完了した ${completed.length} 件の元ファイルを削除しますか？`))
     return "";
   let removed = 0;

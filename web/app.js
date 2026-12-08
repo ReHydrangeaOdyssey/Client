@@ -20,7 +20,7 @@ import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {describeImportInterruption, importFailure} from "./data/asset-import-errors.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
-import {deleteMovedSources} from "./data/asset-import-move.js";
+import {createImportMove} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
@@ -479,7 +479,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let blockedRecovery = false;
   let reader;
   let moveResult = "";
-  const completed = [];
+  const movedSources = createImportMove(move, signal, reportSourceDeleteFailure);
   const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
   try {
     if (move && (!choice.requestMove || await choice.requestMove() !== "granted"))
@@ -496,8 +496,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       signal.throwIfAborted();
       const onDirectResult = (source, outcome) => {
         importEntries.push(describeDirectImport(source, outcome));
-        if (outcome.result === "new_saved" && move && source.removeFile)
-          completed.push({source, receipt: {hash: outcome.sha256}});
+        if (outcome.result === "new_saved") movedSources.record(source, {hash: outcome.sha256});
         setCompleted(++processed);
       };
       const onStageResult = (source, outcome) => {
@@ -515,7 +514,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             setTotal(count);
           },
         });
-        if (move) moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
+        if (move) moveResult = await movedSources.remove(reader);
         return;
       }
       const candidates = selectImportCandidates(found, (source, reason) =>
@@ -573,22 +572,22 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             }
           } else {
             importEntries.push(describeSavedImport(source, result.value.status));
-            if (move && source.removeFile && result.value.receipt) completed.push({source, receipt: result.value.receipt});
+            if (move) movedSources.record(source, result.value.receipt);
           }
           setCompleted(++processed);
           return true;
         },
       });
       if (move && !stopped && !signal.aborted)
-        moveResult = await deleteMovedSources(completed, reader, signal, reportSourceDeleteFailure);
-      else if (move) moveResult = `元ファイルを保持 ${completed.length}件`;
+        moveResult = await movedSources.remove(reader);
+      else if (move) moveResult = movedSources.retainedMessage();
     }, reader.hash);
   } catch (error) {
     ({blockedRecovery, stopped} = describeImportInterruption(error, signal.aborted, total, discovered));
   } finally {
     reader?.close();
     if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
-    if (move && !moveResult) moveResult = `元ファイルを保持 ${completed.length}件`;
+    if (move && !moveResult) moveResult = movedSources.retainedMessage();
     importResult.textContent = [importSummary(importEntries, total, stopped), moveResult].filter(Boolean).join("\n");
     importPage = 0;
     importDetails.hidden = importEntries.length === 0;
