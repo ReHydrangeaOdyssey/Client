@@ -2,7 +2,7 @@ import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
-import {requestActivation, waitForWorker} from "./distribution-worker.js";
+import {activateInitialDistribution} from "./distribution-worker.js";
 import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {persistDistributionFiles, verifyPublishedFiles} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
@@ -127,22 +127,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     // The completion marker is published only after the entire immutable set is verified.
     await cacheDistributionManifest(cache, manifestUrl, manifestBytes, manifestHash);
     await recordStage("verified");
-    const workerContext = {stage:"activate_service_worker", api:"service_worker",
-      manifest_sha256:manifestHash, operation_id:journal.operation_id, has_active:activeName !== null};
-    const workerResult = await boundary(async () => {
-      const registration = await navigator.serviceWorker.register("./sw.js", {scope: "./"});
-      await waitForWorker(signal);
-      return registration.active;
-    });
-    if (!workerResult.ok) return {...workerResult, logContext:workerContext, exception:workerResult.exception};
-    const worker = workerResult.value;
-    if (!worker) return {...fail("オフライン起動を有効にできませんでした"),
-      diagnostic:"service_worker_inactive", logContext:workerContext};
-    if (await readActiveCacheName(control, activeUrl) !== activeName)
-      return fail("保存済み配布の参照が変更されました。再試行してください。");
-    const activated = await requestActivation(worker, manifest.version, journal.operation_id);
-    if (!activated) return {...fail("オフライン保存の確定に失敗しました"),
-      diagnostic:"service_worker_activation_failed", logContext:workerContext};
+    const activated = await activateInitialDistribution(control, activeUrl, journal, signal);
+    if (!activated.ok) return activated;
     await recordStage("committed");
     await caches.delete(stagingName);
     return ok(distribution);
