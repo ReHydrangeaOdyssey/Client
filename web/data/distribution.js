@@ -18,6 +18,15 @@ export {activateStagedDistribution} from "./distribution-activation.js";
 export {readVerifiedScene} from "./distribution-files.js";
 export {checkDistributionRevision} from "./distribution-metadata.js";
 
+async function completeStagedRevision(cache, url, {bytes, manifestHash, identity, files}, unavailable) {
+  if (unavailable.size) return unavailable.values().next().value;
+  await cacheDistributionManifest(cache, url, bytes, manifestHash);
+  const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
+    (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
+     entry.path !== "./assets/scene/scene_index.json"));
+  return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
+}
+
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
   onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
   const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision})));
@@ -49,7 +58,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     signal, stageRevision, expectedRevision, clientBuildId,
   });
   if (!verified.ok) return verified;
-  const {bytes: manifestBytes, manifestHash, identity, manifest, planned, files} = verified.value;
+  const {bytes: manifestBytes, manifestHash, identity, manifest, planned} = verified.value;
   if (!reuseActive && rejectedCandidate?.manifestUrl === manifestUrl.href &&
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
@@ -89,14 +98,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       }
       return validated;
     }
-    if (stageRevision) {
-      if (unavailable.size) return unavailable.values().next().value;
-      await cacheDistributionManifest(stagingCache, manifestUrl, manifestBytes, manifestHash);
-      const sharedAssets = files.filter(entry => entry.path === CHARACTER_FALLBACK ||
-        (entry.path.startsWith("./assets/scene/") && entry.path.endsWith(".json") &&
-         entry.path !== "./assets/scene/scene_index.json"));
-      return ok({version:manifestHash, clientBuildId:identity.client_build_id, sharedAssets});
-    }
+    if (stageRevision) return completeStagedRevision(stagingCache, manifestUrl, verified.value, unavailable);
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       gameDataIdentity:identity.game_data, readScene, repairScene};
     if (reuseActive) {
