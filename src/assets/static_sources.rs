@@ -17,7 +17,7 @@ fn failure(kind: &str, path: &str, diagnostic: &str) -> Value {
 
 #[derive(Default)]
 pub struct StaticSources {
-    files: BTreeSet<String>,
+    scene_files: BTreeSet<String>,
     config: Option<Value>,
     scene_index: Option<Value>,
     game_assets_source: Option<Value>,
@@ -26,7 +26,7 @@ pub struct StaticSources {
 impl StaticSources {
     pub fn declare_missing_scene(&mut self, path: &str) {
         if distributed_scene_name(path).is_some() {
-            self.files.insert(path.to_owned());
+            self.scene_files.insert(path.to_owned());
             if path == TITLE {
                 self.title_validated = false;
             } else if path == INDEX {
@@ -35,7 +35,9 @@ impl StaticSources {
         }
     }
     pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
-        self.files.insert(path.to_owned());
+        if path.starts_with(SCENE_DIRECTORY) {
+            self.scene_files.insert(path.to_owned());
+        }
         if !path.ends_with(".json") && !path.ends_with(".webmanifest") {
             return json!({"ok":true});
         }
@@ -90,13 +92,13 @@ impl StaticSources {
             return failure("scene", INDEX, "invalid_scene_index");
         };
         let scene_count = self
-            .files
+            .scene_files
             .iter()
-            .filter(|path| path.starts_with(SCENE_DIRECTORY) && path.as_str() != INDEX)
+            .filter(|path| path.as_str() != INDEX)
             .count();
         if scene_count != scenes.len()
             || scenes.iter().any(|s| {
-                !self.files.contains(&format!(
+                !self.scene_files.contains(&format!(
                     "{SCENE_DIRECTORY}{}.json",
                     s["scene_name"].as_str().unwrap_or_default()
                 ))
