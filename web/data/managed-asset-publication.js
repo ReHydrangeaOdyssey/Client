@@ -1,5 +1,5 @@
 import {fail, ok, opfsDirectory, readFileIfPresent, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
-import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {assetMatches, writeAssetBlob} from "./asset-blob.js";
 import {sameAssetSource} from "./asset-source.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
@@ -14,7 +14,7 @@ export function sameInventory(left, right) {
 }
 
 async function matches(entry, file) {
-  return !!file && file.size === entry.size_bytes && await assetHash(file) === entry.sha256;
+  return !!file && await assetMatches(file, entry.size_bytes, entry.sha256);
 }
 
 function collision(path) {

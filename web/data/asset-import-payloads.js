@@ -1,5 +1,5 @@
 import {opfsDirectory} from "../shared/io.js";
-import {assetHash, writeAssetBlob, writeAssetSource} from "./asset-blob.js";
+import {assetMatches, writeAssetBlob, writeAssetSource} from "./asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {allocateLocalId} from "./offline-store.js";
@@ -26,7 +26,7 @@ export async function verifiedPayloadHandle(item) {
   const directory = await opfsDirectory([...PAYLOAD_ROOT, checkedImportId(item.import_id)]);
   const handle = await directory.getFileHandle(PAYLOAD);
   const file = await handle.getFile();
-  if (file.size !== item.size_bytes || await assetHash(file) !== item.content_sha256)
+  if (!await assetMatches(file, item.size_bytes, item.content_sha256))
     throw Object.assign(new Error("配置待ちの素材が検証記録と一致しません。"), {supportCode:"ASSET_PAYLOAD_INVALID"});
   return {handle, file};
 }
@@ -71,7 +71,7 @@ async function stageOne(item, source, signal) {
     if (item.content_sha256 !== null && item.content_sha256 !== sha256)
       throw new Error("再選択した素材が取込時の検証記録と一致しません。");
     const snapshot = await handle.getFile();
-    if (snapshot.size !== item.size_bytes || await assetHash(snapshot, signal) !== sha256)
+    if (!await assetMatches(snapshot, item.size_bytes, sha256, signal))
       throw new Error("配置待ち素材の一時保存が一致しません。");
     await validateImportFormat(snapshot, extension);
     return {importId:item.import_id, state:"ready", sha256};

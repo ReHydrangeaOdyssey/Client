@@ -24,6 +24,10 @@ export async function assetHash(file, signal) {
   }
 }
 
+export async function assetMatches(file, size, sha256, signal) {
+  return file.size === size && await assetHash(file, signal) === sha256;
+}
+
 export async function writeAssetBlob(directory, name, file, signal, expectedHash) {
   const handle = await directory.getFileHandle(name, {create: true});
   return {handle, hash: await writeAssetHandle(handle, file, signal, expectedHash)};
