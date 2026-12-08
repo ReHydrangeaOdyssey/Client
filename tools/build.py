@@ -16,6 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 ENTRY_SCENE = "title"
+SCENE_INDEX = "assets/scene/scene_index.json"
 
 class SceneInputError(ValueError):
     def __init__(self, code, message):
@@ -146,7 +147,7 @@ def static_manifest(identifier, files):
     for entry in files:
         path = entry["path"]
         scene = path.startswith("assets/scene/") and path not in {
-            "assets/scene/title.json", "assets/scene/scene_index.json",
+            "assets/scene/title.json", SCENE_INDEX,
         }
         required = "optional" if path == "asset_dictionary_sha256.json" else "scene" if scene else "client"
         entries.append({**entry, "path": "./" + path, "required_for": required})
@@ -203,6 +204,22 @@ def replace_distribution(source, destination, history):
         raise
 
 
+def stage_scenes(managed, extra_scenes, scene_source):
+    for path, raw in managed:
+        if (path.startswith("assets/scene/") and path.count("/") == 2
+                and path.endswith(".json") and path != SCENE_INDEX):
+            (scene_source / pathlib.PurePosixPath(path).name).write_bytes(raw)
+    if extra_scenes is not None:
+        scenes(extra_scenes, write=False)
+        for path in extra_scenes.glob("*.json"):
+            target = scene_source / path.name
+            raw = path.read_bytes()
+            if target.exists() and target.read_bytes() != raw:
+                raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
+            target.write_bytes(raw)
+    scenes(scene_source, write=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
@@ -244,18 +261,7 @@ def main():
             raise ValueError("配布に必要なキャラクター代替画像がありません。")
         scene_source = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
-        for path, raw in managed:
-            if path.startswith("assets/scene/") and path.count("/") == 2 and path.endswith(".json") and path != "assets/scene/scene_index.json":
-                (scene_source / pathlib.PurePosixPath(path).name).write_bytes(raw)
-        if args.scenes is not None:
-            scenes(args.scenes, write=False)
-            for path in args.scenes.glob("*.json"):
-                target = scene_source / path.name
-                raw = path.read_bytes()
-                if target.exists() and target.read_bytes() != raw:
-                    raise ValueError("Scene が GameAssets の固定コミットと一致しません: " + path.name)
-                target.write_bytes(raw)
-        scenes(scene_source, write=False)
+        stage_scenes(managed, args.scenes, scene_source)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "--lib",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         output.mkdir(exist_ok=True)
@@ -275,14 +281,13 @@ def main():
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
         entries = scenes(scene_source, destination=output)
-        index_path = "assets/scene/scene_index.json"
-        write_json(index_path, {"scenes": entries}, output)
+        write_json(SCENE_INDEX, {"scenes": entries}, output)
         managed_assets.write(managed, output)
         managed_assets.verify_publication(inventory, output)
         write_json("runtime_config.json", configuration, output)
         paths = [path.relative_to(web_root).as_posix() for path in web_files]
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
-                  "assets/scene/scene_index.json", "runtime_config.json"]
+                  SCENE_INDEX, "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
         for name, document in (("game_assets_source.json", source), ("game_assets_manifest.json", inventory),
                                ("asset_dictionary_sha256.json", digests)):
