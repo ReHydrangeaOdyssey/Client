@@ -1,7 +1,7 @@
 import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
 import {guardedWrite, generation} from "./offline-store.js";
-import {DECODER, checkedBytes, decodeFile, readFile} from "./game-assets-files.js";
+import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
 import {CHARACTER_FALLBACK, clientDataUrl, download} from "./asset-source.js";
 
 export class CharacterFallback {
@@ -85,8 +85,7 @@ export class CharacterFallback {
       const directory = await opfsDirectory(["assets", "fallback_assets"]);
       const checked = await checkedBytes(entry, await readFile(directory, "character.png"));
       if (!checked.ok) return checked;
-      const mime = this.#wasm.image_mime("png", checked.value);
-      const bitmap = await createImageBitmap(new Blob([checked.value], {type:mime}));
+      const bitmap = await decodeImageBitmap(this.#wasm, "png", checked.value);
       if (this.#entry === entry) return ok(bitmap);
       bitmap.close();
       return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");

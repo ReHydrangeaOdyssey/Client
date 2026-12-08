@@ -65,6 +65,11 @@ export async function checkedBytes(entry, bytes) {
   return ok(bytes);
 }
 
+export function decodeImageBitmap(wasm, extension, bytes) {
+  const mime = wasm.image_mime(extension, bytes);
+  return createImageBitmap(new Blob([bytes], {type:mime}));
+}
+
 export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) {
   if (entry.kind === "repository_data" || entry.kind === "asset_dictionary") return ok(null);
   if(entry.kind==="scene_json" && checkLocalScene) {
@@ -74,8 +79,7 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
     if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
   }
   if(entry.kind==="fallback_asset") {
-    const mime=wasm.image_mime(entry.path.split(".").at(-1),bytes);
-    const bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
+    const bitmap = await decodeImageBitmap(wasm, entry.path.split(".").at(-1), bytes);
     bitmap.close();
     return ok(null);
   }
