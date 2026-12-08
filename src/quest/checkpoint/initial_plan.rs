@@ -153,8 +153,8 @@ pub fn plan_initial_waves(
             let object = metadata
                 .enemy(enemy.identity.enemy_id)
                 .ok_or("Missing Quest enemy metadata")?;
-            reserved |= matches!(object.objecttype, 0 | 2)
-                && enemy.drop.values().any(|drop| drop.probability == 1.0);
+            reserved |= super::drop_runtime::allows_guaranteed_drop(object.objecttype)
+                && super::drop_runtime::has_guaranteed_drop(enemy);
         }
     }
     let panels = std::array::from_fn(|_| Panel::draw(&mut random));

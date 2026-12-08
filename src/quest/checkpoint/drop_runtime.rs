@@ -1,7 +1,22 @@
-use super::{DropHistory, DropResult, EvaluatedEnemy, WavePlan};
+use super::{DropHistory, DropResult, EvaluatedEnemy, PlannedEnemy, WavePlan};
 use crate::quest::data::MAX_DROP_SLOTS;
 use crate::quest::metadata::Metadata;
 use game_logic::{Error, pseudorandom::Random};
+
+pub(super) fn allows_guaranteed_drop(object_type: u8) -> bool {
+    matches!(object_type, 0 | 2)
+}
+
+pub(super) fn has_guaranteed_drop(enemy: &PlannedEnemy) -> bool {
+    enemy
+        .drop
+        .values()
+        .any(|drop| is_guaranteed(drop.probability))
+}
+
+pub(super) fn is_guaranteed(probability: f32) -> bool {
+    probability == 1.0
+}
 
 pub(super) fn evaluate_enemy(
     history: &mut DropHistory,
@@ -32,7 +47,7 @@ pub(super) fn evaluate_enemy(
         .ok_or(Error::InvalidValue("Quest reward enemy metadata"))?
         .objecttype;
     let eligible =
-        plans.last().is_some_and(|plan| plan.wave_index == wave) && matches!(object, 0 | 2);
+        plans.last().is_some_and(|plan| plan.wave_index == wave) && allows_guaranteed_drop(object);
     let mut candidates = Vec::new();
     for (item, drop) in &enemy.drop {
         let item = crate::serialization::json::canonical_u32(item)
@@ -47,8 +62,9 @@ pub(super) fn evaluate_enemy(
         if !random.probability(drop.probability) {
             continue;
         }
-        let guaranteed =
-            history.final_wave_guaranteed_drop_reserved && eligible && drop.probability == 1.0;
+        let guaranteed = history.final_wave_guaranteed_drop_reserved
+            && eligible
+            && is_guaranteed(drop.probability);
         let limit = MAX_DROP_SLOTS
             - usize::from(
                 history.final_wave_guaranteed_drop_reserved

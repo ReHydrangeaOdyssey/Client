@@ -1,5 +1,5 @@
 use super::{PlannedEnemy, WavePlan};
-use crate::quest::checkpoint::DropHistory;
+use crate::quest::checkpoint::{DropHistory, drop_runtime};
 use crate::quest::data::{F32Bits, MAX_DROP_SLOTS, MAX_OFFLINE_AMOUNT};
 use crate::quest::metadata::Metadata;
 use serde::Deserialize;
@@ -25,7 +25,9 @@ pub(super) fn validate(
                 .enemy(enemy.identity.enemy_id)
                 .map(|enemy| enemy.objecttype);
             let eligible_for_reservation = match object_type {
-                Some(0 | 2) => plan.wave_index == final_wave,
+                Some(object) if drop_runtime::allows_guaranteed_drop(object) => {
+                    plan.wave_index == final_wave
+                }
                 Some(1) => false,
                 _ => return Err("Missing or invalid Quest enemy object type".into()),
             };
@@ -41,8 +43,7 @@ pub(super) fn validate(
 
     let history = DropHistory::deserialize(snapshot).map_err(|error| error.to_string())?;
     let reserved = enemies.values().any(|enemy| {
-        enemy.eligible_for_reservation
-            && enemy.plan.drop.values().any(|drop| drop.probability == 1.0)
+        enemy.eligible_for_reservation && drop_runtime::has_guaranteed_drop(enemy.plan)
     });
     if history.final_wave_guaranteed_drop_reserved != reserved
         || history.drop_slot_count != history.drop_results.len()
@@ -123,7 +124,7 @@ fn validate_results(
             return Err(invalid.into());
         }
         latest_wave = result.wave_index;
-        claimed |= enemy.eligible_for_reservation && drop.probability == 1.0;
+        claimed |= enemy.eligible_for_reservation && drop_runtime::is_guaranteed(drop.probability);
         if reserved && !claimed && index == MAX_DROP_SLOTS - 1 {
             return Err("Quest checkpoint used the reserved slot for a general drop".into());
         }
