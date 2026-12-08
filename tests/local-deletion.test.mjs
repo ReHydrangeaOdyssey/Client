@@ -1068,6 +1068,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       assert.match(timeUs,/^[1-9][0-9]+$/);
       env.failures.add(copy);
       return {seed:timeUs,player_id:"0",gacha_id:0,manifest_sha256:"b".repeat(64),
+        game_assets_commit:"c".repeat(40),table_path:"./assets/gacha/gacha_rare_0.json",
         table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
     assert.equal(draw.kind,"recovery_required");
@@ -1807,6 +1808,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(saved.value.player_id,originalPlayerId);
     assert.equal(saved.value.seed, (BigInt(saved.value.time_us) ^ BigInt(originalPlayerId)).toString());
     assert.equal(saved.value.table_sha256,createHash("sha256").update(table).digest("hex"));
+    assert.equal(saved.value.table_path,"./assets/gacha/gacha_normal_0.json");
     assert.equal(saved.value.manifest_sha256,createHash("sha256").update(manifest).digest("hex"));
     assert.equal(env.records.get("state").balances[3],0);
     assert.deepEqual(JSON.parse(env.files.get("settings/gacha/owned_characters.json"))[0],

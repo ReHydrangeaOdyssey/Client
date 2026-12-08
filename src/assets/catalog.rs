@@ -591,7 +591,8 @@ impl Catalog {
     pub fn gacha_draw(&self, kind: &str, id: u32, count: u32, seed: u64) -> Result<Value, String> {
         let (table, hash, currency) = self.gacha_table(kind, id)?;
         let awards = table.draw(currency, count, seed)?;
-        Ok(json!({"character_ids":awards,"table_sha256":hash}))
+        Ok(json!({"character_ids":awards,"table_sha256":hash,
+            "table_path":format!("./assets/gacha/gacha_{kind}_{id}.json")}))
     }
 
     fn gacha_table(

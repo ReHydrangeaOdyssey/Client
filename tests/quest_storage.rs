@@ -72,6 +72,7 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         "operation_id": issued["answer"], "currency":"HolyStone", "time_us":"1234",
         "seed":"9223372036854777042", "player_id":"9223372036854775808",
         "gacha_id":0, "manifest_sha256":"b".repeat(64),
+        "game_assets_commit":"c".repeat(40), "table_path":"./assets/gacha/gacha_rare_0.json",
         "table_sha256":"a".repeat(64), "character_ids":vec![3;10]
     }]);
     assert!(apply(initial.clone(), "commitGacha", &draw).is_err());

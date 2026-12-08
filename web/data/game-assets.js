@@ -161,6 +161,7 @@ export class GameAssets {
           ...proposal.value,
           gacha_id: id,
           manifest_sha256: marker.revision,
+          game_assets_commit: marker.source.commit_sha,
         };
       },
     }));

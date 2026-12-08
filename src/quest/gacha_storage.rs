@@ -30,6 +30,8 @@ struct DrawCommit {
     player_id: U64Decimal,
     gacha_id: u32,
     manifest_sha256: String,
+    game_assets_commit: String,
+    table_path: String,
     table_sha256: String,
     character_ids: Vec<u32>,
 }
@@ -168,7 +170,12 @@ fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static s
     {
         return Err("Invalid Gacha receipt revision");
     }
-    if Currency::deserialize(&receipt["currency"]).is_err()
+    let currency = Currency::deserialize(&receipt["currency"])
+        .map_err(|_| "Invalid Gacha receipt currency")?;
+    // Previously committed receipts retain their results when provenance fields were absent.
+    let has_origin =
+        receipt.get("table_path").is_some() || receipt.get("game_assets_commit").is_some();
+    if (has_origin && !valid_table_origin(receipt, currency))
         || receipt["gacha_id"].as_u64() != Some(0)
         || seed(&receipt["time_us"], &receipt["player_id"])? != receipt["seed"]
         || !crate::assets::browser_policy::hash(&receipt["manifest_sha256"])
@@ -193,6 +200,20 @@ fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static s
         }
     }
     Ok((revision, id))
+}
+
+fn valid_table_origin(value: &Value, currency: Currency) -> bool {
+    let path = match currency {
+        Currency::HolyStone => "./assets/gacha/gacha_rare_0.json",
+        Currency::KnightPoint => "./assets/gacha/gacha_normal_0.json",
+    };
+    value["table_path"] == path
+        && value["game_assets_commit"].as_str().is_some_and(|sha| {
+            sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
 }
 
 pub(super) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
@@ -281,6 +302,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
         || draw.seed.0 != (draw.time_us.0 ^ draw.player_id.0)
         || !crate::assets::browser_policy::hash(&data["manifest_sha256"])
         || !crate::assets::browser_policy::hash(&data["table_sha256"])
+        || !valid_table_origin(data, draw.currency)
         || draw.time_us.0 <= stored_time(&state["last_gacha_time_us"])?
         || draw.character_ids.contains(&u32::MAX)
     {
@@ -309,6 +331,7 @@ pub(super) fn commit(state: &mut Value, data: &Value) -> Result<Value, &'static 
     let receipt = json!({"gacha_operation_id":draw.operation_id,"seed":draw.seed,
         "currency":draw.currency,"gacha_id":draw.gacha_id,"player_id":draw.player_id,
         "manifest_sha256":draw.manifest_sha256,
+        "game_assets_commit":draw.game_assets_commit,"table_path":draw.table_path,
         "table_sha256":draw.table_sha256,"time_us":draw.time_us,"awarded":awarded,
         "offline_balance_revision":balance_revision,"inventory_revision":inventory_revision});
     state["balances"][item] = json!(balance);
