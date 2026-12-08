@@ -35,24 +35,29 @@ export async function importCharacterNames(file, confirmReplacement) {
       if (!confirmReplacement(file.name)) return {ok:true, cancelled:true};
     }
     const staging = file.name + ".pending";
-    await writeFile(directory, staging, bytes);
     try {
+      await writeFile(directory, staging, bytes);
       const staged = await read(directory, staging);
       if (!staged || await digest(await staged.arrayBuffer()) !== checksum)
         throw new Error("名称ファイルの一時保存を確認できませんでした。");
-      await writeFile(directory, file.name, staged);
       try {
+        await writeFile(directory, file.name, staged);
         const saved = await read(directory, file.name);
         if (!saved || await digest(await saved.arrayBuffer()) !== checksum)
           throw new Error("名称ファイルの保存を確認できませんでした。");
       } catch (error) {
-        if (previousBytes) await writeFile(directory, file.name, previousBytes);
-        else if (await read(directory, file.name)) await directory.removeEntry(file.name);
+        const current = await read(directory, file.name);
+        if (previousBytes) {
+          if (!current || await digest(await current.arrayBuffer()) !== await digest(previousBytes))
+            await writeFile(directory, file.name, previousBytes);
+        } else if (current) {
+          await directory.removeEntry(file.name);
+        }
         throw error;
       }
       return {ok:true};
     } finally {
-      await directory.removeEntry(staging);
+      if (await read(directory, staging)) await directory.removeEntry(staging);
     }
   });
 }

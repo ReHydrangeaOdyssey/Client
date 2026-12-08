@@ -31,6 +31,32 @@ import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
+import {importCharacterNames} from "../web/data/character-name-import.js";
+
+test("character name import validates, confirms replacement and preserves the previous file on failure", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const path = "assets/memorial/json/collection/CUT.json";
+  const collection = (name, charaName) => Object.assign(
+    new Blob([JSON.stringify({unitList:[{charaName}]})]), {name},
+  );
+  const original = collection("CUT.json", "Original");
+  const replacement = collection("CUT.json", "Replacement");
+  const noConfirmation = () => assert.fail("replacement confirmation was not expected");
+  assert.equal((await importCharacterNames(collection("../CUT.json", "Invalid"), noConfirmation)).ok, false);
+  assert.equal(env.files.has(path), false);
+  assert.equal((await importCharacterNames(original, noConfirmation)).ok, true);
+  assert.equal((await importCharacterNames(replacement, noConfirmation)).ok, false);
+  env.files.set("config.cnf", "allow_user_asset_override: true\n");
+  assert.equal((await importCharacterNames(replacement, () => false)).cancelled, true);
+  env.failures.add(path);
+  assert.equal((await importCharacterNames(replacement, () => true)).ok, false);
+  assert.equal(await new Blob([env.files.get(path)]).text(), await original.text());
+  assert.equal(env.files.has(path + ".pending"), false);
+  env.failures.delete(path);
+  assert.equal((await importCharacterNames(replacement, () => true)).ok, true);
+  assert.equal(await new Blob([env.files.get(path)]).text(), await replacement.text());
+});
 
 test("Quest visuals resolve ally and enemy models separately and share one verified fallback", async t => {
   const env = browser();
