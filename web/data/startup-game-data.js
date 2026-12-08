@@ -1,0 +1,43 @@
+import {ok} from "../shared/io.js";
+import {confirmCriticalSceneFiles} from "../scene/scene-resources.js";
+import {decodeScene} from "../scene/scene-schema.js";
+import {CHARACTER_FALLBACK} from "./asset-source.js";
+
+export async function prepareStartupGameData({
+  gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
+  pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
+}) {
+  let initiallyPrepared = null;
+  if (!pendingDeletion) {
+    const fallback = await gameAssets.prepareCharacterFallback(
+      files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
+      {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
+    );
+    if (!fallback.ok) return {...fallback,
+      startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
+      startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
+    signal.throwIfAborted();
+    const firstGameData = hasSource &&
+      (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
+    if (firstGameData) startupDownloadCancel.hidden = false;
+    initiallyPrepared = firstGameData
+      ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})
+      : null;
+    signal.throwIfAborted();
+    startupDownloadCancel.hidden = true;
+    if (firstConnection) {
+      if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
+      return {ok: false, setup: true, publication: initiallyPrepared?.publication};
+    }
+    const title = await readScene("title");
+    if (!title.ok) return {...title, startupCode: "SCENE_DATA_MISSING",
+      startupMessage: "タイトルの画面データを確認できませんでした。"};
+    const schema = decodeScene(wasm, title.value, "title");
+    if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
+      startupMessage:"タイトルの画面データに問題があります。"};
+    const checked = await confirmCriticalSceneFiles(schema.value, recoveryAssets);
+    if (!checked.ok) return {...checked, startupCode: checked.code,
+      startupMessage: "タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
+  }
+  return ok(initiallyPrepared);
+}

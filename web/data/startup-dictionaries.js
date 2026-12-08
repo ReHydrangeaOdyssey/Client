@@ -1,0 +1,55 @@
+import {assetPolicy, fail, ok} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
+import {assetPreferences} from "./asset-operation-recovery.js";
+import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
+
+export async function prepareStartupDictionaries({
+  sceneAssets, source, metadata, allowSchemaOnly, networkOnly, signal,
+  onCancelable, onDownload, onProgress, onReady,
+}) {
+  try {
+    await sceneAssets.prepareDictionaries();
+    return ok(null);
+  } catch (error) {
+    if (networkOnly && await repairActiveDictionaryGeneration()) {
+      await sceneAssets.prepareDictionaries();
+      return ok(null);
+    }
+    if (error.name !== "NotFoundError") throw error;
+  }
+  if (source === null) return {...fail("素材辞書の配信元が設定されていません。"),
+    code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
+  if (!networkOnly) onCancelable();
+  signal.throwIfAborted();
+  onDownload();
+  let options = {validationLevel: "schema_only"};
+  if (!allowSchemaOnly && (await assetPreferences()).verify_asset_dictionary_sha256 !== false) {
+    if (!metadata.dictionaryDigests)
+      return {...fail("素材辞書の検証情報が見つかりません。"), code:"ASSET_DICTIONARY_DIGESTS_MISSING"};
+    options = {
+      validationLevel: "digest_verified",
+      digestListText: new TextDecoder("utf-8", {fatal:true}).decode(metadata.dictionaryDigests),
+    };
+    const manifest = metadata.manifest && JSON.parse(rustCore().validate_game_assets_manifest(
+      new TextDecoder("utf-8", {fatal:true}).decode(metadata.manifest)));
+    const digests = assetPolicy("dictionaryDigests", options.digestListText);
+    const entries = manifest?.value?.files.filter(entry => entry.kind === "asset_dictionary") ?? [];
+    if (!manifest?.ok || !digests.ok || entries.length !== Object.keys(digests.value).length ||
+        entries.some(entry => digests.value[entry.path.split("/")[3]] !== entry.sha256))
+      return {...fail("素材辞書の検証情報が一致しません。"), code:"ASSET_DICTIONARY_DIGESTS_MISMATCH"};
+  }
+  const generation = await prepareDictionaryGeneration({...options, signal, onProgress});
+  const activated = await activateDictionaryGeneration(generation, {
+    commitSha: source.commit_sha,
+    releaseTag: source.release_tag,
+    baseActiveRevision: null,
+  });
+  if (typeof BroadcastChannel === "function") {
+    const channel = new BroadcastChannel("reorsg-dictionary");
+    channel.postMessage({generation_id: activated.generation_id});
+    channel.close();
+  }
+  await sceneAssets.prepareDictionaries();
+  onReady();
+  return ok(null);
+}
