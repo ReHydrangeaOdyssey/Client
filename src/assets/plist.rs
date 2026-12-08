@@ -1,3 +1,4 @@
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -87,7 +88,7 @@ pub fn xml_tree(node: &Value) -> Result<Value, &'static str> {
                 return Err("Invalid plist number");
             }
             let n = decimal(text)?;
-            if tag == "integer" && (n.fract() != 0.0 || n.abs() > 9_007_199_254_740_991.0) {
+            if tag == "integer" && (n.fract() != 0.0 || n.abs() > MAX_SAFE_INTEGER as f64) {
                 return Err("Invalid plist number");
             }
             Ok(json!(n))
@@ -115,7 +116,7 @@ fn uint(data: &[u8], at: usize, size: usize) -> Result<u64, &'static str> {
     let end = at.checked_add(size).ok_or("Invalid plist integer bounds")?;
     let bytes = data.get(at..end).ok_or("Invalid plist integer bounds")?;
     let n = bytes.iter().fold(0u64, |n, b| (n << 8) | u64::from(*b));
-    if n > 9_007_199_254_740_991 {
+    if n > MAX_SAFE_INTEGER {
         return Err("Plist integer exceeds safe range");
     }
     Ok(n)
@@ -192,7 +193,7 @@ impl Binary<'_> {
                             .try_into()
                             .map_err(|_| "Invalid plist integer bounds")?,
                     );
-                    if n < -9_007_199_254_740_991 {
+                    if n < -(MAX_SAFE_INTEGER as i64) {
                         return Err("Plist integer out of range");
                     }
                     Ok(json!(n))

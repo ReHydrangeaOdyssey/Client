@@ -1,4 +1,5 @@
 use crate::assets::zip_import as zip;
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::Serialize;
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
@@ -68,7 +69,7 @@ impl ZipImportDecoder {
         let size = |value: f64| {
             if !value.is_finite()
                 || value.fract() != 0.0
-                || !(0.0..=9_007_199_254_740_991.0).contains(&value)
+                || !(0.0..=MAX_SAFE_INTEGER as f64).contains(&value)
             {
                 return Err(JsValue::from_str("Invalid ZIP size"));
             }

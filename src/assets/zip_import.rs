@@ -1,4 +1,5 @@
 //! ZIP metadata validation. The browser supplies bounded slices from the selected Blob.
+use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde::Serialize;
 
 mod entry;
@@ -9,7 +10,6 @@ pub use entry::{
 };
 pub use inflate::{CHUNK_SIZE, Inflate};
 
-const MAX_BROWSER_OFFSET: u64 = 9_007_199_254_740_991;
 const END_SIGNATURE: u32 = 0x0605_4b50;
 const ZIP64_END_SIGNATURE: u32 = 0x0606_4b50;
 const LOCATOR_SIGNATURE: u32 = 0x0706_4b50;
@@ -43,7 +43,7 @@ fn u64_at(bytes: &[u8], offset: usize) -> Result<u64> {
 pub fn offset_end(offset: u64, size: u64) -> Result<u64> {
     offset
         .checked_add(size)
-        .filter(|&value| value <= MAX_BROWSER_OFFSET)
+        .filter(|&value| value <= MAX_SAFE_INTEGER)
         .ok_or("ZIP offset exceeds the browser safe integer range")
 }
 
