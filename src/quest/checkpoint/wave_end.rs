@@ -101,6 +101,12 @@ impl RestoredWave {
         }
         if normal_alive && ally_alive {
             if self.ending.preparing {
+                if !(readiness.action_idle && readiness.effects_idle && readiness.living_units_idle)
+                    || self.active_skill.is_some()
+                    || self.active_normal.is_some()
+                {
+                    return Ok(Wait);
+                }
                 self.ending.preparing = false;
                 for actor in self
                     .roster

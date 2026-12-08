@@ -1359,6 +1359,34 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         defeated.evaluate_wave_end(readiness(false)).unwrap(),
         WaveEndDecision::Defeat
     );
+    let mut revived = reorsg_client::quest::checkpoint::restore_wave(
+        &resumable, definition, metadata, &sources, 11, 22,
+    )
+    .unwrap();
+    revived.roster.enemies[0].battle.actor.hp.current_hp = 0.0;
+    assert_eq!(
+        revived.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::BeginPreparation
+    );
+    revived.roster.enemies[0].battle.actor.hp.current_hp = 1.0;
+    let wait = revived.roster.allies[0].battle.timing.remaining;
+    let random = revived.controls.random.state();
+    assert_eq!(
+        revived
+            .evaluate_wave_end(WaveEndReadiness {
+                effects_idle: false,
+                ..readiness(false)
+            })
+            .unwrap(),
+        WaveEndDecision::Wait
+    );
+    revived.advance_wait(120.0).unwrap();
+    assert_eq!(revived.roster.allies[0].battle.timing.remaining, wait);
+    assert_eq!(
+        revived.evaluate_wave_end(readiness(false)).unwrap(),
+        WaveEndDecision::ResumeBattle
+    );
+    assert_eq!(revived.controls.random.state(), random);
     let rich_metadata = metadata.replace(r#""objecttype":0"#, r#""objecttype":1"#);
     resumable["final_wave_guaranteed_drop_reserved"] = json!(false);
     let mut rich = reorsg_client::quest::checkpoint::restore_wave(

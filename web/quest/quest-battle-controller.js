@@ -18,6 +18,7 @@ export class QuestBattleController {
   #busy = false;
   #failure = null;
   #outcome = null;
+  #endingPreparation = false;
   #clearShown = false;
   #finished = false;
   #retryPrepared = false;
@@ -87,6 +88,7 @@ export class QuestBattleController {
         this.#retryPrepared = false;
         this.#retryFieldPrepared = false;
         this.#outcome = null;
+        this.#endingPreparation = false;
         this.#defeatSaved = false;
         this.#finished = false;
         return ok(null);
@@ -106,6 +108,7 @@ export class QuestBattleController {
       if (!removed.ok) return removed;
       this.#freeWave();
       this.#outcome = null;
+      this.#endingPreparation = false;
       return ok("abandoned");
     } finally {
       this.#endWork();
@@ -121,7 +124,10 @@ export class QuestBattleController {
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
   get waveTransitionPending() { return this.#outcome === "next_wave"; }
   get waveAwaitingDisplay() { return this.#nextWaveSaved && !this.#nextWaveDisplayReady; }
-  get acceptsInput() { return !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted; }
+  get acceptsInput() {
+    return !this.#endingPreparation && !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted;
+  }
+  get stoppingWaveInput() { return this.#endingPreparation || this.waveTransitionPending; }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
       (this.#outcome === "next_wave" || this.#outcome === "quest_clear" || this.#outcome === "defeat");
@@ -147,9 +153,12 @@ export class QuestBattleController {
   }
 
   async #advance(select) {
-    const decision = value(JSON.parse(this.#wave.evaluate_wave_end(JSON.stringify(this.#display.readiness()))));
+    const decision = value(JSON.parse(this.#wave.evaluate_wave_end(
+      JSON.stringify(this.#display.readiness()), performance.now())));
     if (decision === "wait") return null;
     if (decision === "begin_preparation" || decision === "resume_battle") {
+      this.#endingPreparation = decision === "begin_preparation";
+      if (this.#endingPreparation) this.#results?.stopWaveInput?.();
       checkDisplay(await this.#display.waveState(decision));
       return null;
     }
@@ -311,6 +320,7 @@ export class QuestBattleController {
         this.#nextWaveSaved = false;
         this.#nextWaveDisplayReady = false;
         this.#outcome = null;
+        this.#endingPreparation = false;
         this.#clearShown = false;
         this.#results?.waveTransition?.(false);
         return ok("next_wave");

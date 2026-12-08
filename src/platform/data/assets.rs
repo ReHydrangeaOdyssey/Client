@@ -302,9 +302,18 @@ impl QuestWaveCore {
     pub fn retry_identity(&self) -> String {
         crate::serialization::value::response(self.wave.retry_identity())
     }
-    pub fn evaluate_wave_end(&mut self, readiness: &str) -> String {
+    pub fn evaluate_wave_end(&mut self, readiness: &str, now: Option<f64>) -> String {
         crate::platform::response((|| {
             let readiness = crate::serialization::json::parse(readiness)?;
+            if let Some(now) = now {
+                // Sample before the state change, so stopped time is excluded on same-Wave return.
+                let elapsed = self.clock.sample(now)?;
+                if elapsed > 0.0 {
+                    self.wave
+                        .advance_wait(elapsed as f32)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
             let decision = self
                 .wave
                 .evaluate_wave_end(readiness)

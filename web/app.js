@@ -1001,6 +1001,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       status.hidden = !pending;
     },
     retiredWave: () => runtime.questVoice.retireWave(),
+    stopWaveInput: () => runtime.cancelQuestInput(),
     heal: event => {
       const motion = runtime.questPresentation.confirmHeal(event);
       return motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
@@ -1143,7 +1144,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
   view.activate = async (reference, activationId) => {
-    if (runtime.questBattle?.waveTransitionPending) return fail("次の Wave を準備中です。");
+    if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
     const request = ++sceneRequest;
     sceneRetry.hidden = true;
     const available = await prepareSceneDictionaries();
