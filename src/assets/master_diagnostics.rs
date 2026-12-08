@@ -77,6 +77,18 @@ pub fn inspect<'a>(
                     path: &entry.path,
                     line,
                 });
+                if master == "Character"
+                    && let Ok(bp) = csv::integer(&row[2])
+                    && let Some(reason) = character_source::variant_error(id, bp)
+                {
+                    invalid.push(InvalidCsv {
+                        code: "invalid_csv",
+                        master,
+                        path: &entry.path,
+                        sha256: &entry.sha256,
+                        reason: format!("line {line} CharacterID={id} BP={bp}: {reason}"),
+                    });
+                }
             }
         });
         if let Err(reason) = syntax {

@@ -188,6 +188,39 @@ fn duplicate_master_ids_report_all_physical_record_start_lines() {
 }
 
 #[test]
+fn invalid_character_variants_report_path_line_id_and_bp() {
+    use reorsg_client::assets::{character_source, master_diagnostics::inspect};
+    let path = "./assets/data/character/character_master.csv";
+    let inventory = manifest(&entry("character_csv", path)).unwrap();
+    let records = concat!(
+        "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
+        "1311234,0,12,100,1,1,1,1,0,0,0,0,0,0\n",
+        "31234,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+        "1311234,0,13,100,1,1,1,1,0,0,0,0,0,0\n",
+    );
+    let files = std::collections::BTreeMap::from([(path.to_owned(), records.to_owned())]);
+    let (duplicates, invalid) = inspect(&inventory, &files);
+    assert_eq!(duplicates.len(), 1);
+    assert_eq!(invalid.len(), 2);
+    let invalid = serde_json::to_value(invalid).unwrap();
+    assert_eq!(invalid[0]["path"], path);
+    assert_eq!(
+        invalid[0]["reason"],
+        "line 2 CharacterID=1311234 BP=12: CharacterID variant BP does not match BP"
+    );
+    assert_eq!(
+        invalid[1]["reason"],
+        "line 3 CharacterID=31234 BP=13: unsupported CharacterID flag"
+    );
+    assert!(
+        character_source::parse(records)
+            .err()
+            .unwrap()
+            .contains("line 2 CharacterID=1311234 BP=12")
+    );
+}
+
+#[test]
 fn client_display_inputs_use_their_own_manifest_kinds() {
     use reorsg_client::assets::game_assets::sources;
     use std::collections::BTreeMap;

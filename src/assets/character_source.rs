@@ -78,11 +78,30 @@ pub(crate) fn base_character_id(character_id: u32) -> u32 {
 }
 
 fn character_flag_label(character_id: u32) -> Option<&'static str> {
-    // The digit immediately before the base ID is the flag: (ID / 10000) % 10.
-    match (character_id / 10_000) % 10 {
+    match character_flag(character_id) {
         0 => Some("通常"),
         1 => Some("神技"),
         2 => Some("鬼謀"),
+        _ => None,
+    }
+}
+
+fn character_flag(character_id: u32) -> u32 {
+    // The digit immediately before the base ID is the flag: (ID / 10000) % 10.
+    (character_id / 10_000) % 10
+}
+
+pub(super) fn variant_error(id: u32, bp: u8) -> Option<&'static str> {
+    // The leading variant BP is ID / 100000 and must match the actual BP when nonzero.
+    let variant_bp = id / 100_000;
+    match () {
+        _ if variant_bp > u32::from(MAX_BP) => {
+            Some("CharacterID exceeds the supported digit range")
+        }
+        _ if character_flag(id) > 2 => Some("unsupported CharacterID flag"),
+        _ if variant_bp != 0 && variant_bp != u32::from(bp) => {
+            Some("CharacterID variant BP does not match BP")
+        }
         _ => None,
     }
 }
@@ -122,7 +141,7 @@ pub(crate) fn parse_name_collection(filename: &str, text: &str) -> Result<Value,
 
 pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
     let mut records = BTreeMap::new();
-    for row in csv::records(text, HEADER)? {
+    for (index, row) in csv::records(text, HEADER)?.into_iter().enumerate() {
         let [
             id,
             attribute,
@@ -157,6 +176,14 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
                 support_skill: csv::integer(&support_skill)?,
             },
         };
+        if let Some(reason) = variant_error(record.id, record.bp) {
+            return Err(format!(
+                "invalid_csv: line {} CharacterID={} BP={}: {reason}",
+                index + 2,
+                record.id,
+                record.bp
+            ));
+        }
         if record.loadout.has_duplicate_skills() {
             return Err(format!(
                 "invalid_csv: CharacterID={} duplicate SkillID",
