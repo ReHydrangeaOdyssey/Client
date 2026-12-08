@@ -5,10 +5,7 @@ use serde_json::{Value, json};
 
 impl Catalog {
     pub fn initial_quest_inputs(&self, quest_id: u32, manifest: &str) -> Result<Value, String> {
-        let candidate = self
-            .candidate
-            .as_ref()
-            .ok_or("Verified Quest inputs are unavailable")?;
+        let candidate = self.verified_quest_sources()?;
         if self.quest_ready(&json!(quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
         }
@@ -58,10 +55,7 @@ impl Catalog {
         checkpoint: &str,
         manifest: &str,
     ) -> Result<Value, String> {
-        let candidate = self
-            .candidate
-            .as_ref()
-            .ok_or("Verified Quest inputs are unavailable")?;
+        let candidate = self.verified_quest_sources()?;
         let manifest = game_assets::manifest(manifest)?;
         let snapshot: Value = crate::serialization::json::parse(checkpoint)?;
         let quest_id =

@@ -1,15 +1,8 @@
 use super::Catalog;
-use crate::assets::game_assets::Sources;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 impl Catalog {
-    fn quest_battle_sources(&self) -> Result<&Sources, &'static str> {
-        self.candidate
-            .as_ref()
-            .ok_or("Verified Quest inputs are unavailable")
-    }
-
     pub fn prepare_initial_quest_wave(
         &self,
         input: &str,
@@ -34,7 +27,7 @@ impl Catalog {
             fingerprints: Value,
         }
 
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let start: Start = crate::serialization::json::parse(input)?;
         if self.quest_ready(&json!(start.quest_id))["ok"] != true {
             return Err("Quest data has unresolved references".into());
@@ -75,7 +68,7 @@ impl Catalog {
         metadata: &str,
     ) -> Result<crate::quest::checkpoint::RestoredWave, String> {
         use crate::quest::{checkpoint, runtime};
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let snapshot = crate::serialization::json::parse(checkpoint)?;
         checkpoint::restore_wave(
             &snapshot,
@@ -91,7 +84,7 @@ impl Catalog {
         &self,
         wave: &mut crate::quest::checkpoint::RestoredWave,
     ) -> Result<(), String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         wave.prepare_next_wave(sources)
             .map_err(|error| error.to_string())
     }
@@ -102,7 +95,7 @@ impl Catalog {
         action: &crate::quest::checkpoint::NormalAction,
         origin: Option<u8>,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let origin = origin
             .map(game_logic::formation::Position::new)
             .transpose()
@@ -117,7 +110,7 @@ impl Catalog {
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         wave.final_rewards(sources)
     }
 
@@ -128,7 +121,7 @@ impl Catalog {
         action: &crate::quest::checkpoint::NormalAction,
         index: usize,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let hit = wave
             .apply_prepared_normal_hit(action, index, Default::default(), sources)
             .map_err(|error| error.to_string())?;
@@ -140,7 +133,7 @@ impl Catalog {
         &self,
         wave: &mut crate::quest::checkpoint::RestoredWave,
     ) -> Result<Option<crate::quest::checkpoint::ActionStep>, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         wave.begin_action_step(sources)
             .map_err(|error| error.to_string())
     }
@@ -150,7 +143,7 @@ impl Catalog {
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
     ) -> Result<String, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         Ok(wave.battle_hud(sources).to_string())
     }
 
@@ -159,7 +152,7 @@ impl Catalog {
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         Ok(wave.battle_view_with_sources(Some(sources)))
     }
 
@@ -169,7 +162,7 @@ impl Catalog {
         wave: &mut crate::quest::checkpoint::RestoredWave,
         manual: Option<crate::quest::checkpoint::ManualAction>,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let selected = wave
             .select_action(manual, sources)
             .map_err(|error| error.to_string())?;
@@ -182,7 +175,7 @@ impl Catalog {
         wave: &mut crate::quest::checkpoint::RestoredWave,
         instance: u32,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let reservation = wave
             .reserve_castable_ally_skill(instance, sources)
             .map_err(|error| error.to_string())?;
@@ -194,7 +187,7 @@ impl Catalog {
         &self,
         wave: &mut crate::quest::checkpoint::RestoredWave,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let cast = wave
             .execute_queued_ally_skill(sources)
             .map_err(|error| error.to_string())?;
@@ -207,7 +200,7 @@ impl Catalog {
         wave: &mut crate::quest::checkpoint::RestoredWave,
         action: &crate::quest::checkpoint::NormalAction,
     ) -> Result<Value, String> {
-        let sources = self.quest_battle_sources()?;
+        let sources = self.verified_quest_sources()?;
         let cast = wave
             .execute_enemy_action_skill(action, sources)
             .map_err(|error| error.to_string())?;
