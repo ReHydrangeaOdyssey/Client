@@ -21,8 +21,8 @@ import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
 import {importFailure} from "./data/asset-import-errors.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {deleteMovedSources} from "./data/asset-import-move.js";
-import {chooseWaitingAssets} from "./data/asset-ready-selection.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
+import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {createImportProgress, excludedReasons, importOutcomes, importSummary, renderImportPage} from "./data/asset-import-results.js";
@@ -35,8 +35,6 @@ import {QuestPartyView} from "./quest/quest-party-view.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
 import {createQuestRecoveryUI, installQuestRecoveryActions} from "./quest/quest-recovery-ui.js";
 import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
-import {placeWaitingAssetJob} from "./data/asset-ready-placement.js";
-import {readReadyPlacement} from "./data/asset-import-records.js";
 import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {installQuestResults} from "./quest/quest-results.js";
@@ -647,13 +645,7 @@ async function showPendingAssets() {
 
 async function selectWaitingAssets(job) {
   if (starting || importing) return;
-  const listed = await boundary(() => readReadyPlacement(job.id, job.attemptId));
-  if (!listed.ok || !listed.value.items.length) {
-    importResult.hidden = false;
-    importResult.textContent = "配置待ちの素材が更新されました。一覧を開き直してください。";
-    return;
-  }
-  const selected = await chooseWaitingAssets(listed.value.items, importDialog);
+  const selected = await selectReadyAssets(job, importDialog, importResult);
   if (selected) await placeWaitingAssets(job, selected);
 }
 
@@ -667,16 +659,11 @@ async function placeWaitingAssets(job, selectedIds = null) {
   importResult.hidden = false;
   importResult.textContent = "配置待ちの素材を照合中…";
   try {
-    const result = await placeWaitingAssetJob(recoveryAssets, job, selectedIds, {
-      signal: controller.signal,
+    await placeReadyAssets(recoveryAssets, job, selectedIds, {
+      signal: controller.signal, importResult,
       chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
       approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
     });
-    importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
-  } catch (error) {
-    importResult.textContent = controller.signal.aborted ? "配置を中止しました。"
-      : importFailure({code:error.supportCode, reason:error.reason, error},
-        "ASSET_PLACEMENT_FAILED", "配置待ちの素材を配置できませんでした。");
   } finally {
     importing = false;
     importJob = null;
