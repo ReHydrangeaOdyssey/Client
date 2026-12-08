@@ -6,10 +6,15 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-s
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 
+function writesToOpfs(path, unavailable) {
+  // The GameAssets loader verifies and stores the shared fallback separately.
+  return !unavailable.has(path) && path !== separatelyVerifiedFallbackPath;
+}
+
 export async function verifyPublishedFiles(manifest, planned, unavailable) {
   await verifyAssetWriterStopped();
   for (const [index, entry] of manifest.files.entries()) {
-    if (unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath) continue;
+    if (!writesToOpfs(entry.path, unavailable)) continue;
     const parts = planned.files[index].parts;
     const readback = await boundary(async () => {
       const parent = await opfsDirectory(parts.slice(0, -1));
@@ -26,15 +31,13 @@ export async function persistDistributionFiles({cache, manifest, planned, staged
   // No existing file is touched until every candidate byte sequence has been verified.
   // Once publication starts, finish its existing readback and activation boundary.
   const destinations = manifest.files.flatMap((entry, index) =>
-    unavailable.has(entry.path) || entry.path === separatelyVerifiedFallbackPath
-      ? [] : ["./" + planned.files[index].parts.join("/")]);
+    writesToOpfs(entry.path, unavailable) ? ["./" + planned.files[index].parts.join("/")] : []);
   onProgress("配布ファイルを保存中", 0, manifest.files.length);
   return trackDestinationWrites(operationId, destinations, async () => {
     for (const [index, entry] of manifest.files.entries()) {
       if (unavailable.has(entry.path)) continue;
       let bytes = staged.get(entry.path);
-      // The GameAssets loader validates the shared fallback before writing it to OPFS.
-      if (entry.path !== separatelyVerifiedFallbackPath) {
+      if (writesToOpfs(entry.path, unavailable)) {
         const parts = planned.files[index].parts;
         const saved = await storeStaticFile(parts, bytes, entry, "static");
         if (!saved.ok) return saved;
