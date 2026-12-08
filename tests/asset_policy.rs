@@ -32,7 +32,7 @@ fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
         "schema_version":1,"repair_id":10,"operation_id":9,"phase":"prepared","action":"repair",
         "scope_import_id":1,"base_phase":"committed","confirmed_at":null,"entries":[{
             "path":"./assets/a.png","expected_before_sha256":null,"expected_after_sha256":"a".repeat(64),
-            "source_path":"./cache/temp/asset_ops/9/repair/10/payload","import_id":1
+            "source_path":"./cache/temp/asset_repair/10/payload","import_id":1
         }]
     });
     let validate_repair =

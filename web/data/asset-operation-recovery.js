@@ -6,7 +6,7 @@ import {rustCore} from "../shared/rust-core.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
 import {beginAssetWriterRecovery, trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {pendingImportBatches} from "./asset-import-batches.js";
-import {placeDirectImportBatch, recoverDirectImportBatches} from "./asset-direct-placement.js";
+import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
 
@@ -211,6 +211,16 @@ export function recoverAssetOperations(sceneAssets = null) {
       if (entry.kind === "file" && /^(?:source|zip)-[1-9][0-9]*$/.test(name))
         await staging.removeEntry(name);
     }
+  });
+}
+
+export function repairMissingImportedAsset(sceneAssets, file) {
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await verifyAssetWriterStopped();
+    await requireSettledDictionaryReplacement(null);
+    await prepareProvidedAssetRepair(sceneAssets, file);
+    await recoverUnderWriterLock(sceneAssets);
+    await pauseInterruptedImportJobs();
   });
 }
 

@@ -3,7 +3,8 @@ import {createHash} from "node:crypto";
 import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {importSelectedAsset, recoverAssetOperations, requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
+import {importSelectedAsset, recoverAssetOperations, repairMissingImportedAsset,
+  requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -766,7 +767,7 @@ test("resuming an incomplete enumeration retains IDs and registers newly found i
   assert.deepEqual(outcomes.map(outcome => outcome.result), ["failed", "failed"]);
 });
 
-test("resuming a stage-only job preserves ready payloads and reads only the unfinished source", async t => {
+async function checkCommittedImportRepair(t, provideFile) {
   const env = browser();
   const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
   Object.defineProperty(globalThis, "createImageBitmap", {configurable:true, value:async () => ({close() {}})});
@@ -840,15 +841,31 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   env.files.set("assets/images/replica.png",png);
   const repairRecords = env.imports.get("asset_repair_operations");
   env.failures.add("assets/images/last.png");
-  await assert.rejects(recoverAssetOperations(dictionary), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  if (provideFile) {
+    env.files.delete("assets/images/replica.png");
+    await assert.rejects(recoverAssetOperations(dictionary), {reason:"committed_missing"});
+    await assert.rejects(repairMissingImportedAsset(dictionary,new Blob(["wrong"])), /SHA-256/);
+    assert.equal(repairRecords.size,0);
+    await assert.rejects(repairMissingImportedAsset(dictionary,new Blob([png])),
+      {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  } else {
+    await assert.rejects(recoverAssetOperations(dictionary), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+  }
   const [pendingRepair] = repairRecords.values();
   assert.equal(pendingRepair.phase,"prepared");
-  assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica.png");
-  assert.equal(pendingRepair.entries[1].source_path,null);
+  if (provideFile) {
+    assert.match(pendingRepair.entries[0].source_path,/^\.\/cache\/temp\/asset_repair\/[0-9]+\/payload$/);
+    assert.equal(pendingRepair.entries[1].source_path,pendingRepair.entries[0].source_path);
+  } else {
+    assert.equal(pendingRepair.entries[0].source_path,"./assets/images/replica.png");
+    assert.equal(pendingRepair.entries[1].source_path,null);
+  }
   env.failures.delete("assets/images/last.png");
   env.writes.length = 0;
   await recoverAssetOperations(dictionary);
-  assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),["assets/images/last.png"]);
+  assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")),
+    provideFile ? ["assets/images/last.png","assets/images/replica.png"] : ["assets/images/last.png"]);
+  if (provideFile) assert.equal(env.files.has(pendingRepair.entries[0].source_path.slice(2)),false);
   assert.deepEqual(store.get(last.import_id),durable);
   assert.equal(batches.size,0);
   assert.equal(repairRecords.size,0);
@@ -873,7 +890,12 @@ test("resuming a stage-only job preserves ready payloads and reads only the unfi
   assert.equal(store.get(first.import_id).read_complete, false);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
   assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).status, "cancelled");
-});
+}
+
+test("resuming a stage-only job preserves ready payloads and restores lost copies",
+  t => checkCommittedImportRepair(t, false));
+test("a re-provided file restores a committed asset after all saved copies are lost",
+  t => checkCommittedImportRepair(t, true));
 
 test("economy initialization survives a failed OPFS copy and refuses a missing principal", async () => {
   const env = browser();

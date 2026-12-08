@@ -67,7 +67,7 @@ pub fn validate(plan: &Value, origin: &Value) -> Result<Value, &'static str> {
         .as_array()
         .filter(|requested| requested.len() == entries.len())
         .ok_or("Repair must cover the complete source scope")?;
-    let staged = format!("./cache/temp/asset_ops/{operation_id}/repair/{repair_id}/payload");
+    let staged = format!("./cache/temp/asset_repair/{repair_id}/payload");
     let payload = id(scope).map(|id| format!("./cache/temp/user_import/{id}/payload"));
     for (entry, original) in requested.iter().zip(entries) {
         let goal = &original[if goal_is_new {

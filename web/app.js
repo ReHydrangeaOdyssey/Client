@@ -11,7 +11,7 @@ import {activateStagedDistribution, checkDistributionRevision, prepareDistributi
 import {GameAssets} from "./data/game-assets.js";
 import {CHARACTER_FALLBACK} from "./data/asset-source.js";
 import {activateDictionaryGeneration, prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./data/dictionary-staging.js";
-import {assetPreferences, listPendingAssets, recoverAssetOperations, resolvePendingAsset, saveAssetPreference,
+import {assetPreferences, listPendingAssets, recoverAssetOperations, repairMissingImportedAsset, resolvePendingAsset, saveAssetPreference,
   withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {countImportDirectory, selectedFiles} from "./data/asset-import-directory.js";
 import {createAssetReader} from "./data/asset-import-worker-client.js";
@@ -51,6 +51,8 @@ const assetRecoveryHelp = document.querySelector("#asset-recovery-help");
 const assetRecoveryControls = document.querySelector("#asset-recovery-controls");
 const recoveryDescription = document.querySelector("#recovery-description");
 const recoveryRetryActions = document.querySelector("#recovery-retry-actions");
+const repairFileInput = document.querySelector("#recovery-repair-file");
+const repairFilePicker = document.querySelector("#recovery-repair-select");
 const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
 const assetImportBack = document.querySelector("#asset-import-back");
 const assetAddTitle = document.querySelector("#asset-add-title");
@@ -81,6 +83,7 @@ let activeAudio = null;
 let activeRuntime = null;
 let pendingDispose = null;
 let recoveryAssets = null;
+let repairAssets = null;
 let importing = false;
 let startupDownload = null;
 let startupPhase = "";
@@ -265,6 +268,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   startupProgressBytes.hidden = startupErrorContext.hidden = true;
   startupPhase = "端末準備";
   recoveryAssets = null;
+  repairAssets = null;
+  repairFilePicker.hidden = true;
   recoveryFiles.disabled = true;
   recoveryFilePicker.disabled = true;
   recoveryZip.disabled = recoveryZipInput.disabled = recoveryFolderInput.disabled = true;
@@ -321,6 +326,12 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
     if (outcome.reason === "writer_stop_unconfirmed") {
       retry.textContent = "復旧を再試行";
       redownload.hidden = true;
+    }
+    if (outcome.reason === "committed_missing" && repairAssets) {
+      retry.textContent = "復旧を再試行";
+      redownload.hidden = true;
+      repairFilePicker.hidden = false;
+      message.textContent = userError("ASSET_IMPORT_RECOVERY_REQUIRED", outcome.error);
     }
     showAssetImport(false);
   }
@@ -385,6 +396,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   setRustCore(wasm);
   const localAssets = new SceneAssets();
   const localRecovery = await boundary(() => recoverAssetOperations(localAssets));
+  if (localRecovery.reason === "committed_missing") repairAssets = localAssets;
   if (localRecovery.reason === "writer_stop_unconfirmed") return {...localRecovery,
     startupCode: localRecovery.reason, startupMessage: writerStopMessage};
   if (!localRecovery.ok) return {...localRecovery,
@@ -2210,6 +2222,23 @@ function installLocalControllers(runtime,view,audio,showError) {
 }
 
 retry.addEventListener("click", () => initialize(false));
+repairFilePicker.addEventListener("click", () => {
+  if (!starting && !importing && repairAssets) repairFileInput.click();
+});
+repairFileInput.addEventListener("change", async () => {
+  const file = repairFileInput.files[0];
+  repairFileInput.value = "";
+  if (!file || !repairAssets || starting || importing) return;
+  importing = true;
+  repairFilePicker.disabled = true;
+  message.textContent = "選んだ素材を照合しています…";
+  const restored = await boundary(() => repairMissingImportedAsset(repairAssets, file));
+  importing = false;
+  repairFilePicker.disabled = false;
+  if (restored.ok) await initialize(false);
+  else message.textContent = userError(restored.code ?? "ASSET_REPAIR_FAILED",
+    `素材を復元できませんでした。\n${restored.error}`);
+});
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;
   startupDownloadCancel.disabled = true;
