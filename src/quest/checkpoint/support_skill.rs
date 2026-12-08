@@ -7,27 +7,19 @@ use crate::{
         game_assets::Sources,
         master_source::{BattleValues, QuestMainComponent},
         skill_code::MainEffect,
+        skill_quest_logic::CalculationInput,
     },
     quest::runtime::{Panel, queue::Side},
 };
 use game_logic::{Error, model::SkillEffectID};
 
-fn validate_ally_skill(
-    actor: &game_logic::model::CharacterBattle,
-    skill: u32,
-    sources: &Sources,
-) -> Result<(), Error> {
-    let has_fixed_damage_ability = actor.ability_states.iter().any(|state| {
-        sources
-            .abilities
-            .get(&state.ability_id)
-            .is_some_and(|source| source.effect == "SELF_BUFF_FLAT_SKILL_DAMAGE")
-    });
-    if has_fixed_damage_ability
-        && sources
-            .skills
-            .get(&skill)
-            .is_some_and(|source| source.main_effect.starts_with("FLAT_"))
+fn validate_ally_skill(skill: u32, sources: &Sources) -> Result<(), Error> {
+    if matches!(sources.skills.get(&skill).and_then(|source| MainEffect::parse(&source.main_effect)),
+        Some(MainEffect::Attack(code)) if code.fixed_damage)
+        && !matches!(
+            sources.skill_quest_logic.get(&skill),
+            Some(CalculationInput::FixedDamageAbility(_))
+        )
     {
         return Err(Error::InvalidValue(
             "Quest fixed Skill Ability mapping is unresolved",
@@ -224,7 +216,7 @@ impl RestoredWave {
         self.reserve_ally_skill_checked(
             instance,
             |wave, actor, skill| wave.eligible_skill(actor, Side::Ally, skill, sources),
-            |actor, skill| validate_ally_skill(actor, skill, sources),
+            |_, skill| validate_ally_skill(skill, sources),
         )
     }
 
@@ -245,7 +237,7 @@ impl RestoredWave {
         select_castable_skill(id, &battle.actor, battle.skill_gauge, |skill| {
             self.eligible_skill(id, Side::Ally, skill, sources)
         })
-        .filter(|choice| validate_ally_skill(&battle.actor, choice.skill_id, sources).is_ok())
+        .filter(|choice| validate_ally_skill(choice.skill_id, sources).is_ok())
     }
 
     pub fn execute_queued_ally_skill(
@@ -339,7 +331,6 @@ impl RestoredWave {
                 caster,
                 &sources.skills[&reservation.skill_id],
                 plan.power,
-                1.0,
                 sources,
             )?;
             let targets = hits.iter().map(|hit| hit.target_instance).collect();

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     use reorsg_client::assets::{
         ability_source::AbilitySource, character_source, formation_source::Formation,
-        game_assets::Sources,
+        game_assets::Sources, skill_quest_logic::CalculationInput,
     };
     use reorsg_client::quest::checkpoint::{
         NormalHitModifiers, validate_saved_party, validate_saved_stats,
@@ -23,7 +23,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
         },
         effect_level: 1,
     };
-    let sources = Sources {
+    let mut sources = Sources {
         characters: character_source::parse(concat!(
             "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n",
             "9,0,0,100,1,1,1,1,0,0,0,0,0,0\n"
@@ -67,7 +67,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 ..ability("ENEMY_INFLICT_POISON") }),
             (32, AbilitySource { condition:"ON_STATUS_INFLICT_ATTEMPT".into(), effect_level:5,
                 ..ability("SELF_RESIST_BLIND") }),
-            (33, ability("SELF_BUFF_FLAT_SKILL_DAMAGE")),
+            (33, AbilitySource {condition:"ALWAYS".into(),effect_level:2,..ability("SELF_BUFF_FLAT_SKILL_DAMAGE")}),
         ].into(),
         quest_enemies: [(23, [("9".to_owned(), serde_json::from_value(json!({
             "attribute":0,"hp":0.5,"attack":1,"defense":1,"speed":1,"skill1":0,"skill2":0,"gold":0
@@ -81,6 +81,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "6,,,FLAT_RND_3,,1,0,0\n",
             "7,,,SELF_BUFF_NEXT_DAMAGE,,3,0,0\n"
         )).unwrap().into_iter().map(|skill| (skill.id,skill)).collect(),
+        skill_quest_logic: [(6, CalculationInput::FixedDamageAbility(false))].into(),
         ..Default::default()
     };
     let usage = |id| {
@@ -1466,17 +1467,16 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             ability_id: 33,
             ..Default::default()
         });
+    sources.skill_quest_logic.remove(&6);
     assert!(
         attack_wave
             .reserve_castable_ally_skill(1, &sources)
             .is_err()
     );
     assert_eq!(attack_wave.roster.allies[0].battle.skill_gauge, 100);
-    attack_wave.roster.allies[0]
-        .battle
-        .actor
-        .ability_states
-        .pop();
+    sources
+        .skill_quest_logic
+        .insert(6, CalculationInput::FixedDamageAbility(false));
     let attack_reservation = attack_wave
         .reserve_castable_ally_skill(1, &sources)
         .unwrap()
@@ -1488,6 +1488,11 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(cast.reservation, attack_reservation);
     let hits = cast.hits;
     let battle = &mut attack_wave.roster.allies[0].battle;
+    let unchanged = battle.actor.ability_states.last().unwrap();
+    assert_eq!(
+        (unchanged.activation_count, unchanged.activated_this_turn),
+        (0, false)
+    );
     battle.actor.skill_state = game_logic::model::SkillBattleState {
         skill_id: 7,
         activation_count: 0,
@@ -1538,9 +1543,54 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     }
     assert!(
         attack_wave
-            .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, 1.0, &sources)
+            .execute_ally_attack_skill(attack_reservation, &sources.skills[&6], 1.0, &sources)
             .is_err()
     );
+    let mut boosted_wave = reorsg_client::quest::checkpoint::restore_wave(
+        &saved,
+        &two_waves.to_string(),
+        &two_meta.to_string(),
+        &sources,
+        11,
+        22,
+    )
+    .unwrap();
+    let boosted = &mut boosted_wave.roster.allies[0].battle;
+    boosted.actor.skill_state.skill_id = 6;
+    boosted.skill_gauge = 100;
+    boosted
+        .actor
+        .ability_states
+        .push(game_logic::model::AbilityBattleState {
+            ability_id: 33,
+            ..Default::default()
+        });
+    sources
+        .skill_quest_logic
+        .insert(6, CalculationInput::FixedDamageAbility(true));
+    boosted_wave
+        .reserve_castable_ally_skill(1, &sources)
+        .unwrap()
+        .unwrap();
+    let cast = boosted_wave
+        .execute_queued_ally_skill(&sources)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        cast.hits.iter().map(|hit| hit.damage).collect::<Vec<_>>(),
+        [3000.0; 3]
+    );
+    let activated = boosted_wave.roster.allies[0]
+        .battle
+        .actor
+        .ability_states
+        .last()
+        .unwrap();
+    assert_eq!(
+        (activated.activation_count, activated.activated_this_turn),
+        (1, true)
+    );
+    assert_eq!(boosted_wave.controls.random.state(), before_charge);
     let mut evasion_wave = reorsg_client::quest::checkpoint::restore_wave(
         &saved,
         &two_waves.to_string(),

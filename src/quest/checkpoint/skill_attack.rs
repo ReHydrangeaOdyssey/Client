@@ -1,9 +1,11 @@
 use super::{RestoredWave, SkillReservation, SkillTargetCell};
 use crate::{
     assets::{
+        ability_source::Magnitude,
         game_assets::Sources,
         master_source::{AdditionalEffect, SkillSource, attribute},
         skill_code::{AttackModifier, MainEffect},
+        skill_quest_logic::CalculationInput,
     },
     quest::runtime::queue::Side,
 };
@@ -135,12 +137,51 @@ impl AttackDamage {
 }
 
 impl RestoredWave {
+    fn fixed_skill_ability(
+        &mut self,
+        caster: u32,
+        side: Side,
+        sources: &Sources,
+    ) -> Result<f32, Error> {
+        let roster = match side {
+            Side::Ally => &mut self.roster.allies,
+            Side::Enemy => &mut self.roster.enemies,
+        };
+        let actor = &mut roster
+            .iter_mut()
+            .find(|placed| placed.instance_id == caster)
+            .ok_or(Error::InvalidFormation)?
+            .battle
+            .actor;
+        for state in &mut actor.ability_states {
+            let Some(source) = sources.abilities.get(&state.ability_id) else {
+                continue;
+            };
+            if state.activated_this_turn
+                || source.effect != "SELF_BUFF_FLAT_SKILL_DAMAGE"
+                || source.condition != "ALWAYS"
+            {
+                continue;
+            }
+            let Some(values) = source.battle_values() else {
+                continue;
+            };
+            if state.activation_count < values.max_activations
+                && let Some(Magnitude::FixedSkillDamageMultiplier(multiplier)) = values.magnitude
+            {
+                state.activated_this_turn = true;
+                state.activation_count += 1;
+                return Ok(multiplier);
+            }
+        }
+        Ok(1.0)
+    }
+
     pub fn execute_ally_attack_skill(
         &mut self,
         reservation: SkillReservation,
         skill: &SkillSource,
         skill_power: f32,
-        fixed_increase: f32,
         sources: &Sources,
     ) -> Result<Vec<AttackSkillHit>, Error> {
         if self.active_skill != Some(reservation) || skill.id != reservation.skill_id {
@@ -150,7 +191,6 @@ impl RestoredWave {
             (reservation.instance_id, Side::Ally),
             skill,
             skill_power,
-            fixed_increase,
             sources,
         )?;
         self.active_skill = None;
@@ -163,14 +203,9 @@ impl RestoredWave {
         (caster, side): (u32, Side),
         skill: &SkillSource,
         skill_power: f32,
-        fixed_increase: f32,
         sources: &Sources,
     ) -> Result<Vec<AttackSkillHit>, Error> {
-        if !skill_power.is_finite()
-            || skill_power < 0.0
-            || !fixed_increase.is_finite()
-            || fixed_increase < 0.0
-        {
+        if !skill_power.is_finite() || skill_power < 0.0 {
             return Err(Error::InvalidValue("Quest attack Skill modifiers"));
         }
         let values = skill
@@ -182,6 +217,24 @@ impl RestoredWave {
         let component = skill
             .quest_attack_component(0.0)
             .map_err(|_| Error::InvalidValue("Quest attack Skill component"))?;
+        let allow_fixed_increase = if code.fixed_damage {
+            match sources.skill_quest_logic.get(&skill.id) {
+                Some(CalculationInput::FixedDamageAbility(enabled)) => *enabled,
+                _ => {
+                    return Err(Error::InvalidValue(
+                        "Quest fixed Skill Ability mapping is unresolved",
+                    ));
+                }
+            }
+        } else {
+            false
+        };
+        let fixed_increase =
+            if allow_fixed_increase && self.has_attack_skill_target(caster, side, &component) {
+                self.fixed_skill_ability(caster, side, sources)?
+            } else {
+                1.0
+            };
         // Formation scales the authored Skill value by (1 + signed SkillPower correction).
         let plan = AttackDamage {
             value: component.effect.correction_value * skill_power,

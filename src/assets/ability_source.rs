@@ -166,6 +166,9 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         if effect_level > max_level {
             return Err("invalid_ability: level out of range".into());
         }
+        if effect == "SELF_BUFF_FLAT_SKILL_DAMAGE" && (condition != "ALWAYS" || effect_level == 0) {
+            return Err("invalid_ability: fixed Skill damage requires ALWAYS and level 1–7".into());
+        }
         if matches!(
             effect.as_str(),
             "SELF_EVADE" | "SELF_COUNTER" | "SELF_EVADE_COUNTER"

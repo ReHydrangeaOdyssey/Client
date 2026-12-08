@@ -147,6 +147,13 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
     );
     assert_eq!(values.probability_if_required, Some(0.875));
     let records = ability_source::parse(&csv("SELF_BUFF_FLAT_SKILL_DAMAGE", 4)).unwrap();
+    assert!(ability_source::parse(&csv("SELF_BUFF_FLAT_SKILL_DAMAGE", 0)).is_err());
+    assert!(
+        ability_source::parse(
+            &csv("SELF_BUFF_FLAT_SKILL_DAMAGE", 4).replace("ALWAYS", "ON_ATTACK")
+        )
+        .is_err()
+    );
     assert_eq!(
         records[&1].battle_values().unwrap().magnitude,
         Some(Magnitude::FixedSkillDamageMultiplier(3.0))
