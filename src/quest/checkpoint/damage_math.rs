@@ -52,3 +52,43 @@ pub(super) fn secondary(
     let base = (attack - defense_term(defense)) * damage::multiplier(samples)?;
     Ok(damage::minimum_adjust(base, samples)?.min(damage::MAX_DAMAGE))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_logic::pseudorandom::Random;
+
+    struct FixedMultiplier(Random);
+
+    impl Samples for FixedMultiplier {
+        fn unit(&mut self) -> Result<f32, Error> {
+            Ok(0.5)
+        }
+
+        fn minimum_offset(&mut self) -> Result<f32, Error> {
+            self.0.minimum_offset()
+        }
+    }
+
+    #[test]
+    fn normal_and_reaction_damage_draw_at_the_binary32_defense_boundary() {
+        let attack = f32::from_bits(0x43d6_2aaa);
+        let defense = 385.0;
+        let mut normal_samples = FixedMultiplier(Random::from_state(0));
+        let mut reaction_samples = FixedMultiplier(Random::from_state(0));
+        let input = Normal {
+            attack,
+            defense,
+            hp_bonus: 0.0,
+            multipliers: [1.0; 6],
+            tray: 1.0,
+            reduction: 0.0,
+        };
+        let normal_damage = normal(input, &mut normal_samples).unwrap();
+        let reaction_damage = secondary(attack, defense, &mut reaction_samples).unwrap();
+        assert_eq!(normal_damage.to_bits(), 0x4395_ffff);
+        assert_eq!(normal_damage.to_bits(), reaction_damage.to_bits());
+        assert_eq!(normal_samples.0.state(), 1_876_011_003_808_476_466);
+        assert_eq!(normal_samples.0.state(), reaction_samples.0.state());
+    }
+}
