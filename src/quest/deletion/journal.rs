@@ -93,7 +93,7 @@ pub fn progress(mut control: Value, path: &str) -> Result<Value, &'static str> {
         let done = journal["completed"]
             .as_array_mut()
             .ok_or("Invalid deletion journal")?;
-        if !done.contains(&json!(path)) {
+        if !done.iter().any(|entry| entry.as_str() == Some(path)) {
             done.push(json!(path));
         }
     }
@@ -104,15 +104,33 @@ pub fn finish(mut control: Value) -> Result<Value, &'static str> {
     let done = pending["completed"]
         .as_array()
         .ok_or("Invalid deletion journal")?;
-    if pending["inventory_synced"] != true
-        || pending["files"]
-            .as_array()
-            .ok_or("Invalid deletion files")?
-            .iter()
-            .any(|f| !done.contains(&f["path"]))
-    {
+    if pending["inventory_synced"] != true {
+        return Err("Deletion has unfinished categories");
+    }
+    let files = pending["files"]
+        .as_array()
+        .ok_or("Invalid deletion files")?;
+    if has_unfinished_files(files, done) {
         return Err("Deletion has unfinished categories");
     }
     control["pending"] = Value::Null;
     Ok(control)
+}
+
+fn has_unfinished_files(files: &[Value], done: &[Value]) -> bool {
+    // Small journals can use direct comparisons without allocating a path index.
+    const LINEAR_LOOKUP_LIMIT: usize = 16;
+    if files.len().min(done.len()) <= LINEAR_LOOKUP_LIMIT {
+        return files.iter().any(|file| !done.contains(&file["path"]));
+    }
+
+    let completed_paths: BTreeSet<_> = done.iter().filter_map(Value::as_str).collect();
+    files.iter().any(|file| {
+        let path = &file["path"];
+        // Preserve the original JSON comparison for journals with a non-string path.
+        match path.as_str() {
+            Some(path) => !completed_paths.contains(path),
+            None => !done.contains(path),
+        }
+    })
 }
