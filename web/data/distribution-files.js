@@ -57,9 +57,8 @@ export async function staticInventory(cache, version, baseUrl) {
 
 export async function cacheFile(cache, entry, baseUrl) {
   if (!entry) throw new Error("必須の起動ファイルが配布目録にありません。");
-  const response = await cache.match(new URL("./" + entry.path, baseUrl));
-  if (!response) throw new Error("起動ファイルがありません: " + entry.path);
-  const result = await verifiedBytes(await response.blob(), entry, "static");
+  const result = await verifyCachedStaticFile(cache, new URL("./" + entry.path, baseUrl), entry, "static");
+  if (result.kind === "missing") throw new Error("起動ファイルがありません: " + entry.path);
   if (!result.ok) throw new Error("起動ファイルの照合に失敗しました: " + entry.path);
   return result.value;
 }
