@@ -5,7 +5,7 @@ use crate::{
 };
 use game_logic::{
     Error,
-    model::{CharacterAttribute, CharacterBattle, HitPoints, SkillBattleState},
+    model::{CharacterAttribute, CharacterBattle, HitPoints},
 };
 
 impl RestoredWave {
@@ -98,10 +98,7 @@ pub(super) fn build_wave_enemies(
         let stats = source
             .battle_stats(identity.enemy_id)
             .map_err(|_| Error::InvalidValue("Quest enemy stats"))?;
-        let slot = |skill_id| SkillBattleState {
-            skill_id,
-            activation_count: 0,
-        };
+        let (skill_state, uf_skill_state) = source.skill_mapping().initial_battle_slots();
         enemies.push(PlacedCombatant {
             instance_id: identity.character_instance_id,
             formation_slot: identity.formation_slot_id,
@@ -117,8 +114,8 @@ pub(super) fn build_wave_enemies(
                     attack: stats.attack,
                     defense: stats.defense,
                     speed: stats.speed,
-                    skill_state: slot(source.skill1),
-                    uf_skill_state: (source.skill2 != 0).then(|| slot(source.skill2)),
+                    skill_state,
+                    uf_skill_state,
                     owner_player_id: enemy_owner,
                     ..Default::default()
                 },

@@ -12,7 +12,7 @@ use crate::{
     },
 };
 use game_logic::{
-    model::{AbilityBattleState, CharacterAttribute, CharacterBattle, HitPoints, SkillBattleState},
+    model::{AbilityBattleState, CharacterAttribute, CharacterBattle, HitPoints},
     pseudorandom::Random,
 };
 use serde_json::{Value, json};
@@ -221,10 +221,7 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
             let source = &sources.characters[&member.character_id];
             let stats = source.battle_stats().map_err(|error| error.to_string())?;
             let mapping = source.loadout.quest_mapping()?;
-            let slot = |skill_id| SkillBattleState {
-                skill_id,
-                activation_count: 0,
-            };
+            let (skill_state, uf_skill_state) = mapping.initial_battle_slots();
             Ok(PlacedCombatant {
                 instance_id: index as u32 + 1,
                 formation_slot: member.position_no,
@@ -242,8 +239,8 @@ fn build_allies(party: &Snapshot, sources: &Sources) -> Result<Vec<PlacedCombata
                         defense: stats.defense,
                         speed: stats.speed,
                         bp: u16::from(source.bp),
-                        skill_state: slot(mapping.skill1_id.unwrap_or(0)),
-                        uf_skill_state: mapping.skill2_id.map(slot),
+                        skill_state,
+                        uf_skill_state,
                         ability_states: member
                             .ability_ids
                             .iter()

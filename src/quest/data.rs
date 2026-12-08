@@ -18,6 +18,10 @@ pub struct EnemyData {
 const MAX_ATTRIBUTE_ID: u8 = 3;
 const MAX_SPEED_RANK: u8 = 32;
 impl EnemyData {
+    pub(super) fn skill_mapping(&self) -> SkillMapping {
+        SkillMapping::from_slots(self.skill1, self.skill2)
+    }
+
     pub fn battle_stats(&self, id: u32) -> Result<game_logic::model::PartyCharacterStatus, String> {
         use game_logic::model::{PartyCharacterStatus, SpeedRank};
 
@@ -65,6 +69,26 @@ pub struct SkillMapping {
 }
 
 impl SkillMapping {
+    fn from_slots(skill1: u32, skill2: u32) -> Self {
+        Self {
+            skill1_id: (skill1 != 0).then_some(skill1),
+            skill2_id: (skill2 != 0).then_some(skill2),
+        }
+    }
+
+    pub(super) fn initial_battle_slots(
+        &self,
+    ) -> (
+        game_logic::model::SkillBattleState,
+        Option<game_logic::model::SkillBattleState>,
+    ) {
+        let slot = |skill_id| game_logic::model::SkillBattleState {
+            skill_id,
+            activation_count: 0,
+        };
+        (slot(self.skill1_id.unwrap_or(0)), self.skill2_id.map(slot))
+    }
+
     pub fn validate(&self, skills: &BTreeSet<u32>) -> Result<(), String> {
         if self.skill1_id.is_some() && self.skill1_id == self.skill2_id {
             return Err("duplicate owned SkillID".into());
@@ -150,10 +174,7 @@ impl CharacterLoadout {
         if (self.skill == 0 && self.uf == 0) || self.skill == u32::MAX || self.uf == u32::MAX {
             return Err("missing or invalid owned Skill".into());
         }
-        Ok(SkillMapping {
-            skill1_id: (self.skill != 0).then_some(self.skill),
-            skill2_id: (self.uf != 0).then_some(self.uf),
-        })
+        Ok(SkillMapping::from_slots(self.skill, self.uf))
     }
 }
 

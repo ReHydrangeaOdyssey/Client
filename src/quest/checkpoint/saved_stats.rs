@@ -48,10 +48,7 @@ pub fn validate_saved_stats(snapshot: &Value, sources: &Sources) -> Result<(), S
         let source = enemies
             .get(&enemy.enemy_id.to_string())
             .ok_or("Unknown saved Quest EnemyID")?;
-        let skills = SkillMapping {
-            skill1_id: (source.skill1 != 0).then_some(source.skill1),
-            skill2_id: (source.skill2 != 0).then_some(source.skill2),
-        };
+        let skills = source.skill_mapping();
         validate_combatant(
             &enemy.state,
             &skills,
