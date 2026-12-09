@@ -7,11 +7,11 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate} from "./data/client-build-update.js";
-import {readSavedClientBuild, resolveStartupBuild} from "./data/client-build-startup.js";
+import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild} from "./data/client-build-startup.js";
 import {selectClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
-import {reportError} from "./shared/error-log.js";
+import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/startup-game-data.js";
@@ -147,6 +147,8 @@ const questPartyMessages = {
 async function initialize(networkOnly = false) {
   if (starting || importing) return;
   starting = true;
+  setErrorLogClientIdentity(null);
+  document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
   retry.textContent = "タイトルを再試行";
   redownload.hidden = false;
   redownload.textContent = "配布データを再ダウンロード";
@@ -262,6 +264,8 @@ async function start(networkOnly, signal) {
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
+  const version = await readActiveClientVersion(versioned, startupBuild.value?.interrupted);
+  if (version !== null) document.querySelector("#active-client-version").textContent = `Client バージョン ${version}`;
   const activeBuild = {
     id: pageId,
     manifestHash: distribution.value.version,

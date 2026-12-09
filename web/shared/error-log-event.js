@@ -97,7 +97,7 @@ function safeStack(stack, origin) {
   return frames.length ? frames.join("\n") : null;
 }
 
-export function createErrorEvent(code, {component, operation, detail, exception, document, origin}) {
+export function createErrorEvent(code, {component, operation, detail, exception, document, origin, activeClientIdentity}) {
   const context = contextOf(detail);
   const kind = exceptionKind(exception);
   const causes = [];
@@ -112,7 +112,8 @@ export function createErrorEvent(code, {component, operation, detail, exception,
   const internalCode = context.diagnostic ?? supportCode ?? kind;
   return {
     schema_version:1, timestamp_utc:new Date().toJSON(), level:"ERROR", event_id:crypto.randomUUID(),
-    client_version:null, client_build_id:Number.isSafeInteger(buildId) && buildId > 0 ? buildId : null,
+    client_version:activeClientIdentity?.clientVersion ?? null,
+    client_build_id:activeClientIdentity?.buildId ?? (Number.isSafeInteger(buildId) && buildId > 0 ? buildId : null),
     component, operation, error_code:internalCode,
     message:Object.hasOwn(messages, context.diagnostic) ? messages[context.diagnostic]
       : `${component} / ${operation}: ${context.diagnostic ?? internalCode}`,

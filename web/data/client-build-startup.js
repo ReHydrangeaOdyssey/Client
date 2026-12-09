@@ -1,7 +1,7 @@
 import "../build-state.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {fail, ok} from "../shared/io.js";
-import {reportError} from "../shared/error-log.js";
+import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {activeCacheKey, activeCacheName, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 import {readActiveCacheName, staticInventory} from "./distribution-files.js";
@@ -9,10 +9,6 @@ import {readActiveCacheName, staticInventory} from "./distribution-files.js";
 export async function resolveStartupBuild(pageId) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return ok(null);
   const state = await reorsgClientBuildState();
-  if (state.interrupted) {
-    void logInterruptedBuild(state.interrupted).catch(exception =>
-      reportError("CLIENT_BUILD_RECOVERY_LOG_FAILED", {component:"distribution", exception}));
-  }
   const trialId = new URL(location.href).searchParams.get("client_trial");
   const trial = trialId && state.pending?.id === trialId ? state.pending : null;
   if (trialId && !trial) {
@@ -27,7 +23,20 @@ export async function resolveStartupBuild(pageId) {
       Boolean(trial) !== resolved.pending || (trial && trial.id !== resolved.trialId))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
       startupCode:"CLIENT_BUILD_MISMATCH"};
-  return ok(resolved);
+  return ok({...resolved, interrupted:state.interrupted});
+}
+
+export async function readActiveClientVersion(build, interrupted) {
+  if (!build || !await caches.has(build.cacheName)) return null;
+  const inventory = await staticInventory(await caches.open(build.cacheName), build.manifestHash, location.href);
+  if (inventory.buildId !== build.id) throw new Error("保存済みのClient Build IDが配布目録と一致しません。");
+  const {buildId, clientVersion} = inventory;
+  setErrorLogClientIdentity({buildId, clientVersion});
+  if (interrupted) {
+    void logInterruptedBuild(interrupted).catch(exception =>
+      reportError("CLIENT_BUILD_RECOVERY_LOG_FAILED", {component:"distribution", exception}));
+  }
+  return clientVersion;
 }
 
 async function logInterruptedBuild(interrupted) {

@@ -57,7 +57,8 @@ export async function staticInventory(cache, version, baseUrl) {
   manifest.files.forEach((entry, index) => {
     files.set(entry.path, {...entry, ...plan.value.files[index]});
   });
-  return {files, bytes};
+  return {files, bytes, buildId:identity.value.client_build_id,
+    clientVersion:document.schema_version === 3 ? identity.value.client_version : null};
 }
 
 export async function cacheFile(cache, entry, baseUrl) {

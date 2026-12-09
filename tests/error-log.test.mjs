@@ -7,6 +7,15 @@ import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
 
+test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
+  const document = {querySelector: () => ({content:"42"})};
+  const activeClientIdentity = {buildId:17, clientVersion:"release-β+001"};
+  const recorded = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document, activeClientIdentity});
+  assert.equal(recorded.client_build_id, 17);
+  assert.equal(recorded.client_version, "release-β+001");
+  assert.equal(createErrorEvent("CLIENT_BUILD_UPDATE_FAILED", {document}).client_version, null);
+});
+
 test("PWA error log sharing starts only from a second tap and keeps a download fallback", async t => {
   if (!globalThis.File) {
     Object.defineProperty(globalThis, "File", {configurable:true, value:NodeFile});

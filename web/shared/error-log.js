@@ -21,6 +21,12 @@ function notify() {
   return state;
 }
 
+let activeClientIdentity = null;
+
+export function setErrorLogClientIdentity(identity) {
+  activeClientIdentity = identity;
+}
+
 export function reportError(code, {
   component = "client", operation = "report", detail, exception, occurrence,
 } = {}) {
@@ -37,7 +43,7 @@ export function reportError(code, {
   let line;
   try {
     const event = createErrorEvent(code, {component, operation, detail, exception,
-      document:globalThis.document, origin:globalThis.location?.origin});
+      document:globalThis.document, origin:globalThis.location?.origin, activeClientIdentity});
     line = JSON.stringify(event) + "\n";
   } catch {
     dropped++;
