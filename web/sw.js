@@ -117,7 +117,7 @@ async function handleBuildMessage(event) {
     }
     const state = await self.reorsgClientBuildState(current => {
       if (Date.now() < deadline && !current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
-        return {...current, active:candidate};
+        return {...current, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
     });
     return {ok:state.active?.manifestHash === candidate.manifestHash};
   }
@@ -166,6 +166,7 @@ async function handleBuildMessage(event) {
     if (type === "client-build-confirm" && pending.bootClient === clientId) {
       peers = current.preparing?.peers;
       return {...current, pending:null, dictionaryJournal:null, preparing:null,
+        committed:{...current.committed, [current.active.id]:current.active.manifestHash},
         retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
     }
     if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {

@@ -1,4 +1,6 @@
-import {readOpfsFile} from "../shared/io.js";
+import {digest, opfsDirectory, readOpfsFile, readOpfsFileIfPresent} from "../shared/io.js";
+import {buildCandidatePrefix, revisionPattern, staticManifestPath} from "./distribution-cache-names.js";
+import "../build-state.js";
 
 let selectedBuild = null;
 
@@ -13,4 +15,27 @@ export function buildStorageParts(id, path) {
 
 export function openBuildFile(id, path) {
   return readOpfsFile(buildStorageParts(id, path));
+}
+
+export async function discardUncommittedBuild({id, manifestHash}) {
+  if (!Number.isSafeInteger(id) || id < 1 || !revisionPattern.test(manifestHash))
+    throw new Error("Invalid Build candidate");
+  const state = await reorsgClientBuildState();
+  if ([state.active, state.pending?.previous, selectedBuild].some(build => build?.id === id) ||
+      Object.hasOwn(state.committed ?? {}, id) ||
+      Object.values(state.retired ?? {}).includes(buildCandidatePrefix + manifestHash) ||
+      state.preparing || state.pending || state.dictionaryJournal)
+    throw new Error("Client Build is in use");
+  const manifest = await readOpfsFileIfPresent(buildStorageParts(id, staticManifestPath));
+  if (manifest && await digest(await manifest.arrayBuffer()) === manifestHash) {
+    for (const parent of [["assets", ".versions"], ["game", "versions"]]) {
+      try {
+        const root = await opfsDirectory(parent);
+        await root.removeEntry(String(id), {recursive:true});
+      } catch (error) {
+        if (error.name !== "NotFoundError") throw error;
+      }
+    }
+  }
+  await caches.delete(buildCandidatePrefix + manifestHash);
 }

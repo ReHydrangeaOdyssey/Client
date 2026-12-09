@@ -119,7 +119,8 @@ async function validateManagedDestinations(entries) {
 }
 
 export async function applyClientBuild({candidate, staged, active, scope, canApply}) {
-  const names = ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
+  const names = ["reorsg-client-build-check", "reorsg-quest-run",
+    "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
   const applied = await boundary(() => withLocks(names, async () => {
     if (!canApply() || await questBlocksDataSwitch())
       return defer("進行中のゲームや保存処理を終えてから、更新を適用してください。", "game_operation_active");

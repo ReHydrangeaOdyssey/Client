@@ -4,6 +4,7 @@ import {boundary} from "../shared/io.js";
 import {stageClientBuild} from "./client-build-candidate.js";
 import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "./distribution-worker.js";
+import {discardUncommittedBuild} from "./client-build-storage.js";
 
 export function installClientBuildUpdate(canApply, stopRuntime) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
@@ -11,11 +12,13 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
   const status = [...document.querySelectorAll("[data-client-build-status]")];
   const apply = [...document.querySelectorAll("[data-client-build-apply]")];
   const defer = [...document.querySelectorAll("[data-client-build-defer]")];
+  const discard = [...document.querySelectorAll("[data-client-build-discard]")];
   let activeBuild = null;
   let checking = false;
   let applying = false;
   let prepared = null;
   let postponed = null;
+  let attempted = null;
   let peerStopped = false;
 
   function show(message) {
@@ -24,6 +27,7 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
 
   function showActions() {
     for (const element of [...apply, ...defer]) element.hidden = !prepared;
+    for (const element of discard) element.hidden = !attempted;
   }
 
   function logFailure(failure, stage, expected, candidate) {
@@ -46,6 +50,8 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return;
     while (true) {
+      attempted = candidate;
+      showActions();
       show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
       const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) =>
         show(`${task} ${complete}/${total}（Build ${candidate.id}）`)));
@@ -103,9 +109,13 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
       showActions();
       await prepareCandidate(candidate, expected, manual);
     }
-    else if (!expected) show(`公開Build ${candidate.id}。保存済みBuildの確認が必要です。`);
-    else if (manual) show(`更新はありません。現在のBuild ${expected.id}。`);
-    else show("");
+    else {
+      prepared = null;
+      showActions();
+      if (!expected) show(`公開Build ${candidate.id}。保存済みBuildの確認が必要です。`);
+      else if (manual) show(`更新はありません。現在のBuild ${expected.id}。`);
+      else show("");
+    }
   }
 
   async function check(manual = false) {
@@ -155,6 +165,25 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     prepared = null;
     showActions();
     show("Clientの更新を延期しました。");
+  });
+  for (const button of discard) button.addEventListener("click", async () => {
+    if (!attempted || checking || applying || peerStopped ||
+        !window.confirm("取得した更新候補を削除しますか？")) return;
+    const candidate = attempted;
+    applying = true;
+    try {
+      await navigator.locks.request("reorsg-client-build-check", () => discardUncommittedBuild(candidate));
+      if (prepared?.candidate === candidate) prepared = null;
+      attempted = null;
+      postponed = candidate.manifestHash;
+      showActions();
+      show("更新候補を削除しました。");
+    } catch (exception) {
+      logFailure({exception}, "discard_candidate", activeBuild, candidate);
+      show("更新候補を削除できませんでした。");
+    } finally {
+      applying = false;
+    }
   });
   navigator.serviceWorker.addEventListener("message", event => {
     if (event.data?.type === "client-build-close-window")
