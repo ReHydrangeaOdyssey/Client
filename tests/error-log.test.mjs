@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {File as NodeFile} from "node:buffer";
+import {createHash} from "node:crypto";
 import "./wasm-core.mjs";
 import {readDistributionManifest} from "../web/data/distribution-metadata.js";
+import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
@@ -98,6 +100,39 @@ test("redownload returns the HTTP and verification facts for mismatched Build ID
     http_status:200, expected_build_id:1, actual_build_id:2,
   });
   assert.match(outcome.logContext.actual_sha256, /^[a-f0-9]{64}$/);
+});
+
+test("a fixed Build is read from its verified Active cache and projects only managed assets", async t => {
+  const clientVersion = "fixed-β";
+  const buildId = createHash("sha256").update(clientVersion).digest().readUIntBE(0, 6);
+  const entries = [
+    ["LICENSE", "license"], ["assets/fallback_assets/character.png", "fallback_asset"],
+    ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
+    ["index.html", "html"], ["manifest.webmanifest", "web_app_manifest"],
+    ["pkg/reorsg_client.js", "javascript"], ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
+  ].map(([path, kind]) => ({path:`./${path}`, kind, size_bytes:1, sha256:"a".repeat(64)}));
+  const commit = "b".repeat(40);
+  const raw = JSON.stringify({schema_version:3, client_version:clientVersion, client_build_id:buildId,
+    game_assets_commit_sha:commit, supported_dictionary_schema_versions:[1], files:entries});
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => previous ? Object.defineProperty(globalThis, "caches", previous) : delete globalThis.caches);
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{
+    open:async () => ({match:async () => new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}})}),
+  }});
+  const options = {activeName:"candidate", reuseActive:true,
+    manifestPath:"static_manifest.json", limit:4096, clientBuildId:String(buildId)};
+  const verified = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:hash}});
+  assert.equal(verified.ok, true, JSON.stringify(verified));
+  const rejected = await readDistributionManifest(options);
+  assert.equal(rejected.diagnostic, "missing_verified_build_reference");
+  const conflicting = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:"c".repeat(64)}});
+  assert.equal(conflicting.diagnostic, "active_build_manifest_conflict");
+  const staged = new Map();
+  projectBuildMetadata(verified.value.identity, staged);
+  const decode = name => JSON.parse(new TextDecoder().decode(staged.get(name)));
+  assert.equal(decode("game_assets_source.json").commit_sha, commit);
+  assert.deepEqual(decode("game_assets_manifest.json").files, [entries[1], entries[3]]);
 });
 
 test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {

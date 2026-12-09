@@ -2,6 +2,7 @@ import {assetPolicy, boundary, digest, ok, opfsDirectory, readDirectoryFile, rea
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
 import {openBuildFile} from "./client-build-storage.js";
+import {readBuildGameAssetsManifest} from "./distribution-manifest-projection.js";
 
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
@@ -45,7 +46,7 @@ async function checkedInstalledBytes(entry) {
 export async function readQuestManifest(marker, missingReason) {
   let manifest;
   try {
-    if (marker.clientBuildId) manifest = await fileBytes(await openBuildFile(marker.clientBuildId, MANIFEST));
+    if (marker.clientBuildId) manifest = await readBuildGameAssetsManifest(marker.clientBuildId, marker.build);
     else {
       const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
       manifest = await readFile(stage, MANIFEST);

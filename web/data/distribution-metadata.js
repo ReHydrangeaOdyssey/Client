@@ -59,6 +59,17 @@ export async function checkDistributionRevision(currentGameData, activeBuild) {
   if (!received.ok) return received;
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
+  const document = await boundary(() => JSON.parse(decoded.value));
+  if (!document.ok) return corruptData("manifest", path, "invalid_json");
+  if (document.value?.schema_version === 3) {
+    const identity = assetPolicy("staticManifestV3", decoded.value);
+    if (!identity.ok) return corruptData("manifest", path, identity.error);
+    if (activeBuild?.id !== identity.value.client_build_id)
+      return {...fail("別のClient Buildが公開されています。現在のBuildを保持しました。"),
+        code:"CLIENT_BUILD_UPDATE_REQUIRED"};
+    return await digest(received.value) === activeBuild.manifestHash ? ok({changed:false})
+      : corruptData("manifest", path, "client_build_manifest_conflict");
+  }
   const identity = assetPolicy("staticManifestV2", decoded.value, currentGameData);
   if (!identity.ok) return corruptData("manifest", path, identity.error);
   const staticRevision = await digest(received.value);
@@ -101,7 +112,7 @@ async function verifyRevisionMetadata(entry, jsonLimit) {
 
 export async function readDistributionManifest({
   activeName, reuseActive, manifestPath, manifestUrl, networkOnly, limit,
-  signal, stageRevision, expectedRevision, clientBuildId,
+  signal, stageRevision, expectedRevision, clientBuildId, activeBuild,
 }) {
   const context = {source:reuseActive ? "active_cache" : "network",
     has_active:activeName !== null, redownload:networkOnly, ready:"client"};
@@ -144,17 +155,26 @@ export async function readDistributionManifest({
       {...measured, expected_sha256:savedManifestHash, active_revision:activeName?.slice(staticPrefix.length)});
   const parsed = await boundary(() => new TextDecoder("utf-8", {fatal: true}).decode(downloaded.value));
   if (!parsed.ok) return {...corrupt("invalid_json", "decode_manifest", measured), exception:parsed.exception};
-  const identity = assetPolicy("staticManifestV2", parsed.value);
+  const document = await boundary(() => JSON.parse(parsed.value));
+  if (!document.ok) return corrupt("invalid_json", "decode_manifest", measured);
+  const versioned = document.value?.schema_version === 3;
+  const identity = assetPolicy(versioned ? "staticManifestV3" : "staticManifestV2", parsed.value);
   if (!identity.ok) return corrupt(identity.error, "validate_manifest_schema", measured);
+  if (versioned && (!activeBuild || !reuseActive || stageRevision))
+    return corrupt("missing_verified_build_reference", "select_fixed_build", measured);
+  if (versioned && (activeBuild.id !== identity.value.client_build_id || activeBuild.manifestHash !== manifestHash))
+    return corrupt("active_build_manifest_conflict", "select_fixed_build",
+      {...measured, expected_build_id:activeBuild.id, actual_build_id:identity.value.client_build_id,
+        expected_sha256:activeBuild.manifestHash});
   if (!stageRevision && String(identity.value.client_build_id) !== clientBuildId)
     return corrupt("client_build_id_mismatch", "compare_build_ids",
       {...measured, expected_build_id:Number(clientBuildId), actual_build_id:identity.value.client_build_id});
-  const {files} = JSON.parse(parsed.value);
+  const {files} = versioned ? identity.value : document.value;
   const manifest = manifestPlacementInput(manifestHash, files);
   if (manifest.files.some(entry => entry.path === manifestPath))
     return corrupt("invalid_manifest_entry", "validate_manifest_entries", measured);
   const planned = assetPolicy("manifest", JSON.stringify(manifest));
   if (!planned.ok) return corrupt(planned.error, "plan_manifest_paths", measured);
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
-  return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files});
+  return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});
 }

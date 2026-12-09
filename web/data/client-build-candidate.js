@@ -1,6 +1,7 @@
 import {assetPolicy, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
+import {GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
+import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
 import {validateStaticSources} from "./data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
@@ -24,18 +25,6 @@ async function prepareFile(cache, candidate, entry, scope, contentType, readSour
     if (!collected.ok) return collected;
   }
   return storeStaticFile(buildStorageParts(candidate.id, entry.path), collected.value, entry, "static");
-}
-
-function projectBuildMetadata(candidate, contents) {
-  if (!candidate.generation) return;
-  const encode = value => new TextEncoder().encode(JSON.stringify(value));
-  contents.set(GAME_ASSETS_SOURCE_PATH, encode({
-    schema_version:2, commit_sha:candidate.generation.game_assets_commit_sha, release_tag:null,
-  }));
-  contents.set(GAME_ASSETS_MANIFEST_PATH, encode({
-    schema_version:1, files:candidate.generation.files.filter(entry =>
-      entry.path.startsWith("./assets/") && entry.kind !== "scene_index"),
-  }));
 }
 
 function validateBuildMarkers(candidate, contents) {
@@ -113,7 +102,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
     return fail("起動ページまたはService Workerが配布目録にありません。");
   const marks = validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
-  projectBuildMetadata(candidate, contents);
+  if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
   const validated = await validateStaticSources(rustCore(), contents);
   if (!validated.ok) return validated;
   const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource);

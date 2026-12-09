@@ -8,6 +8,7 @@ import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
 import {stageClientBuild} from "./client-build-candidate.js";
+import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
   staticManifestPath as manifestPath} from "./distribution-cache-names.js";
@@ -55,10 +56,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   const reuseActive = selectedCache !== null && (!networkOnly || activeBuild !== null);
   const verified = await readDistributionManifest({
     activeName:selectedCache, reuseActive, manifestPath, manifestUrl, networkOnly, limit: limit.value,
-    signal, stageRevision, expectedRevision, clientBuildId,
+    signal, stageRevision, expectedRevision, clientBuildId, activeBuild,
   });
   if (!verified.ok) return verified;
-  const {bytes: manifestBytes, manifestHash, identity, manifest, planned} = verified.value;
+  const {bytes: manifestBytes, manifestHash, identity, manifest, planned, versioned} = verified.value;
   if (!reuseActive && rejectedCandidate?.manifestUrl === manifestUrl.href &&
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
@@ -91,6 +92,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     });
     if (!collected.ok) return collected;
     const staged = collected.value;
+    if (versioned) projectBuildMetadata(identity, staged);
     if (typeof validateCandidate !== "function") return fail("Candidate schema validator is required");
     const validated = await validateCandidate(staged, unavailable, scenePaths);
     signal?.throwIfAborted();
