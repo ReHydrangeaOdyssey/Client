@@ -9,6 +9,7 @@ import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
+import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
@@ -788,6 +789,52 @@ test("title background taps exclude buttons and wait for home entry validation",
     assert.equal(runtime.active.scene,"home");
     assert.deepEqual(checked,["title","home","home"]);
   } finally { input.destroy(); }
+});
+
+test("Scene repair leaves business actions to a fresh input and ignores obsolete repairs", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis,"document");
+  const nodes = new Map();
+  const element = selector => {
+    if (!nodes.has(selector)) nodes.set(selector,{hidden:true,disabled:false});
+    return nodes.get(selector);
+  };
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{querySelector:element}});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis,"document",previous);
+    else delete globalThis.document;
+  });
+  let repair;
+  const view = {current:{},onCommit() {}};
+  installSceneRetry(view,{
+    runtime:{
+      async activate() { return {ok:false,retryScene:"quest_buttle"}; },
+      transition() { assert.fail("Repair must not enter the battle without its Controller"); },
+    },
+    distribution:{
+      files:[{required_for:"scene",path:"assets/scene/quest_buttle.json"}],
+      repairScene:() => new Promise(resolve => { repair = resolve; }),
+    },
+    sceneAssets:{dictionaryGenerationId:1},
+    current:() => true,
+    showError:() => assert.fail("Unexpected repair failure"),
+  });
+  const retry = element("#scene-retry");
+  const status = element("#scene-repair-status");
+  await view.activate("ui.button.begin",1);
+  assert.equal(retry.hidden,false);
+  const pending = retry.onclick();
+  view.current = {};
+  view.onCommit("home");
+  repair({ok:true});
+  await pending;
+  assert.equal(status.hidden,true);
+  assert.equal(retry.hidden,true);
+  await view.activate("ui.button.begin",2);
+  const next = retry.onclick();
+  repair({ok:true});
+  await next;
+  assert.equal(status.hidden,false);
+  assert.equal(retry.hidden,true);
 });
 
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
