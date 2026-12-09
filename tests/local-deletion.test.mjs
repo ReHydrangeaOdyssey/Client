@@ -1644,7 +1644,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     return response;
   };
   try {
-    const fixedManifest = manifestFor([...entries, ["./assets/scene/gacha.json", "scene_json", "{}"]]);
+    const invalidTable = "{}";
+    const fixedEntries = entries.map(row => row[0] === paths[2] ? [row[0], row[1], invalidTable] : row);
+    const fixedManifest = manifestFor([...fixedEntries, ["./assets/scene/gacha.json", "scene_json", "{}"]]);
     const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(fixedManifest).digest("hex"),
       manifestHash:"a".repeat(64), cacheName:"fixed-fixture-cache"};
     env.files.set("game/versions/7/game_assets_manifest.json", fixedManifest);
@@ -1675,13 +1677,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         repairedPaths.push(path);
         assert.equal(options.headers["X-ReORSG-Update-Revision"], fixedBuild.manifestHash);
         return path === "/builds/7/" + paths[1].slice(2)
-          ? new Response(bodies.get(paths[1])) : new Response(null, {status:404});
+          ? new Response(bodies.get(paths[1])) : new Response(invalidTable);
       };
       const repaired = await installed.prepare({redownload:true});
       assert.equal(installed.gachaReady("rare", 0).ok,true,JSON.stringify(repaired));
       assert.deepEqual(repairedPaths, paths.slice(1).map(path => "/builds/7/" + path.slice(2)));
       assert.deepEqual(cachedPaths, [localOrigin + paths[1].slice(1)]);
       assert.equal(await new Blob([env.files.get("assets/.versions/7/" + paths[1].slice(9))]).text(), bodies.get(paths[1]));
+      assert.equal(env.files.has("assets/.versions/7/" + paths[2].slice(9)), false);
+      assert.equal(repaired.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
     } finally {
       selectClientBuild(previousBuild);
       globalThis.fetch = savedFetch;

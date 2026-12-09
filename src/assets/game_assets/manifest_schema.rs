@@ -212,7 +212,7 @@ pub fn quest_id(path: &str) -> Result<u32, String> {
     crate::serialization::json::canonical_u32(id)
 }
 
-pub(super) fn quest_metadata_id(path: &str) -> Result<u32, String> {
+pub(in crate::assets) fn quest_metadata_id(path: &str) -> Result<u32, String> {
     let id = path
         .strip_prefix("./assets/data/quest_metadata/")
         .and_then(|name| name.strip_suffix(".json"))

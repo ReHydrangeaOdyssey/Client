@@ -6,6 +6,25 @@ mod battle;
 mod inputs;
 mod presentation;
 
+pub(super) fn invalid_quest_input<'a>(
+    blockers: impl Iterator<Item = &'a String>,
+) -> Option<&'a String> {
+    blockers
+        .filter(|reason| {
+            reason.starts_with("invalid_quest_definition:")
+                || reason.starts_with("invalid_quest_metadata:")
+                || reason.starts_with("unresolved_enemy_skill:")
+                || reason.starts_with("invalid_skill_quest_logic:")
+                || matches!(
+                    reason.as_str(),
+                    "invalid_offline_reward"
+                        | "quest_metadata_definition_mismatch"
+                        | "quest_rewards_entry_missing"
+                )
+        })
+        .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))
+}
+
 impl Catalog {
     fn verified_quest_sources(&self) -> Result<&Sources, &'static str> {
         self.candidate
@@ -47,22 +66,7 @@ impl Catalog {
             return json!({"ok":false,"kind":"unavailable","code":"QUEST_DATA_UNAVAILABLE","blockers":blockers,
                 "error":"クエストの配布データを確認できませんでした。"});
         }
-        if let Some(diagnostic) = blockers
-            .iter()
-            .filter(|reason| {
-                reason.starts_with("invalid_quest_definition:")
-                    || reason.starts_with("invalid_quest_metadata:")
-                    || reason.starts_with("unresolved_enemy_skill:")
-                    || reason.starts_with("invalid_skill_quest_logic:")
-                    || matches!(
-                        reason.as_str(),
-                        "invalid_offline_reward"
-                            | "quest_metadata_definition_mismatch"
-                            | "quest_rewards_entry_missing"
-                    )
-            })
-            .min_by_key(|reason| !reason.starts_with("invalid_quest_definition:"))
-        {
+        if let Some(diagnostic) = invalid_quest_input(blockers.iter().copied()) {
             return json!({"ok":false,"kind":"invalid_published_data","code":"QUEST_PUBLISHED_DATA_INVALID",
                 "diagnostic":diagnostic,"blockers":blockers,
                 "error":"配布元のクエストデータに不正があります。配布元の修正が必要です。"});

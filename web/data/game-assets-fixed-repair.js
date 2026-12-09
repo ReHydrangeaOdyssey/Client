@@ -6,9 +6,22 @@ import {cacheStaticFile, storeStaticFile} from "./distribution-files.js";
 import {checkedBytes, decodeFile, FEATURE_FILES} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {distributionBaseUrl} from "../shared/distribution-url.js";
+import {invalidPublishedData} from "./data-validation.js";
+
+function validateFeature(wasm, manifest, files, entry) {
+  const catalog = new wasm.GameAssetsCore();
+  try {
+    const candidate = JSON.parse(catalog.validate(manifest, JSON.stringify(files)));
+    if (candidate.kind === "corrupt")
+      return invalidPublishedData("game_assets", candidate.path ?? entry.path, candidate.diagnostic);
+    const checked = JSON.parse(catalog.fixed_feature_diagnostic(entry.path));
+    if (!checked.ok) return invalidPublishedData("game_assets", entry.path, checked.error);
+    return checked.value === null ? ok(null) : invalidPublishedData("game_assets", entry.path, checked.value);
+  } finally { catalog.free(); }
+}
 
 // Caller holds the game data and asset storage writer locks.
-export async function repairFixedFeatureFiles(wasm, build, entries, failures, files, onProgress, signal) {
+export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, failures, files, onProgress, signal}) {
   const active = () => {
     const current = selectedClientBuild();
     return current?.id === build.id && current.manifestHash === build.manifestHash &&
@@ -41,6 +54,8 @@ export async function repairFixedFeatureFiles(wasm, build, entries, failures, fi
       const decodedFiles = {};
       const decoded = await decodeFile(wasm, entry, verified.value, decodedFiles, false);
       if (!decoded.ok) return decoded;
+      const semantic = validateFeature(wasm, manifest, {...files, ...decodedFiles}, entry);
+      if (!semantic.ok) return semantic;
       signal?.throwIfAborted();
       if (!active()) return fail("使用中のBuildが変更されました。");
       const parts = buildStorageParts(build.id, path);

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod manifest_schema;
 mod references;
 
-use manifest_schema::quest_metadata_id;
+pub(super) use manifest_schema::quest_metadata_id;
 pub use manifest_schema::{Entry, Manifest, manifest, quest_id};
 use references::{validate_display_dictionary, validate_references};
 

@@ -533,7 +533,7 @@ export class GameAssets {
       if (redownload && failures.length) {
         const repairs = await withGameAssetsWriter(async () => {
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
-            entries, failures, files, onProgress, signal);
+            {manifest:text, entries, failures, files, onProgress, signal});
           return this.#validate(text, files, outcomes, marker, entries.length);
         });
         return repairs.ok ? repairs.value : repairs;

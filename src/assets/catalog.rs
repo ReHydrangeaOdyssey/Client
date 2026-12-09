@@ -53,6 +53,29 @@ impl Catalog {
     pub fn status(&self) -> Value {
         self.status.clone()
     }
+    pub fn fixed_feature_diagnostic(&self, path: &str) -> Result<Option<&str>, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Verified GameAssets are unavailable")?;
+        if path.starts_with("./assets/gacha/") {
+            super::gacha_source::identity(path)?;
+            return Ok(sources
+                .gacha_blockers
+                .get(path)
+                .into_iter()
+                .flatten()
+                .find(|reason| reason.starts_with("invalid_gacha"))
+                .map(String::as_str));
+        }
+        let id = if path.starts_with("./assets/data/quest_metadata/") {
+            game_assets::quest_metadata_id(path)?
+        } else {
+            game_assets::quest_id(path)?
+        };
+        let blockers = sources.quest_blockers.get(&id).into_iter().flatten();
+        Ok(quest::invalid_quest_input(blockers).map(String::as_str))
+    }
     pub fn set_status(&mut self, value: Value) {
         self.status = value;
     }

@@ -140,6 +140,13 @@ impl GameAssetsCore {
             .revision_feature_status(allow_unavailable_quests.unwrap_or(false))
             .to_string()
     }
+    pub fn fixed_feature_diagnostic(&self, path: &str) -> String {
+        crate::platform::response(
+            self.0
+                .fixed_feature_diagnostic(path)
+                .map(|value| serde_json::json!(value)),
+        )
+    }
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()
