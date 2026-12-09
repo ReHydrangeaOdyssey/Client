@@ -104,7 +104,7 @@ class AssetRouting(unittest.TestCase):
             client = temporary / "client"
             client.mkdir()
             root = temporary / "publication"
-            args = Namespace(client_version="test-v1", dictionary_version=9, managed_assets_root=None,
+            args = Namespace(client_version=None, dictionary_version=9, managed_assets_root=None,
                              character_fallback=None, scenes=None, api_config=None,
                              game_assets_config=None, game_assets_manifest=None, dictionary_digests=None)
             with patch.object(server, "CLIENT_ROOT", client):
@@ -126,9 +126,7 @@ class AssetRouting(unittest.TestCase):
                 "--output", str(root), "--game-assets", str(client / "assets"),
                 "--commit", "a" * 40, "--dictionary-version", "9",
             ])
-            self.assertEqual(build_call[2:], [
-                "--client-version", "test-v1", "--publication-root", str(root),
-            ])
+            self.assertEqual(build_call[2:], ["--publication-root", str(root)])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
@@ -223,6 +221,26 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "another version or content"):
                 build.reserve_build_identity(history, "version-a", build.static_manifest(7, files))
 
+    def test_publication_version_depends_on_all_build_files_and_excludes_dictionaries(self):
+        commit = "a" * 40
+        wasm = {"path": "pkg/reorsg_client_bg.wasm", "sha256": "b" * 64, "size_bytes": 10}
+        digest_list = {"path": "asset_dictionary_sha256.json", "sha256": "c" * 64, "size_bytes": 20}
+        managed_file = {"path": "./assets/data/master.csv", "kind": "repository_data",
+                        "sha256": "d" * 64, "size_bytes": 30}
+        dictionary = {"path": "./assets/dict/png/assets_dict.json", "kind": "asset_dictionary",
+                      "sha256": "e" * 64, "size_bytes": 40}
+        identify = lambda: build.publication_version(commit, [wasm, digest_list],
+                                                      {"files": [managed_file, dictionary]})
+        original = identify()
+        digest_list["sha256"] = "f" * 64
+        dictionary["sha256"] = "f" * 64
+        self.assertEqual(identify(), original)
+        managed_file["sha256"] = "f" * 64
+        self.assertNotEqual(identify(), original)
+        managed_file["sha256"] = "d" * 64
+        wasm["sha256"] = "f" * 64
+        self.assertNotEqual(identify(), original)
+
     def test_publication_rejects_byte_changes_and_output_collisions(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = pathlib.Path(temporary)
@@ -238,6 +256,32 @@ class AssetRouting(unittest.TestCase):
             (output / title).write_bytes(raw.replace(b"true", b"null"))
             with self.assertRaises(ValueError):
                 managed.verify_publication(manifest, output)
+
+    def test_fixed_build_identity_is_reserved_only_after_candidate_validation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary)
+            source, root = base / "input", base / "public"
+            inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "manifest.webmanifest",
+                      "sw.js", "build-state.js", "config.cfg"]
+            for path in inputs:
+                destination = source / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(path, encoding="utf-8")
+            files = build.static_file_entries(source, inputs[:-1])
+            document = build.build_manifest("test-version", 7, "a" * 40, files, {"files": []})
+            reservations = []
+
+            def reject(_):
+                raise ValueError("missing dependency")
+
+            with self.assertRaisesRegex(ValueError, "missing dependency"):
+                build.publish_build(root, source, document, lambda _: None, reject, reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "static_manifest.json").exists())
+            build.publish_build(root, source, document, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [document])
+            self.assertEqual((root / "static_manifest.json").read_bytes(),
+                             (root / "builds/7/static_manifest.json").read_bytes())
 
 if __name__ == "__main__":
     unittest.main()

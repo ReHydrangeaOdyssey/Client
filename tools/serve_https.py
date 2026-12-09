@@ -211,8 +211,8 @@ def verify_build_destination(args, root):
         if args.dictionary_version is not None:
             raise ValueError("固定世代を作成する場合は dist と別の --directory を指定してください。")
         return
-    if args.client_version is None or not 1 <= (args.dictionary_version or 0) < 1 << 53:
-        raise ValueError("公開用の --build には --client-version と正の --dictionary-version が必要です。")
+    if not 1 <= (args.dictionary_version or 0) < 1 << 53:
+        raise ValueError("公開用の --build には正の --dictionary-version が必要です。")
     asset_root = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
     for source in (dist, (CLIENT_ROOT / "assets").resolve(), asset_root):
         if root == source or source in root.parents or root in source.parents:
@@ -227,7 +227,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
   python tools/serve_https.py --build --mode local
-  python tools/serve_https.py --build --directory ../test-publication --client-version test-1 --dictionary-version 1
+  python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1
   python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
 
 Other devices open https://192.168.0.10:8443/.

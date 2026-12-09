@@ -54,7 +54,14 @@ def build_manifest(version, identifier, commit, static_files, managed_inventory)
     }
 
 
-def publish_build(root, source, document, validate_manifest, validate_assets=None):
+def publication_version(commit, static_files, managed_inventory):
+    # Version and Build ID depend on the output inventory before embedding the Build ID in its own files.
+    document = build_manifest("", 0, commit, static_files, managed_inventory)
+    raw = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return "build-" + hashlib.sha256(raw).hexdigest()
+
+
+def publish_build(root, source, document, validate_manifest, validate_assets=None, reserve_identity=None):
     root.mkdir(parents=True, exist_ok=True)
     generations = root / "builds"
     generations.mkdir(exist_ok=True)
@@ -77,11 +84,14 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             target.write_bytes(raw)
         if validate_assets is not None:
             validate_assets(marker)
-        if destination.exists():
+        published = destination.exists()
+        if published:
             for file in candidate.rglob("*"):
                 if file.is_file() and (destination / file.relative_to(candidate)).read_bytes() != file.read_bytes():
                     raise ValueError("Immutable Client Build already has different content")
-        else:
+        if reserve_identity is not None:
+            reserve_identity(document)
+        if not published:
             candidate.rename(destination)
         for path, artifact in BOOTSTRAP_FILES.items():
             target = root / path

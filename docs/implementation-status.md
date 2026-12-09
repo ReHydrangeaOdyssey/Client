@@ -41,7 +41,7 @@
 - 常設ガチャは4種の確定操作コードで回数と通貨を選び、抽選結果と残高・所持を耐久確定する。IndexedDBとOPFSの読戻し、失敗後の確定結果の再表示を合成データで検証している。
 - Questの戦闘進行、Wave保存・再開、クリア報酬・Gold集計、結果画面の再試行を合成データで検証している。結果画面の再取得後は確定済み報酬を再計算せずに表示する。
 - 配布用ビルド、HTTPS開発サーバー、ライセンス同梱、WASMサイズと依存方向を含むCI検査。
-- 固定世代の公開出力を作成してローカルで確認するときは、`python tools/serve_https.py --build --directory ../test-publication --client-version test-1 --dictionary-version 1` を使用できる。Clientが固定しているGameAssetsコミットから辞書を作成し、起動前に固定Build・辞書目録と起動ファイルの配置を検査する。作成済みの公開出力は `--directory` の指定だけで配信できる。
+- 固定世代の公開出力を作成してローカルで確認するときは、`python tools/serve_https.py --build --directory ../test-publication --dictionary-version 1` を使用できる。Clientが固定しているGameAssetsコミットから辞書を作成する。Build Versionの既定値は公開内容から決まり、ビルドツールの変更で配布バイト列が変わった場合も新しいIDになる。起動前に固定Build・辞書目録と起動ファイルの配置を検査する。作成済みの公開出力は `--directory` の指定だけで配信できる。
 
 ## 未実装・未接続の機能と制限
 
