@@ -51,6 +51,7 @@ def publication_kind(path, classifications):
         raise ValueError("Character collection files must be imported locally: " + path)
     parts = path.lower().split("/")
     if (any(part in ("", ".", "..", ".git", ".env") or part.startswith(".env.") for part in parts)
+            or parts[0] == ".versions"
             or any(ord(ch) < 32 or ord(ch) == 127 or ch in "\\:%?#" for ch in path)
             or path == "dict/active.json" or path.startswith("dict/generations/")):
         raise ValueError("GameAssets に配布できないパスがあります: " + path)

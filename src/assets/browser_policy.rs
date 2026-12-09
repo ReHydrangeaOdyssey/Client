@@ -77,6 +77,7 @@ pub fn safe_asset(path: &str) -> bool {
             "master_data",
             "fallback_assets",
             ".scene_generated",
+            ".versions",
         ]
         .iter()
         .any(|reserved| root.eq_ignore_ascii_case(reserved))

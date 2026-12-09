@@ -31,6 +31,10 @@ fn validated_manifest_path<'a>(
         return Err("local_character_collection_in_distribution");
     }
     if path.is_empty()
+        || path
+            .split('/')
+            .next()
+            .is_some_and(|root| root.eq_ignore_ascii_case(".versions"))
         || path.chars().any(char::is_control)
         || path.contains(['\\', ':', '?', '#', '%'])
         || path
