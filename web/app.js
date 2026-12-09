@@ -813,7 +813,7 @@ function openSettingsAssetImport() {
   return ok(null);
 }
 function showSettings() {
-  if (starting || importing || assetSettings.open || activeRuntime?.active?.scene !== "title") return;
+  if (starting || importing || assetSettings.open || activeRuntime?.loading || activeRuntime?.active?.scene !== "title") return;
   activeView?.cancelPointer();
   assetSettings.showModal();
   void loadAssetSettings();

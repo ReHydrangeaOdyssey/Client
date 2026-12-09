@@ -1142,6 +1142,32 @@ test("pointer release activates once and releases browser capture", async () => 
   } finally {input.destroy();}
 });
 
+test("HTML game overlays use the visible Scene margins after rotation", t => {
+  const stored = new Map();
+  let dimensions = {width:360,height:640};
+  const descriptors = ["window", "getComputedStyle"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis,key)]);
+  Object.defineProperty(globalThis, "window", {configurable:true,value:{devicePixelRatio:1}});
+  Object.defineProperty(globalThis, "getComputedStyle", {configurable:true,value:() => ({
+    getPropertyValue:side => ["--safe-left", "--safe-right"].includes(side) ? "20px" : "0px",
+  })});
+  t.after(() => {
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis,key,descriptor);
+      else delete globalThis[key];
+    }
+  });
+  const renderer = Object.create(WebGLRenderer.prototype);
+  renderer.canvas = {getBoundingClientRect:() => dimensions,
+    parentElement:{style:{setProperty:(key,value) => stored.set(key,value)}}};
+  renderer.layout();
+  assert.equal(stored.get("--game-left"), "20px");
+  assert.equal(stored.get("--game-bottom"), "230px");
+  dimensions = {width:1600,height:720};
+  renderer.layout();
+  assert.equal(stored.get("--game-left"), "160px");
+  assert.equal(stored.get("--game-bottom"), "0px");
+});
+
 test("the first tap after a canvas resize uses the redrawn button bounds", () => {
   const renderer = Object.create(WebGLRenderer.prototype);
   const drawnRect = {left:10,top:20,width:100,height:60};

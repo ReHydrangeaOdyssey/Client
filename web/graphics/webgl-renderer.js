@@ -61,7 +61,16 @@ export class WebGLRenderer {
   layout() {
     const rect=this.canvas.getBoundingClientRect(), style=getComputedStyle(this.canvas);
     const inset={};for(const side of ["left","right","top","bottom"])inset[side]=parseFloat(style.getPropertyValue("--safe-"+side))||0;
-    this.view=viewport(rect.width,rect.height,inset);this.rect=rect;
+    const view = viewport(rect.width, rect.height, inset);
+    // The bottom margin is canvas height minus the visible game's lower edge.
+    const gameBottom = view ? rect.height - (view.top + view.height) : 0;
+    if (view?.left !== this.view?.left || gameBottom !== this.gameBottom) {
+      const overlay = this.canvas.parentElement?.style;
+      overlay?.setProperty("--game-left", `${view?.left ?? 0}px`);
+      overlay?.setProperty("--game-bottom", `${gameBottom}px`);
+      this.gameBottom = gameBottom;
+    }
+    this.view=view;this.rect=rect;
     const dpr=window.devicePixelRatio||1;
     const {width,height}=renderGeometry("size",rect.width,rect.height,dpr);
     if(this.canvas.width!==width)this.canvas.width=width;if(this.canvas.height!==height)this.canvas.height=height;
