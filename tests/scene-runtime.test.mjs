@@ -16,6 +16,8 @@ import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
+import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
+import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 
 test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {
   const modules = new Map(await collectTrialModules(["scene/trial-scene-renderer.js"], path =>
@@ -631,6 +633,40 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   await assets.prepareDictionaries();
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+});
+
+test("fixed dictionary repair follows the IndexedDB Active generation and rejects a stale view", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalBuildState = globalThis.reorsgClientBuildState;
+  const originalSelection = selectedClientBuild();
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.reorsgClientBuildState = originalBuildState;
+    selectClientBuild(originalSelection);
+  });
+  const requestPaths = [];
+  globalThis.fetch = async url => {
+    requestPaths.push(url);
+    return new Response(null,{status:404});
+  };
+  const dictionary = {
+    generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    manifest_sha256:"b".repeat(64),
+    files:Object.fromEntries(["exportjson","hca","jpg","plist","png","usm"].map(extension =>
+      [extension,{sha256:"c".repeat(64),size_bytes:2}])),
+  };
+  const build = {manifestHash:"d".repeat(64),dictionary};
+  let state = {active:build};
+  globalThis.reorsgClientBuildState = async () => state;
+  selectClientBuild(build);
+  const unavailable = await repairSavedDictionaryRelease();
+  assert.equal(unavailable.kind,"missing");
+  assert.equal(requestPaths.length,2);
+  assert.ok(requestPaths.every(path => path.endsWith("/dictionaries/7/asset_dictionary_manifest.json")));
+  state = {active:{...build,dictionary:{...dictionary,generation_id:13}}};
+  await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
+  assert.equal(requestPaths.length,2);
 });
 
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{

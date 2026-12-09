@@ -3,6 +3,7 @@ import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord} from "./
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
+import {selectedClientBuild} from "./client-build-storage.js";
 
 const manifestName = "asset_dictionary_manifest.json";
 const extraExtensions = new Set(["css", "html", "js", "json"]);
@@ -52,7 +53,20 @@ async function acquireReleaseFiles(release, signal, progress) {
 }
 
 export async function repairSavedDictionaryRelease({signal, onProgress = () => {}} = {}) {
+  const selected = selectedClientBuild();
   const readActive = async () => {
+    if (selected) {
+      const {active, pending, dictionaryJournal} = await reorsgClientBuildState();
+      if (selectedClientBuild() !== selected || pending || dictionaryJournal ||
+          active?.manifestHash !== selected.manifestHash ||
+          active?.dictionary?.generation_id !== selected.dictionary?.generation_id ||
+          active?.dictionary?.manifest_sha256 !== selected.dictionary?.manifest_sha256)
+        throw Object.assign(new Error("使用中の素材辞書が変更されました。"),
+          {supportCode:"ASSET_DICTIONARY_REPAIR_FAILED", reason:"dictionary_generation_changed"});
+      const record = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary));
+      if (!record.ok) throw new Error(record.error);
+      return record.value;
+    }
     try { return await readActiveRecord(await opfsDirectory(["assets", "dict"])); }
     catch (error) {
       if (error.name === "NotFoundError") return null;
@@ -79,7 +93,8 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await requireSettledAssetOperations();
     const current = await readActive();
-    if (current?.generation_id !== active.generation_id || current.manifest_sha256 !== hash)
+    if (current?.generation_id !== active.generation_id || current.manifest_sha256 !== hash ||
+        current.active_revision !== active.active_revision)
       return {...fail("修復中に使用中の辞書が変わりました。"), diagnostic:"dictionary_generation_changed"};
     const parts = [...GENERATIONS_PATH, String(active.generation_id)];
     for (const entry of release.manifest.files) {
