@@ -9,6 +9,8 @@ const hash = /^[0-9a-f]{64}$/;
 const hexCommit = /^[0-9a-f]{40}$/;
 const messages = {
   client_build_id_mismatch:"The startup document Build ID differs from the static distribution manifest Build ID.",
+  client_build_manifest_conflict:"The published manifest differs from the verified manifest for the same Build ID.",
+  candidate_startup_interrupted:"The candidate startup was interrupted before confirmation and the previous Build was restored.",
   raw_manifest_hash_mismatch:"The stored manifest bytes do not match the SHA-256 recorded for the active distribution.",
   invalid_active_reference:"The saved active distribution reference has an invalid format.",
   missing_published_manifest:"The server did not provide the startup distribution manifest.",
@@ -32,7 +34,8 @@ function safePath(value) {
       relative.split("/").some(part => !part || part.startsWith("."))) return undefined;
   // Only distribution and validated application paths are eligible.
   return /^(?:assets\/(?:scene|data|quest|gacha|dict|fallback_assets)\/|pkg\/|game\/)/.test(relative) ||
-    /^(?:index\.html|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
+    /^(?:api|audio|data|graphics|quest|scene|shared|video)\/[a-zA-Z0-9_./-]+\.(?:js|css)$/.test(relative) ||
+    /^(?:index\.html|app\.js|startup\.js|sw\.js|build-state\.js|config\.cfg|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
     ? relative : undefined;
 }
 
