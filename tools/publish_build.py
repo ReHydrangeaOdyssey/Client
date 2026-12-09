@@ -59,6 +59,9 @@ def publish_build(root, source, document, validate_manifest):
         scratch = pathlib.Path(folder)
         candidate = scratch / "generation"
         candidate.mkdir()
+        marker = candidate / MANIFEST
+        marker.write_bytes(manifest)
+        validate_manifest(marker)
         for entry in document["files"]:
             path = entry["path"][2:]
             raw = (source / path).read_bytes()
@@ -67,9 +70,6 @@ def publish_build(root, source, document, validate_manifest):
             target = candidate / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
-        marker = candidate / MANIFEST
-        marker.write_bytes(manifest)
-        validate_manifest(marker)
         if destination.exists():
             for file in candidate.rglob("*"):
                 if file.is_file() and (destination / file.relative_to(candidate)).read_bytes() != file.read_bytes():
