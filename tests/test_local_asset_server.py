@@ -63,6 +63,40 @@ class AssetRouting(unittest.TestCase):
             build.write_json("static_manifest.json", manifest, root)
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
 
+    def test_server_accepts_bootstrap_with_fixed_build_and_dictionary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+
+            def write(path, content):
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                return target
+
+            write("index.html", "<title>Bootstrap</title>")
+            for path in ("bootstrap.js", "sw.js", "build-state.js", "manifest.webmanifest", "config.cfg"):
+                write(path, "")
+            build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
+                                         "supported_dictionary_schema_versions": [1]})
+            write("static_manifest.json", build_manifest)
+            write("builds/7/static_manifest.json", build_manifest)
+            fixed_entry = write("builds/7/index.html", '<meta name="client-build-id" content="7">')
+            dictionary = json.dumps({"schema_version": 1, "dictionary_version": 9,
+                                     "dictionary_schema_version": 1})
+            write("asset_dictionary_manifest.json", dictionary)
+            pinned = write("dictionaries/9/asset_dictionary_manifest.json", dictionary)
+            for extension in server.DICTIONARY_EXTENSIONS:
+                write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
+
+            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            pinned.write_text(dictionary + " ", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "asset_dictionary_manifest"):
+                server.required_distribution_manifest(root)
+            pinned.write_text(dictionary, encoding="utf-8")
+            fixed_entry.write_text('<meta name="client-build-id" content="8">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Client Build ID"):
+                server.required_distribution_manifest(root)
+
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40
         paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]

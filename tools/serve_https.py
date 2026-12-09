@@ -3,6 +3,7 @@ import argparse
 import functools
 import http.server
 import ipaddress
+import json
 import pathlib
 import re
 import ssl
@@ -15,19 +16,78 @@ DEFAULT_PORT = 8443
 LOOPBACK_HOST = "127.0.0.1"
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+BUILD_MANIFEST = "static_manifest.json"
+DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
+DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
+
+
+def required_file(root, relative):
+    path = root / relative
+    if not path.resolve().is_relative_to(root.resolve()) or not path.is_file():
+        raise ValueError(f"{relative} が配信フォルダー内に見つかりません。")
+    return path
+
+
+def read_manifest(raw, path):
+    try:
+        manifest = json.loads(raw)
+    except (UnicodeError, ValueError) as error:
+        raise ValueError(f"{path} は有効な JSON ではありません。") from error
+    if not isinstance(manifest, dict):
+        raise ValueError(f"{path} の形式が不正です。")
+    return manifest
+
+
+def verify_fixed_distribution(root, latest, raw):
+    build_id = latest.get("client_build_id")
+    if type(build_id) is not int or not 1 <= build_id < 1 << 48:
+        raise ValueError(f"{BUILD_MANIFEST} の Client Build ID が不正です。")
+    build = f"builds/{build_id}"
+    if required_file(root, f"{build}/{BUILD_MANIFEST}").read_bytes() != raw:
+        raise ValueError(f"{BUILD_MANIFEST} が固定 Build の目録と一致しません。")
+    verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
+    for path in ("bootstrap.js", "sw.js", "build-state.js", "manifest.webmanifest", "config.cfg"):
+        required_file(root, path)
+    dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
+    dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
+    version = dictionary.get("dictionary_version")
+    if dictionary.get("schema_version") != 1 or type(version) is not int or not 1 <= version < 1 << 53:
+        raise ValueError(f"{DICTIONARY_MANIFEST} の辞書世代が不正です。")
+    schemas = latest.get("supported_dictionary_schema_versions")
+    dictionary_schema = dictionary.get("dictionary_schema_version")
+    if type(dictionary_schema) is not int or not isinstance(schemas, list) or dictionary_schema not in schemas:
+        raise ValueError("Build が使用中の辞書 Schema に対応していません。")
+    directory = f"dictionaries/{version}"
+    if required_file(root, f"{directory}/{DICTIONARY_MANIFEST}").read_bytes() != dictionary_bytes:
+        raise ValueError(f"{DICTIONARY_MANIFEST} が固定辞書世代の目録と一致しません。")
+    for extension in DICTIONARY_EXTENSIONS:
+        required_file(root, f"{directory}/{extension}/assets_dict.json")
+
+
+def verify_build_entry(index, build_id=None):
+    marker = re.search(r'<meta name="client-build-id" content="([1-9][0-9]*)">', index.read_text(encoding="utf-8"))
+    if not marker:
+        raise ValueError(f"{index.name} に Client Build ID がありません。")
+    if build_id is not None and marker.group(1) != str(build_id):
+        raise ValueError(f"{index.name} の Client Build ID が配布目録と一致しません。")
 
 
 def required_distribution_manifest(root):
-    index = root / "index.html"
-    if not index.is_file():
-        raise ValueError("index.html が見つかりません。")
-    marker = re.search(r'<meta name="client-build-id" content="([1-9][0-9]*)">', index.read_text(encoding="utf-8"))
-    if not marker:
-        raise ValueError("index.html に Client Build ID がありません。")
-    manifest = "static_manifest.json"
-    if not (root / manifest).is_file():
-        raise ValueError(f"{manifest} が見つかりません。")
-    return manifest
+    index = required_file(root, "index.html")
+    if not (root / BUILD_MANIFEST).is_file() and not (root / "bootstrap.js").is_file():
+        verify_build_entry(index)
+    raw = required_file(root, BUILD_MANIFEST).read_bytes()
+    manifest = read_manifest(raw, BUILD_MANIFEST)
+    if manifest.get("schema_version") == 3:
+        verify_fixed_distribution(root, manifest, raw)
+    elif manifest.get("schema_version") == 2:
+        build_id = manifest.get("client_build_id")
+        if type(build_id) is not int or not 1 <= build_id < 1 << 48:
+            raise ValueError(f"{BUILD_MANIFEST} の Client Build ID が不正です。")
+        verify_build_entry(index, build_id)
+    else:
+        raise ValueError(f"{BUILD_MANIFEST} の Schema に対応していません。")
+    return BUILD_MANIFEST
 
 
 def resolve_binding(mode, host=None, lan_network=None):
@@ -159,7 +219,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--managed-assets-root", type=pathlib.Path,
                         help="Redistributable data input root passed to --build")
     parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist",
-                        help="Built static files to serve (default: Client/dist; not source assets)")
+                        help="Built publication root or local dist to serve (default: Client/dist)")
     parser.add_argument("--cert", type=pathlib.Path,
                         help="Server certificate (local: .env/dev-local/server.crt; LAN: .env/server.crt)")
     parser.add_argument("--key", type=pathlib.Path,
@@ -196,8 +256,10 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     try:
         manifest = required_distribution_manifest(root)
     except (OSError, ValueError) as error:
+        recovery = ("--build を指定して起動し直してください。" if root == (CLIENT_ROOT / "dist").resolve()
+                    else "指定した公開用フォルダーに Build と辞書を出力してから起動してください。")
         report_startup_error("HTTPS_DISTRIBUTION_INCOMPLETE",
-                             "配信に必要なファイルが不足しています。--build を指定して起動し直してください。", error)
+                             "配信に必要なファイルを確認できませんでした。" + recovery, error)
         if isinstance(error, ValueError):
             print(str(error), file=sys.stderr)
         return 1
