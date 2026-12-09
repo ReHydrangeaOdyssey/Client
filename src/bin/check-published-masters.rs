@@ -7,6 +7,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, env, fs, path::Path, process::ExitCode};
 
+mod published_scene_assets;
+
 fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let source =
         serialization::json::parse(&fs::read_to_string(root.join("game_assets_source.json"))?)?;
@@ -93,14 +95,28 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
     if args.next_if_eq("--build-manifest").is_some() {
-        let Some(path) = args.next().filter(|_| args.next().is_none()) else {
+        let Some(path) = args.next() else {
             eprintln!("公開用の統合Manifestを1つ指定してください。");
             return ExitCode::FAILURE;
         };
-        return match fs::read_to_string(path)
+        let dictionary = args.next();
+        if args.next().is_some() {
+            eprintln!("統合Manifestと、必要に応じて辞書フォルダーを指定してください。");
+            return ExitCode::FAILURE;
+        }
+        return match fs::read_to_string(&path)
             .map_err(|error| error.to_string())
             .and_then(|text| {
                 browser_policy::dispatch("staticManifestV3", &json!([text])).map_err(str::to_owned)
+            })
+            .and_then(|manifest| {
+                if let Some(root) = dictionary {
+                    let build = Path::new(&path)
+                        .parent()
+                        .ok_or("Invalid Build manifest path")?;
+                    published_scene_assets::verify(build, &manifest, Path::new(&root))?;
+                }
+                Ok(())
             }) {
             Ok(_) => ExitCode::SUCCESS,
             Err(error) => {

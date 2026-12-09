@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-from build import ROOT, unique_object
+from build import ROOT, unique_object, validate_publication_manifest
 from managed_assets import dictionary_paths, validate_dictionary_names
 
 EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
@@ -59,6 +59,17 @@ def publish_dictionary(output, repository, commit, version):
             target.parent.mkdir()
             target.write_bytes(raw)
         (staged / MANIFEST).write_bytes(data)
+        current_build = output / "static_manifest.json"
+        if current_build.is_file():
+            raw_build = current_build.read_bytes()
+            build = json.loads(raw_build, object_pairs_hook=unique_object)
+            identifier = build.get("client_build_id") if isinstance(build, dict) else None
+            if type(identifier) is not int or not 1 <= identifier < 1 << 48:
+                raise ValueError("Invalid published Client Build ID")
+            fixed_build = output / "builds" / str(identifier) / current_build.name
+            if fixed_build.read_bytes() != raw_build:
+                raise ValueError("Latest and fixed Client Build manifests differ")
+            validate_publication_manifest(fixed_build, staged)
         if destination.exists():
             if (destination / MANIFEST).read_bytes() != data or any(
                     (destination / path).read_bytes() != raw for path, raw in files):

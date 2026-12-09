@@ -38,11 +38,13 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
             "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{},
             "background":{"main":{"file":"./assets/ui/title.png"}},
             "ui":{"image":{"brand":{"source":{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}}},
-                "button":{}, "toggle button":{}, "window":{}},
+                "button":{}, "toggle button":{"toggle":{"default":"off","events":[{
+                    "type":"show","asset":{"data":{"file":"./assets/ui/nested.png"}}
+                }]}}, "window":{}},
             "animation":{"spark":{"file":"./assets/effects/spark.ExportJson","key":"idle",
                 "embedded_textures":[{"plist":"./assets/effects/spark.plist"}]}}
         },
-        "asset_order":["animation.spark","ui.image.brand"], "critical":[], "prefetch":[]
+        "asset_order":["animation.spark","ui.image.brand","ui.toggle button.toggle"], "critical":[], "prefetch":[]
     });
     assert_eq!(
         dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).unwrap(),
@@ -51,6 +53,7 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
             "./assets/effects/spark.ExportJson",
             "./assets/effects/spark.plist",
             "./assets/ui/brand.plist",
+            "./assets/ui/nested.png",
             "./assets/ui/title.png"
         ])
     );

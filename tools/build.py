@@ -259,9 +259,26 @@ def copy_web_files(web_root, output):
     return paths
 
 
-def validate_publication_manifest(path):
+def validate_publication_manifest(path, dictionary=None):
+    arguments = [str(path.resolve())]
+    if dictionary is not None:
+        arguments.append(str(dictionary.resolve()))
     subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
-                    "--", "--build-manifest", str(path.resolve())], cwd=ROOT, check=True)
+                    "--", "--build-manifest", *arguments], cwd=ROOT, check=True)
+
+
+def published_dictionary_root(root, fallback):
+    latest = root / "asset_dictionary_manifest.json"
+    if not latest.is_file():
+        return fallback
+    manifest = read_json(latest)
+    version = manifest.get("dictionary_version") if isinstance(manifest, dict) else None
+    if type(version) is not int or not 1 <= version < 1 << 53:
+        raise ValueError("Invalid published dictionary version")
+    fixed = root / "dictionaries" / str(version)
+    if (fixed / latest.name).read_bytes() != latest.read_bytes():
+        raise ValueError("Latest and fixed dictionary manifests differ")
+    return fixed
 
 
 def main():
@@ -349,7 +366,9 @@ def main():
             if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
                 raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
             generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
-            publish_build(args.publication_root, output, generation, validate_publication_manifest)
+            dictionary = published_dictionary_root(args.publication_root, output / "assets" / "dict")
+            publish_build(args.publication_root, output, generation, validate_publication_manifest,
+                          lambda path: validate_publication_manifest(path, dictionary))
         replace_distribution(output, DIST, ROOT / ".build-history")
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)

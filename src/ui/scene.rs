@@ -94,7 +94,7 @@ impl Scene {
         entries
     }
 
-    pub(crate) fn dictionary_asset_paths(&self) -> BTreeSet<&str> {
+    pub(crate) fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
         let mut paths = BTreeSet::new();
         let entries = self.entries();
         for entry in entries
@@ -104,21 +104,9 @@ impl Scene {
             .chain(self.assets.bgm.values())
             .chain(self.assets.se.values())
         {
-            insert_dictionary_asset_path(entry, &mut paths);
-            if let Some(states) = entry["state"].as_object() {
-                for state in states.values() {
-                    insert_dictionary_asset_path(state, &mut paths);
-                }
-            }
-            if let Some(textures) = entry["embedded_textures"].as_array() {
-                paths.extend(
-                    textures
-                        .iter()
-                        .filter_map(|texture| texture["plist"].as_str()),
-                );
-            }
+            collect_dictionary_asset_paths(entry, &mut paths, 0)?;
         }
-        paths
+        Ok(paths)
     }
     fn validate_references(&self) -> Result<(), String> {
         for (name, entry) in &self.assets.bgm {
@@ -175,6 +163,35 @@ fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a s
     {
         paths.insert(path);
     }
+}
+
+fn collect_dictionary_asset_paths<'a>(
+    entry: &'a Value,
+    paths: &mut BTreeSet<&'a str>,
+    depth: usize,
+) -> Result<(), &'static str> {
+    if depth > 8 {
+        return Err("Invalid nested asset reference");
+    }
+    insert_dictionary_asset_path(entry, paths);
+    if let Some(states) = entry["state"].as_object() {
+        for state in states.values() {
+            insert_dictionary_asset_path(state, paths);
+        }
+    }
+    if let Some(textures) = entry["embedded_textures"].as_array() {
+        paths.extend(
+            textures
+                .iter()
+                .filter_map(|texture| texture["plist"].as_str()),
+        );
+    }
+    if let Some(events) = entry["events"].as_array() {
+        for event in events.iter().filter(|event| event["type"] == "show") {
+            collect_dictionary_asset_paths(&event["asset"]["data"], paths, depth + 1)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'static str> {

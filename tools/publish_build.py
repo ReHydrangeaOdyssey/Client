@@ -54,7 +54,7 @@ def build_manifest(version, identifier, commit, static_files, managed_inventory)
     }
 
 
-def publish_build(root, source, document, validate_manifest):
+def publish_build(root, source, document, validate_manifest, validate_assets=None):
     root.mkdir(parents=True, exist_ok=True)
     generations = root / "builds"
     generations.mkdir(exist_ok=True)
@@ -75,6 +75,8 @@ def publish_build(root, source, document, validate_manifest):
             target = candidate / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
+        if validate_assets is not None:
+            validate_assets(marker)
         if destination.exists():
             for file in candidate.rglob("*"):
                 if file.is_file() and (destination / file.relative_to(candidate)).read_bytes() != file.read_bytes():

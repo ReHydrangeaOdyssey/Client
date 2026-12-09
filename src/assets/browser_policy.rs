@@ -229,7 +229,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             let text = a[0].as_str().ok_or("invalid_scene")?;
             let name = a[1].as_str().ok_or("invalid_scene_name")?;
             let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
-            Ok(json!(scene.dictionary_asset_paths()))
+            Ok(json!(scene.dictionary_asset_paths()?))
         }
         "dictionaryTransition" => {
             let previous =
