@@ -93,9 +93,9 @@ self.addEventListener("message", event => {
       error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
   }
-  if (["bootstrap-prepare", "bootstrap-repair-prepare"].includes(event.data?.type) &&
+  if (["bootstrap-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare"].includes(event.data?.type) &&
       event.data.protocol === BOOTSTRAP_PROTOCOL) {
-    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type === "bootstrap-repair-prepare").then(
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type).then(
       result => event.ports[0]?.postMessage(result),
       error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
@@ -234,18 +234,28 @@ async function downloadBootstrap(cache) {
   await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
 }
 
-async function prepareBootstrapInstall(clientId, repair = false) {
+async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare") {
+  const repair = request !== "bootstrap-prepare";
   const state = await self.reorsgClientBuildState();
   if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
-  const release = repair ? await fixedActiveBootstrapRelease(state.active) : await fixedBootstrapRelease();
+  let release = request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
+    : repair ? await fixedActiveBootstrapRelease(state.active) : await fixedBootstrapRelease();
+  const replacing = release.reason === "fixed_build_unavailable";
+  if (replacing) {
+    try { release = await fixedBootstrapRelease(); }
+    catch { return {ok:false, reason:"replacement_build_unavailable"}; }
+    if (release.manifest.client_build_id === state.active.id)
+      return {ok:false, reason:"fixed_build_unavailable"};
+  }
   if (!release.raw) return release;
   const cache = await caches.open(UPDATE_PREFIX + release.hash);
   await cache.put(manifestUrl().href, new Response(release.raw, {
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
   }));
   bootstrapInstallers.set(clientId, release.hash);
-  return {ok:true, id:release.manifest.client_build_id, hash:release.hash};
+  return {ok:true, id:release.manifest.client_build_id, hash:release.hash,
+    ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
 }
 
 async function fixedActiveBootstrapRelease({id, manifestHash:hash}) {

@@ -349,6 +349,67 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.deepEqual(requests,["./static_manifest.json"]);
 });
 
+test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.invalid/play/";
+  const old = JSON.stringify({schema_version:3,client_build_id:7,files:[]});
+  const latest = JSON.stringify({schema_version:3,client_build_id:8,files:[]});
+  const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+  const active = {id:7,manifestHash:sha256(old)};
+  const requests = [];
+  const cached = [];
+  let state = {active};
+  let oldStatus = 410;
+  let oldBody = old;
+  let latestFixed = latest;
+  const handlers = new Map();
+  runInNewContext(worker,{
+    self:{location:new URL("sw.js",scope),registration:{scope},
+      reorsgClientBuildState:async () => state,
+      addEventListener:(type,handler) => handlers.set(type,handler)},
+    URL,Response,TextDecoder,Uint8Array,crypto:webcrypto,
+    caches:{open:async name => ({async put(url,response) { cached.push([name,url,await response.text()]); }})},
+    fetch:async url => {
+      const path = String(url).slice(scope.length);
+      requests.push(path);
+      if (path === "builds/7/static_manifest.json") return new Response(oldBody,{status:oldStatus});
+      if (path === "static_manifest.json") return new Response(latest);
+      if (path === "builds/8/static_manifest.json") return new Response(latestFixed);
+      assert.fail(path);
+    },
+  });
+  const prepare = async (type = "bootstrap-repair-prepare") => {
+    let reply, completion;
+    handlers.get("message")({
+      source:{id:"bootstrap"},data:{type,protocol:1},
+      ports:[{postMessage:result => { reply = result; }}],
+      waitUntil:task => { completion = task; },
+    });
+    await completion;
+    return {...reply};
+  };
+  assert.deepEqual(await prepare(),{ok:true,id:8,hash:sha256(latest),replacing:true,
+    previousId:7,previousHash:sha256(old)});
+  assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json","static_manifest.json","builds/8/static_manifest.json"]);
+  assert.equal(cached[0][2],latest);
+  assert.deepEqual(state,{active});
+  latestFixed = latest.replace("8","9");
+  assert.equal((await prepare()).reason,"replacement_build_unavailable");
+  requests.length = 0;
+  oldStatus = 200;
+  oldBody = old + " ";
+  assert.equal((await prepare()).reason,"fixed_build_manifest_conflict");
+  assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json"]);
+  oldBody = old;
+  assert.deepEqual(await prepare(),{ok:true,id:7,hash:sha256(old)});
+  requests.length = 0;
+  latestFixed = latest;
+  assert.equal((await prepare("bootstrap-replacement-prepare")).replacing,true);
+  assert.deepEqual(requests,["static_manifest.json","builds/8/static_manifest.json"]);
+  state = {active,pending:{id:"trial"}};
+  assert.equal((await prepare()).reason,"initial_install_unavailable");
+});
+
 test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const location = new URL("https://client.invalid/sw.js");
