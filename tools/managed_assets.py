@@ -171,7 +171,7 @@ def dictionary_paths(entries):
                                  f"ファイル名: {name}\n保存先: {path!r}")
             root = path_key(path.split("/", 1)[0])[1]
             if root in {"assets", "scene", "dict", "asset_dictionary", "data", "formation",
-                        "gacha", "quest", "master_data", "fallback_assets", ".scene_generated"}:
+                        "gacha", "quest", "master_data", "fallback_assets", ".scene_generated", ".versions"}:
                 raise ValueError(f"[ASSET_DICTIONARY_PATH_RESERVED] 素材辞書の保存先が予約領域にあります。\n"
                                  f"ファイル名: {name}\n保存先: {path}")
             key = path_key(path)
