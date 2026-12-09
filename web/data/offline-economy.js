@@ -44,7 +44,8 @@ function observedTimeMilliseconds() {
 }
 
 function drawSnapshot(state) {
-  return {inventory:checkedInventory(state), history:economyOperation(state, "gachaReceiptHistory").answer};
+  return {inventory:checkedInventory(state), balances:state.balances,
+    history:economyOperation(state, "gachaReceiptHistory").answer};
 }
 
 async function finishDrawSnapshot(snapshot, copy) {
@@ -54,6 +55,7 @@ async function finishDrawSnapshot(snapshot, copy) {
     state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
     receiptIds: snapshot.history.ids,
     owned: synced.ok ? snapshot.inventory : null,
+    balances: synced.ok ? snapshot.balances : null,
     recoveredDraw: synced.ok && synced.value ? snapshot.history.latest : null,
     latestDraw: synced.ok ? snapshot.history.latest : null,
   };
@@ -81,9 +83,7 @@ export async function prepareOfflineEconomy(initialState) {
       if (!initialState) return {answer: null};
       const initial = initialState();
       if (!initial.ok) throw new Error(initial.error);
-      return {state: initial.value, answer: {
-        inventory: checkedInventory(initial.value), history:{ids:[], latest:null},
-      }, economyInitialized: true};
+      return {state: initial.value, answer:drawSnapshot(initial.value), economyInitialized:true};
     }, true);
 
     return finishDrawSnapshot(snapshot, copy);

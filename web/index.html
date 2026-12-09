@@ -281,6 +281,14 @@
 <button id="offline-quest-defeat-retry" type="button">再挑戦</button>
 <button id="offline-quest-defeat-decline" type="button">再挑戦しない</button>
 </section>
+<section id="offline-gacha-controls" aria-label="ガチャの操作" hidden>
+<p data-gacha-balances role="status"></p>
+<button type="button" data-draw-action="GACHA_RARE_1">聖王石で1連</button>
+<button type="button" data-draw-action="GACHA_RARE_10">聖王石で10連</button>
+<button type="button" data-draw-action="GACHA_NORMAL_1">騎士ポイントで1連</button>
+<button type="button" data-draw-action="GACHA_NORMAL_10">騎士ポイントで10連</button>
+<button type="button" data-gacha-home>ホームに戻る</button>
+</section>
 <details id="offline-draw-result" hidden>
 <summary>オフラインガチャ結果</summary>
 <label>操作 ID <select id="offline-draw-history"></select></label>

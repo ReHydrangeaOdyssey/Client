@@ -37,20 +37,39 @@ test("the title has no standalone economy controls and saved results display onl
   const owned = {replaceChildren(){}};
   const inventory = {querySelector:selector => selector === "ol" ? owned : {}};
   nodes.set("#offline-gacha-inventory", inventory);
+  const fallbackDraw = {dataset:{drawAction:"GACHA_RARE_1"}};
+  const balances = {}, gachaHome = {};
+  const gachaControls = {querySelectorAll:() => [fallbackDraw],
+    querySelector:selector => selector === "[data-gacha-home]" ? gachaHome : balances};
+  nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:selector => nodes.get(selector), createElement:() => ({}),
   }});
-  const runtime = {active:{scene:"title"}, offlineEconomy:{ok:true, value:{
+  const runtime = {active:{scene:"title"}, gameAssets:{
+    gachaButtonDraw:code => JSON.parse(gameAssets.gacha_button_draw(code)),
+    gachaReady:() => ({ok:true}),
+  }, offlineEconomy:{ok:true, value:{
     latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
+    owned:[null], balances:{"1":10,"3":100},
   }}};
+  const gameAssets = new core.GameAssetsCore();
+  t.after(() => gameAssets.free());
   const ui = installOfflineEconomyUI(runtime, {current:() => true});
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(inventory.hidden, true);
+  assert.equal(gachaControls.hidden, true);
   assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
   assert.equal(inventory.hidden, false);
+  assert.equal(gachaControls.hidden, false);
+  assert.match(fallbackDraw.textContent, /聖王石で1連（5）/);
+  assert.equal(fallbackDraw.disabled, false);
+  runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
+  ui.setScene("gacha", new Set(["home"]));
+  assert.equal(fallbackDraw.hidden, true);
+  assert.equal(gachaHome.hidden, true);
   assert.deepEqual(history.options.map(option => option.value), ["12","2"]);
   assert.equal(history.value, "12");
   runtime.offlineEconomy.value = {

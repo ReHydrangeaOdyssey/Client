@@ -378,7 +378,7 @@ async function start(networkOnly, signal) {
     checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
   });
   const economyUI = installOfflineEconomyUI(runtime, {
-    current: isCurrentRuntime, showError,
+    current: isCurrentRuntime, showError, returnHome:() => returnHome(),
   });
   const {refreshOfflineEconomy} = economyUI;
   const {getHomeVisit, installCommit} = createOfflineSceneVisit();
@@ -498,10 +498,11 @@ async function start(networkOnly, signal) {
   const commitEconomyScene = view.onCommit;
   view.onCommit = name => {
     commitEconomyScene(name);
-    economyUI.setScene(name);
     const buttons = Object.values(view.current?.scene?.assets?.ui?.button ?? {});
-    homeView.setScene(name, new Set(buttons.filter(button => button.transition?.mode === "normal")
-      .map(button => button.transition.scene)));
+    const fixedDestinations = new Set(buttons.filter(button => button.transition?.mode === "normal")
+      .map(button => button.transition.scene));
+    economyUI.setScene(name, fixedDestinations);
+    homeView.setScene(name, fixedDestinations);
   };
   installCommit(view, {
     partyView, questSelection,

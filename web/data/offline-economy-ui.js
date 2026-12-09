@@ -119,7 +119,11 @@ function characterLists(gameAssets, showError) {
   };
 }
 
-export function installOfflineEconomyUI(runtime, {current, showError}) {
+export function installOfflineEconomyUI(runtime, {current, showError, returnHome}) {
+  const controls = document.querySelector("#offline-gacha-controls");
+  const drawButtons = [...controls.querySelectorAll("[data-draw-action]")];
+  const balanceStatus = controls.querySelector("[data-gacha-balances]");
+  const home = controls.querySelector("[data-gacha-home]");
   const drawResult = document.querySelector("#offline-draw-result");
   const inventoryRetry = document.querySelector("#offline-inventory-retry");
   const history = drawResult.querySelector("#offline-draw-history");
@@ -136,7 +140,31 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
   let drawing = false;
   let economyRefresh = null;
   let pendingDrawReceipt = null;
+  function renderControls(economy) {
+    const snapshot = economy.ok ? economy.value : null;
+    const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
+    const free = ownedSlots === undefined ? null : snapshot.owned.length - ownedSlots;
+    balanceStatus.textContent = snapshot?.balances && free !== null
+      ? `聖王石 ${snapshot.balances["1"]}・騎士ポイント ${snapshot.balances["3"]}・所持 ${ownedSlots} / ${snapshot.owned.length}・空き ${free}`
+      : "残高・所持データを確認できません。";
+    home.disabled = drawing || Boolean(economyRefresh);
+    for (const button of drawButtons) {
+      const code = button.dataset.drawAction;
+      button.hidden = runtime.hasSceneAction?.("gacha", code) === true;
+      const input = runtime.gameAssets?.gachaButtonDraw(code);
+      if (!input?.ok) { button.disabled = true; continue; }
+      const {kind, id, draws, item_id, cost} = input.value;
+      const ready = runtime.gameAssets.gachaReady(kind, id);
+      const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
+      const reason = !ready.ok ? ready.error ?? "抽選データを利用できません"
+        : free === null || !snapshot?.balances ? "所持・残高未確認"
+        : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
+      button.textContent = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
+      button.disabled = drawing || Boolean(economyRefresh) || Boolean(reason);
+    }
+  }
   function renderEconomy(economy) {
+    renderControls(economy);
     showOfflineDraw(drawResult, economy, renderReceipt);
     if (!inventory.open || (economy.ok && economy.value.owned === undefined &&
       economy.value.inventory.ok && economy.value.latestDraw)) return;
@@ -165,9 +193,16 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
           const receipt = attempt.ok ? attempt.value : attempt;
           if ((receipt.ok || receipt.kind === "receipt_missing") && pendingDrawReceipt === receiptId)
             pendingDrawReceipt = null;
-          const previousIds = runtime.offlineEconomy?.value?.receiptIds ?? [];
+          let previous = runtime.offlineEconomy?.value;
+          if (receipt.ok && !previous?.owned) {
+            const latest = await boundary(readOfflineDrawHistory);
+            if (latest.ok && latest.value?.inventory.ok) previous = latest.value;
+          }
+          const previousIds = previous?.receiptIds ?? [];
           const receiptIds = receipt.kind === "receipt_missing" ? previousIds.filter(id => id !== receiptId) : previousIds;
-          return ok({receiptIds, latestDraw:receipt.ok ? receipt.value : null,
+          return ok({receiptIds, balances:receipt.kind === "recovery_required" ? null : previous?.balances,
+            owned:receipt.kind === "recovery_required" ? null : previous?.owned,
+            latestDraw:receipt.ok ? receipt.value : null,
             recoveredDraw:receipt.ok ? receipt.value : null,
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
             lookupFailure:!receipt.ok && receipt.kind !== "recovery_required" ? receipt : null});
@@ -184,6 +219,7 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
     })().finally(() => {
       economyRefresh = null;
       if (current()) inventoryRetry.disabled = false;
+      if (scene === "gacha" && current() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
     });
     return economyRefresh;
   };
@@ -207,7 +243,7 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
       showError(refreshed.error, "所持データの確認を完了できませんでした。", "INVENTORY_REFRESH_FAILED");
     }
   };
-  return {
+  const ui = {
     refreshOfflineEconomy,
     canLeave() {
       return scene === "gacha" && (drawing || economyRefresh)
@@ -216,11 +252,12 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
     async drawFromScene(code) {
       const active = runtime.active;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
-      if (!stillDisplayed() || drawing) return fail("ガチャを実行できません。");
+      if (!stillDisplayed() || drawing || economyRefresh) return fail("ガチャを実行できません。");
       const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
       drawing = true;
+      if (runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       try {
         const quoted = await runtime.gameAssets.quoteDraw(kind, id, draws);
         if (!stillDisplayed()) return fail("画面が変更されました。");
@@ -238,22 +275,43 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
         return result;
       } finally {
         drawing = false;
+        if (stillDisplayed() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       }
     },
-    setScene(name) {
+    setScene(name, fixedDestinations = new Set()) {
       scene = name;
+      controls.hidden = scene !== "gacha";
+      home.hidden = fixedDestinations.has("home");
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
       inventory.hidden = scene !== "gacha";
       inventory.open = false;
       characters.clear(owned);
       characters.reset();
-      if (scene === "gacha")
+      if (scene === "gacha") {
         renderEconomy(runtime.offlineEconomy ?? ok({inventory:ok(null), latestDraw:null}));
+        queueMicrotask(() => {
+          if (scene === "gacha" && current() && runtime.active?.scene === "gacha")
+            void refreshOfflineEconomy(null, true);
+        });
+      }
     },
     dispose() {
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventory.ontoggle = null;
+      for (const button of drawButtons) button.onclick = null;
+      home.onclick = null;
       characters.reset();
     },
   };
+  async function run(action) {
+    if (scene !== "gacha" || !current()) return;
+    const attempt = await boundary(action);
+    const result = attempt.ok ? attempt.value : attempt;
+    if (!result.ok && scene === "gacha" && current())
+      showError(result.error, "ガチャの操作を完了できませんでした。", result.code ?? "GACHA_ACTION_FAILED");
+  }
+  for (const button of drawButtons)
+    button.onclick = () => { if (!button.disabled && !button.hidden) return run(() => ui.drawFromScene(button.dataset.drawAction)); };
+  home.onclick = () => { if (!home.disabled && !home.hidden) return run(returnHome); };
+  return ui;
 }

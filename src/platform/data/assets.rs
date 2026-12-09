@@ -194,9 +194,13 @@ impl GameAssetsCore {
         self.0.gacha_ready(kind, id).to_string()
     }
     pub fn gacha_button_draw(&self, code: &str) -> String {
+        use crate::assets::gacha_source::Currency;
         let result = crate::assets::gacha_source::button_draw(code)
-            .map(|(kind, draws)| serde_json::json!({"kind":kind,"id":0,"draws":draws}))
-            .ok_or_else(|| "Invalid Gacha button code".to_owned());
+            .ok_or_else(|| "Invalid Gacha button code".to_owned())
+            .and_then(|(kind, draws)| {
+                let (item_id, cost) = if kind == "rare" {Currency::HolyStone} else {Currency::KnightPoint}.cost(draws)?;
+                Ok(serde_json::json!({"kind":kind,"id":0,"draws":draws,"item_id":item_id,"cost":cost}))
+            });
         crate::platform::response(result)
     }
     pub fn gacha_draw_input(&self, kind: &str, id: u32, awards: &str) -> String {
