@@ -308,7 +308,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal(homeFile, undefined);
   activeVersion = version;
   homeDownload = bodies["assets/scene/home.json"].replace('"home"', '"swap"');
-  assert.equal((await repair()).diagnostic, "size_or_hash_mismatch");
+  assert.equal((await repair()).diagnostic, "hash_mismatch");
   assert.equal(homeFile, undefined);
   homeDownload = bodies["assets/scene/home.json"];
   assert.equal((await repair()).ok, true);
@@ -325,8 +325,8 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   assert.equal((await restarted.value.readScene("title")).ok, true);
 });
 
-test("fixed Build Scene repair requests the pinned Build URL through the update policy", async t => {
-  const globals = ["location", "navigator", "fetch"];
+test("fixed Build Scene repair requires the durable Active reference and requests its pinned URL", async t => {
+  const globals = ["location", "navigator", "fetch", "reorsgClientBuildState"];
   const original = globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
   const previousBuild = selectedClientBuild();
   t.after(() => {
@@ -337,7 +337,9 @@ test("fixed Build Scene repair requests the pinned Build URL through the update 
     }
   });
   const baseUrl = new URL("https://client.test/game/");
-  const build = {id:7, manifestHash:"a".repeat(64)};
+  const build = {id:7, manifestHash:"a".repeat(64), cacheName:"active-build"};
+  let persisted = {active:build};
+  Object.defineProperty(globalThis, "reorsgClientBuildState", {configurable:true, value:async () => persisted});
   const path = "assets/scene/home.json";
   Object.defineProperty(globalThis, "location", {configurable:true,
     value:new URL("builds/7/index.html", baseUrl)});
@@ -355,6 +357,12 @@ test("fixed Build Scene repair requests the pinned Build URL through the update 
   const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
   assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
+  fetched = undefined;
+  persisted = {active:{...build, id:8}};
+  assert.equal((await distribution.repairScene("home", () => assert.fail("Stale Build"))).ok, false);
+  persisted = {active:build, pending:{}};
+  assert.equal((await distribution.repairScene("home", () => assert.fail("Pending update"))).ok, false);
+  assert.equal(fetched, undefined);
 });
 
 test("initial distribution resumes only digest-matching staged files", async t => {

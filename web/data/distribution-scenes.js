@@ -1,6 +1,6 @@
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
-import {corruptData, invalidPublishedData} from "./data-validation.js";
+import {invalidPublishedData} from "./data-validation.js";
 import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
@@ -26,6 +26,13 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
   const scenePaths = new Set(repairableScenes.keys());
   const readScene = name => unavailable.get(sceneDistributionPath(name))
     ?? readVerifiedScene(cache, sceneFiles, baseUrl, name);
+  async function currentDistribution() {
+    if (!activeBuild) return await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
+    if (selectedClientBuild()?.manifestHash !== manifest.version) return false;
+    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+    return active?.id === activeBuild.id && active.manifestHash === manifest.version &&
+      active.cacheName === activeBuild.cacheName && !pending && !preparing && !dictionaryJournal;
+  }
   async function repairScene(name, validateScene) {
     const path = sceneDistributionPath(name);
     const index = repairableScenes.get(path);
@@ -34,16 +41,14 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     if (previousFailure?.kind === "invalid_published_data") return previousFailure;
     const entry = manifest.files[index];
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      const current = activeBuild ? selectedClientBuild()?.manifestHash === manifest.version
-        : await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
-      if (!current)
+      if (!await currentDistribution())
         return fail("使用中の配布集合が変更されました。");
       const publishedPath = activeBuild ? `builds/${activeBuild.id}/${path}` : path;
       const bytes = await fetchBytes(publishedPath, {networkOnly:true,
         updateRevision:activeBuild?.manifestHash, limit:entry.size_bytes});
       if (!bytes.ok) return bytes;
-      if (!(await verifiedBytes(bytes.value, entry, "scene")).ok)
-        return corruptData("scene", path, "size_or_hash_mismatch");
+      const verified = await verifiedBytes(bytes.value, entry, "scene");
+      if (!verified.ok) return verified;
       const validated = validateScene(bytes.value, name);
       if (!validated.ok) {
         const failure = invalidPublishedData("scene", path, validated.error);
@@ -51,6 +56,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         return failure;
       }
       const parts = activeBuild ? buildStorageParts(activeBuild.id, path) : plannedFiles[index].parts;
+      if (!await currentDistribution()) return fail("使用中の配布集合が変更されました。");
       const operationId = await allocateLocalId("operation_id");
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, bytes.value, entry, "scene"));
