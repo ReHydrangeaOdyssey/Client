@@ -1863,15 +1863,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
-    env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:300}});
+    env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:100}});
     assert.equal((await prepareOfflineEconomy(null)).inventory.ok,true);
     assert.equal((await resumed.quoteDraw("normal", 0, 10)).ok, false);
     assert.equal(env.records.get("state").next_gacha_operation_id, 1);
-    assert.equal(env.records.get("state").balances[3], 300);
+    assert.equal(env.records.get("state").balances[3], 100);
     const originalPlayerId = "9223372036854775808";
     playerId = originalPlayerId;
     const confirmed = await resumed.quoteDraw("normal", 0, 1);
     assert.equal(confirmed.ok,true,JSON.stringify(confirmed));
+    assert.equal(confirmed.value.capacity.cost,100);
     const saved = await resumed.saveDraw("normal", 0, 1, confirmed.value);
     assert.equal(saved.ok,true,JSON.stringify(saved));
     assert.equal(saved.value.player_id,originalPlayerId);
