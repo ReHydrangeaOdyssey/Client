@@ -87,6 +87,10 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       if (updatingBattle === battle) {
         updatingBattle = null;
         waveRetry.disabled = false;
+        if (failedBattle === battle && battle.signal.aborted && !waveRecover.hidden) {
+          waveStatus.textContent = savedWaveStatus(battle);
+          waveRecover.disabled = false;
+        }
       }
     });
   };
@@ -105,9 +109,16 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
     if ((!battle && !entry?.canReturn) || !sameRecovery() || updatingBattle || returningHome || waveRecover.hidden) return;
     returningHome = true;
     waveRecover.disabled = waveRetry.disabled = true;
+    let releaseUnconfirmed = false;
     try {
       const recovered = await boundary(async () => {
-        await battle?.dispose();
+        if (battle) {
+          const released = await boundary(() => battle.dispose());
+          if (!released.ok) {
+            releaseUnconfirmed = true;
+            return released;
+          }
+        }
         if (!sameRecovery()) return {ok:true};
         const saved = await readRecovery();
         if (!saved.ok) return saved;
@@ -118,6 +129,10 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       const result = recovered.ok ? recovered.value : recovered;
       if (battle ? failedBattle !== battle : failedEntry !== entry) return;
       if (!result.ok) {
+        if (releaseUnconfirmed) {
+          waveRecover.hidden = waveRetry.hidden = true;
+          waveStatus.textContent = `${savedWaveStatus(battle)} 実行権の解放を確認できませんでした。`;
+        }
         showError(result.error, "保存済みデータを確認してホームへ戻れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
         return;
       }
@@ -140,6 +155,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       battle.stopPresentation();
       waveRetry.hidden = true;
       waveRecover.hidden = false;
+      waveRecover.disabled = updatingBattle === battle;
       waveStatus.hidden = false;
       waveStatus.textContent = savedWaveStatus(battle);
       return true;

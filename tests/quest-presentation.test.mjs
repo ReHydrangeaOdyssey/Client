@@ -895,6 +895,15 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.deepEqual(events, ["detach","free"]);
   await recover.onclick();
   assert.deepEqual(events, ["detach","free","release","read","home"]);
+  runtime.attachQuestBattle({wave:{wave_index:() => 2, free() {}},
+    storage:{async release() { events.push("release failed"); throw new Error("lease unconfirmed"); }}}, {});
+  assert.equal(lifecycle.stopForPresentationFailure(), true);
+  events.length = 0;
+  await recover.onclick();
+  await recover.onclick();
+  assert.deepEqual(events, ["release failed", "error"]);
+  assert.equal(recover.hidden, true);
+  assert.match(controls.get("#quest-wave-status").textContent, /実行権の解放を確認できません/);
   lifecycle.disposeRetry();
 });
 
