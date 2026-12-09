@@ -887,12 +887,22 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
   const renderer = {canvas:{addEventListener(){},removeEventListener(){}},
     lost:false,setNodes(){},destroy(){}};
   const calls = [];
+  let failPreparation = false;
   let finishOld;
   const old = new Promise(resolve => { finishOld = resolve; });
   const assets = {audio: ({file}) => file === "old" ? old : Promise.resolve({hash:file})};
   const audio = {
     transition: hash => calls.push(["commit", hash]),
-    async play(resource, kind) { calls.push([kind, resource.hash]); return {ok:true}; },
+    async prepareBgmPlayback(resource) {
+      calls.push(["prepare", resource.hash]);
+      if (failPreparation) throw new Error("initial PCM unavailable");
+      return {hash: resource.hash};
+    },
+    async play(resource, kind, prepared) {
+      assert.equal(prepared.hash, resource.hash);
+      calls.push([kind, resource.hash]);
+      return {ok:true};
+    },
   };
   const view = new SceneView(renderer, assets, {audio});
   const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
@@ -908,9 +918,20 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
   assert.equal((await view.switchBgm("unknown")).ok, false);
   const explicit = await view.prepare(scene, {}, {bgm:"old"});
   assert.equal(explicit.ok, true, explicit.error);
+  assert.deepEqual(calls, [["commit",null],["prepare","new"],["bgm","new"],["prepare","old"]]);
   assert.equal(view.commit(explicit.value).ok, true);
-  await Promise.resolve();
-  assert.deepEqual(calls, [["commit",null],["bgm","new"],["commit","old"],["bgm","old"]]);
+  assert.deepEqual(calls.slice(-2), [["commit","old"],["bgm","old"]]);
+  failPreparation = true;
+  const current = view.current;
+  const required = await view.prepare({...scene,critical:["bgm.new"]}, {}, {bgm:"new"});
+  assert.equal(required.code,"SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.equal(view.current,current);
+  assert.deepEqual(calls.at(-1),["prepare","new"]);
+  const optional = await view.prepare(scene, {}, {bgm:"new"});
+  assert.equal(optional.ok,true);
+  assert.equal(optional.value.selectedBgm,null);
+  assert.match(optional.value.bgmError.message,/initial PCM unavailable/);
+  await view.dispose(optional.value);
 });
 
 test("Rust Scene models update sprite state while JS retains image handles", async () => {

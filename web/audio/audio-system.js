@@ -44,22 +44,50 @@ export class AudioSystem {
       [...this.playbacks].find(playback => playback.id === id)?.stop();
     if (silence || (nextBgm !== null && this.pendingBgm?.hash !== nextBgm)) this.pendingBgm = null;
   }
-  async play(resource,kind) {
+  async prepareBgmPlayback(resource) {
+    if (this.bgm?.hash === resource.hash || this.pendingBgm?.hash === resource.hash) return null;
+    const worker = await resource.open();
+    let node, gain;
+    try {
+      const first = await worker.request("pull");
+      validatePcm(first.pcm, resource.sampleRate);
+      if (first.eof) await worker.request("reset");
+      if (this.context) {
+        node = pcmNode(this.context, first.pcm, resource.sampleRate);
+        gain = this.context.createGain();
+      }
+      return {worker, first: first.pcm, node, gain, dispose() {
+        node?.disconnect();
+        gain?.disconnect();
+        worker.close();
+      }};
+    } catch (error) {
+      node?.disconnect();
+      gain?.disconnect();
+      worker.close();
+      throw error;
+    }
+  }
+  async play(resource,kind,prepared = null) {
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
-    if(decision.duplicate)return {ok:true};
+    if(decision.duplicate){prepared?.dispose();return {ok:true};}
     if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
     if(kind==="bgm"){this.bgm=null;this.pendingBgm=decision.pending?resource:null;}
-    if(decision.permission_pending)return {ok:false,error:"permission_pending"};
+    if(decision.permission_pending){prepared?.dispose();return {ok:false,error:"permission_pending"};}
     if(decision.dropped)return {ok:true,dropped:true};
     const context=this.context;let gain;
-    try{gain=context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
-    catch(error){this.#policy("stop",decision.id);gain?.disconnect();throw error;}
+    try{gain=prepared?.gain ?? context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
+    catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,worker:null,timer:null,clock:null,
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
-      playback.worker=await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
+      playback.worker=prepared?.worker ?? await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
+      if (prepared) {
+        const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
+        schedulePcm(context, gain, playback, node, resource.sampleRate);
+      }
       await this.#pumpPlayback(context, gain, playback, resource, kind);
       return playback.stopped ? {ok: false, error: "audio_output_failed"} : {ok: true, playback};
     }catch(error){playback.stop();throw error;}
@@ -83,7 +111,10 @@ export class AudioSystem {
           const part = await playback.worker.request("pull");
           if (playback.stopped) return;
           validatePcm(part.pcm, resource.sampleRate);
-          if (part.pcm.length) schedulePcm(context, gain, playback, part.pcm, resource);
+          if (part.pcm.length) {
+            const node = pcmNode(context, part.pcm, resource.sampleRate);
+            schedulePcm(context, gain, playback, node, resource.sampleRate);
+          }
           if (part.eof) {
             if (kind === "bgm") await playback.worker.request("reset");
             else eof = true;
@@ -116,27 +147,28 @@ export class AudioSystem {
   }
   destroy(){if(!this.#core)return;this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
 }
-function schedulePcm(context, gain, playback, samples, resource) {
-  const pcm = new (rustCore().StereoPcm)(samples, resource.sampleRate);
-  let buffer, length;
+function pcmNode(context, samples, rate) {
+  const pcm = new (rustCore().StereoPcm)(samples, rate);
   try {
-    length = pcm.frames();
-    buffer = context.createBuffer(2, length, resource.sampleRate);
+    const buffer = context.createBuffer(2, pcm.frames(), rate);
     for (let channel = 0; channel < 2; channel++) {
       buffer.getChannelData(channel).set(pcm.channel(channel));
     }
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    return node;
   } finally {
     pcm.free();
   }
-  const node = context.createBufferSource();
-  node.buffer = buffer;
-  node.connect(gain);
+}
+function schedulePcm(context, gain, playback, node, rate) {
   playback.nodes.add(node);
+  node.connect(gain);
   node.onended = () => {
     playback.nodes.delete(node);
     node.disconnect();
   };
-  const start = playback.clock.schedule(context.currentTime, length, resource.sampleRate);
+  const start = playback.clock.schedule(context.currentTime, node.buffer.length, rate);
   playback.startedAt = playback.clock.started();
   node.start(start);
 }

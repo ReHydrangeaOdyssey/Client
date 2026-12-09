@@ -23,6 +23,41 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
   } finally {audio.destroy();audio.destroy();}
 });
 
+test("prepared BGM does not start before commit and starts without another decoder pull", async () => {
+  const calls = [];
+  const audio = new AudioSystem();
+  const worker = {
+    async request(command) {
+      calls.push(command);
+      return {pcm:new Float32Array(2 * 11025), eof:false};
+    },
+    close() { calls.push("close"); },
+  };
+  const resource = {hash:"bgm", sampleRate:22050, async open() { calls.push("open"); return worker; }};
+  audio.context = {
+    state:"running", currentTime:0, destination:{}, close() {},
+    createGain:() => ({gain:{}, connect(){}, disconnect(){}}),
+    createBuffer:(_channels, length) => ({length, getChannelData:() => new Float32Array(length)}),
+    createBufferSource:() => ({
+      connect(){}, disconnect(){}, stop(){},
+      start() { calls.push("start"); },
+    }),
+  };
+  try {
+    const discarded = await audio.prepareBgmPlayback(resource);
+    discarded.dispose();
+    assert.deepEqual(calls, ["open","pull","close"]);
+    calls.length = 0;
+    const prepared = await audio.prepareBgmPlayback(resource);
+    assert.deepEqual(calls, ["open","pull"]);
+    const playing = audio.play(resource, "bgm", prepared);
+    assert.deepEqual(calls, ["open","pull","start"]);
+    assert.equal((await playing).ok, true);
+  } finally {
+    audio.destroy();
+  }
+});
+
 test("trial audio validates decoded PCM without opening the persistent key cache", async t => {
   t.after(() => setRustCore(core));
   let freed = 0;
