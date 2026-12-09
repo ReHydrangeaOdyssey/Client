@@ -141,6 +141,31 @@ fn local_asset_preferences(text: &Value) -> Result<Value, &'static str> {
     Ok(Value::Object(preferences))
 }
 
+fn dictionary_update_settings(text: &Value) -> Result<Value, &'static str> {
+    let mut settings = serde_json::Map::new();
+    for line in text.as_str().ok_or("Invalid dictionary settings")?.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once(':').ok_or("Invalid dictionary settings")?;
+        let value = value.trim();
+        let value = match key {
+            "update_asset_dictionary" => match value {
+                "true" => json!(true),
+                "false" => json!(false),
+                _ => return Err("Invalid dictionary update flag"),
+            },
+            "asset_dictionary_version" if !value.is_empty() => json!(value),
+            _ => return Err("Invalid dictionary setting"),
+        };
+        if settings.insert(key.into(), value).is_some() {
+            return Err("Duplicate dictionary setting");
+        }
+    }
+    Ok(Value::Object(settings))
+}
+
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
         "questCheckpointWriteRecovery" => quest_checkpoint_write_recovery(
@@ -202,6 +227,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetImportCandidate" => import_candidate(&a[0], &a[1]),
         "assetImportRelativeOrder" => import_relative_order(&a[0]),
         "localAssetPreferences" => local_asset_preferences(&a[0]),
+        "dictionaryUpdateSettings" => dictionary_update_settings(&a[0]),
         "addAssetAssignment" => super::import_assignments::add(
             a[0].as_str().ok_or("Invalid asset assignments JSON")?,
             a[1].as_u64().ok_or("Invalid asset import ID")?,
