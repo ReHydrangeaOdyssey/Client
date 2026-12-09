@@ -491,12 +491,20 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
     files:[{path:"./"+path, sha256:digest(bytes), size_bytes:Buffer.byteLength(bytes)}]});
   const hash = digest(raw);
   let recoverySource = bytes;
+  let active = {id:42, manifestHash:hash, cacheName:"saved"};
+  let storedSource = bytes;
+  function directory() {
+    return {getDirectoryHandle:async () => directory(),
+      getFileHandle:async () => ({getFile:async () => new Blob([storedSource])})};
+  }
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
-      reorsgClientBuildState:async () => ({active:{id:42, manifestHash:hash, cacheName:"saved"}})},
+      navigator:{storage:{getDirectory:async () => directory()}},
+      reorsgClientBuildState:async () => ({active})},
     caches:{has:async name => name === "saved", open:async () => ({
       match:async url => url === root + "static_manifest.json" ? new Response(raw) : new Response(recoverySource),
+      put:async (_url, response) => { recoverySource = await response.text(); },
     })},
     fetch:async () => assert.fail("Recovery must not read a different Build from the network"),
     file:{url:`${root}__bootstrap_install/${hash}/${path}`}, hash,
@@ -506,6 +514,12 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
   assert.equal(await (await getModule()).text(), bytes);
   recoverySource += " ";
+  assert.equal(await (await getModule()).text(), bytes);
+  recoverySource += " ";
+  storedSource += " ";
+  assert.equal((await getModule()).type, "error");
+  recoverySource = bytes;
+  active = {...active, id:43};
   assert.equal((await getModule()).type, "error");
 });
 

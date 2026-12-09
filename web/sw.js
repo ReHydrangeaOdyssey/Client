@@ -320,6 +320,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare") 
   await cache.put(manifestUrl().href, new Response(release.raw, {
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
   }));
+  bootstrapRecoveryReaders.delete(clientId);
   bootstrapInstallers.set(clientId, release.hash);
   return {ok:true, id:release.manifest.client_build_id, hash:release.hash,
     ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
@@ -345,13 +346,21 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   const recovery = bootstrapRecoveryReaders.get(clientId);
   const name = install ? UPDATE_PREFIX + hash : recovery?.manifestHash === hash ? recovery.cacheName : null;
   if (!name || !await caches.has(name)) return Response.error();
+  if (!install) {
+    const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
+    if (active?.id !== recovery.id || active.manifestHash !== hash || pending || preparing || dictionaryJournal) {
+      bootstrapRecoveryReaders.delete(clientId);
+      return Response.error();
+    }
+  }
   const relative = request.url.slice(bootstrapUrl(`__bootstrap_install/${hash}/`).length);
   const cache = await caches.open(name);
   const manifest = await cachedManifest(cache, hash);
   const entry = manifest?.files.find(file => file.path === "./" + relative);
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
   if (await bootEntryVerified(cache, entry)) return await cache.match(bootstrapUrl(relative)) ?? Response.error();
-  if (!install) return Response.error();
+  if (!install) return manifest.schema_version === 3
+    ? await restoreFixedEntry(cache, recovery.id, entry) ?? Response.error() : Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
@@ -363,13 +372,15 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
 
 async function prepareBootstrapRecovery(clientId) {
   const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
-  if (!clientId || !active || pending || preparing || dictionaryJournal || !await caches.has(active.cacheName))
+  if (!clientId || !active || pending || preparing || dictionaryJournal)
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   const cache = await caches.open(active.cacheName);
-  const manifest = await cachedManifest(cache, active.manifestHash);
+  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
   const entry = manifest?.files.find(file => file.path === "./data/bootstrap-quest-recovery.js");
-  if (manifest?.client_build_id !== active.id || !entry || !await bootEntryVerified(cache, entry))
+  if (manifest?.client_build_id !== active.id || !entry || (!await bootEntryVerified(cache, entry) &&
+      (manifest.schema_version !== 3 || !await restoreFixedEntry(cache, active.id, entry))))
     return {ok:false, reason:"saved_recovery_build_unavailable"};
+  bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);
   return {ok:true, id:active.id, hash:active.manifestHash};
 }
