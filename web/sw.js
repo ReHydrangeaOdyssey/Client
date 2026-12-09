@@ -9,6 +9,8 @@ const CONTROL_CACHE = "reorsg-active";
 const ACTIVE_POINTER = "./active";
 const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
 const BUILD_PROTOCOL = 1;
+const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
+const trialWatchdogs = new Map();
 let candidatePolicy;
 
 function manifestUrl() {
@@ -34,7 +36,7 @@ async function cachedManifest(cache, revision) {
   if (await sha256(bytes) !== revision) return null;
   try {
     const manifest = JSON.parse(new TextDecoder().decode(bytes));
-    return manifest?.schema_version === 2 && Array.isArray(manifest.files) ? manifest : null;
+    return [2, 3].includes(manifest?.schema_version) && Array.isArray(manifest.files) ? manifest : null;
   } catch {
     return null;
   }
@@ -86,7 +88,10 @@ self.addEventListener("message", event => {
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
     "client-build-confirm", "client-build-rollback", "client-build-adopt-initial"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
-      .then(result => event.ports[0]?.postMessage(result),
+      .then(result => {
+        event.ports[0]?.postMessage(result);
+        if (event.data.type === "client-build-begin" && result.ok) return superviseTrial(result);
+      },
         error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
   }
@@ -155,12 +160,12 @@ async function handleBuildMessage(event) {
           (journal?.id ?? null) !== dictionaryOperation ||
           (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash)))
         return;
-      return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + 30_000,
+      return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
         previous:current.active, previousCache:legacy,
         previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
     });
     return state.pending?.id === trialId
-      ? {ok:true, trialId} : {ok:false, reason:"active_build_changed"};
+      ? {ok:true, trialId, expiresAt:state.pending.expiresAt} : {ok:false, reason:"active_build_changed"};
   }
   let peers;
   const state = await self.reorsgClientBuildState(current => {
@@ -180,12 +185,42 @@ async function handleBuildMessage(event) {
       return {...current, active:pending.previous, pending:null, preparing:null};
     }
   });
+  if (!state.pending) trialWatchdogs.get(event.data.trialId)?.();
   if (peers) await notifyBuildPeers(peers, "client-build-reload");
   return {ok:!state.pending && (type !== "client-build-confirm" || state.active?.id === buildId)};
 }
 
 function trialClock() {
   return performance.timeOrigin + performance.now();
+}
+
+function interruptedTrial(state, pending, diagnostic) {
+  return {...state, active:pending.previous, pending:null, preparing:null,
+    interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
+      newId:pending.candidate?.id ?? state.active?.id,
+      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic}};
+}
+
+async function superviseTrial({trialId, expiresAt}) {
+  const expired = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(true), Math.max(0, Math.ceil(expiresAt - trialClock())));
+    trialWatchdogs.set(trialId, () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+  });
+  trialWatchdogs.delete(trialId);
+  if (!expired) return;
+  let rollback;
+  await self.reorsgClientBuildState(state => {
+    if (state.pending?.id !== trialId || trialClock() < state.pending.expiresAt) return;
+    rollback = {client:state.pending.bootClient ?? state.pending.owner, peers:state.preparing?.peers ?? []};
+    return interruptedTrial(state, state.pending, "candidate_startup_timeout");
+  });
+  if (!rollback) return;
+  await notifyBuildPeers(rollback.peers, "client-build-reload");
+  const client = await self.clients.get(rollback.client);
+  if (client) await client.navigate(self.registration.scope);
 }
 
 function pinRetiredClients(retired, peers, cache) {
@@ -262,15 +297,13 @@ async function cacheForClient(event) {
       if (!pending || pending.id !== observed.id || pending.bootClient !== observed.bootClient) return;
       if (expired || lost || !pending.candidate) {
         peers = current.preparing?.peers;
-        return {...current, active:pending.previous, pending:null, preparing:null,
-          interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
-            newId:pending.candidate?.id ?? current.active?.id,
-            newHash:pending.candidate?.manifestHash ?? current.active?.manifestHash}};
+        return interruptedTrial(current, pending, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
       }
       if (trialId === pending.id && !pending.bootClient &&
           (!event.replacesClientId || event.replacesClientId === pending.owner))
         return {...current, pending:{...pending, bootClient:event.resultingClientId}};
     });
+    if (!state.pending) trialWatchdogs.get(observed.id)?.();
     if (peers) await notifyBuildPeers(peers, "client-build-reload");
   }
   if (state.pending) {
@@ -379,7 +412,9 @@ async function allowedCandidateUrl(url, revision) {
     const cache = await caches.open(name);
     const manifest = await cachedManifest(cache, revision);
     if (!manifest) return false;
-    candidatePolicy = {revision, cache, urls:entryUrls(manifest.files), managed:null,
+    const fixedRoot = manifest.schema_version === 3 && Number.isSafeInteger(manifest.client_build_id) &&
+      manifest.client_build_id > 0 ? new URL(`builds/${manifest.client_build_id}/`, self.registration.scope) : null;
+    candidatePolicy = {revision, cache, urls:entryUrls(manifest.files, "./", fixedRoot ?? manifestUrl()), managed:null,
       inventory:manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST)};
   }
   const policy = candidatePolicy;
@@ -388,8 +423,7 @@ async function allowedCandidateUrl(url, revision) {
   return policy.managed?.has(url) === true;
 }
 
-function entryUrls(files, prefix = "./") {
-  const base = manifestUrl();
+function entryUrls(files, prefix = "./", base = manifestUrl()) {
   const urls = new Set();
   for (const entry of files) {
     if (typeof entry?.path !== "string" || !entry.path.startsWith(prefix) ||

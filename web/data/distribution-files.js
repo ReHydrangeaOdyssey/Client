@@ -47,9 +47,10 @@ export async function staticInventory(cache, version, baseUrl) {
   const bytes = await response.arrayBuffer();
   if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
-  const identity = assetPolicy("staticManifestV2", text);
+  const document = JSON.parse(text);
+  const identity = assetPolicy(document?.schema_version === 3 ? "staticManifestV3" : "staticManifestV2", text);
   if (!identity.ok) throw new Error(identity.error);
-  const manifest = manifestPlacementInput(version, JSON.parse(text).files);
+  const manifest = manifestPlacementInput(version, document.files);
   const plan = assetPolicy("manifest", JSON.stringify(manifest));
   if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
   const files = new Map();
