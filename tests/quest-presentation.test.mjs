@@ -16,6 +16,7 @@ import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
+import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -814,6 +815,38 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   rejectField = false;
   assert.equal((await attempt()).value,"attached");
   assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","commit scene"]);
+});
+
+test("Quest entry recovery returns Home only after the saved state can be checked", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  const controls = new Map(["#quest-wave-retry", "#quest-wave-recover", "#quest-wave-status", "#error"]
+    .map(selector => [selector, {hidden:true}]));
+  Object.defineProperty(globalThis, "document", {configurable:true,
+    value:{querySelector:selector => controls.get(selector)}});
+  const events = [];
+  let readable = false;
+  const runtime = {active:{scene:"quest_buttle"}, async returnHomeForQuestRecovery() {
+    events.push("home");
+    return {ok:true};
+  }};
+  const lifecycle = installQuestBattleLifecycle(runtime, () => events.push("error"), {
+    async readRecovery() { events.push("read"); return {ok:readable}; },
+  });
+  const recover = controls.get("#quest-wave-recover");
+  runtime.offerQuestEntryRecovery({savedWaveIndex:1, questCleanupError:"lease unconfirmed"});
+  assert.equal(recover.hidden,true);
+  await recover.onclick();
+  assert.deepEqual(events,[]);
+  runtime.offerQuestEntryRecovery({savedWaveIndex:1});
+  assert.equal(recover.hidden,false);
+  await recover.onclick();
+  assert.deepEqual(events,["read","error"]);
+  readable = true;
+  await recover.onclick();
+  assert.deepEqual(events,["read","error","read","home"]);
+  assert.equal(recover.hidden,true);
+  lifecycle.disposeRetry();
 });
 
 test("Quest Wave setup applies the saved side and primary cell once per individual", () => {

@@ -2,8 +2,9 @@ import {boundary} from "../shared/io.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
-export function installQuestBattleLifecycle(runtime, showError) {
+export function installQuestBattleLifecycle(runtime, showError, {readRecovery = readQuestRecovery} = {}) {
   let failedBattle = null;
+  let failedEntry = null;
   let returningHome = false;
   const questInputAvailable = () => runtime.gameAssets.questForeground &&
     runtime.questBattle?.acceptsInput && runtime.questBattle !== failedBattle;
@@ -12,6 +13,7 @@ export function installQuestBattleLifecycle(runtime, showError) {
     disposeQuestBattle();
     waveRetry.hidden = true;
     waveRecover.hidden = true;
+    failedEntry = null;
     runtime.questBattle = controller;
     return controller;
   };
@@ -25,6 +27,15 @@ export function installQuestBattleLifecycle(runtime, showError) {
   const waveRetry = document.querySelector("#quest-wave-retry");
   const waveRecover = document.querySelector("#quest-wave-recover");
   const waveStatus = document.querySelector("#quest-wave-status");
+  runtime.offerQuestEntryRecovery = ({savedWaveIndex, questCleanupError}) => {
+    failedEntry = {scene:runtime.active, canReturn:!questCleanupError};
+    waveRetry.hidden = true;
+    waveStatus.hidden = false;
+    waveRecover.hidden = !failedEntry.canReturn;
+    waveStatus.textContent = questCleanupError
+      ? `Wave ${savedWaveIndex} は保存済みです。実行権の解放を確認できませんでした。`
+      : `Wave ${savedWaveIndex} の開始データから再開できます。`;
+  };
   const advanceBattle = battle => {
     updatingBattle = battle;
     if (!waveRetry.hidden) waveRetry.disabled = true;
@@ -73,27 +84,31 @@ export function installQuestBattleLifecycle(runtime, showError) {
   };
   waveRecover.onclick = async () => {
     const battle = failedBattle;
-    if (!battle || updatingBattle || returningHome || waveRecover.hidden) return;
     const scene = runtime.active;
+    const entry = failedEntry;
+    const sameRecovery = () => runtime.active === scene && (battle
+      ? failedBattle === battle : failedEntry === entry && entry?.scene === scene);
+    if ((!battle && !entry?.canReturn) || !sameRecovery() || updatingBattle || returningHome || waveRecover.hidden) return;
     returningHome = true;
     waveRecover.disabled = waveRetry.disabled = true;
     try {
       const recovered = await boundary(async () => {
-        await battle.dispose();
-        if (failedBattle !== battle || runtime.active !== scene) return {ok:true};
-        const saved = await readQuestRecovery();
+        await battle?.dispose();
+        if (!sameRecovery()) return {ok:true};
+        const saved = await readRecovery();
         if (!saved.ok) return saved;
-        if (failedBattle !== battle || runtime.active !== scene) return {ok:true};
-        runtime.questBattle = null;
+        if (!sameRecovery()) return {ok:true};
+        if (battle) runtime.questBattle = null;
         return runtime.returnHomeForQuestRecovery();
       });
       const result = recovered.ok ? recovered.value : recovered;
-      if (failedBattle !== battle) return;
+      if (battle ? failedBattle !== battle : failedEntry !== entry) return;
       if (!result.ok) {
         showError(result.error, "保存済みデータを確認してホームへ戻れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
         return;
       }
       failedBattle = null;
+      failedEntry = null;
       waveRecover.hidden = waveRetry.hidden = waveStatus.hidden = true;
       document.querySelector("#error").hidden = true;
     } finally {
@@ -112,12 +127,22 @@ export function installQuestBattleLifecycle(runtime, showError) {
       if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground)
         advanceBattle(battle);
     },
-    hideRetry() { waveRetry.hidden = waveRecover.hidden = true; },
+    hideRetry() {
+      failedEntry = null;
+      waveRetry.hidden = waveRecover.hidden = true;
+    },
+    clearEntryRecovery() {
+      if (!failedEntry) return;
+      failedEntry = null;
+      waveRecover.hidden = waveStatus.hidden = true;
+    },
     disposeRetry() {
       waveRetry.hidden = true;
       waveRecover.hidden = true;
       waveRetry.onclick = null;
       waveRecover.onclick = null;
+      failedEntry = null;
+      runtime.offerQuestEntryRecovery = null;
     },
   };
 }

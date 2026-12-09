@@ -103,7 +103,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     if (!entered && session) {
       cleanup = await boundary(async () => {
         try {
-          if (deferAcquisition) savedWaveIndex = session.wave.wave_index();
+          savedWaveIndex = session.wave.wave_index?.();
           detachClock(session.wave);
         } finally {
           try {

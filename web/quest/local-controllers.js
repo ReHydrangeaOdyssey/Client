@@ -60,6 +60,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
   runtime.cancelQuestInput = () => { view.cancelPointer(); questHud.cancelGestures(); };
   view.onCommit = name => {
+    battleLifecycle.clearEntryRecovery();
     fieldController.clearDamage();
     fieldController.dispose();
     if (runtime.questBattle?.completed) battleLifecycle.disposeQuestBattle();
