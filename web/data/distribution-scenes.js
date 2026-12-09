@@ -33,7 +33,8 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         : await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
       if (!current)
         return fail("使用中の配布集合が変更されました。");
-      const bytes = await fetchBytes(path, {networkOnly:true,
+      const publishedPath = activeBuild ? `builds/${activeBuild.id}/${path}` : path;
+      const bytes = await fetchBytes(publishedPath, {networkOnly:true,
         updateRevision:activeBuild?.manifestHash, limit:entry.size_bytes});
       if (!bytes.ok) return bytes;
       if (!(await verifiedBytes(bytes.value, entry, "scene")).ok)

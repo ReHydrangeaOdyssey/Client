@@ -15,6 +15,7 @@ import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
+import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -321,6 +322,38 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   homeDownload = undefined;
   assert.equal(await restarted.value.repairScene("home", validate), invalid);
   assert.equal((await restarted.value.readScene("title")).ok, true);
+});
+
+test("fixed Build Scene repair requests the pinned Build URL through the update policy", async t => {
+  const globals = ["location", "navigator", "fetch"];
+  const original = globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const previousBuild = selectedClientBuild();
+  t.after(() => {
+    selectClientBuild(previousBuild);
+    for (const [name, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+  const baseUrl = new URL("https://client.test/game/");
+  const build = {id:7, manifestHash:"a".repeat(64)};
+  const path = "assets/scene/home.json";
+  Object.defineProperty(globalThis, "location", {configurable:true,
+    value:new URL("builds/7/index.html", baseUrl)});
+  Object.defineProperty(globalThis, "navigator", {configurable:true,
+    value:{locks:{request:(_name, _options, work) => work({})}}});
+  let fetched;
+  Object.defineProperty(globalThis, "fetch", {configurable:true,
+    value:async (url, options) => {
+      fetched = {url, revision:options.headers["X-ReORSG-Update-Revision"]};
+      return new Response(null, {status:404});
+    }});
+  selectClientBuild(build);
+  const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
+    manifest:{version:build.manifestHash, files:[{path, required_for:"scene", size_bytes:256}]}});
+  const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
+  assert.equal(repaired.kind, "missing");
+  assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
 });
 
 test("initial distribution resumes only digest-matching staged files", async t => {
