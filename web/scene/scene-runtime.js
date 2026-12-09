@@ -14,6 +14,7 @@ export class SceneRuntime {
   #readScene;
   #active = null;
   #bindings = new Map();
+  #bindingActions = new Map();
   #bindingLoad = null;
   #conditions = new Map();
   #bgmSelector = null;
@@ -28,6 +29,11 @@ export class SceneRuntime {
   get #index() { return new Map(this.#flag("index")); }
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
+  hasSceneAction(scene, action) {
+    const id = this.#index.get(scene);
+    return id !== undefined && [...this.#bindingActions].some(([key, name]) =>
+      name === action && key.startsWith(id + "/"));
+  }
   #bindingFor(scene, reference) {
     return this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
   }
@@ -39,6 +45,7 @@ export class SceneRuntime {
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
     if (!key.ok) return key;
     this.#bindings.set(key.value, handler);
+    this.#bindingActions.delete(key.value);
     return ok(null);
   }
   setBindings(registry, scenes, handlers) {
@@ -47,6 +54,7 @@ export class SceneRuntime {
     const resolved = resolveBindings(registry, scenes, this.#index, handlers);
     if (!resolved.ok) return resolved;
     this.#bindings = resolved.value;
+    this.#bindingActions = resolved.actions;
     return ok(null);
   }
   async loadBindings(registry, handlers) {

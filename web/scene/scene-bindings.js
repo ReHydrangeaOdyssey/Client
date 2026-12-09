@@ -9,5 +9,6 @@ export function resolveBindings(registry, scenes, index, handlers) {
       {kind:handler?.kind,executable:typeof handler?.execute === "function",
         scene:handler?.scene,sameScene:handler?.sameScene}]))};
   const result = JSON.parse(rustCore().scene_bindings(JSON.stringify(input)));
-  return result.ok ? ok(new Map(result.value.map(([key,action]) => [key,handlers.get(action).execute]))) : result;
+  return result.ok ? {...ok(new Map(result.value.map(([key,action]) => [key,handlers.get(action).execute]))),
+    actions:new Map(result.value)} : result;
 }
