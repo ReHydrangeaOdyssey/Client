@@ -342,7 +342,7 @@ test("Service Worker refuses a missing Active file without disabling explicit re
       commitLocked = true;
       try { return await callback(); } finally { commitLocked = false; }
     }}},
-    caches: {open: async name => ({
+    caches: {has:async name => name === activeName || name === "reorsg-active", open: async name => ({
       match: async url => {
         const path = String(url);
         if (name === "reorsg-active" && path.endsWith("/active") && activePointer)

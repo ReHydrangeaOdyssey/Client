@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {File as NodeFile} from "node:buffer";
 import {createHash} from "node:crypto";
+import {readFile} from "node:fs/promises";
+import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
 import {readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
@@ -108,6 +110,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const entries = [
     ["LICENSE", "license"], ["assets/fallback_assets/character.png", "fallback_asset"],
     ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
+    ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
     ["index.html", "html"], ["manifest.webmanifest", "web_app_manifest"],
     ["pkg/reorsg_client.js", "javascript"], ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
   ].map(([path, kind]) => ({path:`./${path}`, kind, size_bytes:1, sha256:"a".repeat(64)}));
@@ -163,6 +166,48 @@ test("manifest diagnostics include verification facts without copying exception 
   assert.equal(record.stack, "data/distribution.js:27:4");
   assert.deepEqual(record.causes.map(cause => cause.type), ["TypeError", "Error"]);
   assert.doesNotMatch(JSON.stringify(record), /secret|private|authorization/i);
+});
+
+test("the fixed entry is served from verified recovery bytes without the game cache", async () => {
+  const root = "https://client.test/";
+  const files = new Map([
+    ["bootstrap/index.html", "<title>Recovery</title>"],
+    ["bootstrap/bootstrap.js", "void 0;"],
+    ["manifest.webmanifest", "{}"],
+  ]);
+  const manifest = JSON.stringify({schema_version:3, client_build_id:123,
+    files:[...files].map(([path, bytes]) => ({
+      path:`./${path}`, size_bytes:Buffer.byteLength(bytes), sha256:createHash("sha256").update(bytes).digest("hex"),
+    }))});
+  const stores = new Map();
+  const cache = name => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const stored = stores.get(name);
+    return {match:async url => stored.get(String(url))?.clone(), put:async (url, response) => stored.set(String(url), response)};
+  };
+  let online = true;
+  const context = createContext({
+    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
+      navigator:{locks:{request:(_key, work) => work()}}},
+    caches:{has:async name => stores.has(name), open:async name => cache(name)},
+    fetch:async url => {
+      assert.equal(online, true);
+      const path = new URL(url).pathname;
+      const body = path.endsWith("/static_manifest.json") ? manifest : files.get(path.replace("/builds/123/", ""));
+      assert.notEqual(body, undefined);
+      return new Response(body);
+    },
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  await runInContext("rememberBootstrap()", context);
+  online = false;
+  const response = await runInContext(
+    'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
+  assert.equal(await response.text(), files.get("bootstrap/index.html"));
+  assert.equal(stores.size, 1);
+  stores.get("reorsg-bootstrap").set(root + "index.html", new Response("wrong content"));
+  assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
 });
 
 test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {

@@ -191,6 +191,8 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         }
     }
     let common = [
+        "bootstrap/bootstrap.js",
+        "bootstrap/index.html",
         "index.html",
         "sw.js",
         "manifest.webmanifest",

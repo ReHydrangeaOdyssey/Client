@@ -9,6 +9,14 @@ const CONTROL_CACHE = "reorsg-active";
 const ACTIVE_POINTER = "./active";
 const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
 const BUILD_PROTOCOL = 1;
+const BOOTSTRAP_PROTOCOL = 1;
+const BOOTSTRAP_CACHE = "reorsg-bootstrap";
+const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
+const BOOTSTRAP_FILES = new Map([
+  ["index.html", "./bootstrap/index.html"],
+  ["bootstrap.js", "./bootstrap/bootstrap.js"],
+  ["manifest.webmanifest", "./manifest.webmanifest"],
+]);
 const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
 const trialWatchdogs = new Map();
 let candidatePolicy;
@@ -77,6 +85,17 @@ async function matchesActivation(control, {version, operationId, replacement}, a
 }
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
+  if (event.data?.type === "bootstrap-state") {
+    if (event.data.protocol !== BOOTSTRAP_PROTOCOL) {
+      event.ports[0]?.postMessage({ok:false, reason:"bootstrap_protocol_mismatch"});
+      return;
+    }
+    event.waitUntil(readBootstrapState().then(result => {
+      event.ports[0]?.postMessage(result);
+      return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name));
+    }, error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    return;
+  }
   if (event.data?.type === "distribution-build") {
     event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID, protocol:BUILD_PROTOCOL});
     return;
@@ -99,6 +118,111 @@ self.addEventListener("message", event => {
   event.waitUntil(activateDistribution(event).catch(() => false)
     .then(ok => event.ports[0]?.postMessage({ok})));
 });
+
+async function readBootstrapState() {
+  let state = await self.reorsgClientBuildState();
+  const observed = state.pending;
+  if (observed) {
+    const expired = trialClock() >= observed.expiresAt;
+    const alive = !expired && await self.clients.get(observed.bootClient ?? observed.owner);
+    if (!alive) {
+      let peers;
+      state = await self.reorsgClientBuildState(current => {
+        if (current.pending?.id !== observed.id || current.pending?.bootClient !== observed.bootClient) return;
+        peers = current.preparing?.peers;
+        return interruptedTrial(current, observed, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
+      });
+      if (!state.pending) trialWatchdogs.get(observed.id)?.();
+      if (peers) await notifyBuildPeers(peers, "client-build-reload");
+    }
+  }
+  const {active, pending} = state;
+  if (!active || !await caches.has(active.cacheName)) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending)};
+  const cache = await caches.open(active.cacheName);
+  const manifest = await cachedManifest(cache, active.manifestHash);
+  const page = manifest?.files.find(file => file.path === "./index.html");
+  const ready = manifest?.client_build_id === active.id && page && await bootEntryVerified(cache, page);
+  return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending)};
+}
+
+function bootstrapUrl(path) {
+  return new URL(path, self.registration.scope).href;
+}
+
+async function rememberBootstrap() {
+  if (!self.navigator.locks) throw new Error("Bootstrap cache lock is unavailable");
+  return self.navigator.locks.request("reorsg-bootstrap-cache", saveBootstrap);
+}
+
+async function readBootstrapBytes(response, limit) {
+  if (!response.ok || !response.body || !Number.isSafeInteger(limit) || limit < 1)
+    throw new Error("Bootstrap response is unavailable");
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) return bytes.subarray(0, size);
+      if (result.value.byteLength > limit - size) {
+        await reader.cancel();
+        throw new Error("Bootstrap response exceeds the size limit");
+      }
+      bytes.set(result.value, size);
+      size += result.value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function saveBootstrap() {
+  const cache = await caches.open(BOOTSTRAP_CACHE);
+  for (const path of BOOTSTRAP_FILES.keys()) {
+    if (!await readBootstrapFile(path)) return downloadBootstrap(cache);
+  }
+}
+
+async function downloadBootstrap(cache) {
+  const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
+  const latest = await fetch(bootstrapUrl(MANIFEST), options);
+  const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
+  const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
+  if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1)
+    return;
+  const base = bootstrapUrl(`builds/${manifest.client_build_id}/`);
+  const pinned = await fetch(new URL(MANIFEST, base), options);
+  const hash = await sha256(raw);
+  const fixed = await readBootstrapBytes(pinned, raw.byteLength);
+  if (await sha256(fixed) !== hash)
+    throw new Error("Bootstrap fixed manifest hash mismatch");
+  const files = new Map();
+  for (const [path, relative] of BOOTSTRAP_FILES) {
+    const entry = manifest.files.find(file => file.path === relative);
+    if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) throw new Error("Bootstrap file is absent or exceeds the size limit");
+    const response = await fetch(new URL(relative, base), options);
+    const bytes = await readBootstrapBytes(response, entry.size_bytes);
+    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256)
+      throw new Error("Bootstrap file integrity check failed");
+    files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
+  }
+  for (const [path, response] of files) await cache.put(bootstrapUrl(path), response);
+  await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+}
+
+async function readBootstrapFile(path) {
+  if (!BOOTSTRAP_FILES.has(path) || !await caches.has(BOOTSTRAP_CACHE)) return null;
+  const cache = await caches.open(BOOTSTRAP_CACHE);
+  const marker = await cache.match(manifestUrl().href);
+  const revision = marker?.headers.get("X-ReORSG-Manifest-SHA256") ?? "";
+  if (!VERSION.test(revision)) return null;
+  const manifest = await cachedManifest(cache, revision);
+  const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
+  const response = await cache.match(bootstrapUrl(path));
+  if (!entry || !response) return null;
+  const bytes = await response.clone().arrayBuffer();
+  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256 ? response : null;
+}
 
 async function handleBuildMessage(event) {
   const {type, candidate, expectedRevision, expectedBuildId, buildId, dictionaryOperation, deadline} = event.data;
@@ -374,6 +498,12 @@ async function fetchDistributionFile(request, event) {
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
+  const requested = new URL(request.url);
+  if (requested.href.startsWith(scope) && !requested.searchParams.has("client_trial")) {
+    const local = requested.pathname.slice(new URL(scope).pathname.length);
+    const recovery = await readBootstrapFile(local || "index.html");
+    if (recovery && (local !== "manifest.webmanifest" || request.mode !== "navigate")) return recovery;
+  }
   const name = await cacheForClient(event);
   if (name === false)
     return new Response("Clientを更新中です。更新が終わってから開き直してください。", {
@@ -385,6 +515,7 @@ async function fetchDistributionFile(request, event) {
   const cache = await caches.open(name);
   const url = new URL(request.url);
   if (request.mode === "navigate") url.searchParams.delete("client_trial");
+  if (request.mode === "navigate" && url.href === new URL("client.html", scope).href) url.pathname = new URL("index.html", scope).pathname;
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
   const manifest = await cachedManifest(cache, revision);

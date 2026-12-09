@@ -8,6 +8,11 @@ MANIFEST = "static_manifest.json"
 SCENE_INDEX = "assets/scene/scene_index.json"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 DICTIONARIES = {f"assets/dict/{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS}
+BOOTSTRAP_FILES = {
+    "index.html": "bootstrap/index.html",
+    "bootstrap.js": "bootstrap/bootstrap.js",
+    "manifest.webmanifest": "manifest.webmanifest",
+}
 
 
 def artifact_kind(path):
@@ -76,6 +81,23 @@ def publish_build(root, source, document, validate_manifest):
                     raise ValueError("Immutable Client Build already has different content")
         else:
             candidate.rename(destination)
+        for path, artifact in BOOTSTRAP_FILES.items():
+            target = root / path
+            if not target.exists():
+                staged = scratch / path
+                staged.write_bytes((destination / artifact).read_bytes())
+                staged.rename(target)
+        worker = scratch / "sw.js"
+        worker.write_bytes((destination / "sw.js").read_bytes())
+        worker.replace(root / "sw.js")
+        state = scratch / "build-state.js"
+        state.write_bytes((destination / "build-state.js").read_bytes())
+        state.replace(root / "build-state.js")
+        policy = root / "config.cfg"
+        if not policy.exists():
+            staged_policy = scratch / "config.cfg"
+            staged_policy.write_bytes((source / "config.cfg").read_bytes())
+            staged_policy.rename(policy)
         latest = scratch / MANIFEST
         latest.write_bytes(manifest)
         latest.replace(root / MANIFEST)
