@@ -195,6 +195,11 @@ test("dictionary repair logs distinguish the unavailable generation and the repl
 });
 
 test("the fixed entry is served from verified recovery bytes without the game cache", async () => {
+  const bootstrap = await readFile(new URL("../web/bootstrap/index.html", import.meta.url), "utf8");
+  const exportControls = bootstrap.match(/<div>\s*<button[^>]*data-error-log-download[^]*?<\/div>/)?.[0];
+  assert.ok(exportControls);
+  for (const control of ["share", "save", "result", "status"])
+    assert.match(exportControls, new RegExp(`data-error-log-${control}(?:\\s|>)`));
   const root = "https://client.test/";
   const files = new Map([
     ["bootstrap/index.html", "<title>Recovery</title>"],

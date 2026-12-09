@@ -17,8 +17,13 @@
     <button id="boot-quest-recovery" type="button" hidden>更新を保留しているクエスト保存を確認</button>
     <button id="boot-quest-action" type="button" hidden></button>
     <button id="boot-retry" type="button" hidden>再試行</button>
-    <button type="button" data-error-log-download hidden>エラーログをダウンロード</button>
-    <p data-error-log-status role="status"></p>
+    <div>
+      <button type="button" data-error-log-download hidden>エラーログをダウンロード</button>
+      <button type="button" data-error-log-share hidden>端末に保存・共有</button>
+      <a data-error-log-save hidden>error.log を保存</a>
+      <p data-error-log-status role="status"></p>
+      <p data-error-log-result role="status"></p>
+    </div>
   </main>
   <script type="module" src="./bootstrap.js"></script>
 </body>
