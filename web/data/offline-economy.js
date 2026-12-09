@@ -79,6 +79,18 @@ export function readOfflineDrawHistory() {
   }, {wait:true});
 }
 
+export function readOfflineHomeProgress(project) {
+  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const copy = await inventoryCopy();
+    return offlineTransaction((state, control, initialized) => {
+      deletionPolicy("guard", control, null);
+      if (state !== undefined) return {answer:project(state)};
+      requireUninitializedEconomy(initialized, copy);
+      return {answer:ok(null)};
+    });
+  }, {wait:true});
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();

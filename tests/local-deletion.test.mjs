@@ -20,7 +20,7 @@ import {activateStagedDistribution} from "../web/data/distribution.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
-import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt,
+import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
@@ -1166,6 +1166,7 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
     assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
+    assert.equal(await readOfflineHomeProgress(state => state.balances["3"]), 100);
     env.records.delete("state");
     env.files.delete(copy);
     await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
@@ -1174,8 +1175,10 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     env.records.delete("economy-initialized");
     env.files.set(copy, "[]");
     await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
+    await assert.rejects(readOfflineHomeProgress(noReinitialization), /正本が見つかりません/);
     env.files.delete(copy);
     assert.equal(await readOfflineDrawHistory(), null);
+    assert.deepEqual(await readOfflineHomeProgress(noReinitialization), {ok:true,value:null});
     assert.equal(await prepareOfflineEconomy(null), null);
     assert.equal(env.records.has("state"), false);
   } finally {

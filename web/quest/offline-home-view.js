@@ -1,5 +1,5 @@
-import {boundary, fail, ok} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "../data/offline-store.js";
+import {boundary} from "../shared/io.js";
+import {readOfflineHomeProgress} from "../data/offline-economy.js";
 
 function renderList(root, title, values, describe) {
   const section = document.createElement("section");
@@ -60,13 +60,7 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     const revision = runtime.gameAssets.questCatalogRevision;
     content.replaceChildren();
     status.textContent = "保存済みデータを確認しています。";
-    const loaded = await boundary(() => withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () =>
-      offlineTransaction((state, control, initialized) => {
-        deletionPolicy("guard", control, null);
-        if (state === undefined)
-          return {answer: initialized === undefined ? ok(null) : fail("保存済みの経済データが見つかりません。")};
-        return {answer:runtime.gameAssets.homeProgress(state)};
-      }), {wait:true}));
+    const loaded = await boundary(() => readOfflineHomeProgress(state => runtime.gameAssets.homeProgress(state)));
     if (!home || !current() || !details.open || ticket !== request ||
         revision !== runtime.gameAssets.questCatalogRevision) return;
     const result = loaded.ok ? loaded.value : loaded;
