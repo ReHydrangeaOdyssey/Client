@@ -160,7 +160,10 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
 }
 
 export async function stageDictionaryRelease(release, {signal, onProgress = () => {}, locked = false} = {}) {
-  const acquired = await acquireReleaseFiles(release, signal, onProgress);
+  const generationId = selectedClientBuild()?.dictionary?.generation_id;
+  const localParts = Number.isSafeInteger(generationId) && generationId > 0
+    ? [...GENERATIONS_PATH, String(generationId)] : null;
+  const acquired = await acquireReleaseFiles(release, signal, onProgress, localParts);
   if (!acquired.ok) return acquired;
   const files = acquired.value;
   const {manifest} = release;

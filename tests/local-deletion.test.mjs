@@ -7,7 +7,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
-import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
+import {repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -322,6 +322,23 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   assert.equal((await repairSavedDictionaryRelease()).ok, true);
   assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json"]);
   assert.deepEqual(env.writes, [root + "png/assets_dict.json"]);
+
+  const newer = {...JSON.parse(manifest), dictionary_version:8};
+  const changed = "{}\n";
+  Object.assign(newer.files[0], {size_bytes:Buffer.byteLength(changed), sha256:hash(changed)});
+  const candidate = JSON.stringify(newer);
+  globalThis.fetch = async url => {
+    requests.push(String(url));
+    return new Response(changed);
+  };
+  const staged = await stageDictionaryRelease({
+    manifest:newer, prefix:"dictionaries/8/", hash:hash(candidate), bytes:new TextEncoder().encode(candidate),
+  });
+  assert.equal(staged.ok, true);
+  assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json", "./dictionaries/8/css/assets_dict.json"]);
+  assert.equal(env.files.get(root + "css/assets_dict.json"), "{}");
+  const candidateRoot = `assets/dict/generations/${staged.value.generation.generationId}/`;
+  assert.equal(await new Blob([env.files.get(candidateRoot + "css/assets_dict.json")]).text(), changed);
 });
 
 test("gameplay entry rejects an empty dictionary set and checks the fallback image", async t => {
