@@ -57,6 +57,39 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(dictionary_paths(data, extension)?))
 }
 
+pub(super) fn distribution_dictionary(
+    data: &Value,
+    extension: &str,
+) -> Result<Value, &'static str> {
+    if !["css", "html", "js", "json"].contains(&extension) {
+        return dictionary(data, extension);
+    }
+    let data = data.as_object().ok_or("Invalid AssetDictionary")?;
+    let matches_extension = |path: &str| {
+        path.rsplit_once('.')
+            .is_some_and(|(_, actual)| actual.eq_ignore_ascii_case(extension))
+    };
+    let mut names = BTreeSet::new();
+    let mut destinations = BTreeSet::new();
+    for (name, entry) in data {
+        if !valid_asset_basename(name)
+            || !matches_extension(name)
+            || !names.insert(dictionary_name_key(name))
+        {
+            return Err("Invalid AssetDictionary entry");
+        }
+        for path in entry_paths(entry)? {
+            if !safe_asset(path)
+                || !matches_extension(path)
+                || !destinations.insert(asset_path_key(path))
+            {
+                return Err("Invalid or duplicate AssetDictionary path");
+            }
+        }
+    }
+    Ok(Value::Null)
+}
+
 fn dictionary_paths<'a>(
     data: &'a Value,
     extension: &str,

@@ -8,6 +8,7 @@ mod dictionary;
 mod dictionary_revision;
 mod distribution;
 mod import;
+mod release_manifests;
 
 pub use dependency::resolve;
 use dictionary::{audio_reference, export_json_dictionary};
@@ -123,10 +124,7 @@ fn local_asset_preferences(text: &Value) -> Result<Value, &'static str> {
         let Some((name, value)) = line.split_once(':') else {
             return Err("Invalid local asset configuration");
         };
-        if !matches!(
-            name,
-            "verify_asset_dictionary_sha256" | "allow_user_asset_override"
-        ) {
+        if !matches!(name, "allow_user_asset_override") {
             return Err("Invalid local asset configuration");
         }
         let value = match value.trim() {
@@ -156,12 +154,35 @@ fn dictionary_update_settings(text: &Value) -> Result<Value, &'static str> {
                 "false" => json!(false),
                 _ => return Err("Invalid dictionary update flag"),
             },
-            "asset_dictionary_version" if !value.is_empty() => json!(value),
             _ => return Err("Invalid dictionary setting"),
         };
         if settings.insert(key.into(), value).is_some() {
             return Err("Duplicate dictionary setting");
         }
+    }
+    Ok(Value::Object(settings))
+}
+
+fn operator_dictionary_settings(text: &Value) -> Result<Value, &'static str> {
+    let mut settings = serde_json::Map::new();
+    for line in text.as_str().ok_or("Invalid operator settings")?.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once(':').ok_or("Invalid operator settings")?;
+        let value = match (key, value.trim()) {
+            ("schema_version", "1") => json!(1),
+            ("update_asset_dictionary", "true") => json!(true),
+            ("update_asset_dictionary", "false") => json!(false),
+            _ => return Err("Invalid operator setting"),
+        };
+        if settings.insert(key.into(), value).is_some() {
+            return Err("Duplicate operator setting");
+        }
+    }
+    if settings.len() != 2 {
+        return Err("Missing operator setting");
     }
     Ok(Value::Object(settings))
 }
@@ -228,6 +249,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetImportRelativeOrder" => import_relative_order(&a[0]),
         "localAssetPreferences" => local_asset_preferences(&a[0]),
         "dictionaryUpdateSettings" => dictionary_update_settings(&a[0]),
+        "operatorDictionarySettings" => operator_dictionary_settings(&a[0]),
         "addAssetAssignment" => super::import_assignments::add(
             a[0].as_str().ok_or("Invalid asset assignments JSON")?,
             a[1].as_u64().ok_or("Invalid asset import ID")?,
@@ -252,6 +274,18 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),
         "staticManifestV2" => static_manifest_v2(a[0].as_str().ok_or("invalid_manifest")?, &a[1]),
+        "staticManifestV3" => {
+            release_manifests::static_manifest(a[0].as_str().ok_or("invalid_manifest")?)
+        }
+        "dictionaryManifestV1" => {
+            release_manifests::dictionary_manifest(a[0].as_str().ok_or("invalid_manifest")?)
+        }
+        "dictionaryReleaseText" => {
+            let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
+            let data = crate::serialization::json::parse(text)
+                .map_err(|_| "Invalid AssetDictionary JSON")?;
+            dictionary::distribution_dictionary(&data, a[1].as_str().ok_or("Invalid extension")?)
+        }
         "sharedDistributionAssets" => shared_distribution_assets(&a[0], &a[1]),
         "manifest" => {
             let text = a[0].as_str().ok_or("invalid_manifest")?;

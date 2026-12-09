@@ -1,0 +1,210 @@
+use super::{MAX_SAFE_INTEGER, local_path, valid_sha256};
+use crate::{assets::game_assets, serialization::json as strict_json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+
+const DICTIONARY_PATHS: [&str; 10] = [
+    "css/assets_dict.json",
+    "exportjson/assets_dict.json",
+    "hca/assets_dict.json",
+    "html/assets_dict.json",
+    "jpg/assets_dict.json",
+    "js/assets_dict.json",
+    "json/assets_dict.json",
+    "plist/assets_dict.json",
+    "png/assets_dict.json",
+    "usm/assets_dict.json",
+];
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DictionaryFile {
+    path: String,
+    size_bytes: u64,
+    sha256: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DictionaryManifest {
+    schema_version: u32,
+    dictionary_version: u64,
+    dictionary_schema_version: u32,
+    source_commit_sha: String,
+    files: Vec<DictionaryFile>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BuildManifest {
+    schema_version: u32,
+    client_version: String,
+    client_build_id: u64,
+    game_assets_commit_sha: String,
+    supported_dictionary_schema_versions: Vec<u32>,
+    files: Vec<game_assets::Entry>,
+}
+
+fn commit_sha(text: &str) -> bool {
+    text.len() == 40
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(super) fn dictionary_manifest(text: &str) -> Result<Value, &'static str> {
+    let manifest: DictionaryManifest = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    if manifest.schema_version != 1
+        || manifest.dictionary_schema_version != 1
+        || !(1..=MAX_SAFE_INTEGER).contains(&manifest.dictionary_version)
+        || !commit_sha(&manifest.source_commit_sha)
+    {
+        return Err("invalid_dictionary_manifest_identity");
+    }
+    if manifest.files.len() != DICTIONARY_PATHS.len()
+        || manifest
+            .files
+            .iter()
+            .zip(DICTIONARY_PATHS)
+            .any(|(file, path)| {
+                file.path != path
+                    || !(1..=MAX_SAFE_INTEGER).contains(&file.size_bytes)
+                    || !valid_sha256(&file.sha256)
+            })
+    {
+        return Err("invalid_dictionary_manifest_entry");
+    }
+    Ok(json!(manifest))
+}
+
+fn build_id(version: &str) -> u64 {
+    let digest = Sha256::digest(version.as_bytes());
+    // Build ID is the big-endian integer encoded by the first six SHA-256 bytes.
+    u64::from_be_bytes([
+        0, 0, digest[0], digest[1], digest[2], digest[3], digest[4], digest[5],
+    ])
+}
+
+fn reserved_build_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "static_manifest.json"
+            | "asset_dictionary_manifest.json"
+            | "config.cfg"
+            | "game_assets_manifest.json"
+            | "game_assets_source.json"
+            | "asset_dictionary_sha256.json"
+            | "log"
+            | "settings"
+    ) || [
+        "assets/dict",
+        "assets/.versions",
+        "game/versions",
+        "log",
+        "settings",
+        "builds",
+        "dictionaries",
+    ]
+    .iter()
+    .any(|reserved| {
+        lower == *reserved
+            || lower
+                .strip_prefix(reserved)
+                .is_some_and(|suffix| suffix.starts_with('/'))
+    })
+}
+
+fn program_kind(path: &str) -> Option<&'static str> {
+    if path == "assets/scene/scene_index.json" {
+        return Some("scene_index");
+    }
+    if path.starts_with("assets/") {
+        return None;
+    }
+    Some(match path {
+        "sw.js" => "service_worker",
+        "LICENSE" => "license",
+        _ => match path.rsplit('.').next() {
+            Some("html") => "html",
+            Some("css") => "css",
+            Some("js" | "mjs") => "javascript",
+            Some("wasm") => "wasm",
+            Some("webmanifest") => "web_app_manifest",
+            _ => "static_resource",
+        },
+    })
+}
+
+pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
+    let manifest: BuildManifest = strict_json::parse(text).map_err(|_| "invalid_json")?;
+    let schemas = &manifest.supported_dictionary_schema_versions;
+    if manifest.schema_version != 3
+        || manifest.client_version.is_empty()
+        || manifest.client_build_id == 0
+        || manifest.client_build_id != build_id(&manifest.client_version)
+        || !commit_sha(&manifest.game_assets_commit_sha)
+        || schemas.is_empty()
+        || schemas.contains(&0)
+        || schemas.iter().collect::<BTreeSet<_>>().len() != schemas.len()
+        || manifest.files.is_empty()
+    {
+        return Err("invalid_static_manifest_identity");
+    }
+    let mut previous = "";
+    let mut names = BTreeSet::new();
+    let mut assets = Vec::new();
+    for entry in &manifest.files {
+        let path = entry
+            .path
+            .strip_prefix("./")
+            .ok_or("invalid_static_manifest_path")?;
+        if !local_path(path)
+            || reserved_build_path(path)
+            || path <= previous
+            || !names.insert(path.to_ascii_lowercase())
+            || entry.size_bytes > MAX_SAFE_INTEGER
+            || !valid_sha256(&entry.sha256)
+        {
+            return Err("invalid_static_manifest_entry");
+        }
+        previous = path;
+        if let Some(expected) = program_kind(path) {
+            if entry.kind != expected
+                || (matches!(
+                    expected,
+                    "html"
+                        | "javascript"
+                        | "wasm"
+                        | "service_worker"
+                        | "scene_index"
+                        | "web_app_manifest"
+                        | "license"
+                ) && entry.size_bytes == 0)
+            {
+                return Err("invalid_static_manifest_kind");
+            }
+        } else {
+            assets.push(entry);
+        }
+    }
+    let common = [
+        "index.html",
+        "sw.js",
+        "manifest.webmanifest",
+        "license",
+        "pkg/reorsg_client.js",
+        "pkg/reorsg_client_bg.wasm",
+        "assets/scene/title.json",
+        "assets/scene/scene_index.json",
+        "assets/fallback_assets/character.png",
+    ];
+    if common.iter().any(|path| !names.contains(*path)) {
+        return Err("missing_required_static_manifest_entry");
+    }
+    let projected = json!({"schema_version":1, "files":assets}).to_string();
+    game_assets::manifest(&projected).map_err(|_| "invalid_static_manifest_game_assets")?;
+    Ok(json!(manifest))
+}
