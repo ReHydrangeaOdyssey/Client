@@ -36,7 +36,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     const name = result.retryScene;
     const repairCurrent = () => isCurrent(request) && view.current === state;
     if (repairCurrent() && name &&
-        distribution.files.some(entry => entry.required_for === "scene" &&
+        distribution.files.some(entry => (entry.required_for === "scene" || entry.kind === "scene_json") &&
           entry.path === "assets/scene/" + name + ".json")) {
       sceneRetry.hidden = false;
       sceneRetry.onclick = async () => {

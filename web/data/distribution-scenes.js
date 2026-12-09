@@ -7,6 +7,11 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
 
+export function isOptionalScene(path) {
+  return /^assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(path) &&
+    path !== "assets/scene/title.json" && path !== "assets/scene/scene_index.json";
+}
+
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {
   const unavailable = new Map();
   const sceneFiles = new Map();
@@ -14,8 +19,8 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
   manifest.files.forEach((entry, index) => {
     if (!entry.path.startsWith("assets/scene/") || !entry.path.endsWith(".json")) return;
     if (!sceneFiles.has(entry.path)) sceneFiles.set(entry.path, entry);
-    if (entry.required_for === "scene" &&
-        !["assets/scene/title.json", "assets/scene/scene_index.json"].includes(entry.path))
+    if ((entry.required_for === "scene" || (activeBuild && entry.kind === "scene_json")) &&
+        isOptionalScene(entry.path))
       repairableScenes.set(entry.path, index);
   });
   const scenePaths = new Set(repairableScenes.keys());
