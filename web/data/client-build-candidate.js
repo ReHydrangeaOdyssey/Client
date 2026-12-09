@@ -9,6 +9,7 @@ import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, stor
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
 import {buildStorageParts, openBuildFile} from "./client-build-storage.js";
+import {isOptionalScene} from "./distribution-scenes.js";
 
 async function prepareFile(cache, candidate, entry, scope, contentType, readSource) {
   const url = new URL(entry.path, scope);
@@ -39,7 +40,7 @@ function validateBuildMarkers(candidate, contents) {
   return ok(null);
 }
 
-async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource) {
+async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource, unavailable) {
   const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
   if (!raw) return fail("GameAssets全量目録がありません。");
   const wasm = rustCore();
@@ -54,6 +55,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
     const shared = staticEntries.get(entry.path);
     if (shared && (shared.sha256 !== entry.sha256 || shared.size_bytes !== entry.size_bytes))
       return {...fail("静的配布目録とGameAssets全量目録が一致しません。"), path};
+    if (entry.kind === "scene_json" && unavailable.has(path)) continue;
     const saved = await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream", readSource);
     if (!saved.ok) return saved;
     const decoded = await decodeFile(wasm, entry, saved.value, files, false);
@@ -72,7 +74,9 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   }
 }
 
-export async function stageClientBuild(candidate, scope, onProgress, {readSource = null, repairActive = false} = {}) {
+export async function stageClientBuild(candidate, scope, onProgress, {
+  readSource = null, repairActive = false, allowUnavailableScenes = false,
+} = {}) {
   if (repairActive) {
     const {active, pending} = await reorsgClientBuildState();
     if (pending || active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
@@ -96,10 +100,17 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
     candidate.bytes, {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest");
   if (!savedManifest.ok) return savedManifest;
   const contents = new Map();
+  const unavailable = new Map();
   onProgress("Clientを取得・検証中", 0, manifest.files.length);
   for (const [index, entry] of manifest.files.entries()) {
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, readSource);
-    if (!saved.ok) return saved;
+    if (!saved.ok) {
+      if (!allowUnavailableScenes || entry.kind !== "scene_json" || !isOptionalScene(entry.path) ||
+          !["missing", "network"].includes(saved.kind)) return saved;
+      await cache.delete(new URL(entry.path, scope));
+      unavailable.set(entry.path, saved);
+      continue;
+    }
     contents.set(entry.path, saved.value);
     onProgress("Clientを取得・検証中", index + 1, manifest.files.length);
   }
@@ -108,14 +119,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
   const marks = validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
   if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
-  const validated = await validateStaticSources(rustCore(), contents);
+  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
   if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource);
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource, unavailable);
   if (!managed.ok) return managed;
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   const published = await checkPublishedClientBuild(candidate);
   if (!published.ok) return published;
   if (published.value.changed)
     return {...fail("取得中に公開Buildが変わりました。"), nextCandidate:published.value};
-  return ok({cacheName, managed:managed.value});
+  return ok({cacheName, managed:managed.value, unavailable});
 }

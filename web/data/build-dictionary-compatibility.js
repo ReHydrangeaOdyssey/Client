@@ -46,7 +46,7 @@ async function checkScene(bytes, name, candidate, previous, preserve, checkCriti
 }
 
 export async function verifyBuildDictionaryCompatibility(build, scope, dictionary, {
-  previous = null, preserve, checkCritical = true,
+  previous = null, preserve, checkCritical = true, unavailableScenes,
 } = {}) {
   if (!build.generation?.supported_dictionary_schema_versions.includes(dictionary.dictionary_schema_version))
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
@@ -68,7 +68,7 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     }
   }
   for (const entry of inventory.files.values()) {
-    if (entry.kind !== "scene_json") continue;
+    if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
     const name = entry.path.slice("assets/scene/".length, -".json".length);
     const checked = await checkScene(await cacheFile(cache, entry, scope), name, candidate, old, preserve, checkCritical);
     if (!checked.ok) return checked;

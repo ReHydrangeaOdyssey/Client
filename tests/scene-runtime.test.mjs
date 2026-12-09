@@ -350,7 +350,7 @@ test("fixed Build Scene repair requests the pinned Build URL through the update 
     }});
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
-    manifest:{version:build.manifestHash, files:[{path, required_for:"scene", size_bytes:256}]}});
+    manifest:{version:build.manifestHash, files:[{path, kind:"scene_json", size_bytes:256}]}});
   const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
   assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
@@ -475,6 +475,51 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.equal(await stores.get("reorsg-active").get(activeUrl).clone().text(),startingCache);
   assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8,sharedAssets:[]});
   assert.deepEqual(requests,["./static_manifest.json"]);
+});
+
+test("fixed first install adopts verified startup files with an unavailable individual Scene", async () => {
+  const source = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.test/game/";
+  const titlePath = "./assets/scene/title.json";
+  const homePath = "./assets/scene/home.json";
+  const title = '{"scene":"title"}';
+  const manifest = JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
+    files:[titlePath, homePath].map(path => ({
+      path, kind:"scene_json", size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
+    }))});
+  const files = new Map();
+  const cache = {put:async (url, response) => { files.set(String(url), response); },
+    match:async url => files.get(String(url))?.clone()};
+  const handlers = new Map();
+  let state = {committed:{}};
+  runInNewContext(source, {
+    self:{location:new URL("sw.js", scope), registration:{scope},
+      reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
+      addEventListener:(type, handler) => handlers.set(type, handler)},
+    URL, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    caches:{open:async () => cache},
+    fetch:async () => new Response(manifest),
+  });
+  const message = async data => {
+    let reply, completion;
+    handlers.get("message")({source:{id:"bootstrap"},data,
+      ports:[{postMessage:result => { reply = result; }}], waitUntil:task => { completion = task; }});
+    await completion;
+    return reply;
+  };
+  const prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.ok,true);
+  const candidate = {id:7, manifestHash:prepared.hash, cacheName:"reorsg-build-candidate-" + prepared.hash,
+    dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:1, generation_id:1},
+    active_revision:1, gameAssetsHash:"c".repeat(64)};
+  const adopt = () => message({type:"client-build-adopt-fixed", candidate, deadline:Date.now() + 10000});
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  await cache.put(new URL(titlePath, scope), new Response(title));
+  await cache.put(new URL(homePath, scope), new Response("corrupt"));
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  files.delete(new URL(homePath, scope).href);
+  assert.equal((await adopt()).ok,true);
+  assert.equal(state.active.id,7);
 });
 
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {
