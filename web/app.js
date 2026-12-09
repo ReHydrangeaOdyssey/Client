@@ -367,7 +367,8 @@ async function start(networkOnly, signal) {
       return ok(null);
     });
   };
-  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
+  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
+    () => runtime.gameAssets.questCatalogRevision);
   const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings});
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;

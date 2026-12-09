@@ -1,6 +1,7 @@
 use super::party::MAX_REVISION;
 use serde_json::{Value, json};
 
+pub const REVISION_CONFLICT: &str = "編成の保存状態が変更されています。";
 pub fn edit_members(input: &str) -> Result<Value, String> {
     use super::party::Member;
     let (mut party, action, positions): (Draft, Edit, Vec<u8>) =
@@ -118,10 +119,10 @@ pub fn candidate(current: &Value, edited: &Value, expected: &Value) -> Result<Va
     let expected = revision(expected)?;
     if current.is_null() {
         if expected != 0 {
-            return Err("編成の保存状態が変更されています。");
+            return Err(REVISION_CONFLICT);
         }
     } else if current["revision"].as_u64() != Some(expected) {
-        return Err("別の画面で編成が更新されています。");
+        return Err(REVISION_CONFLICT);
     }
     let mut result = edited
         .as_object()

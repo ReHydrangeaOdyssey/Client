@@ -7,6 +7,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, generation,guardedWrite} from "../data/offlin
 const FILE = "quest_party.json";
 
 const LOCK = "reorsg-quest-party";
+const conflict = () => ({...fail("編成の保存状態が変更されています。"), code:"QUEST_PARTY_CONFLICT"});
 
 async function readFile() {
   try {
@@ -26,9 +27,13 @@ async function readText() {
 // Validators use the currently verified GameAssets; missing masters are never empty equipment.
 export class QuestPartyStorage {
   #validate;
+  #catalogRevision;
   #edit = null;
   #replacement = null;
-  constructor(validate) { this.#validate = validate; }
+  constructor(validate, catalogRevision = () => null) {
+    this.#validate = validate;
+    this.#catalogRevision = catalogRevision;
+  }
 
   async #locked(work, epoch) {
     return guardedWrite(epoch,work,["offline-economy-write",LOCK,...ASSET_STORAGE_WRITE_LOCKS]);
@@ -48,7 +53,7 @@ export class QuestPartyStorage {
         const saved = await this.#read();
         if (!saved.ok) return saved;
         if (this.#edit?.token !== token) return fail("編成の編集が更新されました。");
-        this.#edit = {token, epoch, revision:saved.value?.revision ?? 0};
+        this.#edit = {token, epoch, revision:saved.value?.revision ?? 0, catalog:this.#catalogRevision()};
         return ok({token, party:saved.value});
       }, epoch);
     });
@@ -83,35 +88,35 @@ export class QuestPartyStorage {
           return fail("再編集の対象となる非対応の編成がありません。");
         const hash = await digest(await saved.value.arrayBuffer());
         if (this.#replacement?.token !== token) return fail("編成の再編集が更新されました。");
-        this.#replacement = {token, epoch, hash};
+        this.#replacement = {token, epoch, hash, catalog:this.#catalogRevision()};
         return ok(token);
       }, epoch);
     });
     return result.ok ? result.value : result;
   }
 
-  saveUnsupportedPartyEdit(edited, token) {
+  async saveUnsupportedPartyEdit(edited, token) {
     const replacement = this.#replacement;
     if (!replacement || token !== replacement.token)
       return Promise.resolve(fail("編成を再編集するには確認し直してください。"));
-    return this.#locked(async () => {
-      if (this.#replacement !== replacement) return fail("編成の再編集が更新されました。");
+    const currentEdit = () => this.#replacement === replacement && replacement.catalog === this.#catalogRevision();
+    return this.#saveLocked(replacement.epoch, currentEdit, async () => {
       const current = await readFile();
       if (!current.ok) return current;
       if (!current.value || await digest(await current.value.arrayBuffer()) !== replacement.hash)
-        return fail("編成ファイルが変更されました。再編集するには確認し直してください。");
-      const saved = await this.#validateAndCommit(null, edited, 0, current.value);
+        return conflict();
+      const saved = await this.#validateAndCommit(null, edited, 0, current.value, currentEdit);
       if (saved.ok && this.#replacement === replacement) this.#replacement = null;
       return saved;
-    }, replacement.epoch);
+    });
   }
 
-  save(edited, token) {
+  async save(edited, token) {
     const edit = this.#edit;
     if (!edit || token !== edit.token)
       return Promise.resolve(fail("編成を読み直してから保存してください。"));
-    return this.#locked(async () => {
-      if (this.#edit !== edit) return fail("編成の編集が更新されました。");
+    const currentEdit = () => this.#edit === edit && edit.catalog === this.#catalogRevision();
+    return this.#saveLocked(edit.epoch, currentEdit, async () => {
       const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,edit.revision]), true));
       if (!revision.ok) return revision;
       const current = await readText();
@@ -122,28 +127,41 @@ export class QuestPartyStorage {
         if (!checked.ok) return checked;
         previous = checked.value;
       }
-      const saved = await this.#validateAndCommit(previous, edited, edit.revision, current.value);
+      const saved = await this.#validateAndCommit(previous, edited, edit.revision, current.value, currentEdit);
       if (saved.ok && this.#edit === edit) this.#edit = null;
       return saved;
-    }, edit.epoch);
+    });
   }
 
-  #validateAndCommit(previous, edited, expectedRevision, backup) {
+  async #saveLocked(epoch, currentEdit, save) {
+    const observed = await boundary(generation);
+    if (!observed.ok) return observed;
+    if (observed.value !== epoch || !currentEdit()) return conflict();
+    const saved = await this.#locked(() => currentEdit() ? save() : conflict(), epoch);
+    if (saved.ok || saved.code === "QUEST_PARTY_CONFLICT") return saved;
+    const current = await boundary(generation);
+    return current.ok && current.value !== epoch ? conflict() : saved;
+  }
+
+  #validateAndCommit(previous, edited, expectedRevision, backup, currentEdit) {
+    if (!currentEdit()) return conflict();
     const proposed = JSON.parse(rustCore().quest_party_edit(JSON.stringify([previous,edited,expectedRevision]), false));
     if (!proposed.ok) return proposed;
     const checked = this.#validate(JSON.stringify(proposed.value));
-    return checked.ok ? this.#commit(checked.value, backup) : checked;
+    return checked.ok ? this.#commit(checked.value, backup, currentEdit) : checked;
   }
 
-  async #commit(candidate, previous) {
+  async #commit(candidate, previous, currentEdit) {
     const text = JSON.stringify(candidate);
     const temp = await opfsDirectory(["cache", "temp", "quest_party"], true);
     if (previous !== null) await writeFile(temp, "previous.json", previous);
     await writeFile(temp, "pending.json", text);
     const staged = await (await (await temp.getFileHandle("pending.json")).getFile()).text();
+    if (!currentEdit()) return conflict();
     const checked = this.#validate(staged);
     if (!checked.ok || staged !== text) return fail("編成の保存検証に失敗しました。");
     const settings = await opfsDirectory(["settings"], true);
+    if (!currentEdit()) return conflict();
     // createWritable publishes on successful close; the previous committed file survives an aborted write.
     await writeFile(settings, FILE, staged);
     const saved = await readText();

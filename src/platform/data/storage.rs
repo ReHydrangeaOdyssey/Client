@@ -85,6 +85,14 @@ pub fn quest_party_edit(input: &str, check_only: bool) -> String {
                 crate::quest::party_storage::candidate(&a[0], &a[1], &a[2])
             }
         });
+    if result
+        .as_ref()
+        .is_err_and(|error| *error == crate::quest::party_storage::REVISION_CONFLICT)
+    {
+        return serde_json::json!({"ok":false,"code":"QUEST_PARTY_CONFLICT",
+            "error":crate::quest::party_storage::REVISION_CONFLICT})
+        .to_string();
+    }
     crate::serialization::value::response(result)
 }
 

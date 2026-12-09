@@ -2408,7 +2408,8 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
   try{
     env.files.set("cache/temp/a","temporary");
     env.files.set("game_info.json","distribution");env.files.set("settings/token.json","authentication");
-    const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}));
+    let catalog = "first";
+    const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}), () => catalog);
     const staleEdit = await editor.beginEdit();
     assert.equal(staleEdit.ok,true);
     const epoch=await generation();
@@ -2425,11 +2426,19 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
     assert.equal((await editor.read()).value,null);
-    assert.equal((await editor.save({},staleEdit.value.token)).ok,false);
+    assert.equal((await editor.save({},staleEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
     const freshEdit = await editor.beginEdit();
     assert.equal(freshEdit.ok,true);
     const party = {formation_id:1,members:[{character_id:2,position_no:1,ability_ids:[0,0]}]};
+    const otherEditor = new QuestPartyStorage(text => ({ok:true,value:JSON.parse(text)}));
+    const otherEdit = await otherEditor.beginEdit();
     assert.equal((await editor.save(party,freshEdit.value.token)).value.revision,1);
+    assert.equal((await otherEditor.save({...party,formation_id:2},otherEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
+    assert.equal((await editor.read()).value.formation_id,1);
+    const catalogEdit = await editor.beginEdit();
+    catalog = "second";
+    assert.equal((await editor.save({...party,formation_id:3},catalogEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
+    assert.equal((await editor.read()).value.formation_id,1);
     assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
   }finally{env.restore();}
 });
