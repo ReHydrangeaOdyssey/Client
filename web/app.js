@@ -795,10 +795,15 @@ async function repairCurrentDictionary() {
     if (result?.ok) status.textContent = "使用中の辞書を確認し、再取得しました。";
     else if (!result) status.textContent = "固定世代が記録されていないため、使用中の辞書を再取得できません。";
     else {
-      status.textContent = "使用中の辞書を再取得できませんでした。";
+      const explanation = result.error ?? "使用中の辞書を再取得できませんでした。";
+      status.textContent = result.candidateDiagnostic === "candidate_files_verified"
+        ? explanation + "「素材辞書を更新」から適用条件を確認できます。"
+        : explanation;
       reportError("ASSET_DICTIONARY_REPAIR_FAILED", {
         component:"distribution", operation:"repair_dictionary_generation", exception:result.exception,
-        detail:{path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
+        detail:{path:result.path, diagnostic:result.diagnostic ?? result.reason, http_status:result.httpStatus,
+          expected_dictionary_version:result.dictionaryVersion, actual_dictionary_version:result.candidateVersion,
+          candidate_diagnostic:result.candidateDiagnostic, candidate_path:result.candidatePath},
       });
     }
   } finally {

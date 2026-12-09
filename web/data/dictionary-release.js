@@ -40,16 +40,39 @@ async function acquireReleaseFiles(release, signal, progress) {
   const total = release.manifest.files.length;
   progress("素材辞書を取得・検証中", 0, total);
   for (const entry of release.manifest.files) {
-    const result = await fetchFile(release.prefix + entry.path, Math.min(entry.size_bytes, limit.value), signal);
+    const path = release.prefix + entry.path;
+    const result = await fetchFile(path, Math.min(entry.size_bytes, limit.value), signal);
     if (!result.ok) return result;
     const verified = await verifiedBytes(result.value, entry, "dictionary");
-    if (!verified.ok) return verified;
+    if (!verified.ok) return {...verified, path};
     const valid = assetPolicy("dictionaryReleaseText", decoder.decode(verified.value), entry.path.split("/")[0]);
-    if (!valid.ok) return {...valid, path:entry.path};
+    if (!valid.ok) return {...valid, path};
     files.set(entry.path, verified.value);
     progress("素材辞書を取得・検証中", files.size, total);
   }
   return ok(files);
+}
+
+async function checkReplacementDictionary(failure, active, signal, onProgress) {
+  if (![404, 410].includes(failure.httpStatus)) return failure;
+  const unavailable = {...failure, kind:"fixed_dictionary_unavailable",
+    diagnostic:"fixed_dictionary_unavailable", dictionaryVersion:active.dictionary_version};
+  const checked = await checkDictionaryRelease(signal);
+  if (!checked.ok) return {...unavailable,
+    error:"使用中の辞書は配布を終了しており、最新の辞書目録も確認できませんでした。",
+    candidateDiagnostic:checked.diagnostic ?? checked.kind, candidatePath:checked.path};
+  const version = checked.value.manifest.dictionary_version;
+  if (version <= active.dictionary_version) return {...unavailable,
+    error:"使用中の辞書は再取得できません。更新候補となる新しい辞書が公開されていません。",
+    candidateDiagnostic:"newer_dictionary_unavailable", candidateVersion:version};
+  const acquired = await acquireReleaseFiles(checked.value, signal, onProgress);
+  if (!acquired.ok) return {...unavailable,
+    error:"使用中の辞書は再取得できません。新しい辞書の配布データも検証できませんでした。",
+    candidateDiagnostic:acquired.diagnostic ?? acquired.kind, candidatePath:acquired.path,
+    candidateVersion:version};
+  return {...unavailable,
+    error:`使用中の辞書は再取得できません。新しい辞書（Version ${version}）の配布ファイルを検証しました。`,
+    candidateVersion:version, candidateDiagnostic:"candidate_files_verified"};
 }
 
 export async function repairSavedDictionaryRelease({signal, onProgress = () => {}} = {}) {
@@ -79,7 +102,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   if (!limit.ok) return limit;
   const prefix = `dictionaries/${active.dictionary_version}/`;
   const bytes = await fetchFile(prefix + manifestName, limit.value, signal);
-  if (!bytes.ok) return bytes;
+  if (!bytes.ok) return checkReplacementDictionary(bytes, active, signal, onProgress);
   const hash = await digest(bytes.value);
   if (hash !== active.manifest_sha256)
     return {...fail("保存した辞書世代と固定目録の内容が異なります。"), diagnostic:"dictionary_manifest_conflict"};
@@ -89,7 +112,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
     return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
   const release = {manifest:parsed.value, prefix, hash, bytes:bytes.value};
   const acquired = await acquireReleaseFiles(release, signal, onProgress);
-  if (!acquired.ok) return acquired;
+  if (!acquired.ok) return checkReplacementDictionary(acquired, active, signal, onProgress);
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await requireSettledAssetOperations();
     const current = await readActive();

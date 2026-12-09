@@ -645,8 +645,18 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
     selectClientBuild(originalSelection);
   });
   const requestPaths = [];
+  const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
+  const latest = JSON.stringify({
+    schema_version:1,dictionary_version:8,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:extensions.map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,
+      sha256:createHash("sha256").update("{}").digest("hex")})),
+  });
+  let corruptCandidate = false;
   globalThis.fetch = async url => {
     requestPaths.push(url);
+    if (url.includes("/dictionaries/7/")) return new Response(null,{status:404});
+    if (url.endsWith("/asset_dictionary_manifest.json")) return new Response(latest);
+    if (url.endsWith("/assets_dict.json")) return new Response(corruptCandidate && url.endsWith("/css/assets_dict.json") ? "[]" : "{}");
     return new Response(null,{status:404});
   };
   const dictionary = {
@@ -661,12 +671,21 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
   globalThis.reorsgClientBuildState = async () => state;
   selectClientBuild(build);
   const unavailable = await repairSavedDictionaryRelease();
-  assert.equal(unavailable.kind,"missing");
-  assert.equal(requestPaths.length,2);
-  assert.ok(requestPaths.every(path => path.endsWith("/dictionaries/7/asset_dictionary_manifest.json")));
+  assert.equal(unavailable.ok,false);
+  assert.equal(unavailable.kind,"fixed_dictionary_unavailable");
+  assert.equal(unavailable.candidateVersion,8);
+  assert.equal(unavailable.candidateDiagnostic,"candidate_files_verified");
+  assert.ok(requestPaths.slice(0,2).every(path => path.endsWith("/dictionaries/7/asset_dictionary_manifest.json")));
+  assert.equal(requestPaths.filter(path => path.endsWith("/assets_dict.json")).length,10);
+  corruptCandidate = true;
+  const corrupt = await repairSavedDictionaryRelease();
+  assert.equal(corrupt.ok,false);
+  assert.equal(corrupt.candidateDiagnostic,"hash_mismatch");
+  assert.equal(corrupt.candidatePath,"dictionaries/8/css/assets_dict.json");
+  const requests = requestPaths.length;
   state = {active:{...build,dictionary:{...dictionary,generation_id:13}}};
   await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
-  assert.equal(requestPaths.length,2);
+  assert.equal(requestPaths.length,requests);
 });
 
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{

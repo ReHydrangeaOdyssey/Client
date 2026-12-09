@@ -174,6 +174,20 @@ test("manifest diagnostics include verification facts without copying exception 
   assert.doesNotMatch(JSON.stringify(record), /secret|private|authorization/i);
 });
 
+test("dictionary repair logs distinguish the unavailable generation and the replacement candidate", () => {
+  const detail = {
+    path:"dictionaries/7/asset_dictionary_manifest.json", diagnostic:"fixed_dictionary_unavailable",
+    candidate_path:"dictionaries/8/css/assets_dict.json", candidate_diagnostic:"hash_mismatch",
+    http_status:404, expected_dictionary_version:7, actual_dictionary_version:8,
+  };
+  const record = createErrorEvent("ASSET_DICTIONARY_REPAIR_FAILED",{detail});
+  assert.deepEqual(record.context,{...detail,support_code:"ASSET_DICTIONARY_REPAIR_FAILED"});
+  const unsafe = createErrorEvent("ASSET_DICTIONARY_REPAIR_FAILED",{
+    detail:{...detail,candidate_path:"dictionaries/8/css/assets_dict.json?token=secret"},
+  });
+  assert.equal(unsafe.context.candidate_path,undefined);
+});
+
 test("the fixed entry is served from verified recovery bytes without the game cache", async () => {
   const root = "https://client.test/";
   const files = new Map([
