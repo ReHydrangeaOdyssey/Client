@@ -20,11 +20,6 @@ function projectGameAssetsManifest(manifest) {
 }
 
 export async function readBuildGameAssetsManifest(id, manifestHash) {
-  try {
-    return new Uint8Array(await (await openBuildFile(id, GAME_ASSETS_MANIFEST_PATH)).arrayBuffer());
-  } catch (error) {
-    if (error.name !== "NotFoundError") throw error;
-  }
   const file = await openBuildFile(id, "static_manifest.json");
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("Client manifest exceeds the JSON size limit");

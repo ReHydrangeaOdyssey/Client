@@ -17,7 +17,8 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
-import {opfsDirectory} from "../web/shared/io.js";
+import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
+import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt,
   saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
@@ -1646,16 +1647,36 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   try {
     const invalidTable = "{}";
     const fixedEntries = entries.map(row => row[0] === paths[2] ? [row[0], row[1], invalidTable] : row);
-    const fixedManifest = manifestFor([...fixedEntries, ["./assets/scene/gacha.json", "scene_json", "{}"]]);
-    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(fixedManifest).digest("hex"),
-      manifestHash:"a".repeat(64), cacheName:"fixed-fixture-cache"};
-    env.files.set("game/versions/7/game_assets_manifest.json", fixedManifest);
+    const clientVersion = "fixed-gacha-fixture";
+    const id = createHash("sha256").update(clientVersion).digest().readUIntBE(0, 6);
+    const packaged = [
+      ["LICENSE", "license"], ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
+      ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
+      ["data/bootstrap-install.js", "javascript"], ["index.html", "html"],
+      ["manifest.webmanifest", "web_app_manifest"], ["pkg/reorsg_client.js", "javascript"],
+      ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
+    ].map(([path, kind]) => ["./" + path, kind, "{}"]);
+    const rows = [...fixedEntries, ["./assets/scene/gacha.json", "scene_json", "{}"], ...packaged];
+    rows.sort(([left], [right]) => left < right ? -1 : Number(left !== right));
+    const {files} = JSON.parse(manifestFor(rows));
+    const fixedManifest = JSON.stringify({schema_version:3, client_version:clientVersion, client_build_id:id,
+      game_assets_commit_sha:source.commit_sha, supported_dictionary_schema_versions:[1], files});
+    const parsed = assetPolicy("staticManifestV3", fixedManifest);
+    assert.equal(parsed.ok, true, JSON.stringify(parsed));
+    const projected = new Map();
+    projectBuildMetadata(parsed.value, projected);
+    const fixedBuild = {id, gameAssetsHash:createHash("sha256").update(projected.get("game_assets_manifest.json")).digest("hex"),
+      manifestHash:createHash("sha256").update(fixedManifest).digest("hex"), cacheName:"fixed-fixture-cache"};
+    env.files.set(`game/versions/${id}/static_manifest.json`, fixedManifest);
+    env.files.set(`game/versions/${id}/game_assets_manifest.json`, "{}");
+    const storagePrefix = `assets/.versions/${id}/`;
+    const buildPrefix = `/builds/${id}/`;
     for (const [path, body] of bodies) {
-      if (available.has(path)) env.files.set("assets/.versions/7/" + path.slice("./assets/".length), body);
+      if (available.has(path)) env.files.set(storagePrefix + path.slice("./assets/".length), body);
     }
-    const installed = new GameAssets(core, source, "fixture-build", undefined, null, fixedBuild);
+    const installed = new GameAssets(core, source, fixedBuild.manifestHash, undefined, null, fixedBuild);
     const prepared = await installed.prepare();
-    assert.equal(installed.hasPublishedCandidate, true);
+    assert.equal(installed.hasPublishedCandidate, true, JSON.stringify(prepared));
     assert.equal(installed.gachaReady("normal", 0).ok, true);
     assert.equal(installed.gachaReady("rare", 0).ok, false);
     assert.ok(prepared.failures.some(failure => failure.path === paths[1]));
@@ -1666,7 +1687,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     try {
       selectClientBuild(fixedBuild);
       Object.defineProperty(globalThis, "location", {configurable:true,
-        value:new URL(localOrigin + "/builds/7/index.html")});
+        value:new URL(localOrigin + buildPrefix + "index.html")});
       Object.defineProperty(globalThis, "caches", {configurable:true, value:{async open(name) {
         if (name === "reorsg-active") return {match:async () => undefined};
         assert.equal(name,fixedBuild.cacheName);
@@ -1676,15 +1697,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         const path = new URL(input).pathname;
         repairedPaths.push(path);
         assert.equal(options.headers["X-ReORSG-Update-Revision"], fixedBuild.manifestHash);
-        return path === "/builds/7/" + paths[1].slice(2)
+        return path === buildPrefix + paths[1].slice(2)
           ? new Response(bodies.get(paths[1])) : new Response(invalidTable);
       };
       const repaired = await installed.prepare({redownload:true});
       assert.equal(installed.gachaReady("rare", 0).ok,true,JSON.stringify(repaired));
-      assert.deepEqual(repairedPaths, paths.slice(1).map(path => "/builds/7/" + path.slice(2)));
+      assert.deepEqual(repairedPaths, paths.slice(1).map(path => buildPrefix + path.slice(2)));
       assert.deepEqual(cachedPaths, [localOrigin + paths[1].slice(1)]);
-      assert.equal(await new Blob([env.files.get("assets/.versions/7/" + paths[1].slice(9))]).text(), bodies.get(paths[1]));
-      assert.equal(env.files.has("assets/.versions/7/" + paths[2].slice(9)), false);
+      assert.equal(await new Blob([env.files.get(storagePrefix + paths[1].slice(9))]).text(), bodies.get(paths[1]));
+      assert.equal(env.files.has(storagePrefix + paths[2].slice(9)), false);
       assert.equal(repaired.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
     } finally {
       selectClientBuild(previousBuild);
