@@ -9,6 +9,8 @@ import {installClientBuildUpdate} from "./data/client-build-update.js";
 import {confirmStartupBuild, readSavedClientBuild, resolveStartupBuild, rollbackStartupBuild} from "./data/client-build-startup.js";
 import {selectClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
+import {recordInitialClientBuild} from "./data/client-build-initial.js";
+import {reportError} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/startup-game-data.js";
@@ -298,11 +300,21 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned);
   const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
+  const startupProgress = (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes);
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: name => distribution.value.readScene(name),
     wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
     signal, startupDownloadCancel,
-    onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
+    onProgress:startupProgress,
+    async onVerifiedInitial() {
+      if (versioned) return;
+      const saved = await recordInitialClientBuild(pageId, distribution.value.version, startupProgress);
+      if (!saved.ok) reportError("CLIENT_BUILD_INITIAL_SAVE_FAILED", {
+        component:"distribution", operation:"save_first_build", exception:saved.exception,
+        detail:{stage:"save_first_build", path:saved.path, diagnostic:saved.diagnostic,
+          actual_build_id:pageId, manifest_sha256:distribution.value.version},
+      });
+    },
   });
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;

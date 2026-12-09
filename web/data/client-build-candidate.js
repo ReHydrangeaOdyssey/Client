@@ -9,11 +9,12 @@ import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
 import {buildStorageParts, openBuildFile} from "./client-build-storage.js";
 
-async function prepareFile(cache, candidate, entry, scope, contentType) {
+async function prepareFile(cache, candidate, entry, scope, contentType, readSource) {
   const url = new URL(entry.path, scope);
   let collected = await verifyCachedStaticFile(cache, url, entry, "static");
   if (!collected.ok) {
-    collected = await fetchBytes(entry.path, {updateRevision:candidate.manifestHash, limit:entry.size_bytes});
+    collected = readSource ? await readSource(entry)
+      : await fetchBytes(entry.path, {updateRevision:candidate.manifestHash, limit:entry.size_bytes});
     if (!collected.ok) return collected;
     const verified = await verifiedBytes(collected.value, entry, "static");
     if (!verified.ok) return verified;
@@ -36,7 +37,7 @@ function validateBuildMarkers(candidate, contents) {
   return ok(null);
 }
 
-async function prepareManagedAssets(cache, candidate, scope, contents, onProgress) {
+async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource) {
   const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
   if (!raw) return fail("GameAssets全量目録がありません。");
   const wasm = rustCore();
@@ -51,7 +52,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
     const shared = staticEntries.get(entry.path);
     if (shared && (shared.sha256 !== entry.sha256 || shared.size_bytes !== entry.size_bytes))
       return {...fail("静的配布目録とGameAssets全量目録が一致しません。"), path};
-    const saved = await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream");
+    const saved = await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream", readSource);
     if (!saved.ok) return saved;
     const decoded = await decodeFile(wasm, entry, saved.value, files, false);
     if (!decoded.ok) return decoded;
@@ -69,7 +70,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   }
 }
 
-export async function stageClientBuild(candidate, scope, onProgress) {
+export async function stageClientBuild(candidate, scope, onProgress, {readSource = null} = {}) {
   const cacheName = buildCandidatePrefix + candidate.manifestHash;
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
@@ -90,7 +91,7 @@ export async function stageClientBuild(candidate, scope, onProgress) {
   const contents = new Map();
   onProgress("Clientを取得・検証中", 0, manifest.files.length);
   for (const [index, entry] of manifest.files.entries()) {
-    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type);
+    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, readSource);
     if (!saved.ok) return saved;
     contents.set(entry.path, saved.value);
     onProgress("Clientを取得・検証中", index + 1, manifest.files.length);
@@ -101,8 +102,9 @@ export async function stageClientBuild(candidate, scope, onProgress) {
   if (!marks.ok) return marks;
   const validated = await validateStaticSources(rustCore(), contents);
   if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress);
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource);
   if (!managed.ok) return managed;
+  if (readSource) return ok({cacheName, managed:managed.value});
   const published = await checkPublishedClientBuild(candidate);
   if (!published.ok) return published;
   if (published.value.changed)

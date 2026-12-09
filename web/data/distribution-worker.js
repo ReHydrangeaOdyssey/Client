@@ -8,7 +8,8 @@ export async function requestBuildWorker(type, fields = {}, worker = navigator.s
   if (!worker) return null;
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();
-    const interval = type === "client-build-begin" ? BUILD_SWITCH_TIMEOUT_MS : ACTIVATION_TIMEOUT_MS;
+    const interval = ["client-build-begin", "client-build-adopt-initial"].includes(type)
+      ? BUILD_SWITCH_TIMEOUT_MS : ACTIVATION_TIMEOUT_MS;
     const deadline = Date.now() + interval;
     const timeout = setTimeout(() => finish(null), interval);
     function finish(result) {

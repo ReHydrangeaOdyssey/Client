@@ -9,6 +9,10 @@ import {readActiveCacheName, staticInventory} from "./distribution-files.js";
 export async function resolveStartupBuild(pageId) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return ok(null);
   const state = await reorsgClientBuildState();
+  if (state.interrupted) {
+    void logInterruptedBuild(state.interrupted).catch(exception =>
+      reportError("CLIENT_BUILD_RECOVERY_LOG_FAILED", {component:"distribution", exception}));
+  }
   if (!state.active) return ok(null);
   const resolved = await requestBuildWorker("client-build-status");
   if (!resolved?.ok || resolved.active?.id !== pageId ||
@@ -17,6 +21,20 @@ export async function resolveStartupBuild(pageId) {
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
       startupCode:"CLIENT_BUILD_MISMATCH"};
   return ok(resolved);
+}
+
+async function logInterruptedBuild(interrupted) {
+  const logged = reportError("CLIENT_BUILD_UPDATE_FAILED", {
+    component:"distribution", operation:"rollback_interrupted_client_build",
+    detail:{stage:"verify_candidate_startup", path:"index.html", diagnostic:"candidate_startup_interrupted",
+      expected_build_id:interrupted.oldId, actual_build_id:interrupted.newId,
+      expected_sha256:interrupted.oldHash, actual_sha256:interrupted.newHash,
+      sw_state:navigator.serviceWorker.controller?.state},
+  });
+  if (logged) await logged;
+  await reorsgClientBuildState(state => {
+    if (state.interrupted?.newHash === interrupted.newHash) return {...state, interrupted:null};
+  });
 }
 
 export async function readSavedClientBuild(pageId) {

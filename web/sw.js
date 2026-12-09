@@ -84,7 +84,7 @@ self.addEventListener("message", event => {
     return;
   }
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
-    "client-build-confirm", "client-build-rollback"].includes(event.data?.type)) {
+    "client-build-confirm", "client-build-rollback", "client-build-adopt-initial"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => event.ports[0]?.postMessage(result),
         error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
@@ -102,6 +102,24 @@ async function handleBuildMessage(event) {
   if (type === "client-build-status") {
     const state = await self.reorsgClientBuildState();
     return {ok:true, active:state.active, pending:state.pending?.bootClient === clientId};
+  }
+  if (type === "client-build-adopt-initial") {
+    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+        !Number.isSafeInteger(deadline) || Date.now() >= deadline ||
+        cacheRevision((await activeCache()) ?? "") !== candidate.manifestHash)
+      return {ok:false, reason:"initial_build_mismatch"};
+    const cache = await caches.open(candidate.cacheName);
+    const manifest = await cachedManifest(cache, candidate.manifestHash);
+    if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
+    for (const entry of manifest.files) {
+      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
+    }
+    const state = await self.reorsgClientBuildState(current => {
+      if (Date.now() < deadline && !current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
+        return {...current, active:candidate};
+    });
+    return {ok:state.active?.manifestHash === candidate.manifestHash};
   }
   if (type === "client-build-release") {
     await releaseBuildPeers(clientId);
@@ -232,7 +250,9 @@ async function cacheForClient(event) {
       if (!pending || pending.owner !== observed.owner || pending.bootClient !== observed.bootClient) return;
       if (pending.bootClient && pending.bootClient !== event.resultingClientId) {
         peers = current.preparing?.peers;
-        return {...current, active:pending.previous, pending:null, preparing:null};
+        return {...current, active:pending.previous, pending:null, preparing:null,
+          interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
+            newId:current.active.id, newHash:current.active.manifestHash}};
       }
       return {...current, pending:{...pending, bootClient:event.resultingClientId}};
     });

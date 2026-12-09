@@ -6,6 +6,7 @@ import {CHARACTER_FALLBACK} from "./asset-source.js";
 export async function prepareStartupGameData({
   gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
+  onVerifiedInitial,
 }) {
   let initiallyPrepared = null;
   if (!pendingDeletion) {
@@ -24,6 +25,7 @@ export async function prepareStartupGameData({
       ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})
       : null;
     signal.throwIfAborted();
+    if (initiallyPrepared?.ok) await onVerifiedInitial?.();
     startupDownloadCancel.hidden = true;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
