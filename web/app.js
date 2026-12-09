@@ -124,6 +124,8 @@ const {importDialog, choosePendingAssignment, chooseImportGroup, chooseImportOve
   importResult, overwritePolicy, overwriteReset, cancelAssetImport,
 });
 let starting = false;
+let applyingDictionary = false;
+let pendingDictionaryRelease = null;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
@@ -198,6 +200,7 @@ async function initialize(networkOnly = false) {
     showAssetImport(false);
   }
   starting = false;
+  if (outcome.ok && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
 }
 
 const assetImportScreen = createAssetImportScreen({
@@ -222,10 +225,14 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !importing && !audioSettings?.busy && (!activeRuntime ||
+  () => !starting && !applyingDictionary && !importing && !audioSettings?.busy && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
-  stopActiveRuntime);
+  stopActiveRuntime,
+  release => {
+    pendingDictionaryRelease = release;
+    void applyDictionaryUpdate(release);
+  });
 
 async function start(networkOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
@@ -781,21 +788,28 @@ async function repairCurrentDictionary() {
   }
 }
 document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
-document.querySelector("#settings-dictionary-update").addEventListener("click", async () => {
-  if (starting || importing || audioSettings?.busy || !assetSettings.open ||
+async function applyDictionaryUpdate(release = null) {
+  const manual = release === null;
+  if (starting || applyingDictionary || importing || audioSettings?.busy || assetSettings.open !== manual ||
       activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
+  if (!manual) pendingDictionaryRelease = null;
   const runtime = activeRuntime;
   const status = document.querySelector("#dictionary-apply-status");
   let stopped = false;
-  starting = true;
-  assetSettings.inert = true;
+  applyingDictionary = true;
+  if (manual) assetSettings.inert = true;
   status.textContent = "素材辞書の更新を確認しています…";
   try {
     const attempt = await boundary(() => applyPublishedDictionary({
-      manual:true,
+      manual, release,
       canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
-        !runtime.loading && !importing && !audioSettings?.busy,
-      stopRuntime() { stopped = true; stopActiveRuntime(); },
+        !runtime.loading && !starting && !importing && !audioSettings?.busy && assetSettings.open === manual,
+      stopRuntime() {
+        stopped = true;
+        starting = true;
+        document.body.inert = true;
+        stopActiveRuntime();
+      },
       chooseRelocationGroup:chooseImportGroup,
       onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
     }));
@@ -809,11 +823,16 @@ document.querySelector("#settings-dictionary-update").addEventListener("click", 
         detail:{path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
       });
   } finally {
-    assetSettings.inert = false;
-    starting = false;
-    if (stopped) await initialize();
+    if (manual) assetSettings.inert = false;
+    applyingDictionary = false;
+    if (stopped) {
+      document.body.inert = false;
+      starting = false;
+      await initialize();
+    }
   }
-});
+}
+document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
 assetImportBack.addEventListener("click", () => {
   if (importing) return;
   stageAssetSelection(null);

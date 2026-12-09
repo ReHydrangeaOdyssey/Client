@@ -24,14 +24,16 @@ async function currentPolicy(locked) {
     : deferred("運営が辞書の更新を停止しています。", "operator_dictionary_update_disabled");
 }
 
-export async function applyPublishedDictionary({canApply, stopRuntime, onProgress, chooseRelocationGroup, manual = false}) {
+export async function applyPublishedDictionary({
+  canApply, stopRuntime, onProgress, chooseRelocationGroup, manual = false, release,
+}) {
   const build = selectedClientBuild();
   if (!build?.dictionary?.dictionary_version)
     return deferred("使用中の辞書の配布世代を確認できません。", "active_dictionary_missing");
   if (!manual && !await readDictionaryUpdatePreference()) return ok({changed:false});
   const policy = await currentPolicy(false);
   if (!policy.ok) return policy;
-  const published = await checkDictionaryRelease();
+  const published = release ? ok(release) : await checkDictionaryRelease();
   if (!published.ok) return published;
   const next = published.value.manifest.dictionary_version;
   const current = build.dictionary.dictionary_version;
@@ -49,6 +51,7 @@ export async function applyPublishedDictionary({canApply, stopRuntime, onProgres
     if (!canApply() || selectedClientBuild() !== build || await questBlocksDataSwitch())
       return deferred("進行中の操作が終わってから更新してください。", "game_operation_active");
     await requireSettledAssetOperations();
+    if (!manual && !await readDictionaryUpdatePreference()) return ok({changed:false});
     const ownership = await requestBuildWorker("dictionary-update-owner");
     if (!ownership?.ok)
       return deferred("ほかのClientを閉じてから素材辞書を更新してください。", ownership?.reason);
@@ -61,9 +64,10 @@ export async function applyPublishedDictionary({canApply, stopRuntime, onProgres
       const plan = await planStaticDictionaryReplacement(staged.generation, {
         commit_sha:staged.sourceCommit, release_tag:null,
       }, [], {
-        release:staged, chooseRelocationGroup,
-        allowOverwrite:(await assetPreferences()).allow_user_asset_override === true,
+        release:staged, chooseRelocationGroup:manual ? chooseRelocationGroup : undefined,
+        allowOverwrite:manual && (await assetPreferences()).allow_user_asset_override === true,
         confirmRelocation({sources, targets, overwrites, evidence}) {
+          if (!manual) return false;
           return window.confirm([`「${evidence.original_filename}」の保存先を変更しますか？`,
             "現在の保存先", ...sources, "変更後の保存先",
             ...targets.map(path => overwrites.includes(path) ? `${path}（上書き）` : path)].join("\n"));
@@ -81,7 +85,7 @@ export async function applyPublishedDictionary({canApply, stopRuntime, onProgres
         previous:plan.previous, preserve, checkCritical:plan.obsolete.length === 0,
       });
       if (!compatible.ok) return compatible;
-      if (plan.obsolete.length && !window.confirm(`辞書更新に伴い素材 ${plan.obsolete.length} 件を退避しますか？`))
+      if (plan.obsolete.length && (!manual || !window.confirm(`辞書更新に伴い素材 ${plan.obsolete.length} 件を退避しますか？`)))
         return deferred("素材の退避が確認されていません。", "dictionary_relocation_deferred");
       if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
       stopRuntime();

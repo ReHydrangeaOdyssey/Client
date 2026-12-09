@@ -7,6 +7,8 @@ import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
 import {readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
+import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
+import {selectClientBuild} from "../web/data/client-build-storage.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
@@ -256,6 +258,32 @@ test("a dictionary-only commit preserves the active Build and rejects stale revi
   assert.equal(state.active.dictionary, next);
   assert.equal(state.active.active_revision, 6);
   assert.equal(state.dictionaryJournal, null);
+});
+
+test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "navigator", previous);
+    else delete globalThis.navigator;
+    selectClientBuild(null);
+  });
+  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{
+    storage:{getDirectory:async () => ({
+      getDirectoryHandle:async () => ({
+        getFileHandle:async () => ({
+          getFile:async () => new Blob(["update_asset_dictionary: false\n"]),
+        }),
+      }),
+    })},
+  }});
+  selectClientBuild({dictionary:{dictionary_version:5}});
+  const network = t.mock.method(globalThis, "fetch", async () => assert.fail("unexpected request"));
+  const result = await applyPublishedDictionary({
+    release:{manifest:{dictionary_version:6}},
+    stopRuntime:() => assert.fail("unexpected stop"),
+  });
+  assert.deepEqual(result.value, {changed:false});
+  assert.equal(network.mock.callCount(), 0);
 });
 
 test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {

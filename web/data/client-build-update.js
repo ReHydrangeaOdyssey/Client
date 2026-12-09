@@ -21,7 +21,7 @@ function updateManifestChecks(active, manual, signal) {
     signal?.throwIfAborted();
     const result = await checkDictionaryRelease(signal);
     return result.ok
-      ? {version:result.value.manifest.dictionary_version}
+      ? {version:result.value.manifest.dictionary_version, release:result.value}
       : {reason:"配布中の辞書を確認できません。", failure:result};
   });
   return [build, policy, dictionary];
@@ -51,7 +51,7 @@ async function checkForStartup(active) {
   }
 }
 
-export function installClientBuildUpdate(canApply, stopRuntime) {
+export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
@@ -124,7 +124,7 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     }
   }
 
-  async function inspect(manual, startup) {
+  async function inspect(manual, startup, acceptDictionary) {
     const expected = activeBuild;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
@@ -132,6 +132,7 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     });
     const checked = startup ? await checkForStartup(expected) : await Promise.all(updateManifestChecks(expected, manual));
     const [revision, policy, dictionary] = checked;
+    if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
     if (policy?.ok && policy.value.ok)
       void boundary(() => saveOperatorPolicy(policy.value.value.text));
     if (dictionaryStatus && dictionary) {
@@ -183,11 +184,12 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
   async function check(manual = false, startup = false) {
     if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
     checking = true;
+    let release;
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
-        if (lock) await inspect(manual, startup);
+        if (lock) await inspect(manual, startup, candidate => { release = candidate; });
       });
     } catch (exception) {
       show("Clientの更新を確認できませんでした。");
@@ -195,6 +197,7 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     } finally {
       checking = false;
       for (const button of buttons) button.disabled = false;
+      if (release) onDictionaryRelease?.(release);
     }
   }
 
