@@ -322,7 +322,8 @@ async function readBootstrapFile(path) {
 }
 
 async function handleBuildMessage(event) {
-  const {type, candidate, expectedRevision, expectedBuildId, buildId, dictionaryOperation, deadline} = event.data;
+  const {type, candidate, expectedRevision, expectedBuildId, expectedActiveRevision,
+    buildId, dictionaryOperation, deadline} = event.data;
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
@@ -412,6 +413,9 @@ async function handleBuildMessage(event) {
       for (const client of others) client.postMessage({type:"client-build-close-window"});
       return {ok:false, reason:"other_client_open"};
     }
+    const baseActiveRevision = readiness.active?.active_revision ?? 0;
+    if (expectedActiveRevision !== undefined && expectedActiveRevision !== baseActiveRevision)
+      return {ok:false, reason:"active_build_changed"};
     if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
         candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
         !Number.isSafeInteger(deadline) || Date.now() >= deadline)
@@ -444,6 +448,7 @@ async function handleBuildMessage(event) {
       const currentVersion = oldDictionary?.dictionary_version;
       if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
           (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
+          (current.active?.active_revision ?? 0) !== baseActiveRevision ||
           (currentVersion && manifest.schema_version === 3 &&
             (nextDictionary.dictionary_version < currentVersion ||
               (nextDictionary.dictionary_version === currentVersion &&
@@ -454,7 +459,7 @@ async function handleBuildMessage(event) {
         return;
       return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
         previous:current.active, previousCache:legacy,
-        baseActiveRevision:current.active?.active_revision ?? 0,
+        baseActiveRevision,
         previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
     });
     return state.pending?.id === trialId

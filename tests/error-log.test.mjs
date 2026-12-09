@@ -275,6 +275,62 @@ test("a dictionary-only commit preserves the active Build and rejects stale revi
   assert.equal(state.dictionaryJournal, null);
 });
 
+test("starting a Build trial requires the Active revision that was verified", async () => {
+  const code = (await readFile(new URL("../web/sw.js", import.meta.url),"utf8"))
+    .replace("const CLIENT_BUILD_ID = 0;", "const CLIENT_BUILD_ID = 8;");
+  const root = "https://client.test/";
+  const sha256 = text => createHash("sha256").update(text).digest("hex");
+  const supervisorPath = "data/isolated-title-trial.js";
+  const supervisor = "export {};";
+  const previousManifest = JSON.stringify({schema_version:3,client_build_id:7,files:[
+    {path:"./"+supervisorPath,size_bytes:supervisor.length,sha256:sha256(supervisor)},
+  ]});
+  const candidateManifest = JSON.stringify({
+    schema_version:3,client_build_id:8,supported_dictionary_schema_versions:[1],files:[],
+  });
+  const old = {id:7,manifestHash:sha256(previousManifest),cacheName:"previous",active_revision:5,
+    dictionary:{dictionary_version:2,manifest_sha256:"b".repeat(64)}};
+  const hash = sha256(candidateManifest);
+  const candidate = {id:8,manifestHash:hash,cacheName:"reorsg-build-candidate-"+hash,
+    dictionary:{dictionary_version:4,dictionary_schema_version:1,manifest_sha256:"c".repeat(64)}};
+  let state = {active:old,preparing:{owner:"owner",peers:[]}};
+  let advanceBeforeCommit = false;
+  let cacheReads = 0;
+  const context = createContext({
+    URL,Response,TextDecoder,crypto:globalThis.crypto,
+    performance:{timeOrigin:0,now:() => 1000},
+    self:{location:new URL("sw.js",root),registration:{scope:root},clients:{matchAll:async () => []},
+      addEventListener(){},async reorsgClientBuildState(change) {
+        if (!change) return state;
+        if (advanceBeforeCommit) state = {...state,active:{...state.active,active_revision:6,
+          dictionary:{dictionary_version:3,manifest_sha256:"d".repeat(64)}}};
+        return (state = change(state) ?? state);
+      }},
+    caches:{has:async name => name === "previous",open:async name => ({async match(url) {
+      cacheReads++;
+      if (name === "previous")
+        return new Response(url.endsWith("/"+supervisorPath) ? supervisor : previousManifest);
+      if (name === candidate.cacheName) return new Response(candidateManifest);
+    }})},
+    event:{source:{id:"owner"},data:{type:"client-build-begin",candidate,expectedRevision:old.manifestHash,
+      expectedBuildId:7,expectedActiveRevision:4,dictionaryOperation:null,deadline:Date.now()+30_000}},
+  });
+  runInContext(code,context);
+  const handle = () => runInContext("handleBuildMessage(event)",context);
+  assert.equal((await handle()).reason,"active_build_changed");
+  assert.equal(cacheReads,0);
+  context.event.data.expectedActiveRevision = 5;
+  advanceBeforeCommit = true;
+  assert.equal((await handle()).reason,"active_build_changed");
+  assert.equal(state.active.active_revision,6);
+  assert.equal(state.pending,undefined);
+  context.event.data.expectedActiveRevision = 6;
+  advanceBeforeCommit = false;
+  assert.equal((await handle()).ok,true);
+  assert.equal(state.pending.baseActiveRevision,6);
+  assert.equal(state.pending.previous.dictionary.dictionary_version,3);
+});
+
 test("Build trials commit the Build and dictionary together only on a matching startup confirmation", async () => {
   const old = {id:7, manifestHash:"a".repeat(64), dictionary:{generation_id:2}, active_revision:5};
   const candidate = {id:8, manifestHash:"b".repeat(64), dictionary:{generation_id:3, manifest_sha256:"c".repeat(64)}};
