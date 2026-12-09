@@ -1,10 +1,61 @@
 use reorsg_client::assets::browser_policy::dispatch;
+use reorsg_client::{serialization, ui::runtime::Runtime};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path};
 
 const EXTENSIONS: [&str; 6] = ["exportjson", "hca", "jpg", "plist", "png", "usm"];
 const AUXILIARY_EXTENSIONS: [&str; 4] = ["css", "html", "js", "json"];
+const SCENE_INDEX: &str = "./assets/scene/scene_index.json";
+
+fn scene_name(path: &str) -> Option<&str> {
+    path.strip_prefix("./assets/scene/")?.strip_suffix(".json")
+}
+
+fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<(), String> {
+    let index_entry = entries
+        .iter()
+        .find(|entry| entry["path"] == SCENE_INDEX && entry["kind"] == "scene_index")
+        .ok_or_else(|| format!("{SCENE_INDEX}: scene_index_missing"))?;
+    let bytes = verified_file(build, index_entry)?;
+    let text = std::str::from_utf8(&bytes).map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
+    let index: Value =
+        serialization::json::parse(text).map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
+    Runtime::default()
+        .call("setIndex", &json!([&index]))
+        .map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
+
+    let published: BTreeSet<_> = entries
+        .iter()
+        .filter(|entry| entry["kind"] == "scene_json")
+        .filter_map(|entry| entry["path"].as_str().and_then(scene_name))
+        .collect();
+    let indexed: BTreeSet<_> = index["scenes"]
+        .as_array()
+        .ok_or("Invalid Scene index")?
+        .iter()
+        .filter_map(|entry| entry["scene_name"].as_str())
+        .collect();
+    if published != indexed {
+        return Err(format!("{SCENE_INDEX}: scene_index_manifest_mismatch"));
+    }
+
+    for (feature, required) in [
+        ("gacha_json", &["gacha"][..]),
+        ("quest_json", &["quest_buttle", "result_quest"][..]),
+    ] {
+        if entries.iter().any(|entry| entry["kind"] == feature) {
+            for name in required {
+                if !published.contains(name) {
+                    return Err(format!(
+                        "./assets/scene/{name}.json: {feature}_required_scene_missing"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 fn verified_file(root: &Path, entry: &Value) -> Result<Vec<u8>, String> {
     let path = entry["path"].as_str().ok_or("Invalid manifest path")?;
@@ -67,6 +118,7 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
     let entries = manifest["files"]
         .as_array()
         .ok_or("Invalid Build manifest")?;
+    verify_scene_index(build, entries)?;
     for item in entries {
         let path = item["path"].as_str().ok_or("Invalid Build path")?;
         if let Some(relative) = path.strip_prefix("./assets/")
@@ -77,10 +129,7 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         if item["kind"] != "scene_json" {
             continue;
         }
-        let name = path
-            .strip_prefix("./assets/scene/")
-            .and_then(|path| path.strip_suffix(".json"))
-            .ok_or("Invalid Scene path")?;
+        let name = scene_name(path).ok_or("Invalid Scene path")?;
         let text = String::from_utf8(verified_file(build, item)?)
             .map_err(|error| format!("{path}: {error}"))?;
         let references = dispatch("sceneDictionaryPaths", &json!([text, name]))
@@ -127,8 +176,17 @@ mod tests {
         .to_string();
         let scene_path = scene_root.join("title.json");
         fs::write(&scene_path, &scene).unwrap();
-        let manifest = json!({"files":[{"path":"./assets/scene/title.json","kind":"scene_json",
-            "size_bytes":scene.len(),"sha256":format!("{:x}", Sha256::digest(scene.as_bytes()))}]});
+        let index =
+            json!({"scenes":[{"scene_name":"title","scene_id":0xaaf232064610_u64}]}).to_string();
+        let index_path = scene_root.join("scene_index.json");
+        fs::write(&index_path, &index).unwrap();
+        let index_entry = |text: &str| {
+            json!({"path":SCENE_INDEX,"kind":"scene_index",
+            "size_bytes":text.len(),"sha256":format!("{:x}", Sha256::digest(text.as_bytes()))})
+        };
+        let manifest = json!({"files":[index_entry(&index),{"path":"./assets/scene/title.json",
+            "kind":"scene_json","size_bytes":scene.len(),
+            "sha256":format!("{:x}", Sha256::digest(scene.as_bytes()))}]});
         for extension in EXTENSIONS.into_iter().chain(AUXILIARY_EXTENSIONS) {
             let directory = root.join(extension);
             fs::create_dir(&directory).unwrap();
@@ -141,12 +199,28 @@ mod tests {
         )
         .unwrap();
         let available = verify(&root, &manifest, &root);
+        let feature_failure = |feature| {
+            let mut feature_manifest = manifest.clone();
+            feature_manifest["files"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"kind":feature}));
+            verify(&root, &feature_manifest, &root).unwrap_err()
+        };
+        let gacha_missing = feature_failure("gacha_json");
+        let quest_missing = feature_failure("quest_json");
+        let invalid = json!({"scenes":[{"scene_name":"title","scene_id":1}]}).to_string();
+        let mut invalid_manifest = manifest.clone();
+        invalid_manifest["files"][0] = index_entry(&invalid);
+        fs::write(&index_path, &invalid).unwrap();
+        let invalid_id = verify(&root, &invalid_manifest, &root);
         for extension in EXTENSIONS.into_iter().chain(AUXILIARY_EXTENSIONS) {
             let directory = root.join(extension);
             fs::remove_file(directory.join("assets_dict.json")).unwrap();
             fs::remove_dir(directory).unwrap();
         }
         fs::remove_file(scene_path).unwrap();
+        fs::remove_file(index_path).unwrap();
         fs::remove_dir(scene_root).unwrap();
         fs::remove_dir(root.join("assets")).unwrap();
         fs::remove_dir(root).unwrap();
@@ -156,5 +230,8 @@ mod tests {
                 .contains("dictionary_scene_path_unavailable")
         );
         assert!(available.is_ok(), "{available:?}");
+        assert!(gacha_missing.contains("gacha.json"));
+        assert!(quest_missing.contains("quest_buttle.json"));
+        assert!(invalid_id.unwrap_err().contains("invalid SceneID"));
     }
 }
