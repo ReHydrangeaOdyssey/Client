@@ -10,6 +10,7 @@ import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
+import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
@@ -1644,7 +1645,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   };
   try {
     const fixedManifest = manifestFor([...entries, ["./assets/scene/gacha.json", "scene_json", "{}"]]);
-    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(fixedManifest).digest("hex")};
+    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(fixedManifest).digest("hex"),
+      manifestHash:"a".repeat(64), cacheName:"fixed-fixture-cache"};
     env.files.set("game/versions/7/game_assets_manifest.json", fixedManifest);
     for (const [path, body] of bodies) {
       if (available.has(path)) env.files.set("assets/.versions/7/" + path.slice("./assets/".length), body);
@@ -1655,6 +1657,38 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(installed.gachaReady("normal", 0).ok, true);
     assert.equal(installed.gachaReady("rare", 0).ok, false);
     assert.ok(prepared.failures.some(failure => failure.path === paths[1]));
+    const previousBuild = selectedClientBuild();
+    const savedFetch = globalThis.fetch;
+    const savedCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    const cachedPaths = [], repairedPaths = [];
+    try {
+      selectClientBuild(fixedBuild);
+      Object.defineProperty(globalThis, "location", {configurable:true,
+        value:new URL(localOrigin + "/builds/7/index.html")});
+      Object.defineProperty(globalThis, "caches", {configurable:true, value:{async open(name) {
+        if (name === "reorsg-active") return {match:async () => undefined};
+        assert.equal(name,fixedBuild.cacheName);
+        return {put:async url => cachedPaths.push(String(url))};
+      }}});
+      globalThis.fetch = async (input, options) => {
+        const path = new URL(input).pathname;
+        repairedPaths.push(path);
+        assert.equal(options.headers["X-ReORSG-Update-Revision"], fixedBuild.manifestHash);
+        return path === "/builds/7/" + paths[1].slice(2)
+          ? new Response(bodies.get(paths[1])) : new Response(null, {status:404});
+      };
+      const repaired = await installed.prepare({redownload:true});
+      assert.equal(installed.gachaReady("rare", 0).ok,true,JSON.stringify(repaired));
+      assert.deepEqual(repairedPaths, paths.slice(1).map(path => "/builds/7/" + path.slice(2)));
+      assert.deepEqual(cachedPaths, [localOrigin + paths[1].slice(1)]);
+      assert.equal(await new Blob([env.files.get("assets/.versions/7/" + paths[1].slice(9))]).text(), bodies.get(paths[1]));
+    } finally {
+      selectClientBuild(previousBuild);
+      globalThis.fetch = savedFetch;
+      Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
+      if (savedCaches) Object.defineProperty(globalThis, "caches", savedCaches);
+      else delete globalThis.caches;
+    }
 
     const original = new GameAssets(core, source, "fixture-build");
     const staticEntry = {size_bytes: png.length, sha256: pngHash};

@@ -12,6 +12,7 @@ import {managedAssetMarker} from "./managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";
 
@@ -503,7 +504,7 @@ export class GameAssets {
   }
 
   async prepare({redownload = false, onProgress = () => {}, signal} = {}) {
-    if (this.#clientBuild) return this.#prepareBuildData(onProgress, signal);
+    if (this.#clientBuild) return this.#prepareBuildData(redownload, onProgress, signal);
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await withGameAssetsWriter(async () => {
       const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
@@ -513,7 +514,7 @@ export class GameAssets {
     });
     return result.ok ? result.value : result;
   }
-  async #prepareBuildData(onProgress, signal) {
+  async #prepareBuildData(redownload, onProgress, signal) {
     const marker = {source:this.#source, build:this.#build, revision:this.#clientBuild.gameAssetsHash,
       clientBuildId:this.#clientBuild.id, materialized:true, unavailable:[]};
     const attempt = await boundary(async () => {
@@ -529,6 +530,14 @@ export class GameAssets {
       if (!saved.ok) return saved;
       const {files, failures} = saved.value;
       signal?.throwIfAborted();
+      if (redownload && failures.length) {
+        const repairs = await withGameAssetsWriter(async () => {
+          const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
+            entries, failures, files, onProgress, signal);
+          return this.#validate(text, files, outcomes, marker, entries.length);
+        });
+        return repairs.ok ? repairs.value : repairs;
+      }
       return this.#validate(text, files, failures, marker, entries.length);
     });
     return attempt.ok ? attempt.value : attempt;
