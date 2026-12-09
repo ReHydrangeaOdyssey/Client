@@ -814,10 +814,10 @@ test("Rust Scene state releases failed transitions and validates binding identit
 
 test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
-  const index = ["quest_select","battle_quest"].map(scene_name => ({
+  const index = ["quest_select","quest_buttle"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
-  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"battle_quest"}]}};
+  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_buttle"}]}};
   const runtime = new SceneRuntime(core,{
     checkEntry:() => ({ok:true}),
     setLoading() {},
@@ -850,8 +850,8 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
     events.push("saved");
     captured = continueTransition;
-    assert.equal((await runtime.transition("battle_quest","version",1)).ok,false);
-    const entered = await continueTransition("battle_quest", undefined, async (_scene, current) => {
+    assert.equal((await runtime.transition("quest_buttle","version",1)).ok,false);
+    const entered = await continueTransition("quest_buttle", undefined, async (_scene, current) => {
       assert.equal(current(),true);
       assert.equal(runtime.active.scene,"quest_select");
       events.push("stage");
@@ -860,7 +860,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
         assert.fail("The committed field was disposed");
       }}};
     });
-    assert.equal((await continueTransition("battle_quest")).ok,false);
+    assert.equal((await continueTransition("quest_buttle")).ok,false);
     return entered;
   }).ok,true);
   const deferred = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
@@ -878,9 +878,9 @@ test("a guarded Scene transition prepares the field before committing once", asy
   failField = false;
   const started = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
   assert.equal(started.ok,true);
-  assert.equal(runtime.active.scene,"battle_quest");
+  assert.equal(runtime.active.scene,"quest_buttle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
-  assert.equal((await captured("battle_quest")).ok,false);
+  assert.equal((await captured("quest_buttle")).ok,false);
 });
 
 test("Scene BGM selection has no implicit choice among multiple registrations", async () => {

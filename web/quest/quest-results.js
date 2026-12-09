@@ -18,10 +18,10 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
     async retryScene(continueTransition, stage) {
       enteringDefeatRetry = true;
       try {
-        if (runtime.active?.scene === "battle_quest") return ok(runtime.active);
+        if (runtime.active?.scene === "quest_buttle") return ok(runtime.active);
         const entered = continueTransition
-          ? await continueTransition("battle_quest", questSceneTransition, stage)
-          : await enterQuestScene("battle_quest", stage);
+          ? await continueTransition("quest_buttle", questSceneTransition, stage)
+          : await enterQuestScene("quest_buttle", stage);
         return entered.ok && entered.value && stage ? {...entered,fieldPrepared:true} : entered;
       }
       finally { enteringDefeatRetry = false; }

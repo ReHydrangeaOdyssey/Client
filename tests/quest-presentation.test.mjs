@@ -503,9 +503,9 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
     },
     retryScene: (continuation, stage) => {
       assert.equal(typeof stage,"function");
-      if (continuation) return continuation("battle_quest");
+      if (continuation) return continuation("quest_buttle");
       if (++retryEntries === 1) return {ok:false,error:"battle Scene unavailable"};
-      return retryEntries === 2 ? {...ok({scene:"battle_quest"}),fieldPrepared:true} : ok(null);
+      return retryEntries === 2 ? {...ok({scene:"quest_buttle"}),fieldPrepared:true} : ok(null);
     },
     wave: () => assert.fail("A staged retry must keep its prepared field"),
   });
@@ -517,7 +517,7 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
   assert.equal((await controller.update()).value,"defeat");
   assert.equal(controller.canRetryWaveEnd,false);
   const deferred = await choices.retry(async scene => {
-    assert.equal(scene,"battle_quest");
+    assert.equal(scene,"quest_buttle");
     return ok(null);
   });
   assert.equal(deferred.noRoute,true);

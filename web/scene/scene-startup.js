@@ -54,7 +54,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const runtime = new SceneRuntime(wasm, view, distribution.readScene);
   const questSceneTransition = Symbol();
   view.canTransition = (name, authorization) => runtime.questBattle && !runtime.questBattle.completed
-    && !(authorization === questSceneTransition && ["battle_quest", "result_quest"].includes(name))
+    && !(authorization === questSceneTransition && ["quest_buttle", "result_quest"].includes(name))
     ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
   return ok({runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError});
 }
