@@ -1,5 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
-import {boundary} from "../shared/io.js";
+import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../shared/io.js";
 import "../build-state.js";
 
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
@@ -19,12 +19,14 @@ const ASSET_VERIFICATION = "asset_verification";
 const OFFLINE_DATABASE_VERSION = 9;
 
 async function requireBuildWritesAllowed() {
+  requireNormalClientStorage();
   if (typeof indexedDB === "undefined" || !globalThis.navigator?.serviceWorker?.controller) return;
   if ((await reorsgClientBuildState()).pending)
     throw Object.assign(new Error("Clientの更新を確認するまで保存できません。"), {supportCode:"CLIENT_BUILD_UPDATE_PENDING"});
 }
 
 function openDatabase({existingOnly = false} = {}) {
+  existingOnly ||= isClientBuildTrial();
   return new Promise((resolve,reject)=>{
     const request=existingOnly ? indexedDB.open("reorsg-offline") : indexedDB.open("reorsg-offline",OFFLINE_DATABASE_VERSION);
     request.onupgradeneeded=event=>{

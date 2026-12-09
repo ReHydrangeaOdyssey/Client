@@ -107,7 +107,8 @@ async function handleBuildMessage(event) {
   if (type === "client-build-status") {
     const state = await self.reorsgClientBuildState();
     const trial = state.pending?.bootClient === clientId ? state.pending : null;
-    return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id};
+    return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
+      baseRevision:trial?.previousRevision};
   }
   if (type === "client-build-adopt-initial") {
     if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
@@ -173,6 +174,9 @@ async function handleBuildMessage(event) {
     if (!pending || pending.id !== event.data.trialId || pending.candidate?.id !== buildId) return;
     if (type === "client-build-confirm" && pending.bootClient === clientId &&
         event.data.manifestHash === pending.candidate.manifestHash &&
+        event.data.dictionaryGeneration === pending.candidate.dictionary?.generation_id &&
+        event.data.dictionaryHash === (pending.candidate.dictionary?.manifest_sha256 ?? null) &&
+        event.data.baseRevision === pending.previousRevision &&
         (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
         trialClock() < pending.expiresAt) {
       peers = current.preparing?.peers;
@@ -182,7 +186,9 @@ async function handleBuildMessage(event) {
     }
     if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
       peers = current.preparing?.peers;
-      return {...current, active:pending.previous, pending:null, preparing:null};
+      const diagnostic = /^[a-z0-9_]{1,80}$/.test(event.data.diagnostic ?? "")
+        ? event.data.diagnostic : "candidate_startup_failed";
+      return interruptedTrial(current, pending, diagnostic);
     }
   });
   if (!state.pending) trialWatchdogs.get(event.data.trialId)?.();

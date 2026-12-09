@@ -7,7 +7,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate} from "./data/client-build-update.js";
-import {confirmStartupBuild, readSavedClientBuild, resolveStartupBuild, rollbackStartupBuild} from "./data/client-build-startup.js";
+import {readSavedClientBuild, resolveStartupBuild} from "./data/client-build-startup.js";
 import {selectClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
@@ -179,7 +179,6 @@ async function initialize(networkOnly = false) {
   if (startupLoadingImage) startupLoadingImage.hidden = true;
   startupProgressUI.finish();
   const outcome = result.ok ? result.value : result;
-  if (!outcome.ok && await rollbackStartupBuild(outcome).catch(() => false)) return;
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {
     if (document.body?.inert) document.body.inert = false;
@@ -241,19 +240,16 @@ async function start(networkOnly, signal) {
   const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
   const startupBuild = await resolveStartupBuild(pageId);
   if (!startupBuild.ok) return startupBuild;
+  if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
   const versioned = startupBuild.value?.active ?? null;
   selectClientBuild(versioned);
-  const verifyingUpdate = startupBuild.value?.pending === true;
-  if (verifyingUpdate) document.body.inert = true;
   validateDistributionSources ??= (files, unavailable, scenePaths) =>
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
-  if (!verifyingUpdate) await recoverBuildDictionary();
-  if (!verifyingUpdate) {
-    const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
-    if (saved) setActiveClientBuild(saved);
-  }
-  const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; }, {readOnly:verifyingUpdate});
+  await recoverBuildDictionary();
+  const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
+  if (saved) setActiveClientBuild(saved);
+  const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; });
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
   let firstConnection = false;
@@ -271,16 +267,11 @@ async function start(networkOnly, signal) {
     manifestHash: distribution.value.version,
     cacheName:versioned?.cacheName,
   };
-  if (!verifyingUpdate) setActiveClientBuild(activeBuild);
+  setActiveClientBuild(activeBuild);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
-  const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}}),
-    false, {existingOnly:verifyingUpdate}));
-  if (verifyingUpdate && (!savedDeletion.ok || savedDeletion.value.control.pending))
-    return fail("更新後に保存データの状態を確認できませんでした。");
+  const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
-    const prepared = verifyingUpdate
-      ? await boundary(() => recoveryAssets.prepareDictionaries())
-      : await prepareStartupDictionaries({
+    const prepared = await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
       networkOnly, signal,
       onCancelable: () => { startupDownloadCancel.hidden = false; },
@@ -317,7 +308,6 @@ async function start(networkOnly, signal) {
   });
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
-  if (verifyingUpdate && initiallyPrepared?.ok === false) return initiallyPrepared;
   activeRuntime?.server.destroy();
   activeRuntime?.disposeLocalControllers();
   activeRuntime = null;
@@ -329,10 +319,8 @@ async function start(networkOnly, signal) {
   });
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
-  if (!verifyingUpdate) {
-    audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
-    audioSettings.load(audio, await readAudioSettings());
-  }
+  audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
+  audioSettings.load(audio, await readAudioSettings());
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
     if (!dictionaries.ok) return {...dictionaries,
@@ -471,12 +459,6 @@ async function start(networkOnly, signal) {
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
-  const confirmed = await confirmStartupBuild(startupBuild.value);
-  if (!confirmed.ok) return confirmed;
-  if (verifyingUpdate) {
-    location.replace(new URL("./", location.href).href);
-    return ok(runtime);
-  }
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   localControllers.start();

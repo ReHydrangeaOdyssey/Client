@@ -61,6 +61,9 @@ export async function confirmStartupBuild(update) {
   await verifyBuildDictionary();
   const result = await requestBuildWorker("client-build-confirm", {
     buildId:update.active.id, manifestHash:update.active.manifestHash, trialId:update.trialId,
+    dictionaryGeneration:update.active.dictionary?.generation_id,
+    dictionaryHash:update.active.dictionary?.manifest_sha256 ?? null,
+    baseRevision:update.baseRevision,
   });
   return result?.ok ? ok(null) : {...fail("更新後の起動を確定できませんでした。"),
     startupCode:"CLIENT_BUILD_CONFIRMATION_FAILED"};
@@ -68,21 +71,13 @@ export async function confirmStartupBuild(update) {
 
 export async function rollbackStartupBuild(error) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return false;
-  const state = await reorsgClientBuildState();
   const trialId = new URL(location.href).searchParams.get("client_trial");
-  if (!trialId || state.pending?.id !== trialId) return false;
+  if (!trialId) return false;
   const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
-  if (state.pending.candidate?.id !== pageId) return false;
-  const logged = reportError("CLIENT_BUILD_UPDATE_FAILED", {
-    component:"distribution", operation:"rollback_client_build", exception:error.exception,
-    detail:{stage:"verify_candidate_startup", path:error.path ?? "index.html",
-      diagnostic:error.diagnostic, expected_build_id:state.pending.previousBuildId, actual_build_id:pageId,
-      expected_sha256:state.pending.previousRevision, actual_sha256:state.pending.candidate.manifestHash,
-      sw_state:navigator.serviceWorker.controller.state},
+  const rolledBack = await requestBuildWorker("client-build-rollback", {
+    buildId:pageId, trialId, diagnostic:error.diagnostic,
   });
-  const rolledBack = await requestBuildWorker("client-build-rollback", {buildId:pageId, trialId});
   if (!rolledBack?.ok) return false;
-  await logged;
   location.replace(new URL("./", location.href).href);
   return true;
 }

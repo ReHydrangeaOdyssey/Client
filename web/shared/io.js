@@ -73,7 +73,17 @@ export async function fetchBytes(path, {
     : readBoundedBody(response.value, limit, onBytes));
   return bytes.ok ? {...bytes.value, path, httpStatus} : Object.assign(bytes, {kind:"network", path, httpStatus});
 }
+export function isClientBuildTrial() {
+  const address = globalThis.location?.href;
+  return typeof address === "string" && new URL(address).searchParams.has("client_trial");
+}
+
+export function requireNormalClientStorage() {
+  if (isClientBuildTrial()) throw new Error("試験起動中は保存データを変更できません。");
+}
+
 export async function opfsDirectory(parts, create = false) {
+  if (create) requireNormalClientStorage();
   let directory = await navigator.storage.getDirectory();
   for (const part of parts) directory = await directory.getDirectoryHandle(part, {create});
   return directory;
@@ -103,6 +113,7 @@ export async function readFileIfPresent(directory, name) {
   }
 }
 export async function writeFile(directory, name, bytes) {
+  requireNormalClientStorage();
   const handle = await directory.getFileHandle(name, {create: true});
   const writer = await handle.createWritable();
   try {
