@@ -41,3 +41,33 @@ fn viewport_and_nine_slice_keep_authored_geometry() {
         .is_err()
     );
 }
+
+#[test]
+fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
+    use reorsg_client::presentation::render;
+    let data = json!({"px":0,"py":0,"sx":2,"sy":0.5,"rotate":0,
+        "size":{"width":200,"height":160},"slice":{"left":10,"right":10,"top":20,"bottom":20},
+        "fill":"stretch","alpha":"source"});
+    let geometry = dispatch("windowGeometry", &json!([{"width":100,"height":80},data])).unwrap();
+    let matrix = dispatch("windowTransform", &json!([data])).unwrap();
+    assert_eq!(matrix, json!([1.0, 0.0, -0.0, 1.0, 0.0, 0.0]));
+    assert_eq!(geometry["width"], 400.0);
+    assert_eq!(geometry["height"], 80.0);
+    assert_eq!(geometry["patches"][0]["width"], 10.0);
+    assert_eq!(geometry["patches"][0]["height"], 20.0);
+    let node = json!({"matrix":matrix,"geometry":geometry});
+    let view = dispatch("viewport", &json!([1280, 720, {}])).unwrap();
+    let origin = json!({"left":0,"top":0});
+    assert_eq!(
+        render::dispatch("hit", &json!([node, view, origin, 773, 386])).unwrap(),
+        true
+    );
+    assert_eq!(
+        render::dispatch("hit", &json!([node, view, origin, 774, 386])).unwrap(),
+        false
+    );
+    assert_eq!(
+        render::dispatch("hit", &json!([node, view, origin, 773, 387])).unwrap(),
+        false
+    );
+}

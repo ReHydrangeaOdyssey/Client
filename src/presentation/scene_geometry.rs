@@ -9,7 +9,8 @@ fn num(value: &Value) -> Result<f64, &'static str> {
 pub fn dispatch(method: &str, args: &Value) -> Outcome {
     let a = &args[0];
     match method {
-        "transform" => transform(a),
+        "transform" => transform(a, false),
+        "windowTransform" => transform(a, true),
         "point" | "inversePoint" => {
             let m: Vec<f64> = a
                 .as_array()
@@ -53,14 +54,21 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
     }
 }
 
-fn transform(data: &Value) -> Outcome {
+fn transform(data: &Value, scale_in_geometry: bool) -> Outcome {
     let flip = |key: &str| match data.get(key) {
         None => Ok(1.0),
         Some(Value::Bool(v)) => Ok(if *v { -1.0 } else { 1.0 }),
         _ => Err("scene_definition_error: invalid transform"),
     };
-    let x = num(&data["sx"])? * flip("flip_x")?;
-    let y = num(&data["sy"])? * flip("flip_y")?;
+    let scale = |key| {
+        let value = num(&data[key])?;
+        if scale_in_geometry && !(0.02..=32.0).contains(&value) {
+            return Err("scene_definition_error: invalid scale");
+        }
+        Ok(if scale_in_geometry { 1.0 } else { value })
+    };
+    let x = scale("sx")? * flip("flip_x")?;
+    let y = scale("sy")? * flip("flip_y")?;
     let angle = num(&data["rotate"])?;
     let (s, c) = angle.sin_cos();
     // M = translation * rotation * scale * reflection.
@@ -125,19 +133,23 @@ fn image(image: &Value, data: &Value) -> Outcome {
 }
 
 fn window(image: &Value, data: &Value) -> Outcome {
-    let width = num(&data["size"]["width"])?;
-    let height = num(&data["size"]["height"])?;
+    let authored_width = num(&data["size"]["width"])?;
+    let authored_height = num(&data["size"]["height"])?;
+    let scale = |key| data.get(key).map_or(Ok(1.0), num);
+    // Destination extent = authored extent * axis scale. Nine-slice border dimensions stay fixed.
+    let width = authored_width * scale("sx")?;
+    let height = authored_height * scale("sy")?;
     let left = num(&data["slice"]["left"])?;
     let right = num(&data["slice"]["right"])?;
     let top = num(&data["slice"]["top"])?;
     let bottom = num(&data["slice"]["bottom"])?;
     let iw = num(&image["width"])?;
     let ih = num(&image["height"])?;
-    if [width, height, left, right, top, bottom]
+    if [authored_width, authored_height, left, right, top, bottom]
         .iter()
         .any(|v| *v <= 0.0 || v.fract() != 0.0)
-        || width > 8192.0
-        || height > 8192.0
+        || authored_width > 8192.0
+        || authored_height > 8192.0
         || left + right >= iw.min(width)
         || top + bottom >= ih.min(height)
         || !matches!(data["fill"].as_str(), Some("repeat" | "stretch"))
