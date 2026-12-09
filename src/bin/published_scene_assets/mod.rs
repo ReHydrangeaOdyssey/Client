@@ -1,7 +1,7 @@
 use reorsg_client::assets::browser_policy::dispatch;
 use reorsg_client::{
     serialization,
-    ui::{runtime::Runtime, scene::Scene},
+    ui::{runtime::Runtime, scene::Scene, view::View},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -137,6 +137,10 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         let text = String::from_utf8(verified_file(build, item)?)
             .map_err(|error| format!("{path}: {error}"))?;
         let scene = Scene::parse(&text, name).map_err(|error| format!("{path}: {error}"))?;
+        let definition =
+            serde_json::to_value(&scene).map_err(|error| format!("{path}: {error}"))?;
+        View::validate_definition(&definition)
+            .map_err(|error| format!("{path}: scene_definition_error: {error}"))?;
         let issue = runtime
             .transition_issue(&scene, None)
             .map_err(|error| format!("{path}: {error}"))?;
@@ -207,6 +211,35 @@ mod tests {
         )
         .unwrap();
         let available = verify(&root, &manifest, &root);
+        let mut with_events: Value = serde_json::from_str(&scene).unwrap();
+        let shown = |name, layer| {
+            json!({"type":"show","asset":{"group":"image","name":name,
+                "layer":layer,"critical":false,"prefetch":false,
+                "data":{"px":1,"py":2,"sx":2,"sy":3,"rotate":0,"file":"./assets/ui/title.png"}
+            }})
+        };
+        with_events["asset_order"] = json!(["ui.toggle button.details"]);
+        with_events["assets"]["ui"]["toggle button"]["details"] = json!({
+            "px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":"off",
+            "events":[shown("first",0),shown("second",2)]
+        });
+        let check_events = |value: &Value| {
+            let text = value.to_string();
+            fs::write(&scene_path, &text).unwrap();
+            let mut altered = manifest.clone();
+            altered["files"][1]["size_bytes"] = json!(text.len());
+            altered["files"][1]["sha256"] = json!(format!("{:x}", Sha256::digest(text.as_bytes())));
+            verify(&root, &altered, &root)
+        };
+        let valid_events = check_events(&with_events);
+        let layer = &mut with_events["assets"]["ui"]["toggle button"]["details"]["events"][1]["asset"]
+            ["layer"];
+        *layer = json!(0);
+        let duplicate_layer = check_events(&with_events);
+        with_events["assets"]["ui"]["toggle button"]["details"]["events"][1]["asset"]["layer"] =
+            json!(3);
+        let invalid_layer = check_events(&with_events);
+        fs::write(&scene_path, &scene).unwrap();
         let feature_failure = |feature| {
             let mut feature_manifest = manifest.clone();
             feature_manifest["files"]
@@ -238,6 +271,9 @@ mod tests {
                 .contains("dictionary_scene_path_unavailable")
         );
         assert!(available.is_ok(), "{available:?}");
+        assert!(valid_events.is_ok(), "{valid_events:?}");
+        assert!(duplicate_layer.unwrap_err().contains("Invalid child layer"));
+        assert!(invalid_layer.unwrap_err().contains("Invalid child layer"));
         assert!(gacha_missing.contains("gacha.json"));
         assert!(quest_missing.contains("quest_buttle.json"));
         assert!(invalid_id.unwrap_err().contains("invalid SceneID"));

@@ -69,9 +69,10 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      const critical = criticalOnly ? new Set(scene.critical) : null;
-      for(const model of state.models.values()){
-        if(!critical||critical.has(model.ref))model.pending=this.load(state,model,assets);
+      const eager = new Set(scene.critical);
+      if (!criticalOnly) for (const reference of scene.prefetch ?? []) eager.add(reference);
+      for (const model of state.models.values()) {
+        if (eager.has(model.ref) || (!criticalOnly && model.prefetch)) this.load(state, model);
       }
       for (const reference of scene.critical) prepareSceneAudio(state, reference);
       if (!criticalOnly) {
@@ -107,8 +108,10 @@ export class SceneView {
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
-  load(state, model, assets) {
-    return loadSceneModel(this, state, model, assets);
+  load(state, model) {
+    return model.pending ??= Promise.resolve().then(() => {
+      if (!state.disposed) return loadSceneModel(this, state, model, state.assets);
+    });
   }
   buttonData(reference) {
     const model = this.current?.models.get(reference);
@@ -127,7 +130,9 @@ export class SceneView {
     const visible=this.presentation(state),nodes=[];let running=false;
     const background=state.models.get("background.main");
     for(const model of [background,...state.order].filter(Boolean)) {
-      if(model.animation&&visible.get(model.ref)){
+      if (!visible.get(model.ref)) continue;
+      if (!model.pending) this.load(state, model);
+      if(model.animation){
         const time=this.logic(state,"animationTime",model.ref,performance.now());
         if(time.first&&model.data.se)this.playAudio(state,"se."+model.data.se,"se");
         const evaluated=model.animation.evaluate(time.seconds);
@@ -137,7 +142,7 @@ export class SceneView {
         continue;
       }
       const display=this.logic(state,"sprite",model.ref,this.pointer?.ref);
-      const sprite=model.states.get(display.key);if(!sprite||!visible.get(model.ref))continue;
+      const sprite=model.states.get(display.key);if(!sprite)continue;
       const node={...sprite,ref:model.ref,matrix:[...model.matrix],
         button:model.kind === "button" || model.kind === "toggle button",
         interactive:display.interactive && state.ready.has(model.ref)};
@@ -205,7 +210,7 @@ export class SceneView {
     try{
       for(const reference of this.logic(state,"togglePlan",ref)) {
         const child=state.models.get(reference);
-        await child.pending;if(child.error)return fail(child.error);
+        await this.load(state, child);if(child.error)return fail(child.error);
       }
       if(this.current!==state||state.disposed)return fail("Stale toggle activation");
       const changed=this.command(state,"toggle",ref);if(!changed.ok)return changed;

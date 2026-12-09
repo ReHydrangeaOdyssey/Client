@@ -57,6 +57,9 @@ impl View {
                         return Err("Invalid show event");
                     }
                     let a = &event["asset"];
+                    if !a["critical"].is_boolean() || !a["prefetch"].is_boolean() {
+                        return Err("Invalid nested asset loading flags");
+                    }
                     let kind = a["group"].as_str().ok_or("Invalid nested asset kind")?;
                     let name = a["name"].as_str().ok_or("Invalid nested asset name")?;
                     let child = if kind == "animation" {
@@ -70,7 +73,7 @@ impl View {
                         &a["data"],
                         Some(&reference),
                         depth + 1,
-                        json!({"layer":a["layer"],"critical":a["critical"]==true}),
+                        json!({"layer":a["layer"],"critical":a["critical"],"prefetch":a["prefetch"]}),
                     )?;
                 }
             }

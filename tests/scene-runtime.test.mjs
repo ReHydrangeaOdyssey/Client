@@ -1249,7 +1249,15 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
   const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
-  const assets={image:async()=>({width:16,height:16,close(){}})};
+  const imageHandle = () => ({width:16,height:16,close(){}});
+  const reads = [];
+  let finishHiddenImage;
+  const assets={async image(data) {
+    reads.push(data.file);
+    if (data.file === "./assets/ui/hidden.png")
+      return new Promise(resolve => { finishHiddenImage = resolve; });
+    return imageHandle();
+  }};
   const view=new SceneView(renderer,assets);
   const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
     state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
@@ -1257,18 +1265,29 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   const revealed = "ui.button.revealed";
   const sprite = {uv:{u0:0,v0:0,u1:1,v1:1}};
   const a = {...toggle("on"),events:[{type:"show",asset:{
-    group:"button",name:"revealed",layer:2,
+    group:"button",name:"revealed",layer:2,critical:false,prefetch:false,
     data:{px:80,py:0,sx:2,sy:0.5,rotate:0,state:{idle:sprite,"on push":sprite}},
   }}]};
-  const scene={assets:{ui:{"toggle button":{a,b:toggle("off")}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const b = {...toggle("off"),events:[{type:"show",asset:{
+    group:"image",name:"hidden",layer:3,critical:true,prefetch:false,
+    data:{px:0,py:0,sx:1,sy:1,rotate:0,file:"./assets/ui/hidden.png"},
+  }}]};
+  const scene={assets:{ui:{"toggle button":{a,b}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
   const prepared=await view.prepare(scene,{});
   assert.equal(prepared.ok,true);
   assert.equal(view.commit(prepared.value).ok,true);
   await view.current.models.get(revealed).pending;
   assert.equal(view.buttonData(revealed).sx,2);
   assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
+  assert.equal(reads.includes("./assets/ui/hidden.png"),false);
   const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
-  assert.equal((await view.toggle(refs[1])).value,true);
+  const toggleOn = view.toggle(refs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.current.models.get(refs[0]).on,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.image.hidden"),false);
+  finishHiddenImage(imageHandle());
+  assert.equal((await toggleOn).value,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.image.hidden"),true);
   assert.equal(view.current.models.get(refs[0]).on,false);
   assert.equal(view.buttonData(revealed),undefined);
   assert.equal(renderer.nodes[1].image,image);

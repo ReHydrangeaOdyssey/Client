@@ -14,6 +14,10 @@ pub struct View {
     started: BTreeMap<String, f64>,
 }
 impl View {
+    pub fn validate_definition(scene: &Value) -> Result<(), &'static str> {
+        Self::prepare(scene).map(drop)
+    }
+
     pub fn snapshot(&self) -> Value {
         json!({"models":self.models.iter().collect::<Vec<_>>(),"groups":self.groups.iter().collect::<Vec<_>>(),"order":self.order,"overrides":self.overrides})
     }
