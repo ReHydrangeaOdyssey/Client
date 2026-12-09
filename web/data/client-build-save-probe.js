@@ -5,7 +5,12 @@ function checked(response) {
 }
 
 self.onmessage = async event => {
-  const {moduleUrl, wasm, saved, manifest, files} = event.data;
+  if (self.origin !== "null") {
+    self.postMessage({ok:false});
+    return;
+  }
+  const {moduleBytes, wasm, saved, manifest, files} = event.data;
+  const moduleUrl = URL.createObjectURL(new Blob([moduleBytes], {type:"text/javascript"}));
   try {
     const candidate = await import(moduleUrl);
     await candidate.default({module_or_path:wasm});
@@ -27,5 +32,7 @@ self.onmessage = async event => {
     self.postMessage({ok:true});
   } catch (error) {
     self.postMessage({ok:false, errorType:error.name});
+  } finally {
+    URL.revokeObjectURL(moduleUrl);
   }
 };

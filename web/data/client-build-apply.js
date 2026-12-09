@@ -16,6 +16,7 @@ import {cacheFile, staticInventory} from "./distribution-files.js";
 import {staticPrefix} from "./distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
+import {runIsolatedSaveProbe} from "./isolated-save-probe.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};
@@ -39,22 +40,14 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const party = await readOpfsFileIfPresent(["settings", "quest_party.json"]);
   saved.party = party ? await party.text() : null;
   const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
-  const moduleUrl = new URL(`__build_probe/${candidate.manifestHash}/pkg/reorsg_client.js`, scope).href;
-  const worker = new Worker(new URL("./client-build-save-probe.js", import.meta.url), {type:"module"});
-  let timer;
-  try {
-    const result = await new Promise(resolve => {
-      timer = setTimeout(() => resolve(null), 10000);
-      worker.onmessage = event => resolve(event.data);
-      worker.onerror = () => resolve(null);
-      worker.postMessage({moduleUrl, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files}, [wasm]);
-    });
-    return result?.ok ? ok(null)
-      : defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
-  } finally {
-    clearTimeout(timer);
-    worker.terminate();
-  }
+  const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
+  const runner = await cacheFile(cache, previous.files.get("data/client-build-save-probe.js"), scope);
+  const url = new URL(`__build_probe/${candidate.manifestHash}/frame.html`, scope).href;
+  const result = await runIsolatedSaveProbe(url, {
+    runner:decoder.decode(runner), moduleBytes, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files,
+  });
+  return result?.ok ? ok(null)
+    : defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
 }
 
 async function resolveDictionary(candidate, staged, scope) {

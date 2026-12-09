@@ -586,8 +586,8 @@ async function fetchDistributionFile(request, event) {
     /^__bootstrap_install\/([a-f0-9]{64})\//.exec(request.url.slice(scope.length));
   if (installer) return serveBootstrapInstallFile(event.clientId, installer[1], request);
   const probe = request.url.startsWith(scope) &&
-    /^__build_probe\/([a-f0-9]{64})\/pkg\/reorsg_client\.js$/.exec(request.url.slice(scope.length));
-  if (probe) return readCandidateProbe(probe[1]);
+    /^__build_probe\/([a-f0-9]{64})\/frame\.html$/.exec(request.url.slice(scope.length));
+  if (probe) return request.mode === "navigate" ? buildSaveProbeFrame(probe[1]) : Response.error();
   if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
     const relative = request.url.slice(new URL("./", self.location).href.length);
     const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json))$/;
@@ -645,14 +645,47 @@ async function fetchDistributionFile(request, event) {
   return managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
 }
 
-async function readCandidateProbe(revision) {
+async function buildSaveProbeFrame(revision) {
   const name = UPDATE_PREFIX + revision;
   if (!await caches.has(name)) return Response.error();
   const cache = await caches.open(name);
   const manifest = await cachedManifest(cache, revision);
-  const entry = manifest?.files.find(file => file.path === "./pkg/reorsg_client.js");
-  if (!entry || !await bootEntryVerified(cache, entry)) return Response.error();
-  return await cache.match(new URL(entry.path, manifestUrl()).href) ?? Response.error();
+  if (!manifest) return Response.error();
+  const nonce = crypto.randomUUID();
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Save compatibility check</title>
+<script nonce="${nonce}">
+addEventListener("message", function receive(event) {
+  if (event.source !== parent || event.ports.length !== 1) return;
+  removeEventListener("message", receive);
+  const result = event.ports[0];
+  if (self.origin !== "null") {
+    result.postMessage({ok:false});
+    return;
+  }
+  const {runner, ...input} = event.data;
+  const program = URL.createObjectURL(new Blob([runner], {type:"text/javascript"}));
+  let worker;
+  function finish(message) {
+    worker?.terminate();
+    URL.revokeObjectURL(program);
+    result.postMessage({ok:message?.ok === true});
+    result.close();
+  }
+  try {
+    worker = new Worker(program, {type:"module"});
+    worker.onmessage = event => finish(event.data);
+    worker.onerror = () => finish(null);
+    worker.postMessage(input, [input.wasm, input.moduleBytes]);
+  } catch {
+    finish(null);
+  }
+});
+if (self.origin === "null") parent.postMessage({type:"isolated-save-probe-ready"}, "*");
+</script>`, {headers:{
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    "Cache-Control":"no-store",
+  }});
 }
 
 async function allowedCandidateUrl(url, revision) {

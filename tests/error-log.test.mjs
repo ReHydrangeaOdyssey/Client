@@ -292,6 +292,33 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.dictionaryJournal, null);
 });
 
+test("the save probe uses an opaque sandbox and refuses to run its worker on the application origin", async () => {
+  const raw = JSON.stringify({schema_version:3, files:[]});
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const root = "https://client.test/";
+  const sw = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../web/data/client-build-save-probe.js", import.meta.url), "utf8");
+  const context = createContext({
+    URL, TextDecoder, Response, crypto:globalThis.crypto,
+    self:{location:new URL("sw.js", root), addEventListener(){}},
+    caches:{has:async () => true, open:async () => ({match:async () => new Response(raw)})},
+    request:{url:`${root}__build_probe/${hash}/frame.html`, mode:"navigate", headers:new Map()},
+  });
+  runInContext(sw, context);
+  const frame = await runInContext("fetchDistributionFile(request, {})", context);
+  const csp = frame.headers.get("Content-Security-Policy");
+  assert.match(csp, /^sandbox allow-scripts;/);
+  assert.match(csp, /default-src 'none'/);
+  assert.doesNotMatch(csp, /allow-same-origin|connect-src/);
+  assert.match(await frame.text(), /self\.origin !== "null"/);
+  const results = [];
+  const probe = {origin:root.slice(0, -1), postMessage:result => results.push(result)};
+  runInContext(worker, createContext({self:probe}));
+  await probe.onmessage({data:null});
+  assert.equal(results.length, 1);
+  assert.equal(results[0].ok, false);
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {
