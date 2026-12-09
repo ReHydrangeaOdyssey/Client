@@ -22,6 +22,7 @@ fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
             "assets/formation/",
             "assets/master_data/",
             "assets/.scene_generated/",
+            "assets/.versions/",
         ]
         .iter()
         .any(|prefix| path.starts_with(prefix))
