@@ -1,10 +1,11 @@
 import "../build-state.js";
 import {requestBuildWorker} from "./distribution-worker.js";
-import {fail, ok} from "../shared/io.js";
+import {assetPolicy, fail, ok, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {activeCacheKey, activeCacheName, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
 import {readActiveCacheName, staticInventory} from "./distribution-files.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 
 export async function resolveStartupBuild(pageId) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return ok(null);
@@ -37,6 +38,23 @@ export async function readActiveClientVersion(build, interrupted) {
       reportError("CLIENT_BUILD_RECOVERY_LOG_FAILED", {component:"distribution", exception}));
   }
   return clientVersion;
+}
+
+export async function syncActiveBuildDictionary(build) {
+  if (!build) return;
+  await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    const {active, pending, dictionaryJournal} = await reorsgClientBuildState();
+    if (pending || dictionaryJournal || active?.manifestHash !== build.manifestHash ||
+        active.dictionary?.generation_id !== build.dictionary?.generation_id)
+      throw new Error("使用中の素材辞書が変更されました。");
+    const checked = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary ?? null));
+    if (!checked.ok) throw new Error(checked.error);
+    const text = JSON.stringify(checked.value);
+    const path = ["assets", "dict", "active.json"];
+    const saved = await readOpfsFileIfPresent(path);
+    if (saved && await saved.text() === text) return;
+    await writeFile(await opfsDirectory(path.slice(0, -1)), path.at(-1), text);
+  });
 }
 
 async function logInterruptedBuild(interrupted) {

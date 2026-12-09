@@ -7,7 +7,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate} from "./data/client-build-update.js";
-import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild} from "./data/client-build-startup.js";
+import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
 import {selectClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
@@ -249,6 +249,7 @@ async function start(networkOnly, signal) {
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
   await recoverBuildDictionary();
+  await syncActiveBuildDictionary(versioned);
   const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
   if (saved) setActiveClientBuild(saved);
   const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; });
