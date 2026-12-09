@@ -25,7 +25,7 @@ import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module
 import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 
-test("the title has no standalone economy controls and saved results display only in the Gacha Scene", async t => {
+test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /data-gacha-code|id="offline-item-balances"/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -75,13 +75,14 @@ test("the title has no standalone economy controls and saved results display onl
   assert.equal(inventory.hidden, false);
   assert.equal(gachaControls.hidden, false);
   assert.match(fallbackDraw.textContent, /聖王石で1連（5）/);
-  assert.equal(fallbackDraw.disabled, false);
+  assert.equal(fallbackDraw.disabled, true);
+  assert.match(status.textContent, /確認しています/);
   runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
   ui.setScene("gacha", new Set(["home"]));
   assert.equal(fallbackDraw.hidden, true);
   assert.equal(gachaHome.hidden, true);
-  assert.deepEqual(history.options.map(option => option.value), ["12","2"]);
-  assert.equal(history.value, "12");
+  assert.deepEqual(history.options, []);
+  assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
   ui.setScene("gacha");
   assert.equal(fallbackDraw.disabled, true);
@@ -96,8 +97,8 @@ test("the title has no standalone economy controls and saved results display onl
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
   };
   ui.setScene("gacha");
-  assert.equal(status.textContent, "Saved draw not found");
-  assert.equal(result.open, true);
+  assert.match(status.textContent, /確認しています/);
+  assert.equal(result.open, false);
   assert.equal(retry.hidden, true);
   ui.setScene("title");
   assert.equal(result.hidden, true);

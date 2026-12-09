@@ -300,7 +300,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       characters.clear(owned);
       characters.reset();
       if (scene === "gacha") {
-        renderEconomy(runtime.offlineEconomy ?? ok({inventory:ok(null), latestDraw:null}));
+        renderEconomy(ok({inventory:ok(null), latestDraw:null}));
+        drawResult.querySelector("#offline-draw-status").textContent = "確定済みの結果を確認しています。";
+        inventoryStatus.textContent = "確定済みの所持データを確認しています。";
         queueMicrotask(() => {
           if (scene === "gacha" && current() && runtime.active?.scene === "gacha")
             void refreshOfflineEconomy(null, true);
