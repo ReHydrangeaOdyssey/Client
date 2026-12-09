@@ -2397,6 +2397,22 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     };
     try {
       assert.equal(newBuild.activateQuestClock(wave).ok,true);
+      const enemyWait = () => JSON.parse(newBuild.activeQuestBattleHud()).enemies[0].remaining_wait_seconds;
+      const initialWait = enemyWait();
+      assert.ok(initialWait > 0.3);
+      newBuild.tickQuestClock(0);
+      newBuild.changeActiveQuestOption("speed", 100);
+      assert.ok(Math.abs(enemyWait() - (initialWait - 0.1)) < 1e-5);
+      newBuild.tickQuestClock(200);
+      assert.ok(Math.abs(enemyWait() - (initialWait - 0.3)) < 1e-5);
+      const beforeBackground = enemyWait();
+      newBuild.setQuestForeground(false);
+      newBuild.tickQuestClock(5_000);
+      newBuild.setQuestForeground(true);
+      newBuild.tickQuestClock(8_000);
+      assert.equal(enemyWait(), beforeBackground);
+      wave.set_battle_speed(1);
+      newBuild.resetQuestClock();
       await loseWave();
       assert.deepEqual(JSON.parse((await storage.readCheckpoint()).value),snapshot);
       assert.equal((await defeatActions.retry()).ok,true);
