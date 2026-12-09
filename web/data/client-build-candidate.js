@@ -72,7 +72,12 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   }
 }
 
-export async function stageClientBuild(candidate, scope, onProgress, {readSource = null} = {}) {
+export async function stageClientBuild(candidate, scope, onProgress, {readSource = null, repairActive = false} = {}) {
+  if (repairActive) {
+    const {active, pending} = await reorsgClientBuildState();
+    if (pending || active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
+      return fail("修復するClient Buildが変更されました。");
+  }
   const cacheName = buildCandidatePrefix + candidate.manifestHash;
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
@@ -84,7 +89,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
     if (error.name !== "NotFoundError") throw error;
     return null;
   });
-  if (existing && await digest(await existing.arrayBuffer()) !== candidate.manifestHash)
+  if (!repairActive && existing && await digest(await existing.arrayBuffer()) !== candidate.manifestHash)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
   const savedManifest = await storeStaticFile(buildStorageParts(candidate.id, staticManifestPath),
@@ -107,7 +112,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
   if (!validated.ok) return validated;
   const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource);
   if (!managed.ok) return managed;
-  if (readSource) return ok({cacheName, managed:managed.value});
+  if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   const published = await checkPublishedClientBuild(candidate);
   if (!published.ok) return published;
   if (published.value.changed)

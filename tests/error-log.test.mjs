@@ -3,7 +3,7 @@ import test from "node:test";
 import {File as NodeFile} from "node:buffer";
 import {createHash} from "node:crypto";
 import "./wasm-core.mjs";
-import {readDistributionManifest} from "../web/data/distribution-metadata.js";
+import {readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
@@ -133,6 +133,16 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const decode = name => JSON.parse(new TextDecoder().decode(staged.get(name)));
   assert.equal(decode("game_assets_source.json").commit_sha, commit);
   assert.deepEqual(decode("game_assets_manifest.json").files, [entries[1], entries[3]]);
+  t.mock.method(globalThis, "fetch", async (url, fetchOptions) => {
+    assert.equal(url, `./builds/${buildId}/static_manifest.json`);
+    assert.equal(fetchOptions.headers["X-ReORSG-Update-Manifest"], "1");
+    return new Response(raw);
+  });
+  const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
+  assert.equal(repaired.value.generation.client_version, clientVersion);
+  const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
+  assert.equal(wrong.diagnostic, "raw_manifest_hash_mismatch");
+  assert.equal(wrong.logContext.actual_sha256, hash);
 });
 
 test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {

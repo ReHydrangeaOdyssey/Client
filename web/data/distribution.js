@@ -2,7 +2,7 @@ import {corruptData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
-import {checkPublishedClientBuild, readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
+import {checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
@@ -14,6 +14,18 @@ import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern
   staticManifestPath as manifestPath} from "./distribution-cache-names.js";
 
 let rejectedCandidate;
+
+async function repairActiveDistribution(activeBuild, baseUrl, onProgress, signal) {
+  const fixed = await readFixedClientBuild(activeBuild, signal);
+  if (fixed.ok) return stageClientBuild(fixed.value, new URL("./", baseUrl), onProgress, {repairActive:true});
+  if (fixed.kind !== "missing") return fixed;
+  const published = await checkPublishedClientBuild(activeBuild, signal);
+  if (!published.ok) return published;
+  if (published.value.changed)
+    return {...fail("使用中のBuildの固定配布が終了しました。設定で公開中のBuildを確認してください。"),
+      code:"CLIENT_BUILD_UPDATE_REQUIRED"};
+  return stageClientBuild(published.value, new URL("./", baseUrl), onProgress, {repairActive:true});
+}
 
 export {activateStagedDistribution} from "./distribution-activation.js";
 export {readVerifiedScene} from "./distribution-files.js";
@@ -45,11 +57,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     return {...corruptData("manifest", manifestPath, "invalid_active_reference"),
       logContext:{stage:"validate_active_reference", has_active:true, redownload:networkOnly, ready:"client"}};
   if (activeBuild && networkOnly) {
-    const published = await checkPublishedClientBuild(activeBuild);
-    if (!published.ok) return published;
-    if (published.value.changed)
-      return fail("同じBuildを再取得できません。公開中のBuildは「更新を確認」から適用してください。");
-    const repaired = await stageClientBuild(published.value, new URL("./", baseUrl), onProgress);
+    const repaired = await repairActiveDistribution(activeBuild, baseUrl, onProgress, signal);
     if (!repaired.ok) return repaired;
   }
   const selectedCache = activeBuild?.cacheName ?? activeName;

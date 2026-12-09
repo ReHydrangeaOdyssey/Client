@@ -51,6 +51,26 @@ export async function checkPublishedClientBuild(activeBuild, signal) {
     bytes:received.value, files:parsed.value.files, generation:versioned ? identity.value : null});
 }
 
+export async function readFixedClientBuild(activeBuild, signal) {
+  const {id, manifestHash} = activeBuild;
+  if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{64}$/.test(manifestHash))
+    return corruptData("manifest", staticManifestPath, "invalid_active_reference");
+  const path = `builds/${id}/${staticManifestPath}`;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  if (!received.ok) return received;
+  const actual = await digest(received.value);
+  if (actual !== manifestHash) return {...corruptData("manifest", path, "raw_manifest_hash_mismatch"),
+    logContext:{stage:"verify_fixed_manifest", expected_sha256:manifestHash, actual_sha256:actual, expected_build_id:id}};
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
+  const parsed = assetPolicy("staticManifestV3", decoded.value);
+  if (!parsed.ok) return corruptData("manifest", path, parsed.error);
+  if (parsed.value.client_build_id !== id) return corruptData("manifest", path, "client_build_id_mismatch");
+  return ok({id, manifestHash, bytes:received.value, files:parsed.value.files, generation:parsed.value});
+}
+
 export async function checkDistributionRevision(currentGameData, activeBuild) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
