@@ -873,14 +873,16 @@ test("pointer release activates once and releases browser capture", async () => 
   } finally {input.destroy();}
 });
 
-test("pointer hit testing waits for a redraw after the CSS canvas size changes", () => {
+test("the first tap after a canvas resize uses the redrawn button bounds", () => {
   const renderer = Object.create(WebGLRenderer.prototype);
   const drawnRect = {left:10,top:20,width:100,height:60};
   const currentRect = {...drawnRect};
   renderer.rect = drawnRect;
-  renderer.canvas = {getBoundingClientRect:() => currentRect};
+  renderer.canvas = {getBoundingClientRect:() => currentRect, addEventListener(){}, removeEventListener(){}};
   renderer.view = {left:0,top:0,width:100,height:60,cx:50,cy:30,scale:1};
-  const node = {matrix:[1,0,0,1,0,0],geometry:{width:20,height:20}};
+  const node = {ref:"ui.button.resize",interactive:true,matrix:[2,0,0,0.5,0,0],
+    geometry:{width:20,height:20}};
+  renderer.nodes = [node];
   assert.equal(renderer.hit(node,60,50),true);
   assert.equal(renderer.hitViewport(60,50),true);
   currentRect.width = 60;
@@ -892,9 +894,17 @@ test("pointer hit testing waits for a redraw after the CSS canvas size changes",
     renderer.rect = {...currentRect};
     renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
   };
-  assert.equal(renderer.preparePointerDown(),true);
-  assert.equal(renderer.hit(node,40,70),true);
-  assert.equal(renderer.hitViewport(40,70),true);
+  const activations = [];
+  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
+    activate(reference){activations.push(reference);}});
+  try {
+    const tap = {pointerId:1,button:0,clientX:58,clientY:70};
+    input.press(tap);
+    input.release(tap);
+    assert.deepEqual(activations, [node.ref]);
+    assert.equal(renderer.hit(node,58,76),false);
+    assert.equal(renderer.hitViewport(40,70),true);
+  } finally { input.destroy(); }
 });
 
 test("a button activates without pointer capture or a working audio device", () => {
