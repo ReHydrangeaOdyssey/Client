@@ -87,7 +87,7 @@ fn build_id(version: &str) -> u64 {
     ])
 }
 
-fn reserved_build_path(path: &str) -> bool {
+pub(super) fn reserved_build_path(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     matches!(
         lower.as_str(),

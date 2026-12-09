@@ -4,6 +4,14 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn manifest(value: &Value) -> Result<Value, &'static str> {
+    placement(value, false)
+}
+
+pub(super) fn fixed_build_placement(value: &Value) -> Result<Value, &'static str> {
+    placement(value, true)
+}
+
+fn placement(value: &Value, fixed_build: bool) -> Result<Value, &'static str> {
     if !hash(&value["version"]) {
         return Err("invalid_manifest");
     }
@@ -24,10 +32,14 @@ pub fn manifest(value: &Value) -> Result<Value, &'static str> {
         {
             return Err("invalid_reference_or_size");
         }
-        if path.starts_with("assets/")
+        if !fixed_build
+            && path.starts_with("assets/")
             && !path.starts_with("assets/scene/")
             && !path.starts_with("assets/fallback_assets/")
         {
+            return Ok(json!({"invalid_path":path}));
+        }
+        if fixed_build && super::release_manifests::reserved_build_path(path) {
             return Ok(json!({"invalid_path":path}));
         }
         let mut parts: Vec<&str> = path.split('/').collect();

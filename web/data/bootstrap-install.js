@@ -8,6 +8,7 @@ import {checkedDictionaryReplacement} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {requestBuildWorker} from "./distribution-worker.js";
+import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
 
 export async function installFirstBuild({id, hash, onProgress}) {
   await init();
@@ -34,6 +35,10 @@ export async function installFirstBuild({id, hash, onProgress}) {
       const {record} = await checkedDictionaryReplacement(dictionary.generation, {
         commitSha:dictionary.sourceCommit, releaseTag:null, release:dictionary,
       }, null);
+      const compatible = await verifyBuildDictionaryCompatibility({
+        ...published.value, cacheName:built.value.cacheName,
+      }, scope, record);
+      if (!compatible.ok) return compatible;
       const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
         id, manifestHash:hash, cacheName:built.value.cacheName, dictionary:record,
         gameAssetsHash:built.value.managed.revision, active_revision:1,

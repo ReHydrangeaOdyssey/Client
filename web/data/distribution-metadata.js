@@ -193,7 +193,7 @@ export async function readDistributionManifest({
   const manifest = manifestPlacementInput(manifestHash, files);
   if (manifest.files.some(entry => entry.path === manifestPath))
     return corrupt("invalid_manifest_entry", "validate_manifest_entries", measured);
-  const planned = assetPolicy("manifest", JSON.stringify(manifest));
+  const planned = assetPolicy(versioned ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!planned.ok) return corrupt(planned.error, "plan_manifest_paths", measured);
   if (planned.value.invalid_path) return corrupt("unmanaged_asset_path", "plan_manifest_paths", measured, planned.value.invalid_path);
   return ok({bytes: downloaded.value, manifestHash, identity: identity.value, manifest, planned: planned.value, files, versioned});

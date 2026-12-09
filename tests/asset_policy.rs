@@ -2,6 +2,61 @@ use reorsg_client::assets::browser_policy::{dictionary, local_path, manifest, re
 use serde_json::json;
 
 #[test]
+fn fixed_build_placement_accepts_pinned_masters_but_rejects_local_data() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let input = |path| {
+        json!({"version":"a".repeat(64), "files":[
+            {"path":path, "size_bytes":12, "sha256":"b".repeat(64)}
+        ]})
+    };
+    let master = input("assets/data/character/character_master.csv");
+    assert_eq!(
+        manifest(&master).unwrap()["invalid_path"],
+        master["files"][0]["path"]
+    );
+    assert!(
+        dispatch("fixedBuildPlacement", &json!([master.to_string()])).unwrap()["files"].is_array()
+    );
+    for local in [
+        "assets/dict/hca/assets_dict.json",
+        "assets/.versions/1/asset.png",
+        "log/error.log",
+    ] {
+        assert_eq!(
+            dispatch("fixedBuildPlacement", &json!([input(local).to_string()])).unwrap()["invalid_path"],
+            local
+        );
+    }
+}
+
+#[test]
+fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_values() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let scene = json!({
+        "version":2, "scene":"title",
+        "assets":{
+            "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{},
+            "background":{"main":{"file":"./assets/ui/title.png"}},
+            "ui":{"image":{"brand":{"source":{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}}},
+                "button":{}, "toggle button":{}, "window":{}},
+            "animation":{"spark":{"file":"./assets/effects/spark.ExportJson","key":"idle",
+                "embedded_textures":[{"plist":"./assets/effects/spark.plist"}]}}
+        },
+        "asset_order":["animation.spark","ui.image.brand"], "critical":[], "prefetch":[]
+    });
+    assert_eq!(
+        dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).unwrap(),
+        json!([
+            "./assets/audio/theme.hca",
+            "./assets/effects/spark.ExportJson",
+            "./assets/effects/spark.plist",
+            "./assets/ui/brand.plist",
+            "./assets/ui/title.png"
+        ])
+    );
+}
+
+#[test]
 fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
     use reorsg_client::assets::browser_policy::dispatch;
     let mut batch = json!({

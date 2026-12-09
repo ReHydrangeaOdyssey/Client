@@ -14,6 +14,7 @@ import {controlCandidateBuild, requestBuildWorker} from "./distribution-worker.j
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {cacheFile, staticInventory} from "./distribution-files.js";
 import {staticPrefix} from "./distribution-cache-names.js";
+import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};
@@ -55,9 +56,14 @@ async function probeSaveReader(scope, active, candidate, staged) {
   }
 }
 
-async function resolveDictionary(candidate, entries) {
+async function resolveDictionary(candidate, staged, scope) {
+  const {entries} = staged.managed;
   const current = await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!current) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
+  if (candidate.generation) {
+    const compatible = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope, current);
+    return compatible.ok ? ok({record:current, plan:null}) : compatible;
+  }
   if (assetPolicy("dictionaryMatchesManifest", current, entries).value) return ok({record:current, plan:null});
   const source = assetPolicy("sourceText", await (await openBuildFile(candidate.id, GAME_ASSETS_SOURCE_PATH)).text());
   if (!source.ok) return source;
@@ -125,7 +131,7 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
     if (!compatible.ok) return compatible;
     const safe = await validateManagedDestinations(staged.managed.entries);
     if (!safe.ok) return safe;
-    const dictionary = await resolveDictionary(candidate, staged.managed.entries);
+    const dictionary = await resolveDictionary(candidate, staged, scope);
     if (!dictionary.ok) return dictionary;
     const latest = await checkPublishedClientBuild(candidate);
     if (!latest.ok) return latest;

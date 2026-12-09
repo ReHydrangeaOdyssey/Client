@@ -108,7 +108,8 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const clientVersion = "fixed-β";
   const buildId = createHash("sha256").update(clientVersion).digest().readUIntBE(0, 6);
   const entries = [
-    ["LICENSE", "license"], ["assets/fallback_assets/character.png", "fallback_asset"],
+    ["LICENSE", "license"], ["assets/data/character/character_master.csv", "character_csv"],
+    ["assets/fallback_assets/character.png", "fallback_asset"],
     ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
     ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
     ["data/bootstrap-install.js", "javascript"],
@@ -136,7 +137,8 @@ test("a fixed Build is read from its verified Active cache and projects only man
   projectBuildMetadata(verified.value.identity, staged);
   const decode = name => JSON.parse(new TextDecoder().decode(staged.get(name)));
   assert.equal(decode("game_assets_source.json").commit_sha, commit);
-  assert.deepEqual(decode("game_assets_manifest.json").files, [entries[1], entries[3]]);
+  assert.deepEqual(decode("game_assets_manifest.json").files,
+    entries.filter(entry => ["character_csv", "fallback_asset", "scene_json"].includes(entry.kind)));
   t.mock.method(globalThis, "fetch", async (url, fetchOptions) => {
     assert.equal(url, `./builds/${buildId}/static_manifest.json`);
     assert.equal(fetchOptions.headers["X-ReORSG-Update-Manifest"], "1");

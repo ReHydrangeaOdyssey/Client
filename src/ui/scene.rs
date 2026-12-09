@@ -93,6 +93,33 @@ impl Scene {
         }
         entries
     }
+
+    pub(crate) fn dictionary_asset_paths(&self) -> BTreeSet<&str> {
+        let mut paths = BTreeSet::new();
+        let entries = self.entries();
+        for entry in entries
+            .values()
+            .copied()
+            .chain(self.assets.background.values())
+            .chain(self.assets.bgm.values())
+            .chain(self.assets.se.values())
+        {
+            insert_dictionary_asset_path(entry, &mut paths);
+            if let Some(states) = entry["state"].as_object() {
+                for state in states.values() {
+                    insert_dictionary_asset_path(state, &mut paths);
+                }
+            }
+            if let Some(textures) = entry["embedded_textures"].as_array() {
+                paths.extend(
+                    textures
+                        .iter()
+                        .filter_map(|texture| texture["plist"].as_str()),
+                );
+            }
+        }
+        paths
+    }
     fn validate_references(&self) -> Result<(), String> {
         for (name, entry) in &self.assets.bgm {
             let path = entry["file"]
@@ -138,6 +165,15 @@ impl Scene {
             }
         }
         Ok(())
+    }
+}
+
+fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
+    for path in [entry["file"].as_str(), entry["source"]["plist"].as_str()]
+        .into_iter()
+        .flatten()
+    {
+        paths.insert(path);
     }
 }
 

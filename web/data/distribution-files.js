@@ -51,7 +51,7 @@ export async function staticInventory(cache, version, baseUrl) {
   const identity = assetPolicy(document?.schema_version === 3 ? "staticManifestV3" : "staticManifestV2", text);
   if (!identity.ok) throw new Error(identity.error);
   const manifest = manifestPlacementInput(version, document.files);
-  const plan = assetPolicy("manifest", JSON.stringify(manifest));
+  const plan = assetPolicy(document.schema_version === 3 ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
   const files = new Map();
   manifest.files.forEach((entry, index) => {

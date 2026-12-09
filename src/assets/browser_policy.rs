@@ -225,6 +225,12 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
+        "sceneDictionaryPaths" => {
+            let text = a[0].as_str().ok_or("invalid_scene")?;
+            let name = a[1].as_str().ok_or("invalid_scene_name")?;
+            let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
+            Ok(json!(scene.dictionary_asset_paths()))
+        }
         "dictionaryTransition" => {
             let previous =
                 crate::serialization::json::parse(a[0].as_str().ok_or("Invalid AssetDictionary")?)
@@ -287,10 +293,14 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             dictionary::distribution_dictionary(&data, a[1].as_str().ok_or("Invalid extension")?)
         }
         "sharedDistributionAssets" => shared_distribution_assets(&a[0], &a[1]),
-        "manifest" => {
+        "manifest" | "fixedBuildPlacement" => {
             let text = a[0].as_str().ok_or("invalid_manifest")?;
             let value = crate::serialization::json::parse(text).map_err(|_| "invalid_json")?;
-            manifest(&value)
+            if method == "fixedBuildPlacement" {
+                distribution::fixed_build_placement(&value)
+            } else {
+                manifest(&value)
+            }
         }
         "resolve" => resolve(
             a[0].as_str().ok_or("Invalid dependency reference")?,

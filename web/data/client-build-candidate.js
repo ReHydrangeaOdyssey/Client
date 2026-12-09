@@ -81,7 +81,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {readSource
   const cacheName = buildCandidatePrefix + candidate.manifestHash;
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
-  const plan = assetPolicy("manifest", JSON.stringify(manifest));
+  const plan = assetPolicy(candidate.generation ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!plan.ok || plan.value.invalid_path || manifest.files.some(entry => entry.path === staticManifestPath))
     return fail("更新候補の配布パスが不正です。");
   const manifestUrl = new URL(staticManifestPath, scope);
