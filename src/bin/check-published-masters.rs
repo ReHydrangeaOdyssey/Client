@@ -1,5 +1,6 @@
 use reorsg_client::assets::{
-    gacha_source, game_assets, master_diagnostics, release_source, skill_quest_logic,
+    browser_policy, gacha_source, game_assets, master_diagnostics, release_source,
+    skill_quest_logic,
 };
 use reorsg_client::serialization;
 use serde_json::json;
@@ -90,7 +91,26 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os().skip(1).peekable();
+    if args.next_if_eq("--build-manifest").is_some() {
+        let Some(path) = args.next().filter(|_| args.next().is_none()) else {
+            eprintln!("公開用の統合Manifestを1つ指定してください。");
+            return ExitCode::FAILURE;
+        };
+        return match fs::read_to_string(path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| {
+                browser_policy::dispatch("staticManifestV3", &json!([text])).map_err(str::to_owned)
+            }) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!(
+                    "公開用の統合Manifestを検証できませんでした。[BUILD_MANIFEST_INVALID] {error}"
+                );
+                ExitCode::FAILURE
+            }
+        };
+    }
     let Some(root) = args.next().filter(|_| args.next().is_none()) else {
         eprintln!("公開データの出力フォルダーを1つ指定してください。");
         return ExitCode::FAILURE;

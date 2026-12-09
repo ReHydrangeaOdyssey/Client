@@ -1,0 +1,81 @@
+"""Assemble a fixed Client generation from verified local build artifacts."""
+import hashlib
+import json
+import pathlib
+import tempfile
+
+MANIFEST = "static_manifest.json"
+SCENE_INDEX = "assets/scene/scene_index.json"
+DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
+DICTIONARIES = {f"assets/dict/{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS}
+
+
+def artifact_kind(path):
+    if path == SCENE_INDEX:
+        return "scene_index"
+    if path == "sw.js":
+        return "service_worker"
+    if path == "LICENSE":
+        return "license"
+    return {
+        ".html": "html", ".css": "css", ".js": "javascript", ".mjs": "javascript",
+        ".wasm": "wasm", ".webmanifest": "web_app_manifest",
+    }.get(pathlib.PurePosixPath(path).suffix, "static_resource")
+
+
+def build_manifest(version, identifier, commit, static_files, managed_inventory):
+    entries = {
+        entry["path"]: {**entry, "kind": artifact_kind(entry["path"])}
+        for entry in static_files
+        if entry["path"] not in {
+            "game_assets_manifest.json", "game_assets_source.json", "asset_dictionary_sha256.json",
+        }
+    }
+    for managed in managed_inventory["files"]:
+        path = managed["path"][2:]
+        if path in DICTIONARIES:
+            continue
+        entry = {**managed, "path": path}
+        if path in entries and any(entries[path][field] != entry[field] for field in ("sha256", "size_bytes")):
+            raise ValueError("Client output conflicts with pinned GameAssets: " + path)
+        entries[path] = entry
+    return {
+        "schema_version": 3,
+        "client_version": version,
+        "client_build_id": identifier,
+        "game_assets_commit_sha": commit,
+        "supported_dictionary_schema_versions": [1],
+        "files": [{**entries[path], "path": "./" + path} for path in sorted(entries)],
+    }
+
+
+def publish_build(root, source, document, validate_manifest):
+    root.mkdir(parents=True, exist_ok=True)
+    generations = root / "builds"
+    generations.mkdir(exist_ok=True)
+    destination = generations / str(document["client_build_id"])
+    manifest = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    with tempfile.TemporaryDirectory(prefix=".build-publication-", dir=root) as folder:
+        scratch = pathlib.Path(folder)
+        candidate = scratch / "generation"
+        candidate.mkdir()
+        for entry in document["files"]:
+            path = entry["path"][2:]
+            raw = (source / path).read_bytes()
+            if len(raw) != entry["size_bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
+                raise ValueError("Build artifact disagrees with its manifest: " + path)
+            target = candidate / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(raw)
+        marker = candidate / MANIFEST
+        marker.write_bytes(manifest)
+        validate_manifest(marker)
+        if destination.exists():
+            for file in candidate.rglob("*"):
+                if file.is_file() and (destination / file.relative_to(candidate)).read_bytes() != file.read_bytes():
+                    raise ValueError("Immutable Client Build already has different content")
+        else:
+            candidate.rename(destination)
+        latest = scratch / MANIFEST
+        latest.write_bytes(manifest)
+        latest.replace(root / MANIFEST)

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import managed_assets
+from publish_build import build_manifest, publish_build
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -258,9 +259,16 @@ def copy_web_files(web_root, output):
     return paths
 
 
+def validate_publication_manifest(path):
+    subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                    "--", "--build-manifest", str(path.resolve())], cwd=ROOT, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--client-version", help="Immutable version string for the Schema 2 static manifest")
+    parser.add_argument("--client-version", help="Immutable Client release version")
+    parser.add_argument("--publication-root", type=pathlib.Path,
+                        help="Separate output directory for immutable Client generations")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable PNG for assets/fallback_assets/character.png")
     parser.add_argument("--scenes", type=pathlib.Path,
@@ -276,6 +284,11 @@ def main():
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
     args = parser.parse_args()
+    if args.publication_root is not None:
+        if args.client_version is None:
+            parser.error("--publication-root requires --client-version")
+        if args.publication_root.resolve() == DIST.resolve() or DIST.resolve() in args.publication_root.resolve().parents:
+            parser.error("--publication-root must be outside dist")
     scratch = ExitStack()
     try:
         output = pathlib.Path(scratch.enter_context(
@@ -331,6 +344,12 @@ def main():
         verify_existing_build(existing, candidate)
         reserve_build_identity(ROOT / ".build-history", version, candidate)
         write_json("static_manifest.json", candidate, output)
+        if args.publication_root is not None:
+            managed_paths = {item["path"] for item in inventory["files"]}
+            if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
+                raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
+            generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
+            publish_build(args.publication_root, output, generation, validate_publication_manifest)
         replace_distribution(output, DIST, ROOT / ".build-history")
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
