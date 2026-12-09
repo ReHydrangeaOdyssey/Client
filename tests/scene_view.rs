@@ -42,6 +42,31 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     );
 }
 #[test]
+fn toggle_only_waits_for_critical_assets_that_become_visible() {
+    let mut definition = scene();
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
+        {"type":"show","asset":{"group":"image","name":"child","layer":2,
+            "critical":true,"prefetch":false,"data":{"px":0,"py":0,"sx":2,"sy":0.5,"rotate":0}}}
+    ]);
+    definition["scroll_groups"]["list"]["members"] = json!(["ui.image.child"]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    let button = json!(["ui.toggle button.b"]);
+    assert_eq!(
+        state.call("togglePlan", &button).unwrap(),
+        json!(["ui.image.child"])
+    );
+    state
+        .call(
+            "events",
+            &json!([[{"type":"hide_scroll_group","group":"list"}]]),
+        )
+        .unwrap();
+    assert_eq!(state.call("togglePlan", &button).unwrap(), json!([]));
+    assert_eq!(state.call("toggle", &button).unwrap(), true);
+}
+
+#[test]
 fn animation_clock_starts_at_first_visible_evaluation() {
     let mut state = View::default();
     state.call("initialize", &json!([scene()])).unwrap();

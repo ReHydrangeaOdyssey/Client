@@ -1,7 +1,7 @@
 use super::View;
 use crate::serialization::value::Outcome;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl View {
     pub(super) fn validate_events(&self, scene: &Value) -> Result<(), &'static str> {
@@ -88,61 +88,66 @@ impl View {
         self.overrides = pending;
         Ok(())
     }
-    fn active_toggle(&self, reference: &str) -> Result<&Value, &'static str> {
+    fn proposed_toggle(
+        &self,
+        reference: &str,
+        before: &Value,
+    ) -> Result<BTreeMap<String, Value>, &'static str> {
         let model = self.models.get(reference).ok_or("Toggle unavailable")?;
         if model["kind"] != "toggle button"
             || model["enabled"] == false
-            || !self.visibility()?["visible"]
-                .as_array()
-                .is_some_and(|nodes| {
-                    nodes
-                        .iter()
-                        .any(|entry| entry[0] == reference && entry[1] == true)
-                })
+            || !before["visible"].as_array().is_some_and(|nodes| {
+                nodes
+                    .iter()
+                    .any(|entry| entry[0] == reference && entry[1] == true)
+            })
         {
             return Err("Toggle unavailable");
         }
-        Ok(model)
-    }
-
-    pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
-        let model = self.active_toggle(reference)?;
-        let mut pending = Vec::new();
-        if model["on"] != true {
-            for (name, child) in &self.models {
-                if child["critical"] == true {
-                    let mut parent = child["parent"].as_str();
-                    while let Some(p) = parent.filter(|p| *p != reference) {
-                        let model = self.models.get(p).ok_or("Unknown toggle parent")?;
-                        if model["on"] != true {
-                            break;
-                        }
-                        parent = model["parent"].as_str();
-                    }
-                    if parent == Some(reference) {
-                        pending.push(name);
-                    }
-                }
-            }
-        }
-        Ok(json!(pending))
-    }
-    pub(super) fn toggle(&mut self, reference: &str) -> Outcome {
-        let model = self.active_toggle(reference)?;
-        if let Some(group) = model["data"]["group"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-        {
-            for (name, other) in &mut self.models {
-                if other["data"]["group"] == group {
+        let mut proposal = self.models.clone();
+        if let Some(group) = model["data"]["group"].as_str().filter(|s| !s.is_empty()) {
+            for (name, other) in &mut proposal {
+                if other["kind"] == "toggle button" && other["data"]["group"] == group {
                     other["on"] = json!(name == reference);
                 }
             }
         } else {
-            let on = model["on"] != true;
-            self.models.get_mut(reference).ok_or("Toggle unavailable")?["on"] = json!(on);
+            proposal.get_mut(reference).ok_or("Toggle unavailable")?["on"] =
+                json!(model["on"] != true);
         }
+        Ok(proposal)
+    }
+
+    pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
+        let before = self.visibility()?;
+        let proposal = self.proposed_toggle(reference, &before)?;
+        let after = self.visibility_for(&proposal)?;
+        let visible_refs = |value: Value| -> Result<BTreeSet<String>, &'static str> {
+            let entries = value["visible"].as_array().ok_or("Invalid visibility")?;
+            entries
+                .iter()
+                .filter(|entry| entry[1] == true)
+                .map(|entry| {
+                    entry[0]
+                        .as_str()
+                        .map(str::to_owned)
+                        .ok_or("Invalid visibility reference")
+                })
+                .collect()
+        };
+        let before = visible_refs(before)?;
+        let after = visible_refs(after)?;
+        let pending: Vec<_> = after
+            .difference(&before)
+            .filter(|name| proposal[*name]["critical"] == true)
+            .collect();
+        Ok(json!(pending))
+    }
+
+    pub(super) fn toggle(&mut self, reference: &str) -> Outcome {
+        let proposal = self.proposed_toggle(reference, &self.visibility()?)?;
+        self.visibility_for(&proposal)?;
+        self.models = proposal;
         Ok(self.models[reference]["on"].clone())
     }
 }

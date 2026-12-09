@@ -22,8 +22,11 @@ impl View {
         json!({"models":self.models.iter().collect::<Vec<_>>(),"groups":self.groups.iter().collect::<Vec<_>>(),"order":self.order,"overrides":self.overrides})
     }
     fn visibility(&self) -> Outcome {
+        self.visibility_for(&self.models)
+    }
+    fn visibility_for(&self, models: &BTreeMap<String, Value>) -> Outcome {
         super::visibility::evaluate(
-            &json!({"models":self.models,"groups":self.groups.keys().collect::<Vec<_>>(),"overrides":self.overrides}),
+            &json!({"models":models,"groups":self.groups.keys().collect::<Vec<_>>(),"overrides":self.overrides}),
         )
     }
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
