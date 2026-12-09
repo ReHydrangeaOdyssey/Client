@@ -330,10 +330,20 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  if (!pendingDeletion) {
+    const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
+    if (!dictionaries.ok) return {...dictionaries,
+      startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
+      startupMessage: "タイトル画面で使用する素材辞書を読み込めませんでした。",
+      logContext: {stage:"prepare_title_dictionaries"},
+    };
+    signal.throwIfAborted();
+  }
   runtime.gameAssets = gameAssets;
-  const {deletionUI}=installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings});
-  pendingDispose=runtime.disposeLocalControllers;
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings});
+  const {deletionUI} = localControllers;
+  pendingDispose = runtime.disposeLocalControllers;
   const dataRetry = document.querySelector("#game-data-retry");
   const isCurrentRuntime = () => activeRuntime === runtime;
   const dataStatus = createGameDataStatus({
@@ -454,24 +464,19 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
-  const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
-  if (!dictionaries.ok) return {...dictionaries,
-    startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-    startupMessage: "タイトル画面で使用する素材辞書を読み込めませんでした。",
-    logContext: {stage:"prepare_title_dictionaries"},
-  };
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   const confirmed = await confirmStartupBuild(startupBuild.value);
   if (!confirmed.ok) return confirmed;
+  runtime.server = new ServerRuntime(wasm, config);
+  activeRuntime = runtime;
+  localControllers.start();
   if (verifyingUpdate) {
     document.body.inert = false;
     setActiveClientBuild(activeBuild);
   }
-  runtime.server = new ServerRuntime(wasm, config);
-  activeRuntime = runtime;
   economyUI.show();
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;

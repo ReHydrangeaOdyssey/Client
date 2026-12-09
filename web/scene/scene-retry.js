@@ -9,6 +9,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
   view.activate = async (reference, activationId) => {
+    if (!current()) return ok(null);
     if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
     const request = ++sceneRequest;
     sceneRetry.hidden = true;

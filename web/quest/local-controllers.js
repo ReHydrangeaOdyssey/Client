@@ -16,9 +16,6 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
     event=>runtime.questEvents.dispatchEvent(new CustomEvent(event.kind,{detail:event})),
     (detail,code)=>showError(detail,audioErrorMessages[code]??"クエストの音声を再生できませんでした。",code??"QUEST_VOICE_FAILED"));
-  const disposeForeground = installQuestForeground(runtime, audio, {
-    cancelGestures: () => questHud.cancelGestures(), showError,
-  });
   const localDataUI = installLocalDataUI(view, {
     stopVoice: () => runtime.questVoice.stop(),
     itemBalances: state => runtime.gameAssets.itemBalances(state),
@@ -68,7 +65,8 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     assetSettings.hidden = name !== "title";
     if (assetSettings.hidden) assetSettings.open = false;
   };
-  let frame;
+  let frame = null;
+  let disposeForeground = null;
   const battleLifecycle = installQuestBattleLifecycle(runtime, showError);
   const tick = () => {
     try {
@@ -89,8 +87,9 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     }
     frame=requestAnimationFrame(tick);
   };
-  frame=requestAnimationFrame(tick);
   runtime.disposeLocalControllers = () => {
+    disposeForeground?.();
+    if (frame !== null) cancelAnimationFrame(frame);
     runtime.questResults?.waveTransition(false);
     battleLifecycle.disposeRetry();
     fieldController.clearDamage();
@@ -98,18 +97,23 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     battleLifecycle.disposeQuestBattle();
     runtime.gameAssets.detachQuestClock();
     questHud.destroy();
-    cancelAnimationFrame(frame);
-    disposeForeground();
     localDataUI.dispose();
     runtime.questVoice.destroy();
     startSettings.setScene(null);
     assetAddTitle.hidden = true;
     assetSettings.hidden = true;
   };
-  runtime.questPresentation.setForeground(!document.hidden);
-  runtime.gameAssets.setQuestForeground(!document.hidden);
-  runtime.questVoice.setForeground(!document.hidden);
   return {
     deletionUI,
+    start() {
+      const foreground = !document.hidden;
+      runtime.questPresentation.setForeground(foreground);
+      runtime.gameAssets.setQuestForeground(foreground);
+      runtime.questVoice.setForeground(foreground);
+      disposeForeground = installQuestForeground(runtime, audio, {
+        cancelGestures: () => questHud.cancelGestures(), showError,
+      });
+      frame = requestAnimationFrame(tick);
+    },
   };
 }
