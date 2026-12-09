@@ -104,10 +104,10 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
     } else {
         h / 720.0
     };
-    Ok(json!({"scale":q*2.0/3.0,"cx":left+w/2.0,
-        "cy":if portrait {top+h-360.0*q} else {top+h/2.0},
-        "left":left,"top":if portrait {top+h-720.0*q} else {top},
-        "width":w,"height":if portrait {720.0*q} else {h}}))
+    let game_height = if portrait { 720.0 * q } else { h };
+    // Game area top = Safe Area top + half the unused height.
+    Ok(json!({"scale":q*2.0/3.0,"cx":left+w/2.0,"cy":top+h/2.0,
+        "left":left,"top":top+(h-game_height)/2.0,"width":w,"height":game_height}))
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {

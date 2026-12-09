@@ -120,7 +120,13 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
     let x = client_x - n(&rect["left"])?;
     let y = client_y - n(&rect["top"])?;
     let c = clip(view, node)?;
-    if x < c.x || x > c.x + c.width || y < c.y || y > c.y + c.height {
+    if c.width == 0.0
+        || c.height == 0.0
+        || x < c.x
+        || x > c.x + c.width
+        || y < c.y
+        || y > c.y + c.height
+    {
         return Ok(json!(false));
     }
     let m: [f64; 6] = parse(&node["matrix"])?;

@@ -22,8 +22,9 @@ fn affine_projection_round_trips_and_singular_matrix_is_not_inverted() {
 
 #[test]
 fn viewport_and_nine_slice_keep_authored_geometry() {
-    let viewport = dispatch("viewport", &json!([720, 1280, {}])).unwrap();
-    assert_eq!(viewport["top"], json!(875.0));
+    let viewport = dispatch("viewport", &json!([720, 1280, {"top":30,"bottom":10}])).unwrap();
+    assert_eq!(viewport["top"], json!(447.5));
+    assert_eq!(viewport["cy"], json!(650.0));
     assert_eq!(viewport["height"], json!(405.0));
     let geometry = dispatch("windowGeometry", &json!([
         {"width":100,"height":80},

@@ -6,7 +6,7 @@ fn view() -> serde_json::Value {
 }
 #[test]
 fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
-    let node = json!({"matrix":[1,0,0,1,0,0],"geometry":{"width":100,"height":80,"patches":[{"x":0,"y":0,"width":100,"height":80,"u0":0,"v0":0,"u1":1,"v1":1}]}});
+    let node = json!({"matrix":[2,0,0,0.5,0,0],"geometry":{"width":100,"height":80,"patches":[{"x":0,"y":0,"width":100,"height":80,"u0":0,"v0":0,"u1":1,"v1":1}]}});
     let plan = dispatch(
         "draw",
         &json!([node,view(),{"width":1280,"height":720},2560]),
@@ -15,13 +15,13 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     assert_eq!(plan["scissor"], json!([0.0, 0.0, 2560.0, 1440.0]));
     let vertices = plan["patches"][0]["vertices"].as_array().unwrap();
     assert_eq!(vertices.len(), 24);
-    assert_eq!(vertices[0], json!(-0.078125));
+    assert_eq!(vertices[0], json!(-0.15625));
     assert_eq!(
-        dispatch("hit", &json!([node,view(),{"left":10,"top":20},700,380])).unwrap(),
+        dispatch("hit", &json!([node,view(),{"left":10,"top":20},750,399])).unwrap(),
         json!(true)
     );
     assert_eq!(
-        dispatch("hit", &json!([node,view(),{"left":10,"top":20},700.1,380])).unwrap(),
+        dispatch("hit", &json!([node,view(),{"left":10,"top":20},750,401])).unwrap(),
         json!(false)
     );
 }
