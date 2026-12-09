@@ -49,9 +49,10 @@ export function createQuestRecoveryUI(runtime, {
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
-    questRecoveryRetry.hidden = canEnter;
+    questRecoveryRetry.hidden = canEnter || result?.resultDownloadInvalid === true;
     questRecoveryRetry.textContent = interruptedWrite ? "復旧を再試行"
-      : result?.kind === "invalid_published_data" ? "修正版を確認"
+      : pendingRewardScene && result.retryScene === "result_quest" ? "結果画面を再取得して表示"
+        : result?.kind === "invalid_published_data" ? "修正版を確認"
         : result?.kind === "missing" ? "ゲームデータを再ダウンロード" : "再試行";
     questResume.hidden = !canEnter;
     questResume.textContent = defeated ? "再挑戦" : "再開";
@@ -62,6 +63,9 @@ export function createQuestRecoveryUI(runtime, {
       if (pendingCleanup) {
         questRecoveryStatus.textContent = userError(result.code,
           "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
+      } else if (pendingRewardScene) {
+        questRecoveryStatus.textContent = userError("QUEST_REWARD_SCENE_FAILED",
+          "クエスト結果は保存済みです。結果画面を表示できませんでした。", result.error);
       } else if (interruptedWrite) {
         questRecoveryStatus.textContent = userError(result.code,
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
@@ -87,7 +91,7 @@ export function createQuestRecoveryUI(runtime, {
 
 export function installQuestRecoveryActions(runtime, {
   current, getHomeVisit, getBattleEntry, questRecoveryStatus, questRecoveryRetry, questRecoveryDelete, questResume,
-  restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError,
+  restoreQuest, checkGameDataRevision, showQuestRecovery, prepareGameData, enterQuest, showError, repairResultScene,
 }) {
   let questRecoveryBusy = false;
   const runQuestRecovery = async work => {
@@ -111,6 +115,17 @@ export function installQuestRecoveryActions(runtime, {
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
     const recovery = runtime.questRecovery;
     if (recovery?.kind === "reward_scene_pending") {
+      if (recovery.resultDownloadInvalid) return;
+      if (recovery.retryScene === "result_quest" && repairResultScene) {
+        const visit = getHomeVisit();
+        const repaired = await repairResultScene();
+        if (!current() || getHomeVisit() !== visit || runtime.questRecovery !== recovery) return;
+        if (!repaired.ok) {
+          showQuestRecovery({...recovery, error:repaired.error,
+            resultDownloadInvalid:repaired.kind === "invalid_published_data"});
+          return;
+        }
+      }
       await restoreQuest();
       return;
     }

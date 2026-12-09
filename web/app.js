@@ -371,9 +371,10 @@ async function start(networkOnly, signal) {
   };
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision);
-  const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings,
-    repairResultScene:() => distribution.value.repairScene("result_quest", (bytes, name) =>
-      decodeScene(wasm, bytes, name, {fatal:true})),
+  const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
+    decodeScene(wasm, bytes, name, {fatal:true}));
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {
+    openSettings, assetSettings, repairResultScene,
   });
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;
@@ -519,7 +520,7 @@ async function start(networkOnly, signal) {
   });
   questRecoveryUI.installActions({
     current: isCurrentRuntime, getHomeVisit,
-    restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError,
+    restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError, repairResultScene,
   });
   installSceneRetry(view, {
     runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,

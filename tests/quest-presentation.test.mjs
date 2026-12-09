@@ -18,6 +18,7 @@ import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
+import {installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
@@ -865,6 +866,32 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.deepEqual(events,["read","error","read","home"]);
   assert.equal(recover.hidden,true);
   lifecycle.disposeRetry();
+});
+
+test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
+  const pending = {kind:"reward_scene_pending", retryScene:"result_quest"};
+  const runtime = {questRecovery:pending};
+  const retry = {};
+  const calls = [];
+  let visit = 1;
+  let repaired = {ok:true};
+  installQuestRecoveryActions(runtime, {
+    current:() => true, getHomeVisit:() => visit, getBattleEntry:() => null,
+    questRecoveryRetry:retry, questRecoveryDelete:{}, questResume:{}, questRecoveryStatus:{},
+    repairResultScene:async () => { calls.push("repair"); return repaired; },
+    showQuestRecovery:result => { runtime.questRecovery = result; },
+    restoreQuest:async () => { calls.push("restore"); },
+  });
+  await retry.onclick();
+  assert.deepEqual(calls, ["repair", "restore"]);
+  repaired = {ok:false, kind:"invalid_published_data", error:"Invalid result Scene"};
+  await retry.onclick();
+  await retry.onclick();
+  assert.deepEqual(calls, ["repair", "restore", "repair"]);
+  assert.equal(runtime.questRecovery.resultDownloadInvalid, true);
+  visit = 0;
+  await retry.onclick();
+  assert.equal(calls.length, 3);
 });
 
 test("Quest Wave setup applies the saved side and primary cell once per individual", () => {
