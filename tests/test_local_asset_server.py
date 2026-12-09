@@ -77,11 +77,14 @@ class AssetRouting(unittest.TestCase):
 
             for path, artifact in server.BOOTSTRAP_FILES.items():
                 write(path, "")
-                write(f"builds/7/{artifact}", "")
+                write(f"builds/7/{artifact}", artifact)
             for path in ("sw.js", "build-state.js", "config.cfg"):
                 write(path, "")
+            fixed_files = [{"path": f"./{artifact}", "size_bytes": len(artifact.encode()),
+                            "sha256": hashlib.sha256(artifact.encode()).hexdigest()}
+                           for artifact in server.BOOTSTRAP_FILES.values()]
             build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
-                                         "supported_dictionary_schema_versions": [1]})
+                                         "supported_dictionary_schema_versions": [1], "files": fixed_files})
             write("static_manifest.json", build_manifest)
             write("builds/7/static_manifest.json", build_manifest)
             fixed_entry = write("builds/7/index.html", '<meta name="client-build-id" content="7">')
@@ -97,7 +100,12 @@ class AssetRouting(unittest.TestCase):
                 (root / path).unlink()
                 with self.assertRaisesRegex(ValueError, path):
                     server.required_distribution_manifest(root)
-                write(path, "")
+                write(path, path.removeprefix("builds/7/") if path.startswith("builds/7/") else "")
+            fixed_module = "builds/7/shared/error-log.js"
+            write(fixed_module, "X" + fixed_module.removeprefix("builds/7/")[1:])
+            with self.assertRaisesRegex(ValueError, fixed_module):
+                server.required_distribution_manifest(root)
+            write(fixed_module, fixed_module.removeprefix("builds/7/"))
             pinned.write_text(dictionary + " ", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "asset_dictionary_manifest"):
                 server.required_distribution_manifest(root)

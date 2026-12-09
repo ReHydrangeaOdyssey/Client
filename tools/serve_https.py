@@ -1,6 +1,7 @@
 """Serve Client over HTTPS and optionally prepare the local or fixed publication first."""
 import argparse
 import functools
+import hashlib
 import http.server
 import ipaddress
 import json
@@ -50,9 +51,18 @@ def verify_fixed_distribution(root, latest, raw):
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     for path in ("sw.js", "build-state.js", "config.cfg"):
         required_file(root, path)
+    files = latest.get("files")
+    if not isinstance(files, list) or any(not isinstance(entry, dict) for entry in files):
+        raise ValueError(f"{BUILD_MANIFEST} のファイル一覧が不正です。")
+    entries = {entry["path"]: entry for entry in files if isinstance(entry.get("path"), str)}
     for path, artifact in BOOTSTRAP_FILES.items():
         required_file(root, path)
-        required_file(root, f"{build}/{artifact}")
+        fixed_path = f"{build}/{artifact}"
+        fixed = required_file(root, fixed_path)
+        entry = entries.get(f"./{artifact}")
+        if entry is None or fixed.stat().st_size != entry.get("size_bytes") or (
+                hashlib.sha256(fixed.read_bytes()).hexdigest() != entry.get("sha256")):
+            raise ValueError(f"{fixed_path} が固定 Build の目録と一致しません。")
     dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
