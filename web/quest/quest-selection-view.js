@@ -15,37 +15,51 @@ export class QuestSelectionView {
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
     this.revision.onclick = () => {
       if (this.revision.hidden) return;
-      return this.#selected()?.readiness.kind === "invalid_published_data"
+      return this.#repairIssue()?.kind === "invalid_published_data"
         ? this.#run(checkRevision, "修正版を確認できませんでした。", false)
         : this.#run(retryDownload, "クエストデータを再ダウンロードできませんでした。", false);
     };
   }
 
-  show(entries, canStart) {
+  show(entries, canStart, revision) {
     this.#visit ??= {entries:[], canStart:false, busy:false};
-    this.refresh(entries, canStart);
+    this.refresh(entries, canStart, revision);
     this.panel.hidden = false;
   }
 
-  refresh(entries, canStart) {
+  refresh(entries, canStart, revision) {
     const visit = this.#visit;
     if (!visit) return;
-    const selectedId = this.#selected()?.quest_id;
+    const selectedId = visit.revision === revision ? this.#selected()?.quest_id : undefined;
+    visit.revision = revision;
     visit.entries = entries;
     visit.canStart = canStart;
+    const placeholder = this.list.ownerDocument.createElement("option");
+    placeholder.textContent = "クエストを選択";
+    placeholder.disabled = true;
     const options = entries.map((entry, index) => {
       const option = this.list.ownerDocument.createElement("option");
       option.value = String(index);
-      option.textContent = `Quest ${entry.quest_id}`;
+      const waves = entry.wave_count == null ? "Wave数未取得" : `${entry.wave_count} Wave`;
+      const availability = entry.readiness.ok ? "選択可能"
+        : entry.readiness.diagnostic ?? entry.readiness.error ?? "利用不可";
+      option.textContent = `Quest ${entry.quest_id} | ${waves} | ${availability}`;
+      option.disabled = !entry.readiness.ok;
       return option;
     });
-    this.list.replaceChildren(...options);
-    const index = entries.findIndex(entry => entry.quest_id === selectedId);
-    if (index >= 0) this.list.selectedIndex = index;
+    this.list.replaceChildren(placeholder, ...options);
+    const index = entries.findIndex(entry => entry.quest_id === selectedId && entry.readiness.ok);
+    this.list.selectedIndex = index + 1;
     this.#renderSelection();
   }
 
-  #selected() { return this.#visit?.entries[this.list.selectedIndex]; }
+  #selected() { return this.#visit?.entries[this.list.selectedIndex - 1]; }
+
+  #repairIssue() {
+    return this.#visit?.entries.find(candidate =>
+      ["invalid_published_data", "missing", "unavailable", "corrupt"].includes(candidate.readiness.kind)
+    )?.readiness;
+  }
 
   startSelected(start) {
     const entry = this.#selected();
@@ -57,14 +71,17 @@ export class QuestSelectionView {
     const visit = this.#visit;
     if (!visit) return;
     const entry = this.#selected();
+    const available = visit.entries.some(candidate => candidate.readiness.ok);
     this.list.disabled = visit.busy || !visit.entries.length;
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
-    const kind = entry?.readiness.kind;
-    this.revision.hidden = !["invalid_published_data", "missing", "unavailable", "corrupt"].includes(kind);
+    const issue = this.#repairIssue();
+    const kind = issue?.kind;
+    this.revision.hidden = !issue;
     this.revision.textContent = kind === "invalid_published_data" ? "修正版を確認" : "再ダウンロード";
     this.revision.disabled = visit.busy;
-    this.status.textContent = !entry ? "利用できるクエストデータがありません。"
+    this.status.textContent = !available ? "利用できるクエストデータがありません。"
+      : !entry ? issue?.error ?? "クエストを選択してください。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
         : !visit.canStart ? "この配布にはクエスト戦闘画面の設定がありません。" : "";
   }
@@ -82,7 +99,8 @@ export class QuestSelectionView {
       visit.busy = false;
       const failure = outcome.ok && outcome.value;
       if (questId !== null && failure?.dataType === "game_assets" && !failure.ok) {
-        visit.entries = visit.entries.map(entry => entry.quest_id === questId ? {...entry, readiness:failure} : entry);
+        const entries = visit.entries.map(entry => entry.quest_id === questId ? {...entry, readiness:failure} : entry);
+        this.refresh(entries, visit.canStart, visit.revision);
       }
       this.#renderSelection();
       const message = outcome.ok ? outcome.value.userMessage ?? (outcome.value.ok ? null :

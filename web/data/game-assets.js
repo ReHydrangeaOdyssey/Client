@@ -66,6 +66,7 @@ export class GameAssets {
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
   get questEntries() { return this.#published ? JSON.parse(this.#core.quest_entries()) : []; }
+  get questCatalogRevision() { return this.#published?.revision ?? null; }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   async questPartyCharacterAbilities() {
     const collections = await navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {

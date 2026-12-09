@@ -216,10 +216,15 @@ test("Quest selection disables unavailable entries and starts only the selected 
     return {ok:true};
   }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
   async () => { downloads++; return {ok:!failOnDownload}; });
-  view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"データ不足"}},{quest_id:9,readiness:{ok:true}}],true);
+  view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"データ不足"}},
+    {quest_id:9,wave_count:2,readiness:{ok:true}}],true,"first");
   const list = controls.get("select");
   const start = controls.get("#offline-quest-start");
   const revision = controls.get("#offline-quest-check-revision");
+  assert.equal(list.selectedIndex, 0);
+  assert.equal(list.children[1].disabled, true);
+  assert.match(list.children[1].textContent, /Wave数未取得.*データ不足/);
+  assert.match(list.children[2].textContent, /Quest 9.*2 Wave.*選択可能/);
   assert.equal(start.disabled,true);
   assert.equal(controls.get("[role=status]").textContent,"データ不足");
   await start.onclick();
@@ -228,11 +233,11 @@ test("Quest selection disables unavailable entries and starts only the selected 
   await revision.onclick();
   assert.equal(downloads,1);
   assert.equal(checks,0);
-  list.selectedIndex = 1;
+  list.selectedIndex = 2;
   list.onchange();
   assert.equal(start.disabled,false);
-  view.refresh([{quest_id:9,readiness:{ok:false,kind:"invalid_published_data",error:"再検証が必要"}},
-    {quest_id:7,readiness:{ok:true}}],true);
+  view.refresh([{quest_id:7,readiness:{ok:true}},
+    {quest_id:9,readiness:{ok:false,kind:"invalid_published_data",error:"再検証が必要"}}],true,"first");
   assert.equal(list.selectedIndex,0);
   assert.equal(start.disabled,true);
   assert.equal(revision.hidden,false);
@@ -244,8 +249,17 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(controls.get("[role=status]").textContent,"再検証が必要");
   await start.onclick();
   assert.deepEqual(started,[]);
-  view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
-  assert.equal(list.selectedIndex,1);
+  const ready = [{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}];
+  view.refresh(ready,true,"first");
+  assert.equal(list.selectedIndex,0);
+  list.selectedIndex = 2;
+  list.onchange();
+  view.refresh(ready,true,"first");
+  assert.equal(list.selectedIndex,2);
+  view.refresh(ready,true,"second");
+  assert.equal(list.selectedIndex,0);
+  list.selectedIndex = 2;
+  list.onchange();
   await start.onclick();
   assert.equal(panel.hidden,false);
   assert.equal(start.disabled,true);
@@ -259,7 +273,9 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(start.disabled,true);
   assert.match(controls.get("[role=status]").textContent,/SHA-256 不一致\n.*再ダウンロードできません/);
   failOnStart = false;
-  view.refresh([{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}],true);
+  view.refresh(ready,true,"second");
+  list.selectedIndex = 2;
+  list.onchange();
   await start.onclick();
   assert.deepEqual(started,[9,9]);
   assert.equal(panel.hidden,true);

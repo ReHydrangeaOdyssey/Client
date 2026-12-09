@@ -403,7 +403,7 @@ async function start(networkOnly, signal) {
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
-    questSelection.refresh(runtime.gameAssets.questEntries, true);
+    questSelection.refresh(runtime.gameAssets.questEntries, true, runtime.gameAssets.questCatalogRevision);
     if (getHomeVisit()) showQuestRecovery(runtime.questRecovery);
     return ok(null);
   };
@@ -438,7 +438,8 @@ async function start(networkOnly, signal) {
   });
   const prepareGameData = createGameDataPreparation(runtime, {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
-    refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function"),
+    refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries,
+      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
     refreshRewardItems: () => rewardView.refreshItems(),
     refreshOfflineEconomy, questPartyMessages, showError,
   });
@@ -473,7 +474,8 @@ async function start(networkOnly, signal) {
   };
   installCommit(view, {
     partyView, questSelection,
-    showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function"),
+    showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries,
+      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
     clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
     restoreQuest, verifyQuestResume,
   });
