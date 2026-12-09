@@ -1,4 +1,5 @@
 import {ServerRuntime} from "./api/server-runtime.js";
+import {installAudioSettings, readAudioSettings} from "./audio/audio-settings.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
 import {validateStaticSources} from "./data/data-validation.js";
@@ -96,6 +97,7 @@ characterNameImport.addEventListener("change", async () => {
 });
 const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
+let audioSettings;
 const allowAssetOverwrite = document.querySelector("#allow-asset-overwrite");
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
@@ -326,6 +328,10 @@ async function start(networkOnly, signal) {
   });
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  if (!verifyingUpdate) {
+    audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
+    audioSettings.load(audio, await readAudioSettings());
+  }
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
     if (!dictionaries.ok) return {...dictionaries,
@@ -727,7 +733,8 @@ assetImportScreen.installActions({
   importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries: () => importEntries,
 });
 function openSettingsAssetImport() {
-  if (starting || importing || !recoveryAssets || !assetSettings.open || activeRuntime?.active?.scene !== "title")
+  if (starting || importing || audioSettings?.busy || !recoveryAssets || !assetSettings.open ||
+      activeRuntime?.active?.scene !== "title")
     return fail("現在はアセットの追加を開けません。");
   assetSettings.close();
   message.textContent = "アセットの追加";
@@ -747,12 +754,12 @@ document.querySelector("#settings-asset-add").addEventListener("click", openSett
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 document.querySelector("#return-title").addEventListener("click", () => {
-  if (starting || importing) return;
+  if (starting || importing || audioSettings?.busy) return;
   assetSettings.close();
   void initialize();
 });
 document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
-  if (starting || importing) return;
+  if (starting || importing || audioSettings?.busy) return;
   assetSettings.close();
   void initialize(true);
 });

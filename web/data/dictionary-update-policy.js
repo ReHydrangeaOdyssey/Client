@@ -13,11 +13,16 @@ function validated(method, text) {
 }
 
 export async function readDictionaryPolicy() {
-  const [operator, override] = await Promise.all([readSettingText(operatorName), readSettingText(overrideName)]);
+  const [operator, automatic] = await Promise.all([readSettingText(operatorName), readDictionaryUpdatePreference()]);
   return {
     operator:operator === null ? null : validated("operatorDictionarySettings", operator).update_asset_dictionary,
-    automatic:override === null ? true : validated("dictionaryUpdateSettings", override).update_asset_dictionary ?? true,
+    automatic,
   };
+}
+
+export async function readDictionaryUpdatePreference() {
+  const override = await readSettingText(overrideName);
+  return override === null ? true : validated("dictionaryUpdateSettings", override).update_asset_dictionary ?? true;
 }
 
 export async function fetchDictionaryPolicy(signal) {

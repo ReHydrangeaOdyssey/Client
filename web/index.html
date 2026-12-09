@@ -167,7 +167,18 @@
 <label><input id="allow-asset-overwrite" type="checkbox">既存の素材の上書きを許可する</label>
 <label><input id="allow-dictionary-update" type="checkbox">素材辞書を自動更新する</label>
 <p id="operator-dictionary-policy" role="status"></p>
+<p id="dictionary-release-status" role="status"></p>
 <p id="asset-settings-status" role="status"></p>
+<form id="audio-settings">
+<fieldset>
+<legend>音量</legend>
+<label>BGM <input name="bgm" type="range" min="0" max="100" value="100"></label>
+<label>SE <input name="se" type="range" min="0" max="100" value="100"></label>
+<label>Voice <input name="voice" type="range" min="0" max="100" value="100"></label>
+<button type="submit">音量を保存</button>
+</fieldset>
+<p role="status"></p>
+</form>
 <button type="button" data-client-build-check disabled>更新を確認</button>
 <button type="button" data-client-build-apply hidden>更新して再読み込み</button>
 <button type="button" data-client-build-defer hidden>後で更新</button>

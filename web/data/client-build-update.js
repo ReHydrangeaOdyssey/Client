@@ -5,27 +5,46 @@ import {stageClientBuild} from "./client-build-candidate.js";
 import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
-import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
+import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
+import {checkDictionaryRelease} from "./dictionary-release.js";
 
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+
+function updateManifestChecks(active, manual, signal) {
+  const build = boundary(() => checkPublishedClientBuild(active, signal));
+  const policy = boundary(() => fetchDictionaryPolicy(signal));
+  const dictionary = boundary(async () => {
+    const settings = await policy;
+    if (!settings.ok || !settings.value.ok) return {reason:"運営の辞書更新設定を確認できません。"};
+    if (!settings.value.value.enabled) return {reason:"運営が辞書更新を停止しています。"};
+    if (!manual && !await readDictionaryUpdatePreference()) return {reason:"辞書の自動更新はオフです。"};
+    signal?.throwIfAborted();
+    const result = await checkDictionaryRelease(signal);
+    return result.ok
+      ? {version:result.value.manifest.dictionary_version}
+      : {reason:"配布中の辞書を確認できません。", failure:result};
+  });
+  return [build, policy, dictionary];
+}
 
 async function checkForStartup(active) {
   const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   const controller = new AbortController();
   let timer;
   const expired = () => performance.now() >= deadline;
+  const completed = [null, null, null];
+  const checks = updateManifestChecks(active, false, controller.signal)
+    .map((pending, index) => pending.then(result => {
+      if (!controller.signal.aborted && !expired()) completed[index] = result;
+    }));
   try {
-    const result = await Promise.race([
-      Promise.all([
-        boundary(() => checkPublishedClientBuild(active, controller.signal)),
-        boundary(() => fetchDictionaryPolicy(controller.signal)),
-      ]),
+    await Promise.race([
+      Promise.all(checks),
       new Promise(resolve => {
-        timer = setTimeout(() => resolve(null), STARTUP_UPDATE_CHECK_TIMEOUT_MS);
+        timer = setTimeout(resolve, STARTUP_UPDATE_CHECK_TIMEOUT_MS);
       }),
     ]);
-    if (expired() || result === null) return null;
-    return result;
+    return completed;
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -39,6 +58,7 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
   const apply = [...document.querySelectorAll("[data-client-build-apply]")];
   const defer = [...document.querySelectorAll("[data-client-build-defer]")];
   const discard = [...document.querySelectorAll("[data-client-build-discard]")];
+  const dictionaryStatus = document.querySelector("#dictionary-release-status");
   let activeBuild = null;
   let checking = false;
   let applying = false;
@@ -110,14 +130,23 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
       const registration = await navigator.serviceWorker?.getRegistration();
       if (registration) await registration.update();
     });
-    const checked = startup ? await checkForStartup(expected) : await Promise.all([
-      boundary(() => checkPublishedClientBuild(expected)),
-      boundary(() => fetchDictionaryPolicy()),
-    ]);
-    if (!checked) return;
-    const [revision, policy] = checked;
-    if (policy.ok && policy.value.ok)
+    const checked = startup ? await checkForStartup(expected) : await Promise.all(updateManifestChecks(expected, manual));
+    const [revision, policy, dictionary] = checked;
+    if (policy?.ok && policy.value.ok)
       void boundary(() => saveOperatorPolicy(policy.value.value.text));
+    if (dictionaryStatus && dictionary) {
+      dictionaryStatus.textContent = dictionary.ok
+        ? dictionary.value.reason ?? `配布中の辞書世代 ${dictionary.value.version}`
+        : "端末の辞書設定を確認できません。";
+    }
+    const dictionaryFailure = dictionary?.ok ? dictionary.value.failure : dictionary;
+    if (dictionaryFailure && (dictionaryFailure.httpStatus || navigator.onLine))
+      reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
+        component:"distribution", operation:"check_dictionary_manifest", exception:dictionaryFailure.exception,
+        detail:{path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
+          diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
+      });
+    if (!revision) return;
     const result = revision.ok ? revision.value : revision;
     if (!result.ok) {
       if (result.diagnostic === "legacy_service_worker_response") {

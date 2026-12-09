@@ -111,12 +111,17 @@ impl Mixer {
                 &a[1],
                 a[2] == true,
             ),
-            "volume" => {
+            "volume" | "volumePercent" => {
                 let kind = a[0].as_str().ok_or("Invalid audio volume")?;
-                let volume = a[1]
-                    .as_f64()
-                    .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
-                    .ok_or("Invalid audio volume")?;
+                let volume = if method == "volumePercent" {
+                    // Web Audio gain = volume percentage / 100.
+                    a[1].as_u64()
+                        .filter(|value| *value <= 100)
+                        .map(|value| value as f64 / 100.0)
+                } else {
+                    a[1].as_f64().filter(|value| (0.0..=1.0).contains(value))
+                }
+                .ok_or("Invalid audio volume")?;
                 *self.volumes.get_mut(kind).ok_or("Invalid audio volume")? = volume;
                 Ok(json!(volume))
             }

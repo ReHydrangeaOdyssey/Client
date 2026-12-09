@@ -1,10 +1,11 @@
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const SETTINGS: [&str; 5] = [
+const SETTINGS: [&str; 6] = [
     "settings/config_cfg_override.yaml",
     "config.cnf",
     "settings/quest_start.json",
+    "settings/audio_volumes.json",
     "settings/character_display_selections.json",
     "settings/enemy_display_selections.json",
 ];

@@ -35,6 +35,10 @@ export class AudioSystem {
     }
   }
   setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
+  setVolumePercent(kind, percent) {
+    const volume = this.#policy("volumePercent", kind, percent);
+    for (const playback of this.playbacks) if (playback.kind === kind) playback.gain.gain.value = volume;
+  }
   transition(nextBgm = null, silence = false) {
     for (const id of this.#policy("transition", nextBgm, silence))
       [...this.playbacks].find(playback => playback.id === id)?.stop();
