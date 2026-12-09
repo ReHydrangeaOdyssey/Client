@@ -23,7 +23,7 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
   } finally {audio.destroy();audio.destroy();}
 });
 
-test("prepared BGM does not start before commit and starts without another decoder pull", async () => {
+test("permission-pending BGM keeps its prepared PCM until unlock or replacement", async () => {
   const calls = [];
   const audio = new AudioSystem();
   const worker = {
@@ -35,7 +35,8 @@ test("prepared BGM does not start before commit and starts without another decod
   };
   const resource = {hash:"bgm", sampleRate:22050, async open() { calls.push("open"); return worker; }};
   audio.context = {
-    state:"running", currentTime:0, destination:{}, close() {},
+    state:"suspended", currentTime:0, destination:{}, close() {},
+    async resume() { this.state = "running"; },
     createGain:() => ({gain:{}, connect(){}, disconnect(){}}),
     createBuffer:(_channels, length) => ({length, getChannelData:() => new Float32Array(length)}),
     createBufferSource:() => ({
@@ -50,9 +51,20 @@ test("prepared BGM does not start before commit and starts without another decod
     calls.length = 0;
     const prepared = await audio.prepareBgmPlayback(resource);
     assert.deepEqual(calls, ["open","pull"]);
-    const playing = audio.play(resource, "bgm", prepared);
+    assert.equal((await audio.play(resource, "bgm", prepared)).error, "permission_pending");
+    audio.transition(null);
+    audio.transition(resource.hash);
+    assert.equal(await audio.prepareBgmPlayback(resource), null);
+    assert.deepEqual(calls, ["open","pull"]);
+    assert.equal((await audio.unlock()).ok, true);
     assert.deepEqual(calls, ["open","pull","start"]);
-    assert.equal((await playing).ok, true);
+    audio.transition("next");
+    audio.context.state = "suspended";
+    const pending = await audio.prepareBgmPlayback(resource);
+    await audio.play(resource, "bgm", pending);
+    audio.transition("next");
+    await audio.unlock();
+    assert.deepEqual(calls, ["open","pull","start","close","open","pull","close"]);
   } finally {
     audio.destroy();
   }

@@ -24,7 +24,13 @@ export class AudioSystem {
   }
   unlock() {
     if(!this.context)this.context=new AudioContext();
-    return this.context.resume().then(()=>{if(this.pendingBgm){const resource=this.pendingBgm;this.pendingBgm=null;this.#policy("clearPending");return this.play(resource,"bgm");}});
+    return this.context.resume().then(() => {
+      if (this.context.state !== "running" || !this.pendingBgm) return;
+      const {resource, prepared} = this.pendingBgm;
+      this.pendingBgm = null;
+      this.#policy("clearPending");
+      return this.play(resource, "bgm", prepared);
+    });
   }
   async setForeground(value) {
     if(!this.context)return;
@@ -42,10 +48,16 @@ export class AudioSystem {
   transition(nextBgm = null, silence = false) {
     for (const id of this.#policy("transition", nextBgm, silence))
       [...this.playbacks].find(playback => playback.id === id)?.stop();
-    if (silence || (nextBgm !== null && this.pendingBgm?.hash !== nextBgm)) this.pendingBgm = null;
+    if (silence || (nextBgm !== null && this.pendingBgm?.resource.hash !== nextBgm))
+      this.#discardPendingBgm();
+  }
+  #discardPendingBgm() {
+    const pending = this.pendingBgm;
+    this.pendingBgm = null;
+    pending?.prepared?.dispose();
   }
   async prepareBgmPlayback(resource) {
-    if (this.bgm?.hash === resource.hash || this.pendingBgm?.hash === resource.hash) return null;
+    if (this.bgm?.hash === resource.hash || this.pendingBgm?.resource.hash === resource.hash) return null;
     const worker = await resource.open();
     let node, gain;
     try {
@@ -72,8 +84,15 @@ export class AudioSystem {
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
     if(decision.duplicate){prepared?.dispose();return {ok:true};}
     if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
-    if(kind==="bgm"){this.bgm=null;this.pendingBgm=decision.pending?resource:null;}
-    if(decision.permission_pending){prepared?.dispose();return {ok:false,error:"permission_pending"};}
+    if (kind === "bgm") {
+      this.bgm = null;
+      this.#discardPendingBgm();
+      if (decision.pending) this.pendingBgm = {resource, prepared};
+    }
+    if (decision.permission_pending) {
+      if (!decision.pending) prepared?.dispose();
+      return {ok:false,error:"permission_pending"};
+    }
     if(decision.dropped)return {ok:true,dropped:true};
     const context=this.context;let gain;
     try{gain=prepared?.gain ?? context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
@@ -145,7 +164,7 @@ export class AudioSystem {
     this.playbacks.delete(playback);
     if (this.bgm === playback) this.bgm = null;
   }
-  destroy(){if(!this.#core)return;this.pendingBgm=null;this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
+  destroy(){if(!this.#core)return;this.#discardPendingBgm();this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
 }
 function pcmNode(context, samples, rate) {
   const pcm = new (rustCore().StereoPcm)(samples, rate);
