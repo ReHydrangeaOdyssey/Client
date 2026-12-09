@@ -5,10 +5,21 @@ import {prepareOfflineEconomy, readOfflineDrawReceipt} from "./offline-economy.j
 export function showOfflineDraw(panel, economy) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
   const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
+  const lookupFailure = economy.ok ? economy.value.lookupFailure : null;
   const status = panel.querySelector("#offline-draw-status");
   const awardsList = panel.querySelector("#offline-draw-awards");
-  panel.querySelector("#offline-inventory-retry").hidden = !syncFailure;
-  panel.hidden = !receipt && !syncFailure;
+  const retry = panel.querySelector("#offline-inventory-retry");
+  const missing = lookupFailure?.kind === "receipt_missing";
+  retry.hidden = !syncFailure && (!lookupFailure || missing);
+  retry.textContent = syncFailure ? "所持データの同期を再試行" : "結果の照会を再試行";
+  panel.hidden = !receipt && !syncFailure && !lookupFailure;
+  if (lookupFailure) {
+    status.textContent = missing ? lookupFailure.error : userError("GACHA_RECEIPT_READ_FAILED",
+      "確定済みのガチャ結果を読み込めませんでした。", lookupFailure.error);
+    awardsList.replaceChildren();
+    panel.open = true;
+    return;
+  }
   if (syncFailure) {
     status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
       "ガチャの結果を所持データに反映できませんでした。", syncFailure.error);
@@ -59,7 +70,8 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
             pendingDrawReceipt = null;
           return ok({latestDraw:receipt.ok ? receipt.value : null,
             recoveredDraw:receipt.ok ? receipt.value : null,
-            inventory:receipt.ok ? ok(null) : receipt});
+            inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
+            lookupFailure:!receipt.ok && receipt.kind !== "recovery_required" ? receipt : null});
         })();
       if (economy.ok && economy.value === null) return;
       if (!current()) return;

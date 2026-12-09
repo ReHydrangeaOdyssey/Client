@@ -41,6 +41,14 @@ test("the title has no standalone economy controls and saved results display onl
   assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
+  runtime.offlineEconomy.value = {
+    latestDraw:null, recoveredDraw:null, inventory:{ok:true},
+    lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
+  };
+  ui.setScene("gacha");
+  assert.equal(status.textContent, "Saved draw not found");
+  assert.equal(result.open, true);
+  assert.equal(retry.hidden, true);
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);

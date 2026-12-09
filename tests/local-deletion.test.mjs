@@ -1131,6 +1131,10 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal(draw.kind,"recovery_required");
     await assert.rejects(checkOfflineDrawStorage(), /同期/);
     assert.equal(env.records.get("state").balances[1],0);
+    const pendingLookup = await readOfflineDrawReceipt(draw.operationId);
+    assert.equal(pendingLookup.kind, "recovery_required");
+    assert.equal((await readOfflineDrawReceipt(1)).kind, "receipt_missing");
+    assert.equal(env.records.get("state").balances[1], 0);
     env.failures.delete(copy);
     const afterRestart = await prepareOfflineEconomy(null);
     assert.deepEqual(afterRestart.recoveredDraw,env.records.get("state").gacha_receipts["2"]);
