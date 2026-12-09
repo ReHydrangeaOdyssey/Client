@@ -1,21 +1,41 @@
 import {userError} from "../shared/user-error.js";
 import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
 
+export function watchStartupPreparation(deadline, pending) {
+  let expired = false;
+  const check = () => {
+    if (!expired && performance.now() >= deadline) {
+      expired = true;
+      pending();
+    }
+  };
+  const timer = setTimeout(check, Math.max(0, Math.ceil(deadline - performance.now())));
+  const stop = () => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", check);
+  };
+  document.addEventListener("visibilitychange", check);
+  return {finish() { check(); stop(); }, stop};
+}
+
 export function createStartupProgress({message, progress, count, byteCount}) {
   let phase = "";
+  let suspended = false;
   return {
     get phase() { return phase; },
     reset() {
       byteCount.hidden = true;
       phase = "端末準備";
+      suspended = false;
     },
+    suspend() { suspended = true; this.finish(); },
     finish() {
       if (progress) progress.hidden = true;
       if (count) count.hidden = true;
       byteCount.hidden = true;
     },
     update(signal, task, completed, total, bytes) {
-      if (signal.aborted) return;
+      if (signal.aborted || suspended) return;
       const sameTask = phase === task;
       phase = task;
       message.textContent = task;

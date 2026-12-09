@@ -13,6 +13,7 @@ import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
+import {watchStartupPreparation} from "../web/data/startup-recovery-ui.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
@@ -1649,6 +1650,25 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   await view.dispose(view.current);
 });
 
+test("startup preparation checks an elapsed deadline even before the timer callback", t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis,"document");
+  const listeners = new Map();
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{
+    addEventListener:(name, handler) => listeners.set(name,handler),
+    removeEventListener:name => listeners.delete(name),
+  }});
+  t.after(() => saved ? Object.defineProperty(globalThis,"document",saved) : delete globalThis.document);
+  let pending = 0;
+  const completed = watchStartupPreparation(performance.now() + 500, () => pending++);
+  completed.finish();
+  assert.equal(pending,0);
+  const late = watchStartupPreparation(performance.now() - 1, () => pending++);
+  listeners.get("visibilitychange")();
+  late.finish();
+  assert.equal(pending,1);
+  assert.equal(listeners.size,0);
+});
+
 test("startup recovery stays available when storage initialization is unavailable",async()=>{
   const names=["window","document","navigator","location"];
   const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
@@ -1659,7 +1679,7 @@ test("startup recovery stays available when storage initialization is unavailabl
   };
   try {
     for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
-      document:{querySelector:element},location:{reload(){reloads++;}}}))
+      document:{querySelector:element,addEventListener(){},removeEventListener(){}},location:{reload(){reloads++;}}}))
       Object.defineProperty(globalThis,name,{value,configurable:true});
     await import("../web/app.js");await new Promise(resolve=>setImmediate(resolve));
     assert.equal(element("#recovery").hidden,false);

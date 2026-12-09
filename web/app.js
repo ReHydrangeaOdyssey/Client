@@ -15,7 +15,8 @@ import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {checkGameplayEntry, prepareStartupGameData} from "./data/startup-game-data.js";
-import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup-recovery-ui.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
+  watchStartupPreparation} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
@@ -127,6 +128,7 @@ const {importDialog, choosePendingAssignment, chooseImportGroup, chooseImportOve
   importResult, overwritePolicy, overwriteReset, cancelAssetImport,
 });
 let starting = false;
+let preparedTitle = null;
 let applyingDictionary = false;
 let pendingDictionaryRelease = null;
 let activeView = null;
@@ -154,6 +156,7 @@ const questPartyMessages = {
 async function initialize(networkOnly = false) {
   if (starting || importing) return;
   starting = true;
+  preparedTitle = null;
   const updateDeadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
@@ -183,7 +186,19 @@ async function initialize(networkOnly = false) {
   assetRecoveryControls.hidden = true;
   stageAssetSelection(null);
   message.textContent = networkOnly ? "起動用データを確認しています…" : "ダウンロードチェック中";
-  const result = await boundary(() => start(networkOnly, controller.signal, updateDeadline));
+  let requireTitleConfirmation = false;
+  const watchdog = networkOnly ? null : watchStartupPreparation(updateDeadline, () => {
+    if (!startupDownloadCancel.hidden) return;
+    requireTitleConfirmation = true;
+    startupProgressUI.suspend();
+    if (startupLoadingImage) startupLoadingImage.hidden = true;
+    message.textContent = "保存済みデータを確認中です。";
+  });
+  const result = await boundary(() => start(networkOnly, controller.signal, updateDeadline, () => {
+    watchdog?.finish();
+    return requireTitleConfirmation;
+  }));
+  watchdog?.stop();
   startupDownload = null;
   startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
@@ -203,9 +218,16 @@ async function initialize(networkOnly = false) {
       repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
     });
     showAssetImport(false);
+  } else if (requireTitleConfirmation && outcome.value?.active?.scene === "title") {
+    preparedTitle = outcome.value;
+    recovery.hidden = false;
+    recoveryDescription.textContent = "保存済みデータの確認が終わりました。";
+    message.textContent = "タイトルを表示できます。";
+    retry.textContent = "タイトルへ進む";
+    redownload.hidden = true;
   }
   starting = false;
-  if (outcome.ok && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
+  if (outcome.ok && !preparedTitle && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
 }
 
 const assetImportScreen = createAssetImportScreen({
@@ -230,7 +252,7 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !applyingDictionary && !importing && !audioSettings?.busy && !assetSettingsUI.busy && (!activeRuntime ||
+  () => !starting && !preparedTitle && !applyingDictionary && !importing && !audioSettings?.busy && !assetSettingsUI.busy && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
@@ -239,7 +261,7 @@ const setActiveClientBuild = installClientBuildUpdate(
     void applyDictionaryUpdate(release);
   });
 
-async function start(networkOnly, signal, updateDeadline) {
+async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -540,6 +562,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
+  const confirmTitle = confirmPreparedTitle();
   if (updateCheck) {
     if (performance.now() < updateDeadline) startupTask(signal, "ダウンロードチェック中", 0, null);
     await updateCheck;
@@ -549,7 +572,7 @@ async function start(networkOnly, signal, updateDeadline) {
   activeRuntime = runtime;
   localControllers.start();
   pendingDispose=null;
-  document.querySelector("#startup").hidden = true;
+  if (!confirmTitle) document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
   void (async () => {
     const economy = await boundary(refreshOfflineEconomy);
@@ -778,7 +801,12 @@ async function resolveRecoveryPendingAsset(id, name) {
   }
 }
 
-retry.addEventListener("click", () => initialize(false));
+retry.addEventListener("click", () => {
+  if (!preparedTitle || activeRuntime !== preparedTitle) return initialize(false);
+  preparedTitle = null;
+  document.querySelector("#startup").hidden = true;
+  if (pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
+});
 installAssetRepairControls({
   message, repairPickers, repairFilePicker, repairFileInput, repairFolderPicker, repairFolderInput,
   repairZipPicker, repairZipInput,
@@ -812,7 +840,8 @@ function openSettingsAssetImport() {
   return ok(null);
 }
 function showSettings() {
-  if (starting || importing || assetSettings.open || activeRuntime?.loading || activeRuntime?.active?.scene !== "title") return;
+  if (starting || preparedTitle || importing || assetSettings.open || activeRuntime?.loading ||
+      activeRuntime?.active?.scene !== "title") return;
   activeView?.cancelPointer();
   assetSettings.showModal();
   void assetSettingsUI.load();
@@ -865,7 +894,7 @@ async function repairCurrentDictionary() {
 document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
 async function applyDictionaryUpdate(release = null) {
   const manual = release === null;
-  if (starting || applyingDictionary || importing || audioSettings?.busy || assetSettingsUI.busy || assetSettings.open !== manual ||
+  if (starting || preparedTitle || applyingDictionary || importing || audioSettings?.busy || assetSettingsUI.busy || assetSettings.open !== manual ||
       activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
   if (!manual) pendingDictionaryRelease = null;
   const runtime = activeRuntime;
