@@ -161,6 +161,7 @@ async function initialize(networkOnly = false) {
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
   retry.textContent = "タイトルを再試行";
+  retry.disabled = false;
   redownload.hidden = false;
   redownload.textContent = "配布データを再ダウンロード";
   document.querySelector("#startup-distribution-status").hidden = true;
@@ -192,6 +193,10 @@ async function initialize(networkOnly = false) {
     requireTitleConfirmation = true;
     startupProgressUI.suspend();
     if (startupLoadingImage) startupLoadingImage.hidden = true;
+    recovery.hidden = false;
+    recoveryDescription.textContent = "保存済みデータの確認が終わるまでお待ちください。";
+    retry.disabled = true;
+    redownload.hidden = true;
     message.textContent = "保存済みデータを確認中です。";
   });
   const result = await boundary(() => start(networkOnly, controller.signal, updateDeadline, () => {
@@ -206,6 +211,8 @@ async function initialize(networkOnly = false) {
   const outcome = result.ok ? result.value : result;
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {
+    retry.disabled = false;
+    redownload.hidden = false;
     if (document.body?.inert) document.body.inert = false;
     activeRuntime?.server?.destroy();
     const dispose=pendingDispose??activeRuntime?.disposeLocalControllers;
@@ -224,6 +231,7 @@ async function initialize(networkOnly = false) {
     recoveryDescription.textContent = "保存済みデータの確認が終わりました。";
     message.textContent = "タイトルを表示できます。";
     retry.textContent = "タイトルへ進む";
+    retry.disabled = false;
     redownload.hidden = true;
   }
   starting = false;

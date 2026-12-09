@@ -524,6 +524,35 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   assert.equal((await getModule()).type, "error");
 });
 
+test("Bootstrap requires confirmation when verification of the saved Build finishes at the deadline", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const querySelector = name => {
+    if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
+    return nodes.get(name);
+  };
+  const navigations = [];
+  let now = 0;
+  const url = "https://client.test/play/";
+  const registration = {scope:url, active:{postMessage(_message, [port]) {
+    now += 2500;
+    port.postMessage({ok:true,ready:true,fixedBuildId:7});
+    port.close();
+  }}};
+  const context = createContext({
+    URL, MessageChannel, setTimeout, clearTimeout, performance:{now:() => now},
+    window:{isSecureContext:true}, document:{querySelector},
+    navigator:{serviceWorker:{getRegistration:async () => registration}},
+    location:{href:url,replace:path => navigations.push(path)},
+  });
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  await runInContext("boot(false)", context);
+  assert.deepEqual(navigations, []);
+  assert.equal(querySelector("#boot-retry").textContent, "タイトルへ進む");
+  await runInContext("boot(false, true)", context);
+  assert.deepEqual(navigations, [url + "builds/7/index.html"]);
+});
+
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {
   const saved = ["window", "navigator", "document", "fetch"].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis,key)]);

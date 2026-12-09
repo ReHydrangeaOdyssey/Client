@@ -52,15 +52,20 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
   });
 }
 
-async function boot(forceRecovery = new URL(location.href).searchParams.get("repair") === "build") {
+async function boot(forceRecovery = new URL(location.href).searchParams.get("repair") === "build", confirmed = false) {
   retry.hidden = true;
+  retry.textContent = "再試行";
   install.hidden = true;
   repair.hidden = true;
   replacementApply.hidden = true;
   replacement = null;
   questRecovery.hidden = true;
   questAction.hidden = true;
-  status.textContent = "起動用データを確認しています…";
+  status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "ダウンロードチェック中";
+  const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
+  const timer = setTimeout(() => {
+    status.textContent = "保存済みデータを確認中です。";
+  }, STARTUP_UPDATE_CHECK_TIMEOUT_MS);
   try {
     if (!window.isSecureContext || !navigator.serviceWorker)
       throw new Error("HTTPS と Service Worker に対応したブラウザーが必要です。");
@@ -86,12 +91,20 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
       install.hidden = false;
       return;
     }
+    if (!confirmed && performance.now() >= deadline) {
+      status.textContent = "保存済みデータの確認が終わりました。";
+      retry.textContent = "タイトルへ進む";
+      retry.hidden = false;
+      return;
+    }
     const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
     location.replace(new URL(entry, parent).href);
   } catch (exception) {
     reportBootFailure("check_active_build", exception);
     status.textContent = exception.message;
     retry.hidden = false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -274,5 +287,5 @@ async function confirmCheckpointReset(recovery, digest) {
   }
 }
 
-retry.addEventListener("click", () => void boot(false));
+retry.addEventListener("click", () => void boot(false, true));
 void boot();
