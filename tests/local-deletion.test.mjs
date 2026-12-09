@@ -7,7 +7,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
-import {checkGameplayEntry} from "../web/data/startup-game-data.js";
+import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -305,6 +305,21 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   assets.dictionaries.get("png").paths.add("test.png");
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
+});
+
+test("a displayable saved title can open with a missing gameplay fallback", async () => {
+  const title = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
+    ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:[], prefetch:[]};
+  const failure = {ok:false, diagnostic:"fallback_not_ready"};
+  const inputs = {
+    gameAssets:{prepareCharacterFallback:async () => failure},
+    files:[], readScene:async () => ({ok:true, value:new TextEncoder().encode(JSON.stringify(title))}),
+    wasm:core, recoveryAssets:{}, signal:new AbortController().signal, startupDownloadCancel:{hidden:true},
+  };
+  assert.deepEqual(await prepareStartupGameData({...inputs, onFallbackFailure:seen => assert.equal(seen, failure)}),
+    {ok:true,value:null});
+  const explicitRepair = await prepareStartupGameData({...inputs, networkOnly:true});
+  assert.equal(explicitRepair.startupCode, "CHARACTER_FALLBACK_LOAD_FAILED");
 });
 
 test("asset settings remain busy through the preference write and its readback", async t => {

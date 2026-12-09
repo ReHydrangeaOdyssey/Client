@@ -2,6 +2,7 @@ import {fetchBytes, ok, readOpfsFileIfPresent} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {corruptData} from "./data-validation.js";
 import {FEATURE_FILES} from "./game-assets-files.js";
+import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {buildStorageParts} from "./client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 
@@ -29,7 +30,10 @@ export async function collectDistributionFiles({
     receivedBytes += currentBytes;
     if (!acquired.ok) {
       const feature = fixedBuild && FEATURE_FILES.has(entry.kind);
-      if (stageRevision || (!scenePaths.has(entry.path) && !feature && entry.required_for !== "optional")) return acquired;
+      const fallback = activeBuild && !networkOnly && entry.kind === "fallback_asset" &&
+        entry.path === CHARACTER_FALLBACK.slice(2);
+      if (stageRevision || (!scenePaths.has(entry.path) && !feature && !fallback && entry.required_for !== "optional"))
+        return acquired;
       if (acquired.kind !== "missing" || entry.required_for !== "optional") {
         reportError("OPTIONAL_DISTRIBUTION_FILE_FAILED", {
           component:"static_distribution", operation:"acquire_file",

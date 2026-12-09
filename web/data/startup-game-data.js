@@ -26,18 +26,22 @@ export function checkGameplayEntry(name, sceneAssets, gameAssets) {
 export async function prepareStartupGameData({
   gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
-  onVerifiedInitial,
+  onVerifiedInitial, onFallbackFailure,
 }) {
   let initiallyPrepared = null;
   if (!pendingDeletion) {
-    const fallback = await gameAssets.prepareCharacterFallback(
+    const attempt = await boundary(() => gameAssets.prepareCharacterFallback(
       files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
       {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
-    );
-    if (!fallback.ok) return {...fallback,
-      startupCode: "CHARACTER_FALLBACK_LOAD_FAILED",
-      startupMessage: "キャラクター表示に必要な代替画像を読み込めませんでした。"};
+    ));
+    const fallback = attempt.ok ? attempt.value : attempt;
     signal.throwIfAborted();
+    if (!fallback.ok) {
+      if (firstConnection || networkOnly) return {...fallback,
+        startupCode:"CHARACTER_FALLBACK_LOAD_FAILED",
+        startupMessage:"キャラクター表示に必要な代替画像を読み込めませんでした。"};
+      onFallbackFailure?.(fallback);
+    }
     const firstGameData = hasSource &&
       (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
     if (firstGameData) startupDownloadCancel.hidden = false;
@@ -45,7 +49,7 @@ export async function prepareStartupGameData({
       ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})
       : null;
     signal.throwIfAborted();
-    if (initiallyPrepared?.ok) await onVerifiedInitial?.();
+    if (initiallyPrepared?.ok && fallback.ok) await onVerifiedInitial?.();
     startupDownloadCancel.hidden = true;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
