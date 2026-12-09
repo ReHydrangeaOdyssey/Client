@@ -589,6 +589,50 @@ test("local test assets resolve through the submodule endpoint and retain dictio
   } finally { globalThis.fetch=previous; }
 });
 
+test("published dictionaries verify all ten files before exposing the runtime snapshot", async () => {
+  const assets = new SceneAssets();
+  const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+    .map(extension => [extension, "{}"]));
+  const sha256 = text => createHash("sha256").update(text).digest("hex");
+  const metadata = text => ({sha256:sha256(text),size_bytes:Buffer.byteLength(text)});
+  const manifest = JSON.stringify({
+    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:[...documents].map(([extension,text]) => ({path:extension+"/assets_dict.json",...metadata(text)})),
+  });
+  const record = {
+    generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    manifest_sha256:sha256(manifest),
+    files:Object.fromEntries([...documents].filter(([extension]) => !["css","html","js","json"].includes(extension))
+      .map(([extension,text]) => [extension,metadata(text)])),
+  };
+  let manifestText = manifest;
+  assets.readFile = async parts => {
+    if (parts.at(-1) === "active.json") return new Blob([JSON.stringify(record)]);
+    assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
+    if (parts.at(-1) === "asset_dictionary_manifest.json") return new Blob([manifestText]);
+    const text = documents.get(parts[4]);
+    if (text === undefined) throw Object.assign(new Error("missing"),{name:"NotFoundError"});
+    return new Blob([text]);
+  };
+  documents.delete("css");
+  await assert.rejects(assets.prepareDictionaries(),{supportCode:"ASSET_DICTIONARY_MISSING",
+    assetPath:"assets/dict/generations/12/css/assets_dict.json"});
+  assert.equal(assets.dictionaryGenerationId,null);
+  documents.set("css","[]");
+  await assert.rejects(assets.prepareDictionaries(),/css\/assets_dict\.json.*SHA-256/);
+  documents.set("css","{}");
+  manifestText += "\n";
+  await assert.rejects(assets.prepareDictionaries(),/asset_dictionary_manifest\.json.*SHA-256/);
+  manifestText = manifest;
+  record.files.png = metadata("[]");
+  await assert.rejects(assets.prepareDictionaries(),/dictionary_generation_file_mismatch/);
+  record.files.png = metadata("{}");
+  await assets.prepareDictionaries();
+  assert.equal(assets.dictionaryGenerationId,12);
+  assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+});
+
 test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
   const assets=new SceneAssets();
   assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};

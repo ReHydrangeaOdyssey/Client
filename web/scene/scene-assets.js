@@ -19,7 +19,7 @@ function safeAsset(path) { return typeof path === "string" && rustCore().safe_sc
 async function dictionaryText(file, expected) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
-  if (expected && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
+  if (expected?.size_bytes !== undefined && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
   const bytes = await file.arrayBuffer();
   if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
   return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -183,6 +183,7 @@ export class SceneAssets {
   async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
     const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());
+    if (active?.dictionary_version !== undefined) await this.#verifyPublishedDictionary(active);
     const dictionaries = new Map();
     for (const extension of EXTENSIONS) {
       dictionaries.set(extension, await this.#readDictionary(extension, false, active));
@@ -191,6 +192,27 @@ export class SceneAssets {
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
     this.#dictionaryGenerationId = active?.generation_id ?? 0;
+  }
+  async #verifyPublishedDictionary(active) {
+    const root = ["assets", "dict", "generations", String(active.generation_id)];
+    let path = [...root, "asset_dictionary_manifest.json"];
+    try {
+      const text = await dictionaryText(await this.readFile(path), {sha256:active.manifest_sha256});
+      const checked = assetPolicy("storedDictionaryManifest", text, active);
+      if (!checked.ok) throw new Error(checked.error);
+      for (const file of checked.value) {
+        const parts = file.path.split("/");
+        path = [...root, ...parts];
+        const content = await dictionaryText(await this.readFile(path), file);
+        const dictionary = assetPolicy("dictionaryReleaseText", content, parts[0]);
+        if (!dictionary.ok) throw new Error(dictionary.error);
+      }
+    } catch (error) {
+      const code = error.name === "NotFoundError" ? "ASSET_DICTIONARY_MISSING" : "ASSET_DICTIONARY_INVALID";
+      const assetPath = path.join("/");
+      throw Object.assign(new Error("配布辞書を検証できません: " + assetPath + "（" + error.message + "）",
+        {cause:error}), {supportCode:code, assetPath});
+    }
   }
   invalidateDictionaries() {
     this.#dictionaryEpoch++;

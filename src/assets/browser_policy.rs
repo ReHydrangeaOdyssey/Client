@@ -286,6 +286,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryManifestV1" => {
             release_manifests::dictionary_manifest(a[0].as_str().ok_or("invalid_manifest")?)
         }
+        "storedDictionaryManifest" => release_manifests::stored_dictionary_manifest(
+            a[0].as_str().ok_or("invalid_manifest")?,
+            &a[1],
+        ),
         "dictionaryReleaseText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)

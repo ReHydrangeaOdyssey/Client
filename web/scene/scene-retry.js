@@ -25,7 +25,8 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     const request = ++sceneRequest;
     resetRepair();
     const available = await prepareSceneDictionaries();
-    if (!available.ok) return {...available, code:available.code ?? "ASSET_DICTIONARY_UNAVAILABLE",
+    if (!available.ok) return {...available, path:available.exception?.assetPath,
+      code:available.code ?? "ASSET_DICTIONARY_UNAVAILABLE",
       dictionaryRepair:state?.scene?.scene === "title"};
     if (view.current !== state) return ok(null);
     if (!isCurrent(request)) return fail("Scene操作が更新されました。");

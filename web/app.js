@@ -353,7 +353,8 @@ async function start(networkOnly, signal) {
       await requireSettledAssetOperations();
       const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
       if (!dictionaries.ok)
-        return {...dictionaries, code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
+        return {...dictionaries, path:dictionaries.exception?.assetPath,
+          code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
       if (![...sceneAssets.dictionaries.values()].some(dictionary => dictionary.paths.size))
         return {...fail("利用できる素材辞書の項目がありません。"),
           code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};

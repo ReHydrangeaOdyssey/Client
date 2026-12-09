@@ -9,6 +9,7 @@ export async function prepareStartupDictionaries(options) {
   const prepared = attempt.ok ? attempt.value : attempt;
   if (prepared.ok) return prepared;
   return {...prepared,
+    path:prepared.path ?? prepared.exception?.assetPath,
     startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }

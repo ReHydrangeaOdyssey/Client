@@ -79,6 +79,38 @@ pub(super) fn dictionary_manifest(text: &str) -> Result<Value, &'static str> {
     Ok(json!(manifest))
 }
 
+pub(super) fn stored_dictionary_manifest(
+    text: &str,
+    active: &Value,
+) -> Result<Value, &'static str> {
+    let manifest = dictionary_manifest(text)?;
+    if manifest["dictionary_version"] != active["dictionary_version"]
+        || manifest["dictionary_schema_version"] != active["dictionary_schema_version"]
+        || manifest["source_commit_sha"] != active["commit_sha"]
+    {
+        return Err("dictionary_identity_conflict");
+    }
+    let mut auxiliary = Vec::new();
+    for file in manifest["files"]
+        .as_array()
+        .ok_or("Invalid dictionary files")?
+    {
+        let extension = file["path"]
+            .as_str()
+            .and_then(|path| path.strip_suffix("/assets_dict.json"))
+            .ok_or("Invalid dictionary file path")?;
+        if super::DICTIONARY_EXTENSIONS.contains(&extension) {
+            let entry = &active["files"][extension];
+            if entry["size_bytes"] != file["size_bytes"] || entry["sha256"] != file["sha256"] {
+                return Err("dictionary_generation_file_mismatch");
+            }
+        } else {
+            auxiliary.push(file.clone());
+        }
+    }
+    Ok(json!(auxiliary))
+}
+
 fn build_id(version: &str) -> u64 {
     let digest = Sha256::digest(version.as_bytes());
     // Build ID is the big-endian integer encoded by the first six SHA-256 bytes.
