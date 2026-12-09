@@ -84,10 +84,8 @@ export class QuestPartyView {
     const opened = catalog.ok ? replace ? await this.storage.beginUnsupportedPartyEdit()
       : await this.storage.beginEdit() : catalog;
     if (this.#edit !== edit) return fail("編成の編集画面が変わりました。");
-    if (edit.revision !== this.catalogRevision()) {
-      this.status.textContent = "配布データが切り替わりました。編成を開き直してください。";
-      return fail(this.status.textContent);
-    }
+    const conflict = this.#catalogConflict(edit);
+    if (conflict) return conflict;
     if (!opened.ok) {
       this.status.textContent = opened.error;
       this.replace.hidden = opened.code !== "QUEST_PARTY_SCHEMA_UNSUPPORTED";
@@ -107,6 +105,10 @@ export class QuestPartyView {
   #apply(action) {
     const edit = this.#edit;
     if (!edit?.draft || edit.saving || edit.conflict) return;
+    if (this.#catalogConflict(edit)) {
+      this.formation.value = String(edit.draft.formation_id ?? "");
+      return;
+    }
     const formation = edit.formations.find(item =>
       item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
     const result = JSON.parse(rustCore().quest_party_members_edit(
@@ -178,11 +180,8 @@ export class QuestPartyView {
   async saveParty() {
     const edit = this.#edit;
     if (!edit?.token || this.save.disabled) return fail("保存する編成を選んでください。");
-    if (edit.revision !== this.catalogRevision()) {
-      const result = {...fail("配布データが切り替わりました。"), code:"QUEST_PARTY_CONFLICT"};
-      this.#showConflict(result);
-      return result;
-    }
+    const conflict = this.#catalogConflict(edit);
+    if (conflict) return conflict;
     const snapshot = edit.draft;
     edit.saving = true;
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
@@ -200,6 +199,13 @@ export class QuestPartyView {
       if (saved.code === "QUEST_PARTY_CONFLICT") this.#showConflict(saved);
     }
     return saved;
+  }
+
+  #catalogConflict(edit) {
+    if (edit.revision === this.catalogRevision()) return null;
+    const result = {...fail("配布データが切り替わりました。"), code:"QUEST_PARTY_CONFLICT"};
+    this.#showConflict(result);
+    return result;
   }
 
   #showConflict(result) {

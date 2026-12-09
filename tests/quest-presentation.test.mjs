@@ -341,13 +341,19 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
     },
   };
   let saved;
+  let catalogRevision = "first";
   const party = new QuestPartyView(panel,storage,() => ({ok:true,value:{
     formations:[{formation_id:1,name:"Fixture",positions:[3,4]},
       {formation_id:2,name:"Other",positions:[4]}],
     characters:[{character_id:7,attribute:1},{character_id:9,attribute:0}],
     abilities:[{ability_id:5,name:"Compatible",allowed_attributes:[1]}],
-  }}), result => { saved = result; });
-  assert.equal((await party.open()).ok,true);
+  }}), result => { saved = result; }, () => catalogRevision);
+  const opening = party.open();
+  catalogRevision = "second";
+  assert.equal((await opening).code,"QUEST_PARTY_CONFLICT");
+  const reload = controls.get("[data-party-reload]");
+  assert.equal(reload.hidden,false);
+  assert.equal((await reload.onclick()).ok,true);
   const rows = controls.get("[data-party-members]").children;
   const actor = rows[1].children[1].children[0];
   assert.deepEqual(actor.children.map(option => option.value),["","7","9"]);
@@ -372,11 +378,16 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   moveBack.onchange();
   controls.get("[data-party-members]").children[1].children.at(-1).onclick();
   assert.equal((await controls.get("[data-party-save]").onclick()).code,"QUEST_PARTY_CONFLICT");
-  const reload = controls.get("[data-party-reload]");
   assert.equal(reload.hidden,false);
   assert.equal(controls.get("[data-party-save]").disabled,true);
   assert.equal(panel.hidden,false);
   shouldConflict = false;
+  assert.equal((await reload.onclick()).ok,true);
+  catalogRevision = "third";
+  formation.value = "2";
+  formation.onchange();
+  assert.equal(formation.value,"1");
+  assert.equal(reload.hidden,false);
   assert.equal((await reload.onclick()).ok,true);
   await controls.get("[data-party-save]").onclick();
   assert.equal(saved.value.revision,2);
