@@ -10,11 +10,13 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
   view.activate = async (reference, activationId) => {
     if (!current()) return ok(null);
+    const state = view.current;
     if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
     const request = ++sceneRequest;
     sceneRetry.hidden = true;
     const available = await prepareSceneDictionaries();
     if (!available.ok) return available;
+    if (view.current !== state) return ok(null);
     if (!isCurrent(request)) return fail("Scene操作が更新されました。");
     const result = await runtime.activate(reference, {
       activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,

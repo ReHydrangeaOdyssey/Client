@@ -189,7 +189,9 @@ export class SceneRuntime {
     const scene = this.#active;
     if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
     const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
-    const button = scene.assets.ui.button[name];
+    const button = this.#adapters.buttonData
+      ? this.#adapters.buttonData(reference)
+      : scene.assets.ui.button[name];
     if (!button) return fail("unknown Scene button");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;

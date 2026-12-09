@@ -93,6 +93,13 @@ export class SceneView {
   load(state, model, assets) {
     return loadSceneModel(this, state, model, assets);
   }
+  buttonData(reference) {
+    const model = this.current?.models.get(reference);
+    if (model?.kind === "button" &&
+        this.renderer.nodes.some(node => node.ref === reference && node.interactive)) {
+      return model.data;
+    }
+  }
   presentation(state) {
     const value = this.logic(state, "visibility");
     state.groupVisibility = new Map(value.groupVisibility);

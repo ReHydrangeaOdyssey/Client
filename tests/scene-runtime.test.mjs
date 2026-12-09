@@ -825,7 +825,11 @@ test("a guarded Scene transition prepares the field before committing once", asy
     prepare:async () => ({ok:true,value:{ready:new Set()}}),
     dispose:async () => { events.push("dispose"); },
     commit:() => { events.push("commit"); return {ok:true}; },
-    applyEvents:() => { events.push("events"); return {ok:true}; },
+    buttonData:reference => ({
+      "ui.button.begin":select,
+      "ui.button.revealed":{events:[{type:"show_scroll_group",group:"details"}]},
+    })[reference],
+    applyEvents:actions => { events.push(actions[0]?.group ?? "events"); return {ok:true}; },
   }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
     version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
       ui:{image:{},button:scene === "quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
@@ -835,6 +839,11 @@ test("a guarded Scene transition prepares the field before committing once", asy
   let ready = false;
   assert.equal(runtime.registerCondition("ready", () => { events.push("condition"); return ready; }).ok,true);
   assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  events.length = 0;
+  assert.equal((await runtime.activate("ui.button.revealed",{
+    activationId:1,version:"version",generation:1,
+  })).ok,true);
+  assert.deepEqual(events,["details"]);
   events.length = 0;
   let captured;
   let failField = false;
@@ -854,20 +863,20 @@ test("a guarded Scene transition prepares the field before committing once", asy
     assert.equal((await continueTransition("battle_quest")).ok,false);
     return entered;
   }).ok,true);
-  const deferred = await runtime.activate("ui.button.begin",{activationId:1,version:"version",generation:1});
+  const deferred = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
   assert.deepEqual(deferred,{ok:true,value:null});
   assert.equal(runtime.active.scene,"quest_select");
   assert.deepEqual(events,["events","saved","condition"]);
   events.length = 0;
   ready = true;
   failField = true;
-  const failed = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
+  const failed = await runtime.activate("ui.button.begin",{activationId:3,version:"version",generation:1});
   assert.equal(failed.error,"field unavailable");
   assert.equal(runtime.active.scene,"quest_select");
   assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
   events.length = 0;
   failField = false;
-  const started = await runtime.activate("ui.button.begin",{activationId:3,version:"version",generation:1});
+  const started = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
   assert.equal(started.ok,true);
   assert.equal(runtime.active.scene,"battle_quest");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
@@ -912,13 +921,23 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
     state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
   const refs=["ui.toggle button.a","ui.toggle button.b"];
-  const scene={assets:{ui:{"toggle button":{a:toggle("on"),b:toggle("off")}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const revealed = "ui.button.revealed";
+  const sprite = {uv:{u0:0,v0:0,u1:1,v1:1}};
+  const a = {...toggle("on"),events:[{type:"show",asset:{
+    group:"button",name:"revealed",layer:2,
+    data:{px:80,py:0,sx:2,sy:0.5,rotate:0,state:{idle:sprite,"on push":sprite}},
+  }}]};
+  const scene={assets:{ui:{"toggle button":{a,b:toggle("off")}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
   const prepared=await view.prepare(scene,{});
   assert.equal(prepared.ok,true);
   assert.equal(view.commit(prepared.value).ok,true);
+  await view.current.models.get(revealed).pending;
+  assert.equal(view.buttonData(revealed).sx,2);
+  assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
   const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
   assert.equal((await view.toggle(refs[1])).value,true);
   assert.equal(view.current.models.get(refs[0]).on,false);
+  assert.equal(view.buttonData(revealed),undefined);
   assert.equal(renderer.nodes[1].image,image);
   assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
   assert.equal(renderer.nodes[1].interactive,false);
