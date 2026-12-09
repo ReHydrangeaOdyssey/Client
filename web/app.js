@@ -51,6 +51,7 @@ import {installQuestResults} from "./quest/quest-results.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
+import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/offline-home-view.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
 import {installQuestBattleScene} from "./quest/quest-battle-scene.js";
@@ -370,7 +371,10 @@ async function start(networkOnly, signal) {
   };
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision);
-  const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings});
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings,
+    repairResultScene:() => distribution.value.repairScene("result_quest", (bytes, name) =>
+      decodeScene(wasm, bytes, name, {fatal:true})),
+  });
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;
   const dataRetry = document.querySelector("#game-data-retry");

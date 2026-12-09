@@ -9,7 +9,7 @@ import {installQuestForeground} from "./quest-foreground.js";
 import {installDisplayModelSettings} from "./display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-data-ui.js";
 
-export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings}) {
+export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene}) {
   const disposeDisplaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
     gameAssets:() => runtime.gameAssets,
     assets:view.assets,
@@ -73,7 +73,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   };
   let frame = null;
   let disposeForeground = null;
-  const battleLifecycle = installQuestBattleLifecycle(runtime, showError);
+  const battleLifecycle = installQuestBattleLifecycle(runtime, showError, {repairResultScene});
   const tick = () => {
     try {
       const now = performance.now();

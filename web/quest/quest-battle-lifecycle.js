@@ -2,7 +2,7 @@ import {boundary} from "../shared/io.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
-export function installQuestBattleLifecycle(runtime, showError, {readRecovery = readQuestRecovery} = {}) {
+export function installQuestBattleLifecycle(runtime, showError, {readRecovery = readQuestRecovery, repairResultScene} = {}) {
   let failedBattle = null;
   let failedEntry = null;
   let returningHome = false;
@@ -36,17 +36,31 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       ? `Wave ${savedWaveIndex} は保存済みです。実行権の解放を確認できませんでした。`
       : `Wave ${savedWaveIndex} の開始データから再開できます。`;
   };
-  const advanceBattle = battle => {
+  let needsResultDownload = false;
+  const advanceBattle = (battle, downloadResult = false) => {
     updatingBattle = battle;
     if (!waveRetry.hidden) waveRetry.disabled = true;
-    void boundary(() => battle.update()).then(result => {
+    void boundary(async () => {
+      if (downloadResult) {
+        const repaired = await repairResultScene();
+        if (!repaired.ok) return {...repaired, resultDownloadFailed:true};
+        if (runtime.questBattle !== battle || battle.signal.aborted) return {ok:true};
+      }
+      return battle.update();
+    }).then(result => {
       if (runtime.questBattle !== battle || battle.signal.aborted) return;
       const updated = result.ok ? result.value : result;
       if (!updated.ok) {
+        if (downloadResult && (updated.resultDownloadFailed || !result.ok)) {
+          if (updated.kind === "invalid_published_data") waveRetry.hidden = true;
+          showError(updated, "結果画面のデータを再取得できませんでした。", "QUEST_RESULT_SCENE_DOWNLOAD_FAILED");
+          return;
+        }
         failedBattle = battle;
         const sceneFailure = ["reward_scene_pending", "defeat_scene_pending"].includes(updated.kind);
+        needsResultDownload = Boolean(sceneFailure && updated.retryScene === "result_quest" && repairResultScene);
         waveRetry.hidden = !sceneFailure || !battle.canRetryWaveEnd;
-        waveRetry.textContent = "確定済みの結果を再表示";
+        waveRetry.textContent = needsResultDownload ? "結果画面を再取得して表示" : "確定済みの結果を再表示";
         waveRecover.hidden = false;
         waveStatus.hidden = false;
         waveStatus.textContent = sceneFailure ? "結果は保存済みです。"
@@ -80,7 +94,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
     const battle = runtime.questBattle;
     if (!waveRetry.hidden && !returningHome && battle && battle === failedBattle && updatingBattle !== battle &&
         battle.canRetryWaveEnd && runtime.gameAssets.questForeground)
-      advanceBattle(battle);
+      advanceBattle(battle, needsResultDownload);
   };
   waveRecover.onclick = async () => {
     const battle = failedBattle;
