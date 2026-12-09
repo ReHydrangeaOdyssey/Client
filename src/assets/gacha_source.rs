@@ -8,7 +8,7 @@ const TEN_DRAWS: u32 = 10;
 const HOLY_STONE_ITEM: u32 = 1;
 const KNIGHT_POINT_ITEM: u32 = 3;
 const HOLY_STONE_COST: u32 = 5;
-const KNIGHT_POINT_COST: u32 = 300;
+const KNIGHT_POINT_COST: u32 = 100;
 
 pub(crate) fn valid_draw_count(draws: u32) -> bool {
     matches!(draws, 1 | TEN_DRAWS)

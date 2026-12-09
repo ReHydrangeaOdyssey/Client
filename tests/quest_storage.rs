@@ -28,6 +28,16 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     }
     let initial = initial_state(&sources).unwrap();
     assert_eq!(initial["balances"], json!({"1":0,"2":0,"3":0,"4":0}));
+    for (draws, cost) in [(1, 100), (10, 1000)] {
+        let mut points = initial.clone();
+        let args = json!(["KnightPoint", draws]);
+        points["balances"]["3"] = json!(cost - 1);
+        assert!(apply(points.clone(), "gachaPreflight", &args).is_err());
+        points["balances"]["3"] = json!(cost);
+        let quoted = apply(points, "gachaPreflight", &args).unwrap();
+        assert_eq!(quoted["answer"]["currency_item"], "3");
+        assert_eq!(quoted["answer"]["cost"], cost);
+    }
     assert_eq!(
         initial["owned_characters"][0],
         json!({"owned_instance_id":1,"character_id":1003})
