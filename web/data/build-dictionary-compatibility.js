@@ -18,7 +18,7 @@ function incompatible(path, diagnostic) {
   return {...fail("素材辞書とClient Buildの素材参照が一致しません。"), kind:"deferred", path, diagnostic};
 }
 
-async function checkScene(bytes, name, candidate, previous) {
+async function checkScene(bytes, name, candidate, previous, preserve, checkCritical) {
   const paths = assetPolicy("sceneDictionaryPaths", decoder.decode(bytes), name);
   if (!paths.ok) return incompatible(`assets/scene/${name}.json`, paths.error);
   for (const path of paths.value) {
@@ -27,12 +27,17 @@ async function checkScene(bytes, name, candidate, previous) {
     if (!path.startsWith("./assets/") || !await candidate.canonicalAssetPath(path.slice(9), extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
-  if (previous) {
+  if (previous || preserve?.size) {
     const scene = decodeScene(rustCore(), bytes, name, {fatal:true});
     if (!scene.ok) return scene;
     for (const reference of scene.value.critical) {
       const isolated = {...scene.value, critical:[reference]};
-      if (!(await confirmCriticalSceneFiles(isolated, previous)).ok) continue;
+      const key = `${name}/${reference}`;
+      if (previous) {
+        if (!(await confirmCriticalSceneFiles(isolated, previous)).ok) continue;
+        preserve?.add(key);
+      } else if (!preserve.has(key)) continue;
+      if (!checkCritical) continue;
       const result = await confirmCriticalSceneFiles(isolated, candidate);
       if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
     }
@@ -40,7 +45,9 @@ async function checkScene(bytes, name, candidate, previous) {
   return ok(null);
 }
 
-export async function verifyBuildDictionaryCompatibility(build, scope, dictionary, {previous = null} = {}) {
+export async function verifyBuildDictionaryCompatibility(build, scope, dictionary, {
+  previous = null, preserve, checkCritical = true,
+} = {}) {
   if (!build.generation?.supported_dictionary_schema_versions.includes(dictionary.dictionary_schema_version))
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
   const resolver = new SceneAssets();
@@ -63,7 +70,7 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
   for (const entry of inventory.files.values()) {
     if (entry.kind !== "scene_json") continue;
     const name = entry.path.slice("assets/scene/".length, -".json".length);
-    const checked = await checkScene(await cacheFile(cache, entry, scope), name, candidate, old);
+    const checked = await checkScene(await cacheFile(cache, entry, scope), name, candidate, old, preserve, checkCritical);
     if (!checked.ok) return checked;
   }
   return ok(null);

@@ -229,6 +229,35 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
 });
 
+test("a dictionary-only commit preserves the active Build and rejects stale revisions", async () => {
+  const hash = "a".repeat(64);
+  const previous = {generation_id:1, dictionary_version:1, manifest_sha256:"b".repeat(64)};
+  const next = {generation_id:2, dictionary_version:2, manifest_sha256:"c".repeat(64)};
+  let state = {
+    active:{id:7, manifestHash:hash, dictionary:previous, cacheName:"build-cache", active_revision:5},
+    preparing:{owner:"owner", peers:[], mode:"dictionary"},
+    dictionaryJournal:{id:19, owner:"owner", plan:{next}},
+  };
+  const context = createContext({
+    self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state)},
+    event:{source:{id:"owner"}, data:{type:"dictionary-update-commit", expectedRevision:hash,
+      baseRevision:4, baseDictionary:1, dictionary:next, operation:19, deadline:Date.now()+30_000}},
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  const commit = () => runInContext("handleBuildMessage(event)", context);
+  assert.equal((await commit()).ok, false);
+  assert.equal(state.active.dictionary, previous);
+  assert.equal(state.dictionaryJournal.id, 19);
+  context.event.data.baseRevision = 5;
+  assert.equal((await commit()).ok, true);
+  assert.equal(state.active.id, 7);
+  assert.equal(state.active.manifestHash, hash);
+  assert.equal(state.active.cacheName, "build-cache");
+  assert.equal(state.active.dictionary, next);
+  assert.equal(state.active.active_revision, 6);
+  assert.equal(state.dictionaryJournal, null);
+});
+
 test("OPFS log preserves committed bytes, serializes appends and exports a stable snapshot", async t => {
   let stored = null;
   let failClose = false;

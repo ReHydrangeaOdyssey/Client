@@ -21,6 +21,7 @@ import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
+import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
 import {withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
@@ -210,19 +211,21 @@ function showAssetImport(fromTitle) {
 }
 
 let validateDistributionSources;
+function stopActiveRuntime() {
+  activeRuntime?.server?.destroy();
+  activeRuntime?.disposeLocalControllers();
+  activeRuntime = null;
+  activeView?.destroy();
+  activeView = null;
+  activeAudio?.destroy();
+  activeAudio = null;
+}
+
 const setActiveClientBuild = installClientBuildUpdate(
   () => !starting && !importing && !audioSettings?.busy && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
-  () => {
-    activeRuntime?.server?.destroy();
-    activeRuntime?.disposeLocalControllers();
-    activeRuntime = null;
-    activeView?.destroy();
-    activeView = null;
-    activeAudio?.destroy();
-    activeAudio = null;
-  });
+  stopActiveRuntime);
 
 async function start(networkOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
@@ -778,6 +781,39 @@ async function repairCurrentDictionary() {
   }
 }
 document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
+document.querySelector("#settings-dictionary-update").addEventListener("click", async () => {
+  if (starting || importing || audioSettings?.busy || !assetSettings.open ||
+      activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
+  const runtime = activeRuntime;
+  const status = document.querySelector("#dictionary-apply-status");
+  let stopped = false;
+  starting = true;
+  assetSettings.inert = true;
+  status.textContent = "素材辞書の更新を確認しています…";
+  try {
+    const attempt = await boundary(() => applyPublishedDictionary({
+      manual:true,
+      canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
+        !runtime.loading && !importing && !audioSettings?.busy,
+      stopRuntime() { stopped = true; stopActiveRuntime(); },
+      chooseRelocationGroup:chooseImportGroup,
+      onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
+    }));
+    const result = attempt.ok ? attempt.value : attempt;
+    status.textContent = result.ok
+      ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
+      : result.error;
+    if (!result.ok && result.kind !== "deferred")
+      reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
+        component:"distribution", operation:"apply_dictionary_generation", exception:result.exception,
+        detail:{path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
+      });
+  } finally {
+    assetSettings.inert = false;
+    starting = false;
+    if (stopped) await initialize();
+  }
+});
 assetImportBack.addEventListener("click", () => {
   if (importing) return;
   stageAssetSelection(null);

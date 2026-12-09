@@ -16,15 +16,16 @@ export {ACTIVE_DICTIONARY_PATH, activateDictionaryGeneration, activeDictionaryMa
 const ASSET_PATH_PREFIX = "./assets/";
 
 export async function planStaticDictionaryReplacement(generation, source, entries, {
-  confirmRelocation, chooseRelocationGroup, allowOverwrite = false,
+  confirmRelocation, chooseRelocationGroup, allowOverwrite = false, release,
 } = {}) {
   const directory = await opfsDirectory(["assets", "dict"]);
   const previous = await readActiveRecord(directory);
   if (!previous) throw new Error("使用中の素材辞書が見つかりません。");
   const {record:next, transitions} = await checkedDictionaryReplacement(generation, {
-    commitSha:source.commit_sha, releaseTag:source.release_tag,
+    commitSha:source.commit_sha, releaseTag:source.release_tag, release,
   }, previous);
-  if (!policy("dictionaryMatchesManifest", next, entries)) throw new Error("修正版の素材辞書が目録と一致しません。");
+  if (!release && !policy("dictionaryMatchesManifest", next, entries))
+    throw new Error("修正版の素材辞書が目録と一致しません。");
   const obsolete = [];
   const reserved = new Set();
   const handled = new Set();

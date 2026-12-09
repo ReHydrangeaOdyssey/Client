@@ -112,6 +112,7 @@ self.addEventListener("message", event => {
     return;
   }
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
+    "dictionary-update-owner", "dictionary-update-commit",
     "client-build-confirm", "client-build-rollback", "client-build-adopt-initial",
     "client-build-adopt-fixed"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
@@ -310,6 +311,44 @@ async function handleBuildMessage(event) {
   if (type === "client-build-release") {
     await releaseBuildPeers(clientId);
     return {ok:true};
+  }
+  if (type === "dictionary-update-owner") {
+    const state = await self.reorsgClientBuildState(current => {
+      if (Number.isSafeInteger(deadline) && Date.now() < deadline &&
+          current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
+        return {...current, preparing:{owner:clientId, peers:[], mode:"dictionary"}};
+    });
+    if (state.preparing?.owner !== clientId || state.preparing.mode !== "dictionary")
+      return {ok:false, reason:"another_update_active"};
+    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+    if (Date.now() >= deadline || windows.some(client => client.id !== clientId && client.url.startsWith(self.registration.scope))) {
+      await releaseBuildPeers(clientId);
+      return {ok:false, reason:"other_client_open"};
+    }
+    return {ok:true, clientId};
+  }
+  if (type === "dictionary-update-commit") {
+    const {baseDictionary, baseRevision, dictionary, operation} = event.data;
+    if (!Number.isSafeInteger(dictionary?.dictionary_version) || !VERSION.test(dictionary?.manifest_sha256) ||
+        !Number.isSafeInteger(dictionary.generation_id) || dictionary.generation_id < 1)
+      return {ok:false, reason:"invalid_dictionary_candidate"};
+    let committed = false;
+    await self.reorsgClientBuildState(current => {
+      const active = current.active;
+      const revision = active?.active_revision ?? active?.dictionary?.active_revision;
+      const journal = current.dictionaryJournal;
+      if (!Number.isSafeInteger(deadline) || Date.now() >= deadline || current.pending ||
+          current.preparing?.owner !== clientId || current.preparing.mode !== "dictionary" ||
+          active?.manifestHash !== expectedRevision || active.dictionary?.generation_id !== baseDictionary ||
+          revision !== baseRevision || !Number.isSafeInteger(revision + 1) ||
+          dictionary.dictionary_version <= active.dictionary.dictionary_version ||
+          (journal?.id ?? null) !== operation ||
+          (journal && (journal.owner !== clientId || journal.plan.next.manifest_sha256 !== dictionary.manifest_sha256)))
+        return;
+      committed = true;
+      return {...current, active:{...active, dictionary, active_revision:revision + 1}, dictionaryJournal:null};
+    });
+    return {ok:committed};
   }
   if (type === "client-build-owner" || type === "client-build-begin") {
     const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
