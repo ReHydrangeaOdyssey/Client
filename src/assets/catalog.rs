@@ -66,8 +66,8 @@ impl Catalog {
             json!(candidate.characters.keys().collect::<Vec<_>>())
         }
     }
-    pub fn revision_feature_status(&self) -> Value {
-        let quest = self.revision_quest_status();
+    pub fn revision_feature_status(&self, allow_unavailable_quests: bool) -> Value {
+        let quest = self.revision_quests(allow_unavailable_quests);
         if quest["ok"] != true {
             return quest;
         }

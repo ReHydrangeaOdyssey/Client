@@ -88,11 +88,33 @@ impl Catalog {
     }
 
     pub fn revision_quest_status(&self) -> Value {
+        self.revision_quests(false)
+    }
+
+    pub(super) fn revision_quests(&self, allow_unavailable_quests: bool) -> Value {
         let Some(candidate) = &self.candidate else {
             return self.status();
         };
         for (&id, path) in &candidate.quest_paths {
             let mut readiness = Self::known_quest_readiness(candidate, id);
+            if allow_unavailable_quests
+                && candidate
+                    .blockers
+                    .iter()
+                    .all(|reason| reason == "missing_quest_json")
+                && candidate.quest_blockers.get(&id).is_some_and(|blockers| {
+                    !blockers.is_empty()
+                        && blockers.iter().all(|reason| {
+                            matches!(
+                                reason.as_str(),
+                                "unavailable_quest_definition" | "unavailable_quest_metadata"
+                            )
+                        })
+                })
+            {
+                // Initial setup can defer a Quest that could not be acquired. Updates use the strict gate.
+                continue;
+            }
             if readiness["ok"] != true {
                 readiness["quest_id"] = json!(id);
                 readiness["path"] = json!(path);

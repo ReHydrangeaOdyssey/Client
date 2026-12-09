@@ -135,8 +135,10 @@ impl DisplayModelRegistry {
 
 #[wasm_bindgen]
 impl GameAssetsCore {
-    pub fn revision_feature_status(&self) -> String {
-        self.0.revision_feature_status().to_string()
+    pub fn revision_feature_status(&self, allow_unavailable_quests: Option<bool>) -> String {
+        self.0
+            .revision_feature_status(allow_unavailable_quests.unwrap_or(false))
+            .to_string()
     }
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {

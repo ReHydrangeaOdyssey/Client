@@ -2643,6 +2643,30 @@ fn unresolved_skill_blocks_only_its_quest() {
         unavailable["blockers"],
         json!(["unavailable_quest_metadata"])
     );
+    let available_entries = complete_entries
+        .iter()
+        .filter(|entry| entry["path"] != "./assets/quest/1.json")
+        .collect::<Vec<_>>();
+    partial_files.remove("./assets/quest/1.json");
+    partial_catalog
+        .validate(
+            &json!({"schema_version":1,"files":available_entries}).to_string(),
+            &serde_json::to_string(&partial_files).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        partial_catalog.revision_feature_status(false)["kind"],
+        "unavailable"
+    );
+    assert_eq!(partial_catalog.revision_feature_status(true)["ok"], true);
+    partial_files.remove("./assets/quest/2.json");
+    partial_catalog
+        .validate(
+            &json!({"schema_version":1,"files":available_entries}).to_string(),
+            &serde_json::to_string(&partial_files).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(partial_catalog.revision_feature_status(true)["ok"], true);
     let path = "./assets/quest/1.json";
     let invalid_definition = complete_files[path].replace("\"wave1\"", "\"wave2\"");
     let mut invalid_entries = complete_entries.clone();
