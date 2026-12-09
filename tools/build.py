@@ -180,6 +180,16 @@ def finalize_static_manifest(version, files, output):
     index.write_bytes(page)
     next(entry for entry in files if entry["path"] == "index.html").update(
         size_bytes=len(page), sha256=hashlib.sha256(page).hexdigest())
+    worker_entry = next((entry for entry in files if entry["path"] == "sw.js"), None)
+    if worker_entry is not None:
+        worker = output / "sw.js"
+        script = worker.read_bytes()
+        marker = b"const CLIENT_BUILD_ID = 0;"
+        if script.count(marker) != 1:
+            raise ValueError("Missing unique Service Worker Build ID marker")
+        script = script.replace(marker, f"const CLIENT_BUILD_ID = {identifier};".encode("ascii"))
+        worker.write_bytes(script)
+        worker_entry.update(size_bytes=len(script), sha256=hashlib.sha256(script).hexdigest())
     return version, static_manifest(identifier, files)
 
 

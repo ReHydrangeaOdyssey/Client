@@ -1,3 +1,4 @@
+const CLIENT_BUILD_ID = 0;
 const PREFIX = "reorsg-static-";
 const VERSION = /^[a-f0-9]{64}$/;
 const MANIFEST = "static_manifest.json";
@@ -70,6 +71,10 @@ async function matchesActivation(control, {version, operationId, replacement}, a
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
+  if (event.data?.type === "distribution-build") {
+    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID});
+    return;
+  }
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
   event.waitUntil(activateDistribution(event).catch(() => false)
     .then(ok => event.ports[0]?.postMessage({ok})));
