@@ -12,12 +12,8 @@ export function installOfflineQuestEntry(runtime, {
       continueTransition,
       deferAcquisition,
       preflight: async () => {
-        const generation = getGeneration();
-        for (const name of ["quest_buttle", "result_quest"]) {
-          const ready = await checkReady(name, generation);
-          if (!ready.ok) return {...ready, error: name + " — " + ready.error};
-        }
-        return ok(null);
+        const ready = await checkReady("quest_buttle", getGeneration());
+        return ready.ok ? ready : {...ready, error:"quest_buttle — " + ready.error};
       },
       prepare: getBattleEntry(),
       attach: runtime.attachQuestBattle,

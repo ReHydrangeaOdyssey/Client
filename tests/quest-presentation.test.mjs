@@ -16,6 +16,7 @@ import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
+import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -723,6 +724,26 @@ test("Quest battle entry mounts the confirmed Quest on entry and each Wave resta
   assert.equal((await prepare({wave:first},() => true)).ok,false);
 });
 
+test("Quest entry checks the battle Scene and leaves result Scene failures to result recovery", async () => {
+  const visited = [];
+  const runtime = {active:{scene:"home"}};
+  let battleReady = true;
+  const enter = installOfflineQuestEntry(runtime, {
+    current:() => true, getHomeVisit:() => 1, getGeneration:() => 7,
+    getBattleEntry:() => () => assert.fail("Battle preparation must wait for acquisition"),
+    checkReady:async (name, generation) => {
+      visited.push([name, generation]);
+      return battleReady && name === "quest_buttle" ? {ok:true} : {ok:false,error:"Scene unavailable"};
+    },
+  });
+  const acquisitionFailure = {ok:false,error:"No resumable Quest"};
+  assert.equal(await enter(async () => acquisitionFailure, 1), acquisitionFailure);
+  assert.deepEqual(visited, [["quest_buttle", 7]]);
+  battleReady = false;
+  const blocked = await enter(() => assert.fail("An unavailable battle Scene must not acquire a run"), 1);
+  assert.equal(blocked.error, "quest_buttle — Scene unavailable");
+});
+
 test("Quest entry releases its lease if scene preparation fails", async () => {
   const ok = value => ({ok:true,value});
   const calls = [];
@@ -749,9 +770,6 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   const unconfigured = await enterQuestSession({...entry, prepare:null,
     acquire:() => assert.fail("Missing battle configuration must not acquire a run")});
   assert.equal(unconfigured.code,"QUEST_BATTLE_SCENE_NOT_CONFIGURED");
-  const missingResult = {ok:false,error:"result Scene unavailable"};
-  assert.equal(await enterQuestSession({...entry, preflight:async () => missingResult,
-    acquire:() => assert.fail("Scene preflight must run before acquiring or saving a run")}),missingResult);
   assert.deepEqual(calls,[]);
   assert.equal((await enterQuestSession(entry)).ok,false);
   assert.deepEqual(calls,["detach","free","release","restore scene"]);
