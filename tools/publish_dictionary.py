@@ -28,15 +28,25 @@ def dictionary_input(repository, commit):
         yield path, raw
 
 
-def publish_dictionary(output, repository, commit, version):
+def check_previous_manifest(raw, version, candidate):
+    previous = json.loads(raw, object_pairs_hook=unique_object)
+    previous_version = previous.get("dictionary_version") if isinstance(previous, dict) else None
+    if (not isinstance(previous, dict) or previous.get("schema_version") != 1
+            or previous.get("dictionary_schema_version") != 1
+            or type(previous_version) is not int or not 1 <= previous_version <= MAX_SAFE_INTEGER):
+        raise ValueError("Invalid previous dictionary manifest")
+    if version < previous_version:
+        raise ValueError("Dictionary version cannot decrease")
+    if version == previous_version and raw != candidate:
+        raise ValueError("Dictionary version already has a different manifest")
+
+
+def publish_dictionary(output, repository, commit, version, previous_manifest=None):
     if not 1 <= version <= MAX_SAFE_INTEGER:
         raise ValueError("Dictionary version must be a positive safe integer")
     generations = output / "dictionaries"
     generations.mkdir(parents=True, exist_ok=True)
     latest = output / MANIFEST
-    previous = json.loads(latest.read_bytes(), object_pairs_hook=unique_object) if latest.is_file() else None
-    if previous is not None and version < previous["dictionary_version"]:
-        raise ValueError("Dictionary version cannot decrease")
     files = list(dictionary_input(repository, commit))
     manifest = {
         "schema_version": 1,
@@ -47,8 +57,10 @@ def publish_dictionary(output, repository, commit, version):
                   for path, raw in files],
     }
     data = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    if previous is not None and version == previous["dictionary_version"] and latest.read_bytes() != data:
-        raise ValueError("Dictionary version already has a different manifest")
+    if latest.is_file():
+        check_previous_manifest(latest.read_bytes(), version, data)
+    if previous_manifest is not None:
+        check_previous_manifest(previous_manifest.read_bytes(), version, data)
     destination = generations / str(version)
     with tempfile.TemporaryDirectory(prefix=".dictionary-publication-", dir=output) as folder:
         scratch = pathlib.Path(folder)
@@ -87,9 +99,11 @@ def main():
     parser.add_argument("--game-assets", type=pathlib.Path, default=ROOT / "assets")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--dictionary-version", required=True, type=int)
+    parser.add_argument("--previous-manifest", type=pathlib.Path,
+                        help="Previously published dictionary manifest when assembling a fresh deployment directory")
     args = parser.parse_args()
     try:
-        publish_dictionary(args.output, args.game_assets, args.commit, args.dictionary_version)
+        publish_dictionary(args.output, args.game_assets, args.commit, args.dictionary_version, args.previous_manifest)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"DICTIONARY_PUBLICATION_FAILED: {error}\n")
 

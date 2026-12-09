@@ -19,6 +19,7 @@ managed = importlib.util.module_from_spec(data_spec)
 data_spec.loader.exec_module(managed)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import build
+import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
@@ -256,6 +257,28 @@ class AssetRouting(unittest.TestCase):
             (output / title).write_bytes(raw.replace(b"true", b"null"))
             with self.assertRaises(ValueError):
                 managed.verify_publication(manifest, output)
+
+    def test_dictionary_publication_respects_the_previous_deployment_outside_the_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            repo = root / "fixture"
+            commit = "a" * 40
+            other_commit = "b" * 40
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(root / "deployed", repo, commit, 9)
+                previous = root / "deployed" / publish_dictionary.MANIFEST
+                with self.assertRaisesRegex(ValueError, "cannot decrease"):
+                    publish_dictionary.publish_dictionary(root / "older", repo, commit, 8, previous)
+                with self.assertRaisesRegex(ValueError, "different manifest"):
+                    publish_dictionary.publish_dictionary(root / "conflict", repo, other_commit, 9, previous)
+                self.assertFalse((root / "older" / publish_dictionary.MANIFEST).exists())
+                self.assertFalse((root / "conflict" / publish_dictionary.MANIFEST).exists())
+                publish_dictionary.publish_dictionary(root / "repeat", repo, commit, 9, previous)
+                publish_dictionary.publish_dictionary(root / "updated", repo, other_commit, 10, previous)
+            self.assertEqual((root / "repeat" / publish_dictionary.MANIFEST).read_bytes(), previous.read_bytes())
+            updated = json.loads((root / "updated" / publish_dictionary.MANIFEST).read_bytes())
+            self.assertEqual(updated["dictionary_version"], 10)
 
     def test_fixed_build_identity_is_reserved_only_after_candidate_validation(self):
         with tempfile.TemporaryDirectory() as temporary:
