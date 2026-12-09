@@ -50,11 +50,12 @@ export class QuestVoiceController {
     if(!reference||this.closed||!this.foreground)return;
     const epoch=this.epoch;
     const wave=this.waveGeneration;
+    const current = () => !this.closed && this.foreground && epoch === this.epoch && wave === this.waveGeneration;
     try {
       const resource=await this.assets.soundEffect(reference);
-      if(!resource||this.closed||!this.foreground||epoch!==this.epoch||wave!==this.waveGeneration)return;
-      const result=await this.audio.play(resource,"se");
-      if(this.closed||!this.foreground||epoch!==this.epoch)result.playback?.stop();
+      if(!resource||!current())return;
+      const result=await this.audio.play(resource,"se",null,current);
+      if(!current())result.playback?.stop();
       else if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
         this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);
     } catch(error) {
@@ -71,8 +72,8 @@ export class QuestVoiceController {
       const current = () => !this.closed && epoch === this.epoch && serial === this.serial && wave === this.waveGeneration;
       await this.#waitForForeground(current);
       if (!current()) return;
-      const result=await this.audio.play(resource,"voice");
-      if(this.closed||epoch!==this.epoch||serial!==this.serial){result.playback?.stop();return;}
+      const result=await this.audio.play(resource,"voice",null,current);
+      if(!current()){result.playback?.stop();return;}
       this.voice=result.playback??null;
       if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
         this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);

@@ -88,7 +88,11 @@ export class AudioSystem {
       throw error;
     }
   }
-  async play(resource,kind,prepared = null) {
+  async play(resource,kind,prepared = null,isCurrent = () => true) {
+    if (!isCurrent()) {
+      prepared?.dispose();
+      return {ok:false,error:"stale_audio"};
+    }
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
     if(decision.duplicate){prepared?.dispose();return {ok:true};}
     if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
@@ -109,20 +113,28 @@ export class AudioSystem {
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
-      playback.worker=prepared?.worker ?? await resource.open();if(playback.stopped||!this.#policy("current",playback.id,decision.epoch)){playback.stop();playback.worker.close();return {ok:false,error:"stale_audio"};}
+      playback.worker=prepared?.worker ?? await resource.open();
+      if (playback.stopped || !isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
+        if (playback.stopped) playback.worker.close();
+        else playback.stop();
+        return {ok:false,error:"stale_audio"};
+      }
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
       if (prepared) {
         const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
         schedulePcm(context, gain, playback, node, resource.sampleRate);
       }
-      await this.#pumpPlayback(context, gain, playback, resource, kind);
+      await this.#pumpPlayback(context, gain, playback, resource, kind, isCurrent);
+      if (playback.stopped && !isCurrent()) return {ok:false,error:"stale_audio"};
       return playback.stopped ? {ok: false, error: "audio_output_failed"} : {ok: true, playback};
     }catch(error){playback.stop();throw error;}
   }
-  #pumpPlayback(context, gain, playback, resource, kind) {
+  #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {
     let eof = false;
+    let started = playback.nodes.size > 0;
     const pump = async () => {
       if (playback.stopped) return;
+      if (!started && !isCurrent()) { playback.stop(); return; }
       try {
         if (context.state !== "running") {
           playback.timer = setTimeout(pump, IDLE_POLL_MS);
@@ -137,10 +149,12 @@ export class AudioSystem {
         if (playback.clock.refill(context.currentTime)) {
           const part = await playback.worker.request("pull");
           if (playback.stopped) return;
+          if (!started && !isCurrent()) { playback.stop(); return; }
           validatePcm(part.pcm, resource.sampleRate);
           if (part.pcm.length) {
             const node = pcmNode(context, part.pcm, resource.sampleRate);
             schedulePcm(context, gain, playback, node, resource.sampleRate);
+            started = true;
           }
           if (part.eof) {
             if (kind === "bgm") await playback.worker.request("reset");

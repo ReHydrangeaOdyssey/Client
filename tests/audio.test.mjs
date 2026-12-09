@@ -23,6 +23,31 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
   } finally {audio.destroy();audio.destroy();}
 });
 
+test("an obsolete Quest audio request cannot schedule its first PCM buffer", async () => {
+  const audio = new AudioSystem();
+  audio.context = {state:"running", currentTime:0, destination:{}, close() {},
+    createGain:() => ({gain:{}, connect(){}, disconnect(){}}),
+    createBuffer() { assert.fail("stale PCM reached Web Audio"); }};
+  let finishPull;
+  let markPull;
+  const pulling = new Promise(resolve => { markPull = resolve; });
+  let closed = 0;
+  let current = true;
+  const worker = {
+    request:() => new Promise(resolve => { finishPull = resolve; markPull(); }),
+    close() { closed++; },
+  };
+  try {
+    const voice = audio.play({hash:"quest-voice", sampleRate:22050, open:async () => worker},
+      "voice", null, () => current);
+    await pulling;
+    current = false;
+    finishPull({pcm:new Float32Array([0,0]), eof:true});
+    assert.deepEqual(await voice, {ok:false,error:"stale_audio"});
+    assert.equal(closed,1);
+  } finally { audio.destroy(); }
+});
+
 test("hiding during an audio resume still leaves the audio context suspended", async () => {
   const audio = new AudioSystem();
   const calls = [];
