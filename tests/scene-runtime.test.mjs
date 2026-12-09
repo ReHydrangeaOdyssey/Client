@@ -40,9 +40,11 @@ test("the title has no standalone economy controls and saved results display onl
   const inventory = {querySelector:selector => selector === "ol" ? owned : {}};
   nodes.set("#offline-gacha-inventory", inventory);
   const fallbackDraw = {dataset:{drawAction:"GACHA_RARE_1"}};
-  const balances = {}, gachaHome = {};
+  const balances = {}, gachaHome = {}, dataRepair = {}, repairStatus = {};
+  const gachaNodes = new Map([["[data-gacha-balances]", balances], ["[data-gacha-home]", gachaHome],
+    ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus]]);
   const gachaControls = {querySelectorAll:() => [fallbackDraw],
-    querySelector:selector => selector === "[data-gacha-home]" ? gachaHome : balances};
+    querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:selector => nodes.get(selector), createElement:() => ({}),
@@ -56,7 +58,12 @@ test("the title has no standalone economy controls and saved results display onl
   }}};
   const gameAssets = new core.GameAssetsCore();
   t.after(() => gameAssets.free());
-  const ui = installOfflineEconomyUI(runtime, {current:() => true});
+  const repairRequests = [];
+  const ui = installOfflineEconomyUI(runtime, {current:() => true,
+    repairGameData:async redownload => {
+      repairRequests.push(redownload);
+      return {ok:true};
+    }});
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(inventory.hidden, true);
@@ -74,6 +81,15 @@ test("the title has no standalone economy controls and saved results display onl
   assert.equal(gachaHome.hidden, true);
   assert.deepEqual(history.options.map(option => option.value), ["12","2"]);
   assert.equal(history.value, "12");
+  runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
+  ui.setScene("gacha");
+  assert.equal(fallbackDraw.disabled, true);
+  assert.equal(dataRepair.hidden, false);
+  await dataRepair.onclick();
+  runtime.gameAssets.gachaReady = () => ({ok:false,kind:"invalid_published_data"});
+  ui.setScene("gacha");
+  await dataRepair.onclick();
+  assert.deepEqual(repairRequests, [true, false]);
   runtime.offlineEconomy.value = {
     latestDraw:null, recoveredDraw:null, inventory:{ok:true},
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},

@@ -386,6 +386,10 @@ async function start(networkOnly, signal) {
   });
   const economyUI = installOfflineEconomyUI(runtime, {
     current: isCurrentRuntime, showError, returnHome:() => returnHome(),
+    repairGameData: redownload => {
+      if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
+      return redownload ? prepareGameData(true) : checkGameDataRevision();
+    },
   });
   const {refreshOfflineEconomy} = economyUI;
   const {getHomeVisit, installCommit} = createOfflineSceneVisit();
