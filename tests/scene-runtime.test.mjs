@@ -1247,7 +1247,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   });
   let repair;
   const view = {current:{},onCommit() {}};
-  installSceneRetry(view,{
+  const runRepairableAction = installSceneRetry(view,{
     runtime:{
       async activate() { return {ok:false,retryScene:"quest_buttle"}; },
       transition() { assert.fail("Repair must not enter the battle without its Controller"); },
@@ -1271,12 +1271,18 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   await pending;
   assert.equal(status.hidden,true);
   assert.equal(retry.hidden,true);
-  await view.activate("ui.button.begin",2);
+  let actionCalls = 0;
+  await runRepairableAction(async () => {
+    actionCalls++;
+    return {ok:false,retryScene:"quest_buttle"};
+  });
+  assert.equal(retry.hidden,false);
   const next = retry.onclick();
   repair({ok:true});
   await next;
   assert.equal(status.hidden,false);
   assert.equal(retry.hidden,true);
+  assert.equal(actionCalls,1);
 });
 
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {

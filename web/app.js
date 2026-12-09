@@ -419,7 +419,7 @@ async function start(networkOnly, signal) {
     },
   });
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
-    id => runtime.startOfflineQuest(id),
+    id => runRepairableSceneAction(() => runtime.startOfflineQuest(id)),
     returnHome, checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
@@ -520,9 +520,10 @@ async function start(networkOnly, signal) {
   });
   questRecoveryUI.installActions({
     current: isCurrentRuntime, getHomeVisit,
-    restoreQuest, checkGameDataRevision, prepareGameData, enterQuest, showError, repairResultScene,
+    restoreQuest, checkGameDataRevision, prepareGameData, showError, repairResultScene,
+    enterQuest:(...args) => runRepairableSceneAction(() => enterQuest(...args)),
   });
-  installSceneRetry(view, {
+  const runRepairableSceneAction = installSceneRetry(view, {
     runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
     current: isCurrentRuntime, showError, showSceneError,
   });

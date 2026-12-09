@@ -16,23 +16,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     resetRepair();
     onCommit(name);
   };
-  const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
-    ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
-  view.activate = async (reference, activationId) => {
-    if (!current()) return ok(null);
-    const state = view.current;
-    if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
-    const request = ++sceneRequest;
-    resetRepair();
-    const available = await prepareSceneDictionaries();
-    if (!available.ok) return {...available, path:available.exception?.assetPath,
-      code:available.code ?? "ASSET_DICTIONARY_UNAVAILABLE",
-      dictionaryRepair:state?.scene?.scene === "title"};
-    if (view.current !== state) return ok(null);
-    if (!isCurrent(request)) return fail("Scene操作が更新されました。");
-    const result = await runtime.activate(reference, {
-      activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
-    });
+  function offerRepair(result, request, state) {
     const name = result.retryScene;
     const repairCurrent = () => isCurrent(request) && view.current === state;
     if (repairCurrent() && name &&
@@ -68,6 +52,34 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
         }
       };
     }
+  }
+  const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
+    ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
+  view.activate = async (reference, activationId) => {
+    if (!current()) return ok(null);
+    const state = view.current;
+    if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
+    const request = ++sceneRequest;
+    resetRepair();
+    const available = await prepareSceneDictionaries();
+    if (!available.ok) return {...available, path:available.exception?.assetPath,
+      code:available.code ?? "ASSET_DICTIONARY_UNAVAILABLE",
+      dictionaryRepair:state?.scene?.scene === "title"};
+    if (view.current !== state) return ok(null);
+    if (!isCurrent(request)) return fail("Scene操作が更新されました。");
+    const result = await runtime.activate(reference, {
+      activationId, version: sceneVersion, generation: sceneAssets.dictionaryGenerationId,
+    });
+    offerRepair(result, request, state);
+    return result;
+  };
+  return async action => {
+    if (!current()) return fail("Scene操作が更新されました。");
+    const request = ++sceneRequest;
+    const state = view.current;
+    resetRepair();
+    const result = await action();
+    offerRepair(result, request, state);
     return result;
   };
 }
