@@ -97,14 +97,14 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   });
 }
 
-export async function stageDictionaryRelease(release, {signal, onProgress = () => {}} = {}) {
+export async function stageDictionaryRelease(release, {signal, onProgress = () => {}, locked = false} = {}) {
   const acquired = await acquireReleaseFiles(release, signal, onProgress);
   if (!acquired.ok) return acquired;
   const files = acquired.value;
   const {manifest} = release;
   const runtimeDigests = manifest.files.filter(({path}) => !extraExtensions.has(path.split("/")[0]))
     .map(({path, sha256}) => ({path, sha256}));
-  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+  const save = async () => {
     const generation = await prepareVersionedDictionary({
       validationLevel:"digest_verified",
       digestListText:JSON.stringify({files:runtimeDigests}),
@@ -126,5 +126,6 @@ export async function stageDictionaryRelease(release, {signal, onProgress = () =
       return fail("保存した辞書目録の読戻しに失敗しました。");
     return ok({generation, version:manifest.dictionary_version,
       schema:manifest.dictionary_schema_version, sourceCommit:manifest.source_commit_sha, hash:release.hash});
-  });
+  };
+  return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save);
 }

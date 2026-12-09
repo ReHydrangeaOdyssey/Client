@@ -367,6 +367,10 @@ async function handleBuildMessage(event) {
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
     if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
+    if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
+        !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
+        !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
+      return {ok:false, reason:"invalid_candidate_dictionary"};
     for (const entry of manifest.files) {
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }
@@ -374,13 +378,22 @@ async function handleBuildMessage(event) {
     const trialId = crypto.randomUUID();
     const state = await self.reorsgClientBuildState(current => {
       const journal = current.dictionaryJournal;
+      const oldDictionary = current.active?.dictionary;
+      const nextDictionary = candidate.dictionary;
+      const currentVersion = oldDictionary?.dictionary_version;
       if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
           (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
+          (currentVersion && manifest.schema_version === 3 &&
+            (nextDictionary.dictionary_version < currentVersion ||
+              (nextDictionary.dictionary_version === currentVersion &&
+                nextDictionary.manifest_sha256 !== oldDictionary.manifest_sha256))) ||
           (journal?.id ?? null) !== dictionaryOperation ||
-          (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash)))
+          (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash ||
+            journal.plan.next.generation_id !== nextDictionary?.generation_id)))
         return;
       return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
         previous:current.active, previousCache:legacy,
+        baseActiveRevision:current.active?.active_revision ?? 0,
         previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
     });
     return state.pending?.id === trialId
@@ -396,9 +409,12 @@ async function handleBuildMessage(event) {
         event.data.dictionaryHash === (pending.candidate.dictionary?.manifest_sha256 ?? null) &&
         event.data.baseRevision === pending.previousRevision &&
         (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
+        (current.active?.active_revision ?? 0) === pending.baseActiveRevision &&
+        Number.isSafeInteger(pending.baseActiveRevision + 1) &&
         trialClock() < pending.expiresAt) {
       peers = current.preparing?.peers;
-      return {...current, active:pending.candidate, pending:null, dictionaryJournal:null, preparing:null,
+      return {...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
+        pending:null, dictionaryJournal:null, preparing:null,
         committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
         retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
     }

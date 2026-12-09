@@ -15,6 +15,7 @@ import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {cacheFile, staticInventory} from "./distribution-files.js";
 import {staticPrefix} from "./distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};
@@ -61,8 +62,7 @@ async function resolveDictionary(candidate, staged, scope) {
   const current = await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!current) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
   if (candidate.generation) {
-    const compatible = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope, current);
-    return compatible.ok ? ok({record:current, plan:null}) : compatible;
+    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, current, entries);
   }
   if (assetPolicy("dictionaryMatchesManifest", current, entries).value) return ok({record:current, plan:null});
   const source = assetPolicy("sourceText", await (await openBuildFile(candidate.id, GAME_ASSETS_SOURCE_PATH)).text());
@@ -84,7 +84,43 @@ async function resolveDictionary(candidate, staged, scope) {
       return file.arrayBuffer();
     },
   });
-  const plan = await planStaticDictionaryReplacement(dictionary, source.value, entries, {
+  return planDictionary(dictionary, source.value, entries);
+}
+
+async function resolveFixedDictionary(candidate, scope, current, entries) {
+  const compatible = await verifyBuildDictionaryCompatibility(candidate, scope, current);
+  if (compatible.ok) return ok({record:current, plan:null});
+  if (compatible.kind !== "deferred") return compatible;
+  const operator = await fetchDictionaryPolicy();
+  if (!operator.ok) return defer("運営の辞書更新設定を確認できません。", "operator_policy_unavailable");
+  await saveOperatorPolicy(operator.value.text, {locked:true});
+  if (!operator.value.enabled) return defer("運営が素材辞書の更新を停止しています。", "operator_dictionary_update_disabled");
+  if (!window.confirm("更新するBuildには別の素材辞書が必要です。Buildと辞書を一緒に更新しますか？"))
+    return defer("素材辞書の同時更新を確認するまで、Clientの更新を保留します。", "dictionary_update_deferred");
+  const published = await checkDictionaryRelease();
+  if (!published.ok) return published;
+  const incoming = published.value.manifest;
+  if (incoming.dictionary_version <= (current.dictionary_version ?? 0) ||
+      !candidate.generation.supported_dictionary_schema_versions.includes(incoming.dictionary_schema_version))
+    return defer("更新するBuildに対応する新しい辞書が見つかりません。", "compatible_dictionary_release_unavailable");
+  const staged = await stageDictionaryRelease(published.value, {locked:true});
+  if (!staged.ok) return staged;
+  const release = staged.value;
+  const replacement = await planDictionary(release.generation, {
+    commit_sha:release.sourceCommit, release_tag:null,
+  }, entries, release);
+  if (!replacement.ok) return replacement;
+  const preserve = new Set();
+  const {plan, record} = replacement.value;
+  const verified = await verifyBuildDictionaryCompatibility(candidate, scope, record, {
+    previous:current, preserve, checkCritical:plan.obsolete.length === 0,
+  });
+  return verified.ok ? ok({...replacement.value, preserve}) : verified;
+}
+
+async function planDictionary(dictionary, source, entries, release) {
+  const plan = await planStaticDictionaryReplacement(dictionary, source, entries, {
+    release,
     allowOverwrite:(await assetPreferences()).allow_user_asset_override === true,
     async chooseRelocationGroup(name, groups) {
       const choices = Object.entries(groups);
@@ -152,6 +188,14 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
     if (!ownership?.ok) return fail("更新を実行するウィンドウを確認できませんでした。");
     try {
       const dictionaryOperation = await archiveBuildDictionary(dictionary.value.plan, candidate.manifestHash, ownership.clientId);
+      if (dictionaryOperation !== null && candidate.generation) {
+        const repeated = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope,
+          dictionary.value.record, {preserve:dictionary.value.preserve});
+        if (!repeated.ok) return repeated;
+        const permission = await fetchDictionaryPolicy();
+        if (!permission.ok || !permission.value.enabled)
+          return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
+      }
       const result = await requestBuildWorker("client-build-begin", {
         candidate:{id:candidate.id, manifestHash:candidate.manifestHash, cacheName:staged.cacheName,
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},

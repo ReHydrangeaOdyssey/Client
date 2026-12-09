@@ -260,6 +260,38 @@ test("a dictionary-only commit preserves the active Build and rejects stale revi
   assert.equal(state.dictionaryJournal, null);
 });
 
+test("Build trials commit the Build and dictionary together only on a matching startup confirmation", async () => {
+  const old = {id:7, manifestHash:"a".repeat(64), dictionary:{generation_id:2}, active_revision:5};
+  const candidate = {id:8, manifestHash:"b".repeat(64), dictionary:{generation_id:3, manifest_sha256:"c".repeat(64)}};
+  const pending = {id:"trial", bootClient:"candidate", owner:"old", candidate, previous:old,
+    previousRevision:old.manifestHash, baseActiveRevision:5, expiresAt:30_000};
+  const journal = {id:9, plan:{next:candidate.dictionary}};
+  let state = {active:old, pending, dictionaryJournal:journal};
+  const context = createContext({
+    performance:{timeOrigin:0, now:() => 1000},
+    self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state)},
+    event:{source:{id:"candidate"}, data:{type:"client-build-confirm", trialId:pending.id, buildId:candidate.id,
+      baseRevision:old.manifestHash, manifestHash:candidate.manifestHash,
+      dictionaryGeneration:3, dictionaryHash:"d".repeat(64)}},
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  const handle = () => runInContext("handleBuildMessage(event)", context);
+  assert.equal((await handle()).ok, false);
+  assert.equal(state.active, old);
+  context.event.data.type = "client-build-rollback";
+  assert.equal((await handle()).ok, true);
+  assert.equal(state.active, old);
+  assert.equal(state.dictionaryJournal, journal);
+  state = {active:old, pending, dictionaryJournal:journal};
+  context.event.data.type = "client-build-confirm";
+  context.event.data.dictionaryHash = candidate.dictionary.manifest_sha256;
+  assert.equal((await handle()).ok, true);
+  assert.equal(state.active.id, candidate.id);
+  assert.equal(state.active.dictionary, candidate.dictionary);
+  assert.equal(state.active.active_revision, 6);
+  assert.equal(state.dictionaryJournal, null);
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {
