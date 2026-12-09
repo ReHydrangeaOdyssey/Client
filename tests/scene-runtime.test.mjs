@@ -66,29 +66,32 @@ test("the title has no standalone economy controls and saved results display onl
   assert.equal(result.open, false);
 });
 
-test("return to title is a Home-only Scene operation", async t => {
+test("Home navigation supplies only missing fixed Scene links", async t => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
-  const controls = new Map([["[data-return-title]", {}], ["details", {}],
+  const controls = new Map([["[data-return-title]", {}], ["[data-home-quest]", {}],
+    ["[data-home-gacha]", {}], ["details", {}],
     ["[role=status]", {}], ["[data-home-progress]", {replaceChildren(){}}]]);
   const panel = {hidden:true, querySelector:selector => controls.get(selector)};
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:() => panel, addEventListener(){}, removeEventListener(){},
   }});
-  let transitions = 0;
+  const transitions = [];
   const view = installOfflineHomeView({}, {
-    current:() => true, returnToTitle:() => { transitions++; return {ok:true}; },
+    current:() => true, navigate:name => { transitions.push(name); return {ok:true}; },
   });
   try {
     const back = controls.get("[data-return-title]");
     view.setScene("title");
     await back.onclick();
     assert.equal(panel.hidden,true);
-    assert.equal(transitions,0);
-    view.setScene("home");
+    assert.deepEqual(transitions,[]);
+    view.setScene("home", new Set(["quest_select"]));
+    await controls.get("[data-home-quest]").onclick();
+    await controls.get("[data-home-gacha]").onclick();
     await back.onclick();
     assert.equal(panel.hidden,false);
-    assert.equal(transitions,1);
+    assert.deepEqual(transitions,["gacha","title"]);
   } finally { view.dispose(); }
 });
 

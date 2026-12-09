@@ -52,6 +52,7 @@ import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
 import {installOfflineHomeView} from "./quest/offline-home-view.js";
+import {readQuestRecovery} from "./quest/quest-storage.js";
 import {installQuestBattleScene} from "./quest/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/offline-scene-actions.js";
@@ -396,7 +397,19 @@ async function start(networkOnly, signal) {
   runtime.returnHomeForQuestRecovery = returnHome;
   const homeView = installOfflineHomeView(runtime, {
     current:isCurrentRuntime, onError:showSceneError,
-    returnToTitle:() => runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId),
+    navigate:async name => {
+      const from = runtime.active;
+      if (name !== "title") {
+        const recovery = await readQuestRecovery();
+        if (!recovery.ok) return recovery;
+        if (recovery.value.kind === "reward") {
+          await restoreQuest();
+          return ok(null);
+        }
+      }
+      if (!isCurrentRuntime() || runtime.active !== from) return fail("画面が変更されました。");
+      return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+    },
   });
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
@@ -486,7 +499,9 @@ async function start(networkOnly, signal) {
   view.onCommit = name => {
     commitEconomyScene(name);
     economyUI.setScene(name);
-    homeView.setScene(name);
+    const buttons = Object.values(view.current?.scene?.assets?.ui?.button ?? {});
+    homeView.setScene(name, new Set(buttons.filter(button => button.transition?.mode === "normal")
+      .map(button => button.transition.scene)));
   };
   installCommit(view, {
     partyView, questSelection,
