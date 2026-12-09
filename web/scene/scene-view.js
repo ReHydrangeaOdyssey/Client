@@ -4,7 +4,7 @@ import {multiply} from "../graphics/sprite-animation.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {transform, imageGeometry} from "../graphics/scene-geometry.js";
-import {disposeSceneResources, loadSceneModel, queueSceneAudio} from "./scene-resources.js";
+import {disposeSceneResources, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
@@ -61,7 +61,7 @@ export class SceneView {
     return ok(null);
   }
   async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm}={}) {
-    const state={scene,ticket,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
+    const state={scene,ticket,assets,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
     try {
       const selected = this.selectBgm(scene, bgm);
       if (!selected.ok) {
@@ -73,7 +73,11 @@ export class SceneView {
       for(const model of state.models.values()){
         if(!critical||critical.has(model.ref))model.pending=this.load(state,model,assets);
       }
-      queueSceneAudio(state, assets, critical);
+      for (const reference of scene.critical) prepareSceneAudio(state, reference);
+      if (!criticalOnly) {
+        for (const reference of scene.prefetch ?? []) prepareSceneAudio(state, reference);
+        if (selected.value !== null) prepareSceneAudio(state, selected.value);
+      }
       for (const ref of scene.critical) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         if (!state.ready.has(ref)) {
@@ -237,7 +241,7 @@ export class SceneView {
     const selected = this.selectBgm(state.scene, name);
     if (!selected.ok) return selected;
     const request = state.bgmRequest = Symbol();
-    const resource = await state.audio.get(selected.value);
+    const resource = await prepareSceneAudio(state, selected.value);
     if (!this.#isCurrentBgmRequest(state, request) || signal?.aborted)
       return fail("Scene BGM request is stale");
     if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
@@ -254,7 +258,7 @@ export class SceneView {
   }
 
   playAudio(state, reference, kind) {
-    state.audio.get(reference)?.then(resource => {
+    prepareSceneAudio(state, reference)?.then(resource => {
       if (resource && this.current === state && !state.disposed) {
         this.audio?.play(resource, kind).catch(error => this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
       }

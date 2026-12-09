@@ -888,9 +888,13 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
     lost:false,setNodes(){},destroy(){}};
   const calls = [];
   let failPreparation = false;
+  const reads = [];
   let finishOld;
   const old = new Promise(resolve => { finishOld = resolve; });
-  const assets = {audio: ({file}) => file === "old" ? old : Promise.resolve({hash:file})};
+  const assets = {audio: ({file}) => {
+    reads.push(file);
+    return file === "old" ? old : Promise.resolve({hash:file});
+  }};
   const audio = {
     transition: hash => calls.push(["commit", hash]),
     async prepareBgmPlayback(resource) {
@@ -911,8 +915,10 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
   assert.equal(implicit.ok, true, implicit.error);
   assert.equal(view.commit(implicit.value).ok, true);
   assert.deepEqual(calls, [["commit",null]]);
+  assert.deepEqual(reads, []);
   const older = view.switchBgm("old");
   assert.equal((await view.switchBgm("new")).ok, true);
+  assert.deepEqual(reads, ["old","new"]);
   finishOld({hash:"old"});
   assert.equal((await older).ok, false);
   assert.equal((await view.switchBgm("unknown")).ok, false);

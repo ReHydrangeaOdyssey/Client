@@ -91,25 +91,30 @@ export async function loadSceneModel(view, state, model, assets) {
   if (view.current === state && !state.disposed) view.refresh();
 }
 
-export function queueSceneAudio(state, assets, critical) {
-  for (const kind of ["bgm", "se"]) {
-    for (const [name, data] of Object.entries(state.scene.assets[kind])) {
-      const ref = kind + "." + name;
-      if (critical && !critical.has(ref)) continue;
-      const pending = assets.audio(data).then(resource => {
-        if (state.disposed) {
-          resource.dispose?.();
-          return;
-        }
-        state.ready.add(ref);
-        return resource;
-      }).catch(error => {
-        state.audioErrors ??= new Map();
-        state.audioErrors.set(ref, error);
-      });
-      state.audio.set(ref, pending);
+export function prepareSceneAudio(state, reference) {
+  if (state.disposed) return;
+  if (state.audio.has(reference)) return state.audio.get(reference);
+  const dot = reference.indexOf(".");
+  const kind = reference.slice(0, dot);
+  if (kind !== "bgm" && kind !== "se") return;
+  const data = state.scene.assets[kind]?.[reference.slice(dot + 1)];
+  if (!data) return;
+  const pending = Promise.resolve().then(() => {
+    if (!state.disposed) return state.assets.audio(data);
+  }).then(resource => {
+    if (state.disposed) {
+      resource?.dispose?.();
+      return;
     }
-  }
+    if (!resource) throw new Error("Scene audio resource is unavailable");
+    state.ready.add(reference);
+    return resource;
+  }).catch(error => {
+    state.audioErrors ??= new Map();
+    state.audioErrors.set(reference, error);
+  });
+  state.audio.set(reference, pending);
+  return pending;
 }
 
 export function disposeSceneResources(state, renderer) {
