@@ -1,6 +1,7 @@
 import core from "./wasm-core.mjs";
 import {installOfflineSceneActions} from "../web/quest/offline-scene-actions.js";
 import {installOfflineEconomyUI} from "../web/data/offline-economy-ui.js";
+import {installOfflineHomeView} from "../web/quest/offline-home-view.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
@@ -63,6 +64,32 @@ test("the title has no standalone economy controls and saved results display onl
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
+});
+
+test("return to title is a Home-only Scene operation", async t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  const controls = new Map([["[data-return-title]", {}], ["details", {}],
+    ["[role=status]", {}], ["[data-home-progress]", {replaceChildren(){}}]]);
+  const panel = {hidden:true, querySelector:selector => controls.get(selector)};
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{
+    querySelector:() => panel, addEventListener(){}, removeEventListener(){},
+  }});
+  let transitions = 0;
+  const view = installOfflineHomeView({}, {
+    current:() => true, returnToTitle:() => { transitions++; return {ok:true}; },
+  });
+  try {
+    const back = controls.get("[data-return-title]");
+    view.setScene("title");
+    await back.onclick();
+    assert.equal(panel.hidden,true);
+    assert.equal(transitions,0);
+    view.setScene("home");
+    await back.onclick();
+    assert.equal(panel.hidden,false);
+    assert.equal(transitions,1);
+  } finally { view.dispose(); }
 });
 
 test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {

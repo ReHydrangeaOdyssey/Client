@@ -192,6 +192,15 @@ impl Catalog {
         }
         Ok(json!(display))
     }
+    pub fn home_progress(&self, state: &Value) -> Result<Value, String> {
+        let ids = self
+            .candidate
+            .iter()
+            .flat_map(|sources| sources.characters.keys().copied());
+        let mut progress = crate::quest::storage::home_progress(state, ids)?;
+        progress["balances"] = self.item_balances(state)?;
+        Ok(progress)
+    }
     pub fn offline_item_label(&self, id: u32) -> String {
         if let Some(item) = self
             .candidate

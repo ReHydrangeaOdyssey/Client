@@ -93,6 +93,44 @@ fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'st
 fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
     state["results"].as_object().ok_or("保存データが不正です")
 }
+
+pub fn home_progress(
+    state: &Value,
+    character_ids: impl Iterator<Item = u32>,
+) -> Result<Value, String> {
+    economy_inventory(state)?;
+    let points = episode_points(&state["episode_pt_by_character_id"])?;
+    let mut ids = character_ids.collect::<std::collections::BTreeSet<_>>();
+    for key in points.keys() {
+        ids.insert(canonical_u32(key)?);
+    }
+    let episode: Vec<_> = ids
+        .into_iter()
+        .map(|id| {
+            json!({"character_id":id,
+        "points":points.get(&id.to_string()).and_then(Value::as_u64).unwrap_or(0)})
+        })
+        .collect();
+    let mut history = std::collections::BTreeMap::new();
+    for (key, result) in results(state)? {
+        let run = count(&result["quest_run_id"])
+            .filter(|id| id.to_string() == *key)
+            .ok_or("Invalid saved Quest Run identity")?;
+        if result["result_finalized"] != true
+            || u32::try_from(result["quest_id"].as_u64().unwrap_or(u64::MAX)).is_err()
+        {
+            return Err("Invalid saved Quest result".into());
+        }
+        if result["outcome"] != "defeat" {
+            rewards::finalized_reward_totals(result)?;
+            if let Some(points) = result.get("episode_pt_by_character_id") {
+                episode_points(points)?;
+            }
+        }
+        history.insert(run, result);
+    }
+    Ok(json!({"episode":episode,"history":history.values().rev().collect::<Vec<_>>()}))
+}
 pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
     Ok(results(state)?.values().any(rewards::is_unacknowledged))
 }

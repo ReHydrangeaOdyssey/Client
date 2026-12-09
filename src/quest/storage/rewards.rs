@@ -112,7 +112,7 @@ pub(super) fn finalize(state: &mut Value, a: &Value) -> Result<Value, &'static s
     state["results"][&key] = result.clone();
     Ok(result)
 }
-fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'static str> {
+pub(super) fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'static str> {
     reward_totals(
         &result["fixed_rewards"],
         &result["drops"],

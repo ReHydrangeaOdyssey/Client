@@ -86,6 +86,27 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert_eq!(rows[6]["name"], catalog.offline_item_label(11));
     assert_eq!(catalog.offline_item_label(11), "検証用アイテム");
     assert_eq!(catalog.offline_item_label(2), "ゴールド");
+    let mut saved = balances.clone();
+    saved["episode_pt_by_character_id"] = json!({"1009":8,"10":3});
+    saved["next_run_id"] = json!(13);
+    saved["results"] = json!({
+        "2":{"quest_run_id":2,"quest_id":8,"wave_index":1,"result_finalized":true,"outcome":"defeat"},
+        "12":{"quest_run_id":12,"quest_id":9,"wave_index":2,"result_finalized":true,"outcome":"defeat"}
+    });
+    let progress =
+        reorsg_client::quest::storage::home_progress(&saved, [1002, 1009].into_iter()).unwrap();
+    assert_eq!(
+        progress["episode"],
+        json!([
+            {"character_id":10,"points":3},{"character_id":1002,"points":0},{"character_id":1009,"points":8}
+        ])
+    );
+    assert_eq!(progress["history"][0]["quest_run_id"], 12);
+    assert_eq!(progress["history"][1]["quest_run_id"], 2);
+    assert_eq!(
+        catalog.home_progress(&saved).unwrap()["balances"],
+        json!(rows)
+    );
     assert!(
         initial["owned_characters"].as_array().unwrap()[2..]
             .iter()

@@ -51,6 +51,7 @@ import {installQuestResults} from "./quest/quest-results.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
+import {installOfflineHomeView} from "./quest/offline-home-view.js";
 import {installQuestBattleScene} from "./quest/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/offline-scene-actions.js";
@@ -392,6 +393,10 @@ async function start(networkOnly, signal) {
   });
   const sceneVersion = distribution.value.version;
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+  const homeView = installOfflineHomeView(runtime, {
+    current:isCurrentRuntime, onError:showSceneError,
+    returnToTitle:() => runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId),
+  });
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runtime.startOfflineQuest(id),
     returnHome, checkGameDataRevision,
@@ -448,7 +453,7 @@ async function start(networkOnly, signal) {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
     refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries,
       typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
-    refreshRewardItems: () => rewardView.refreshItems(),
+    refreshRewardItems: () => { rewardView.refreshItems(); void homeView.refresh(); },
     refreshOfflineEconomy, questPartyMessages, showError,
   });
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
@@ -468,6 +473,7 @@ async function start(networkOnly, signal) {
   runtime.disposeLocalControllers = () => {
     questRecoveryUI.dispose();
     economyUI.dispose();
+    homeView.dispose();
     rewardView.destroy();
     defeatView.destroy();
     partyView.close();
@@ -479,6 +485,7 @@ async function start(networkOnly, signal) {
   view.onCommit = name => {
     commitEconomyScene(name);
     economyUI.setScene(name);
+    homeView.setScene(name);
   };
   installCommit(view, {
     partyView, questSelection,
