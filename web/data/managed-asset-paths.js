@@ -1,5 +1,6 @@
 import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
+import {openBuildFile, selectedClientBuild} from "./client-build-storage.js";
 
 async function read(directory, name) {
   const file = await readDirectoryFile(directory, name);
@@ -38,15 +39,26 @@ function pathKey(path) {
 
 // Call while holding the asset writer locks so the active reference cannot change.
 export async function managedAssetPathKeys() {
+  const keys = new Set();
+  const build = selectedClientBuild();
+  if (build) {
+    const raw = await (await openBuildFile(build.id, "game_assets_manifest.json")).arrayBuffer();
+    if (await digest(raw) !== build.gameAssetsHash) throw new Error("GameAssets manifest hash mismatch");
+    const parsed = JSON.parse(rustCore().validate_game_assets_manifest(new TextDecoder("utf-8", {fatal:true}).decode(raw)));
+    if (!parsed.ok) throw new Error(parsed.error);
+    for (const entry of parsed.value.files) {
+      const key = pathKey(entry.path);
+      if (key !== null) keys.add(key);
+    }
+  }
   let control;
   try {
     control = await opfsDirectory(["cache", "game_assets"]);
   } catch (error) {
-    if (error.name === "NotFoundError") return new Set();
+    if (error.name === "NotFoundError") return keys;
     throw error;
   }
   try {
-    const keys = new Set();
     for (const name of ["candidate.json", MATERIALIZING]) {
       const marker = await managedAssetMarker(control, name);
       if (!marker) continue;

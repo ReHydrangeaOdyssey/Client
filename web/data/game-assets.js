@@ -42,16 +42,18 @@ export class GameAssets {
   #build;
   #playerId;
   #metadata;
+  #clientBuild;
   static #rejectedRevision = null;
-  constructor(wasm, source, build, playerId = () => null, metadata = null) {
+  constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null) {
     this.#wasm = wasm;
     this.#source = source;
     this.#build = build;
     this.#playerId = playerId;
     this.#metadata = metadata;
+    this.#clientBuild = clientBuild;
     this.#core = new wasm.GameAssetsCore();
     this.#displayModels = new DisplayModelSessions(wasm);
-    this.#characterFallback = new CharacterFallback(wasm, source, signal => this.#distributionManifest(signal));
+    this.#characterFallback = new CharacterFallback(wasm, source, signal => this.#distributionManifest(signal), clientBuild?.id);
   }
   get status() { return JSON.parse(this.#core.status()); }
   #distributionManifest(signal) {
@@ -160,7 +162,7 @@ export class GameAssets {
           ? {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path}
           : corruptData("game_assets", entry.path, "checkpoint_input_unavailable");
       }
-      const checked = await readQuestInput(entry);
+      const checked = await readQuestInput(entry, marker.clientBuildId);
       if (!checked.ok) return checked;
       if (entry.kind === "quest_metadata_json") metadata = DECODER.decode(checked.value);
       if (entry.kind !== "quest_json") continue;
@@ -463,6 +465,7 @@ export class GameAssets {
   }
 
   async needsInitialGameData() {
+    if (this.#clientBuild) return this.#published === null;
     if (!this.#source) return false;
     try {
       const control = await opfsDirectory(["cache", "game_assets"]);
@@ -479,6 +482,7 @@ export class GameAssets {
   }
 
   async prepare({redownload = false, onProgress = () => {}, signal} = {}) {
+    if (this.#clientBuild) return this.#prepareBuildData(onProgress, signal);
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await withGameAssetsWriter(async () => {
       const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
@@ -487,6 +491,25 @@ export class GameAssets {
       return status;
     });
     return result.ok ? result.value : result;
+  }
+  async #prepareBuildData(onProgress, signal) {
+    const marker = {source:this.#source, build:this.#build, revision:this.#clientBuild.gameAssetsHash,
+      clientBuildId:this.#clientBuild.id, materialized:true, unavailable:[]};
+    const attempt = await boundary(async () => {
+      signal?.throwIfAborted();
+      const raw = await readQuestManifest(marker, "missing_saved_file");
+      if (!raw.ok) return raw;
+      const parsed = parseGameAssetsManifest(this.#wasm, raw.value);
+      if (!parsed.ok) return parsed;
+      const {text, files:entries} = parsed.value;
+      const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress);
+      if (!saved.ok) return saved;
+      const {files, failures} = saved.value;
+      signal?.throwIfAborted();
+      if (failures.length) return failures[0];
+      return this.#validate(text, files, failures, marker, entries.length);
+    });
+    return attempt.ok ? attempt.value : attempt;
   }
   async stageRevision({source, manifest, sharedAssets}, onProgress = () => {}) {
     const validated = assetPolicy("source", source);

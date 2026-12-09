@@ -3,6 +3,7 @@ import {corruptData} from "./data-validation.js";
 import {guardedWrite, generation} from "./offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
 import {CHARACTER_FALLBACK, clientDataUrl, download, sameAssetSource} from "./asset-source.js";
+import {openBuildFile} from "./client-build-storage.js";
 
 const imageName = "character.png";
 const recordName = "character-fallback.json";
@@ -22,14 +23,17 @@ export class CharacterFallback {
   #source;
   #distributionManifest;
   #entry = null;
+  #clientBuildId;
 
-  constructor(wasm, source, distributionManifest) {
+  constructor(wasm, source, distributionManifest, clientBuildId) {
     this.#wasm = wasm;
     this.#source = source;
     this.#distributionManifest = distributionManifest;
+    this.#clientBuildId = clientBuildId;
   }
 
   async prepare(staticEntry, {redownload = false, signal, onInitial = () => {}} = {}) {
+    if (this.#clientBuildId) return this.#prepareBuildFallback(staticEntry, signal);
     if (!this.#source) return {...fail("The fallback image release source is not configured"),
       code: "ASSET_DISTRIBUTION_UNCONFIGURED", path: CHARACTER_FALLBACK};
     const result = await boundary(async () => guardedWrite(await generation(), async () => {
@@ -76,12 +80,32 @@ export class CharacterFallback {
     return result.ok ? result.value : {...result, path: CHARACTER_FALLBACK};
   }
 
+  async #prepareBuildFallback(staticEntry, signal) {
+    const manifest = await this.#distributionManifest(signal);
+    if (!manifest.ok) return manifest;
+    const parsed = JSON.parse(this.#wasm.validate_game_assets_manifest(DECODER.decode(manifest.value)));
+    if (!parsed.ok) return corruptData("game_assets", CHARACTER_FALLBACK, parsed.error);
+    const entry = parsed.value.files.find(file => file.kind === "fallback_asset" && file.path === CHARACTER_FALLBACK);
+    if (!entry || (staticEntry && (staticEntry.size_bytes !== entry.size_bytes || staticEntry.sha256 !== entry.sha256)))
+      return corruptData("game_assets", CHARACTER_FALLBACK, "static_manifest_mismatch");
+    const image = await this.#readBuildImage(entry);
+    if (!image.ok) return image;
+    const valid = await decodeFile(this.#wasm, entry, image.value, {});
+    if (valid.ok) this.#entry = entry;
+    return valid;
+  }
+
+  async #readBuildImage(entry) {
+    const image = await openBuildFile(this.#clientBuildId, CHARACTER_FALLBACK.slice(2));
+    return checkedBytes(entry, await image.arrayBuffer());
+  }
+
   async readImage() {
     const entry = this.#entry;
     if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_not_ready");
     const result = await boundary(async () => {
-      const directory = await opfsDirectory(["assets", "fallback_assets"]);
-      const checked = await checkedBytes(entry, await readFile(directory, imageName));
+      const checked = this.#clientBuildId ? await this.#readBuildImage(entry)
+        : await checkedBytes(entry, await readFile(await opfsDirectory(["assets", "fallback_assets"]), imageName));
       if (!checked.ok) return checked;
       const bitmap = await decodeImageBitmap(this.#wasm, "png", checked.value);
       if (this.#entry === entry) return ok(bitmap);

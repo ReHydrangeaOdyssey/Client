@@ -5,8 +5,9 @@ import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributi
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
+import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
 
-export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl}) {
+export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {
   const unavailable = new Map();
   const sceneFiles = new Map();
   const repairableScenes = new Map();
@@ -28,9 +29,12 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     if (previousFailure?.kind === "invalid_published_data") return previousFailure;
     const entry = manifest.files[index];
     const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
-      if (await readActiveCacheName(control, activeUrl) !== staticPrefix + manifest.version)
+      const current = activeBuild ? selectedClientBuild()?.manifestHash === manifest.version
+        : await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
+      if (!current)
         return fail("使用中の配布集合が変更されました。");
-      const bytes = await fetchBytes(path, {networkOnly: true, limit: entry.size_bytes});
+      const bytes = await fetchBytes(path, {networkOnly:true,
+        updateRevision:activeBuild?.manifestHash, limit:entry.size_bytes});
       if (!bytes.ok) return bytes;
       if (!(await verifiedBytes(bytes.value, entry, "scene")).ok)
         return corruptData("scene", path, "size_or_hash_mismatch");
@@ -40,7 +44,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
         unavailable.set(path, failure);
         return failure;
       }
-      const parts = plannedFiles[index].parts;
+      const parts = activeBuild ? buildStorageParts(activeBuild.id, path) : plannedFiles[index].parts;
       const operationId = await allocateLocalId("operation_id");
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, bytes.value, entry, "scene"));

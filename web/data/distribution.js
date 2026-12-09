@@ -2,11 +2,12 @@ import {corruptData} from "./data-validation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
-import {readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
+import {checkPublishedClientBuild, readDistributionManifest, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
+import {stageClientBuild} from "./client-build-candidate.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
   staticManifestPath as manifestPath} from "./distribution-cache-names.js";
@@ -18,11 +19,11 @@ export {readVerifiedScene} from "./distribution-files.js";
 export {checkDistributionRevision} from "./distribution-metadata.js";
 
 export async function prepareDistribution({networkOnly = false, clientBuildId = null, validateCandidate,
-  onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null} = {}) {
-  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision})));
+  onProgress = () => {}, onInitial = () => {}, signal, expectedRevision = null, activeBuild = null} = {}) {
+  const result=await boundary(()=>withLocks(ASSET_STORAGE_WRITE_LOCKS,()=>prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild})));
   return result.ok?result.value:result;
 }
-async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision}) {
+async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,onInitial,signal,expectedRevision,activeBuild}) {
   const stageRevision = expectedRevision !== null;
   if (stageRevision && !networkOnly) return fail("修正版の配布目録を再確認できませんでした。");
   onProgress("配布目録を確認中", 0, null);
@@ -35,16 +36,25 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
   const control = await caches.open(activeCacheName);
-  await recoverStaticRevision(control, baseUrl);
+  if (!activeBuild) await recoverStaticRevision(control, baseUrl);
   const activeUrl = new URL(activeCacheKey, baseUrl);
   const activeName = await readActiveCacheName(control, activeUrl);
-  if (activeName === null) onInitial();
+  if (activeName === null && !activeBuild) onInitial();
   if (activeName !== null && (!activeName.startsWith(staticPrefix) || !revisionPattern.test(activeName.slice(staticPrefix.length))))
     return {...corruptData("manifest", manifestPath, "invalid_active_reference"),
       logContext:{stage:"validate_active_reference", has_active:true, redownload:networkOnly, ready:"client"}};
-  const reuseActive = activeName !== null && !networkOnly;
+  if (activeBuild && networkOnly) {
+    const published = await checkPublishedClientBuild(activeBuild);
+    if (!published.ok) return published;
+    if (published.value.changed)
+      return fail("同じBuildを再取得できません。公開中のBuildは「更新を確認」から適用してください。");
+    const repaired = await stageClientBuild(published.value, new URL("./", baseUrl), onProgress);
+    if (!repaired.ok) return repaired;
+  }
+  const selectedCache = activeBuild?.cacheName ?? activeName;
+  const reuseActive = selectedCache !== null && (!networkOnly || activeBuild !== null);
   const verified = await readDistributionManifest({
-    activeName, reuseActive, manifestPath, manifestUrl, networkOnly, limit: limit.value,
+    activeName:selectedCache, reuseActive, manifestPath, manifestUrl, networkOnly, limit: limit.value,
     signal, stageRevision, expectedRevision, clientBuildId,
   });
   if (!verified.ok) return verified;
@@ -53,11 +63,13 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       rejectedCandidate.manifestHash === manifestHash && rejectedCandidate.validateCandidate === validateCandidate)
     return rejectedCandidate.failure;
   const result = await boundary(async () => {
-    if (!stageRevision && activeName !== null && activeName !== staticPrefix + manifest.version)
+    if (activeBuild && (activeBuild.manifestHash !== manifestHash || activeBuild.id !== identity.client_build_id))
+      return corruptData("manifest", manifestPath, "client_build_id_mismatch");
+    if (!activeBuild && !stageRevision && activeName !== null && activeName !== staticPrefix + manifest.version)
       return fail("異なるVersionへの更新は未対応です。現在の保存データを保持しました。");
-    const cache = await caches.open(staticPrefix + manifest.version);
+    const cache = await caches.open(activeBuild?.cacheName ?? staticPrefix + manifest.version);
     const {unavailable, scenePaths, readScene, repairScene} = createDistributionScenes({
-      cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl,
+      cache, manifest, plannedFiles: planned.files, baseUrl, control, activeUrl, activeBuild,
     });
     const journalUrl = new URL(staticUpdateJournalKey, baseUrl);
     const journal = reuseActive || stageRevision ? null : {
@@ -92,6 +104,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
       gameDataIdentity:identity.game_data, readScene, repairScene};
     if (reuseActive) {
+      if (activeBuild) return ok(distribution);
       const reconciled = await reconcileActiveJournal(control, journalUrl, verified.value, unavailable);
       return reconciled.ok ? ok(distribution) : reconciled;
     }

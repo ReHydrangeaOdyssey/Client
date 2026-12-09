@@ -1,6 +1,7 @@
 import {assetPolicy, boundary, digest, ok, opfsDirectory, readDirectoryFile, readOpfsFile} from "../shared/io.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
+import {openBuildFile} from "./client-build-storage.js";
 
 export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
@@ -44,8 +45,11 @@ async function checkedInstalledBytes(entry) {
 export async function readQuestManifest(marker, missingReason) {
   let manifest;
   try {
-    const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
-    manifest = await readFile(stage, MANIFEST);
+    if (marker.clientBuildId) manifest = await fileBytes(await openBuildFile(marker.clientBuildId, MANIFEST));
+    else {
+      const stage = await opfsDirectory(stagePath(marker.source, marker.revision));
+      manifest = await readFile(stage, MANIFEST);
+    }
   } catch (error) {
     if (error.name === "NotFoundError") return missingData("game_assets", MANIFEST, missingReason);
     throw error;
@@ -55,9 +59,11 @@ export async function readQuestManifest(marker, missingReason) {
   return ok(manifest);
 }
 
-export async function readQuestInput(entry) {
+export async function readQuestInput(entry, clientBuildId) {
   try {
-    return await checkedInstalledBytes(entry);
+    return clientBuildId
+      ? await checkedBytes(entry, await fileBytes(await openBuildFile(clientBuildId, entry.path.slice(2))))
+      : await checkedInstalledBytes(entry);
   } catch (error) {
     if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
     throw error;
@@ -117,7 +123,7 @@ export function readStagedEntry(wasm, stage, entry, files, checkLocalScene) {
   return readVerifiedEntry(wasm, entry, files, () => readDirectoryFile(stage, entry.sha256), checkLocalScene);
 }
 
-export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized}, onProgress) {
+export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized, clientBuildId}, onProgress) {
   const featurePaths = new Set(entries.filter(entry => FEATURE_FILES.has(entry.kind)).map(entry => entry.path));
   if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
     return corruptData("game_assets", MANIFEST, "invalid_local_marker");
@@ -132,7 +138,9 @@ export async function collectSavedEntries(wasm, stage, entries, {unavailable, ma
       failures.push(missingData("game_assets", entry.path, "missing_saved_file"));
       continue;
     }
-    const checked = materialized
+    const checked = clientBuildId
+      ? await readVerifiedEntry(wasm, entry, files, () => openBuildFile(clientBuildId, entry.path.slice(2)), false)
+      : materialized
       ? await readInstalledEntry(wasm, entry, files)
       : await readStagedEntry(wasm, stage, entry, files);
     if (!checked.ok) {

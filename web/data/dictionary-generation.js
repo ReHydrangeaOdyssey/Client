@@ -3,6 +3,7 @@ import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shar
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
+import {selectedClientBuild} from "./client-build-storage.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
@@ -131,6 +132,13 @@ export async function prepareDictionaryGeneration(options) {
   });
 }
 
+export async function prepareVersionedDictionary(options) {
+  await verifyAssetWriterStopped();
+  const generation = await stageDictionaryGeneration(options);
+  await placeDictionaryGeneration(generation);
+  return generation;
+}
+
 export async function prepareDictionaryFromRevision(marker) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
@@ -178,6 +186,8 @@ async function dictionaryRevisionIntact(generation, entries) {
 }
 
 export async function readActiveRecord(directory) {
+  const build = selectedClientBuild();
+  if (build) return policy("dictionaryGeneration", JSON.stringify(build.dictionary));
   let handle;
   try {
     handle = await directory.getFileHandle(ACTIVE_RECORD_FILENAME);

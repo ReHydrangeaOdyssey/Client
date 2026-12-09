@@ -3,6 +3,7 @@ import {decodePlistSprite} from "../graphics/plist-sprite.js";
 import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/asset-operation-recovery.js";
 import {verifyStoredAsset} from "../data/asset-verification.js";
+import {selectedClientBuild} from "../data/client-build-storage.js";
 
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
@@ -123,6 +124,8 @@ export class SceneAssets {
     return preparation;
   }
   async #readActiveDictionary() {
+    const build = !this.localAssetSource && selectedClientBuild();
+    if (build) return dictionaryMetadata(JSON.stringify(build.dictionary));
     let file;
     try {
       file = await this.readFile(ACTIVE_DICTIONARY);
