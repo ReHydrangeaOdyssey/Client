@@ -20,11 +20,11 @@ export function readStagedDistributionMetadata(staged) {
   };
 }
 
-export async function checkPublishedClientBuild(activeBuild) {
+export async function checkPublishedClientBuild(activeBuild, signal) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value});
+  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
   if (!received.ok) return {...received, diagnostic:received.diagnostic ?? "manifest_request_failed"};
   const manifestHash = await digest(received.value);
   const measured = {actual_sha256:manifestHash, expected_sha256:activeBuild?.manifestHash};

@@ -77,10 +77,9 @@
 <p role="status" data-error-log-status></p>
 <p role="status" data-error-log-result></p>
 </div>
-<button id="dictionary-unverified" hidden>SHA-256 照合をせずに辞書を取得</button>
 <button id="reload">ページを再読込</button>
 </div>
-<button id="asset-import-back" type="button" hidden>タイトルに戻る</button>
+<button id="asset-import-back" type="button" hidden>設定へ戻る</button>
 <label>キャラクター名称データを追加 <input id="character-name-import" type="file" accept=".json"></label>
 <p id="character-name-import-status" role="status"></p>
 </div>
@@ -156,11 +155,18 @@
 <button id="quest-wave-retry" type="button" hidden>クエスト進行を再試行</button>
 <p id="quest-wave-status" role="status" hidden></p>
 </aside>
-<aside id="game-data-panel">
-<button id="asset-add-title" type="button" hidden>アセットの追加</button>
-<details id="asset-settings" hidden>
-<summary>素材の設定</summary>
+<button id="open-settings" type="button" hidden>設定</button>
+<dialog id="asset-settings" aria-labelledby="settings-heading">
+<h2 id="settings-heading">設定</h2>
+<div class="recovery-actions">
+<button id="settings-asset-add" type="button">アセットの追加</button>
+<button id="settings-distribution-repair" type="button">ゲームデータを再ダウンロード</button>
+<button id="settings-credits" type="button">クレジット</button>
+</div>
+<div id="settings-local-data"></div>
 <label><input id="allow-asset-overwrite" type="checkbox">既存の素材の上書きを許可する</label>
+<label><input id="allow-dictionary-update" type="checkbox">素材辞書を自動更新する</label>
+<p id="operator-dictionary-policy" role="status"></p>
 <p id="asset-settings-status" role="status"></p>
 <button type="button" data-client-build-check disabled>更新を確認</button>
 <button type="button" data-client-build-apply hidden>更新して再読み込み</button>
@@ -174,11 +180,6 @@
 <p role="status" data-error-log-status></p>
 <p role="status" data-error-log-result></p>
 </div>
-</details>
-<p id="game-data-task" hidden></p>
-<progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>
-<span id="game-data-progress-count" hidden></span>
-<p id="game-data-status" role="status" hidden></p>
 <details id="quest-start-settings" hidden>
 <summary>Quest 開始設定</summary>
 <form>
@@ -188,6 +189,18 @@
 <p role="status"></p>
 </form>
 </details>
+<button id="return-title" type="button">タイトルへ戻る</button>
+</dialog>
+<dialog id="credits" aria-labelledby="credits-heading">
+<h2 id="credits-heading">クレジット</h2>
+<p><a href="./LICENSE">Clientの著作権・ライセンス表記</a></p>
+<form method="dialog"><button type="submit">戻る</button></form>
+</dialog>
+<aside id="game-data-panel">
+<p id="game-data-task" hidden></p>
+<progress id="game-data-progress" aria-label="ゲームデータ取得の進捗" hidden></progress>
+<span id="game-data-progress-count" hidden></span>
+<p id="game-data-status" role="status" hidden></p>
 <details id="offline-item-balances" hidden>
 <summary>オフライン Item 残高</summary>
 <p id="offline-item-balance-status" role="status"></p>

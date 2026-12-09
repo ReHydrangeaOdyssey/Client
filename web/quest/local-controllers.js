@@ -8,7 +8,7 @@ import {QuestVoiceController} from "./quest-voice.js";
 import {installQuestForeground} from "./quest-foreground.js";
 import {installLocalDataUI} from "../data/local-data-ui.js";
 
-export function installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings}) {
+export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings}) {
   const startSettings = new QuestStartSettings(document.querySelector("#quest-start-settings"));
   startSettings.setScene(null);
   runtime.questPresentation = new QuestPresentation();
@@ -61,9 +61,8 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     presentationSpeed = 1;
     startSettings.setScene(name);
-    assetAddTitle.hidden = name !== "title";
-    assetSettings.hidden = name !== "title";
-    if (assetSettings.hidden) assetSettings.open = false;
+    openSettings.hidden = name !== "title";
+    if (name !== "title" && assetSettings.open) assetSettings.close();
   };
   let frame = null;
   let disposeForeground = null;
@@ -100,8 +99,8 @@ export function installLocalControllers(runtime, view, audio, showError, {assetA
     localDataUI.dispose();
     runtime.questVoice.destroy();
     startSettings.setScene(null);
-    assetAddTitle.hidden = true;
-    assetSettings.hidden = true;
+    openSettings.hidden = true;
+    if (assetSettings.open) assetSettings.close();
   };
   return {
     deletionUI,

@@ -29,7 +29,7 @@ export function createOfflineSceneVisit() {
 }
 
 export function installOfflineSceneActions(runtime, {
-  current, enterQuestScene, checkReady, openTitleAssetImport, partyView,
+  current, enterQuestScene, checkReady, partyView,
   questSelection, receiveRewards, closeResult, retryQuest,
 }) {
   runtime.openOfflineQuestSelection = ({sceneOwnsTransition = false} = {}) => {
@@ -61,7 +61,6 @@ export function installOfflineSceneActions(runtime, {
     };
     const handlers = [
       ["start_game", "title", navigate("home")],
-      ["open_asset_import", "title", openTitleAssetImport, true],
       ["open_quest_select", "home", navigate("quest_select")],
       ["open_quest_party", "quest_select", () => partyView.open(), true],
       ["save_quest_party", "quest_select", () => partyView.saveParty(), true],

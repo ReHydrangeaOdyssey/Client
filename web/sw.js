@@ -101,7 +101,8 @@ async function handleBuildMessage(event) {
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
     const state = await self.reorsgClientBuildState();
-    return {ok:true, active:state.active, pending:state.pending?.bootClient === clientId};
+    const trial = state.pending?.bootClient === clientId ? state.pending : null;
+    return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id};
   }
   if (type === "client-build-adopt-initial") {
     if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
@@ -146,6 +147,7 @@ async function handleBuildMessage(event) {
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }
     const legacy = await activeCache();
+    const trialId = crypto.randomUUID();
     const state = await self.reorsgClientBuildState(current => {
       const journal = current.dictionaryJournal;
       if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
@@ -153,20 +155,24 @@ async function handleBuildMessage(event) {
           (journal?.id ?? null) !== dictionaryOperation ||
           (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash)))
         return;
-      return {...current, active:candidate, pending:{previous:current.active, previousCache:legacy,
+      return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + 30_000,
+        previous:current.active, previousCache:legacy,
         previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
     });
-    return state.pending?.owner === clientId && state.active?.id === candidate.id
-      ? {ok:true} : {ok:false, reason:"active_build_changed"};
+    return state.pending?.id === trialId
+      ? {ok:true, trialId} : {ok:false, reason:"active_build_changed"};
   }
   let peers;
   const state = await self.reorsgClientBuildState(current => {
     const pending = current.pending;
-    if (!pending || current.active?.id !== buildId) return;
-    if (type === "client-build-confirm" && pending.bootClient === clientId) {
+    if (!pending || pending.id !== event.data.trialId || pending.candidate?.id !== buildId) return;
+    if (type === "client-build-confirm" && pending.bootClient === clientId &&
+        event.data.manifestHash === pending.candidate.manifestHash &&
+        (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
+        trialClock() < pending.expiresAt) {
       peers = current.preparing?.peers;
-      return {...current, pending:null, dictionaryJournal:null, preparing:null,
-        committed:{...current.committed, [current.active.id]:current.active.manifestHash},
+      return {...current, active:pending.candidate, pending:null, dictionaryJournal:null, preparing:null,
+        committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
         retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
     }
     if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
@@ -176,6 +182,10 @@ async function handleBuildMessage(event) {
   });
   if (peers) await notifyBuildPeers(peers, "client-build-reload");
   return {ok:!state.pending && (type !== "client-build-confirm" || state.active?.id === buildId)};
+}
+
+function trialClock() {
+  return performance.timeOrigin + performance.now();
 }
 
 function pinRetiredClients(retired, peers, cache) {
@@ -242,25 +252,33 @@ async function cacheForClient(event) {
     return false;
   if (event.request.mode === "navigate" && event.resultingClientId && state.pending) {
     const observed = state.pending;
-    if (observed.bootClient && observed.bootClient !== event.resultingClientId &&
-        observed.bootClient !== event.replacesClientId && await self.clients.get(observed.bootClient))
-      return false;
+    const trialId = new URL(event.request.url).searchParams.get("client_trial");
+    const expired = trialClock() >= observed.expiresAt;
+    const lost = observed.bootClient && (event.replacesClientId === observed.bootClient ||
+      !await self.clients.get(observed.bootClient));
     let peers;
     state = await self.reorsgClientBuildState(current => {
       const pending = current.pending;
-      if (!pending || pending.owner !== observed.owner || pending.bootClient !== observed.bootClient) return;
-      if (pending.bootClient && pending.bootClient !== event.resultingClientId) {
+      if (!pending || pending.id !== observed.id || pending.bootClient !== observed.bootClient) return;
+      if (expired || lost || !pending.candidate) {
         peers = current.preparing?.peers;
         return {...current, active:pending.previous, pending:null, preparing:null,
           interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
-            newId:current.active.id, newHash:current.active.manifestHash}};
+            newId:pending.candidate?.id ?? current.active?.id,
+            newHash:pending.candidate?.manifestHash ?? current.active?.manifestHash}};
       }
-      return {...current, pending:{...pending, bootClient:event.resultingClientId}};
+      if (trialId === pending.id && !pending.bootClient &&
+          (!event.replacesClientId || event.replacesClientId === pending.owner))
+        return {...current, pending:{...pending, bootClient:event.resultingClientId}};
     });
     if (peers) await notifyBuildPeers(peers, "client-build-reload");
   }
-  if (state.pending && state.pending.bootClient !== (event.resultingClientId || event.clientId))
+  if (state.pending) {
+    if (state.pending.bootClient === (event.resultingClientId || event.clientId))
+      return state.pending.candidate?.cacheName;
+    if (event.request.mode === "navigate") return false;
     return state.pending.previous?.cacheName ?? state.pending.previousCache;
+  }
   if (event.request.mode !== "navigate" && state.retired?.[event.clientId]) return state.retired[event.clientId];
   return state.active?.cacheName ?? activeCache();
 }
@@ -290,6 +308,20 @@ async function activateDistribution(event) {
   return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
 }
 async function fetchDistributionFile(request, event) {
+  const scope = new URL("./", self.location).href;
+  const probe = request.url.startsWith(scope) &&
+    /^__build_probe\/([a-f0-9]{64})\/pkg\/reorsg_client\.js$/.exec(request.url.slice(scope.length));
+  if (probe) return readCandidateProbe(probe[1]);
+  if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
+    const relative = request.url.slice(new URL("./", self.location).href.length);
+    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json))$/;
+    if (!request.url.startsWith(new URL("./", self.location).href) || !permitted.test(relative)) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  if (request.headers.get("X-ReORSG-Update-Policy") === "1") {
+    if (request.url !== new URL("./config.cfg", self.location).href) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
   if (request.headers.get("X-ReORSG-Update-Manifest") === "1") {
     if (request.url !== manifestUrl().href) return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
@@ -311,6 +343,7 @@ async function fetchDistributionFile(request, event) {
   if (revision === null) return Response.error();
   const cache = await caches.open(name);
   const url = new URL(request.url);
+  if (request.mode === "navigate") url.searchParams.delete("client_trial");
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
   const manifest = await cachedManifest(cache, revision);
@@ -325,6 +358,16 @@ async function fetchDistributionFile(request, event) {
   });
   // An absent Active file must not come from a newer deployment.
   return managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
+}
+
+async function readCandidateProbe(revision) {
+  const name = UPDATE_PREFIX + revision;
+  if (!await caches.has(name)) return Response.error();
+  const cache = await caches.open(name);
+  const manifest = await cachedManifest(cache, revision);
+  const entry = manifest?.files.find(file => file.path === "./pkg/reorsg_client.js");
+  if (!entry || !await bootEntryVerified(cache, entry)) return Response.error();
+  return await cache.match(new URL(entry.path, manifestUrl()).href) ?? Response.error();
 }
 
 async function allowedCandidateUrl(url, revision) {

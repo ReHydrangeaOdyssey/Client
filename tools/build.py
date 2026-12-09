@@ -253,7 +253,8 @@ def copy_web_files(web_root, output):
         target = output / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-        paths.append(path)
+        if path != "config.cfg":
+            paths.append(path)
     return paths
 
 

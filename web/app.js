@@ -94,12 +94,11 @@ characterNameImport.addEventListener("change", async () => {
   characterNameImport.value = "";
   characterNameImport.disabled = false;
 });
-const assetAddTitle = document.querySelector("#asset-add-title");
+const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
 const allowAssetOverwrite = document.querySelector("#allow-asset-overwrite");
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
-const dictionaryUnverified = document.querySelector("#dictionary-unverified");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
 const recoveryFilePicker = document.querySelector("#recovery-asset-file-picker");
 const recoveryFolder = document.querySelector("#recovery-asset-folder");
@@ -142,7 +141,7 @@ const questPartyMessages = {
   QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
 };
 
-async function initialize(networkOnly = false, allowSchemaOnly = false) {
+async function initialize(networkOnly = false) {
   if (starting || importing) return;
   starting = true;
   retry.textContent = "タイトルを再試行";
@@ -170,9 +169,8 @@ async function initialize(networkOnly = false, allowSchemaOnly = false) {
   assetRecoveryHelp.hidden = true;
   assetRecoveryControls.hidden = true;
   stageAssetSelection(null);
-  dictionaryUnverified.hidden = true;
   message.textContent = "起動用データを確認しています…";
-  const result = await boundary(() => start(networkOnly, allowSchemaOnly, controller.signal));
+  const result = await boundary(() => start(networkOnly, controller.signal));
   startupDownload = null;
   startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
@@ -222,7 +220,7 @@ const setActiveClientBuild = installClientBuildUpdate(
     activeAudio = null;
   });
 
-async function start(networkOnly, allowSchemaOnly, signal) {
+async function start(networkOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -281,14 +279,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
       ? await boundary(() => recoveryAssets.prepareDictionaries())
       : await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
-      allowSchemaOnly, networkOnly, signal,
+      networkOnly, signal,
       onCancelable: () => { startupDownloadCancel.hidden = false; },
       onDownload: () => {
-        dictionaryUnverified.hidden = false;
         message.textContent = "素材辞書を取得して検証しています…";
       },
       onProgress: (task, completed, total) => startupTask(signal, task, completed, total),
-      onReady: () => { dictionaryUnverified.hidden = true; },
     });
     if (!prepared.ok) return prepared;
   }
@@ -341,7 +337,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   }
   runtime.gameAssets = gameAssets;
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
-  const localControllers = installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings});
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings});
   const {deletionUI} = localControllers;
   pendingDispose = runtime.disposeLocalControllers;
   const dataRetry = document.querySelector("#game-data-retry");
@@ -401,7 +397,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     current: isCurrentRuntime,
     enterQuestScene: name => enterQuestScene(name),
     checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
-    openTitleAssetImport, partyView, questSelection,
+    partyView, questSelection,
     receiveRewards: () => rewardView.receive(),
     closeResult: continueTransition => rewardView.visible
       ? rewardView.close(continueTransition) : defeatView.close(continueTransition),
@@ -470,13 +466,13 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   const confirmed = await confirmStartupBuild(startupBuild.value);
   if (!confirmed.ok) return confirmed;
+  if (verifyingUpdate) {
+    location.replace(new URL("./", location.href).href);
+    return ok(runtime);
+  }
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   localControllers.start();
-  if (verifyingUpdate) {
-    document.body.inert = false;
-    setActiveClientBuild(activeBuild);
-  }
   economyUI.show();
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
@@ -517,7 +513,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   importJob = job;
   const signal = job.controller.signal;
   const restoreControls = disableImportControls([recoveryFiles, recoveryFilePicker, recoveryFolder, recoveryFolderInput,
-    recoveryZip, recoveryZipInput, pendingList, retry, redownload, dictionaryUnverified, document.querySelector("#reload")]);
+    recoveryZip, recoveryZipInput, pendingList, retry, redownload, document.querySelector("#reload")]);
   assetImportBack.disabled = true;
   importDetails.hidden = true;
   importEntries = [];
@@ -730,24 +726,46 @@ installAssetImportInputs({
 assetImportScreen.installActions({
   importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries: () => importEntries,
 });
-function openTitleAssetImport() {
-  if (starting || importing || !recoveryAssets || activeRuntime?.active?.scene !== "title")
+function openSettingsAssetImport() {
+  if (starting || importing || !recoveryAssets || !assetSettings.open || activeRuntime?.active?.scene !== "title")
     return fail("現在はアセットの追加を開けません。");
+  assetSettings.close();
   message.textContent = "アセットの追加";
   startupLoadingImage.hidden = true;
   document.querySelector("#startup").hidden = false;
   showAssetImport(true);
   return ok(null);
 }
-assetAddTitle.addEventListener("click", openTitleAssetImport);
+function showSettings() {
+  if (starting || importing || assetSettings.open || activeRuntime?.active?.scene !== "title") return;
+  activeView?.cancelPointer();
+  assetSettings.showModal();
+  void loadAssetSettings();
+}
+openSettings.addEventListener("click", showSettings);
+document.querySelector("#settings-asset-add").addEventListener("click", openSettingsAssetImport);
+document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
+assetSettings.addEventListener("cancel", event => event.preventDefault());
+document.querySelector("#return-title").addEventListener("click", () => {
+  if (starting || importing) return;
+  assetSettings.close();
+  void initialize();
+});
+document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
+  if (starting || importing) return;
+  assetSettings.close();
+  void initialize(true);
+});
 assetImportBack.addEventListener("click", () => {
   if (importing) return;
   stageAssetSelection(null);
   document.querySelector("#startup").hidden = true;
+  showSettings();
 });
-installAssetSettingsUI({
-  assetSettings, allowAssetOverwrite, assetSettingsStatus, dictionaryUnverified, message,
-  onUnverified: () => initialize(false, true),
+const loadAssetSettings = installAssetSettingsUI({
+  allowAssetOverwrite, assetSettingsStatus,
+  allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
+  operatorStatus: document.querySelector("#operator-dictionary-policy"),
 });
 overwriteReset.addEventListener("click", () => {
   if (!importJob) return;

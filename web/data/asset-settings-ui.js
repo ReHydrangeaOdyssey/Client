@@ -1,18 +1,11 @@
 import {boundary} from "../shared/io.js";
 import {storageError} from "../shared/user-error.js";
 import {assetPreferences, saveAssetPreference} from "./asset-preferences.js";
+import {readDictionaryPolicy, saveDictionaryUpdatePreference} from "./dictionary-update-policy.js";
 
 export function installAssetSettingsUI({
-  assetSettings, allowAssetOverwrite, assetSettingsStatus, dictionaryUnverified, message, onUnverified,
+  allowAssetOverwrite, assetSettingsStatus, allowDictionaryUpdate, operatorStatus,
 }) {
-  assetSettings.addEventListener("toggle", async () => {
-    if (!assetSettings.open) return;
-    allowAssetOverwrite.disabled = true;
-    const result = await boundary(assetPreferences);
-    if (result.ok) allowAssetOverwrite.checked = result.value.allow_user_asset_override === true;
-    else assetSettingsStatus.textContent = storageError(result, "ASSET_SETTINGS_READ_FAILED", "素材の設定を読み込めませんでした。");
-    allowAssetOverwrite.disabled = !result.ok;
-  });
   allowAssetOverwrite.addEventListener("change", async () => {
     const allow = allowAssetOverwrite.checked;
     if (allow && !window.confirm("上書きした素材は元に戻せません。既存の素材の上書きを許可しますか？")) {
@@ -26,13 +19,28 @@ export function installAssetSettingsUI({
       storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
     allowAssetOverwrite.disabled = false;
   });
-  dictionaryUnverified.addEventListener("click", async () => {
-    if (window.confirm("配布元の SHA-256 と照合しません。辞書の形式と保存先を検証して取得を続けますか？")) {
-      dictionaryUnverified.disabled = true;
-      const result = await boundary(() => saveAssetPreference("verify_asset_dictionary_sha256", false));
-      dictionaryUnverified.disabled = false;
-      if (result.ok) void onUnverified();
-      else message.textContent = storageError(result, "ASSET_SETTINGS_SAVE_FAILED", "素材の設定を保存できませんでした。");
-    }
+  allowDictionaryUpdate.addEventListener("change", async () => {
+    const automatic = allowDictionaryUpdate.checked;
+    allowDictionaryUpdate.disabled = true;
+    const saved = await boundary(() => saveDictionaryUpdatePreference(automatic));
+    if (!saved.ok) allowDictionaryUpdate.checked = !automatic;
+    assetSettingsStatus.textContent = saved.ok ? "保存しました。" :
+      storageError(saved, "ASSET_SETTINGS_SAVE_FAILED", "素材辞書の設定を保存できませんでした。");
+    allowDictionaryUpdate.disabled = false;
   });
+  return async () => {
+    allowAssetOverwrite.disabled = allowDictionaryUpdate.disabled = true;
+    const [preferences, policy] = await Promise.all([boundary(assetPreferences), boundary(readDictionaryPolicy)]);
+    if (preferences.ok) allowAssetOverwrite.checked = preferences.value.allow_user_asset_override === true;
+    else assetSettingsStatus.textContent = storageError(preferences, "ASSET_SETTINGS_READ_FAILED", "素材の設定を読み込めませんでした。");
+    if (policy.ok) {
+      allowDictionaryUpdate.checked = policy.value.automatic;
+      operatorStatus.textContent = policy.value.operator === null ? "運営の辞書更新設定は未確認です。"
+        : policy.value.operator ? "運営の辞書更新設定：許可" : "運営の辞書更新設定：停止";
+    } else {
+      operatorStatus.textContent = storageError(policy, "ASSET_SETTINGS_READ_FAILED", "素材辞書の設定を読み込めませんでした。");
+    }
+    allowAssetOverwrite.disabled = !preferences.ok;
+    allowDictionaryUpdate.disabled = !policy.ok;
+  };
 }

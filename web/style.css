@@ -39,6 +39,16 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #game-data-status { white-space: pre-line; overflow-wrap: anywhere; }
 #message, #error, [role="status"] { white-space: pre-line; overflow-wrap: anywhere; }
 #game-data-panel { position: absolute; top: 12px; left: 12px; max-width: min(480px, calc(100% - 24px)); background: #151b28; }
+#open-settings {
+  position: absolute;
+  z-index: 1;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: .9rem;
+}
+#asset-settings > label { display: block; margin-block: 8px; }
 #offline-quest-selection {
   position: absolute;
   z-index: 1;

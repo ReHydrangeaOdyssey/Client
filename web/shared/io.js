@@ -47,12 +47,15 @@ export async function readBoundedBody(response, limit, onBytes = () => {}) {
   }
 }
 export async function fetchBytes(path, {
-  networkOnly = false, updateManifest = false, updateRevision = null, limit = null, signal, onBytes,
+  networkOnly = false, updateManifest = false, updatePolicy = false, dictionaryRelease = false,
+  updateRevision = null, limit = null, signal, onBytes,
 } = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",
     mode: "same-origin", redirect: "error", signal,
     headers: updateManifest ? {"X-ReORSG-Update-Manifest":"1"}
+      : updatePolicy ? {"X-ReORSG-Update-Policy":"1"}
+      : dictionaryRelease ? {"X-ReORSG-Dictionary-Release":"1"}
       : updateRevision ? {"X-ReORSG-Update-Revision":updateRevision}
       : networkOnly ? {"X-ReORSG-Redownload":"1"} : {}}));
   if (!response.ok) return Object.assign(response, {kind:"network", path});

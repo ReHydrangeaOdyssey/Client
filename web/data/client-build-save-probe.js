@@ -5,8 +5,7 @@ function checked(response) {
 }
 
 self.onmessage = async event => {
-  const {glue, wasm, saved, manifest, files} = event.data;
-  const moduleUrl = URL.createObjectURL(new Blob([glue], {type:"text/javascript"}));
+  const {moduleUrl, wasm, saved, manifest, files} = event.data;
   try {
     const candidate = await import(moduleUrl);
     await candidate.default({module_or_path:wasm});
@@ -28,7 +27,5 @@ self.onmessage = async event => {
     self.postMessage({ok:true});
   } catch (error) {
     self.postMessage({ok:false, errorType:error.name});
-  } finally {
-    URL.revokeObjectURL(moduleUrl);
   }
 };

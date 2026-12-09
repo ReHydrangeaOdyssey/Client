@@ -1,8 +1,8 @@
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {assetPreferences} from "./asset-preferences.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
 import {DECODER} from "./game-assets-files.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
@@ -14,8 +14,8 @@ export async function prepareStartupDictionaries(options) {
 }
 
 async function prepareDictionaries({
-  sceneAssets, source, metadata, allowSchemaOnly, networkOnly, signal,
-  onCancelable, onDownload, onProgress, onReady,
+  sceneAssets, source, metadata, networkOnly, signal,
+  onCancelable, onDownload, onProgress,
 }) {
   try {
     await sceneAssets.prepareDictionaries();
@@ -27,30 +27,37 @@ async function prepareDictionaries({
     }
     if (error.name !== "NotFoundError") throw error;
   }
-  if (source === null) return {...fail("素材辞書の配信元が設定されていません。"),
-    code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
   if (!networkOnly) onCancelable();
   signal.throwIfAborted();
   onDownload();
-  let options = {validationLevel: "schema_only"};
-  if (!allowSchemaOnly && (await assetPreferences()).verify_asset_dictionary_sha256 !== false) {
-    const verified = verifiedDictionaryOptions(metadata);
+  const release = await checkDictionaryRelease(signal);
+  if (release.ok) {
+    const verified = await stageDictionaryRelease(release.value, {signal, onProgress});
     if (!verified.ok) return verified;
-    options = verified.value;
+    return activateInitialDictionary(sceneAssets, verified.value.generation, {
+      commitSha:verified.value.sourceCommit, releaseTag:null,
+    });
   }
-  const generation = await prepareDictionaryGeneration({...options, signal, onProgress});
-  const activated = await activateDictionaryGeneration(generation, {
+  if (release.kind !== "missing" || release.path !== "asset_dictionary_manifest.json") return release;
+  if (source === null) return {...fail("素材辞書の配信元が設定されていません。"),
+    code: "ASSET_DISTRIBUTION_UNCONFIGURED"};
+  const verified = verifiedDictionaryOptions(metadata);
+  if (!verified.ok) return verified;
+  const generation = await prepareDictionaryGeneration({...verified.value, signal, onProgress});
+  return activateInitialDictionary(sceneAssets, generation, {
     commitSha: source.commit_sha,
     releaseTag: source.release_tag,
-    baseActiveRevision: null,
   });
+}
+
+async function activateInitialDictionary(sceneAssets, generation, identity) {
+  const activated = await activateDictionaryGeneration(generation, {...identity, baseActiveRevision:null});
   if (typeof BroadcastChannel === "function") {
     const channel = new BroadcastChannel("reorsg-dictionary");
     channel.postMessage({generation_id: activated.generation_id});
     channel.close();
   }
   await sceneAssets.prepareDictionaries();
-  onReady();
   return ok(null);
 }
 

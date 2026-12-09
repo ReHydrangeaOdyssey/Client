@@ -8,7 +8,7 @@ export class LocalDeletionUI {
     this.service=service;this.onComplete=onComplete;this.onOpen=onOpen;this.busy=false;this.changed=false;
     this.labels=new Map(deletionPolicy("options").map(option=>[option.id,option.label]));
     this.button=element("button","データ削除");this.button.hidden=true;
-    document.querySelector("#game-data-panel").append(this.button);
+    document.querySelector("#settings-local-data").append(this.button);
     this.dialog=element("dialog");this.dialog.setAttribute("aria-label","ローカルデータ削除");document.body.append(this.dialog);
     this.button.onclick=()=>this.open();
     this.dialog.addEventListener("cancel",event=>{if(this.busy)event.preventDefault();});

@@ -5,6 +5,32 @@ import {stageClientBuild} from "./client-build-candidate.js";
 import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
+import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
+
+const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+
+async function checkForStartup(active) {
+  const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timer;
+  const expired = () => performance.now() >= deadline;
+  try {
+    const result = await Promise.race([
+      Promise.all([
+        boundary(() => checkPublishedClientBuild(active, controller.signal)),
+        boundary(() => fetchDictionaryPolicy(controller.signal)),
+      ]),
+      new Promise(resolve => {
+        timer = setTimeout(() => resolve(null), STARTUP_UPDATE_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+    if (expired() || result === null) return null;
+    return result;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
 
 export function installClientBuildUpdate(canApply, stopRuntime) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
@@ -78,17 +104,23 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     }
   }
 
-  async function inspect(manual) {
+  async function inspect(manual, startup) {
     const expected = activeBuild;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
       if (registration) await registration.update();
     });
-    const revision = await boundary(() => checkPublishedClientBuild(expected));
+    const checked = startup ? await checkForStartup(expected) : await Promise.all([
+      boundary(() => checkPublishedClientBuild(expected)),
+      boundary(() => fetchDictionaryPolicy()),
+    ]);
+    if (!checked) return;
+    const [revision, policy] = checked;
+    if (policy.ok && policy.value.ok)
+      void boundary(() => saveOperatorPolicy(policy.value.value.text));
     const result = revision.ok ? revision.value : revision;
     if (!result.ok) {
       if (result.diagnostic === "legacy_service_worker_response") {
-        await workerCheck;
         show("更新確認を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
         return;
       }
@@ -98,8 +130,9 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
       return;
     }
     const candidate = result.value;
-    const worker = await workerCheck;
-    if (!worker.ok) logFailure(worker, "check_service_worker", expected, candidate);
+    void workerCheck.then(worker => {
+      if (!worker.ok && activeBuild === expected) logFailure(worker, "check_service_worker", expected, candidate);
+    });
     if (expected && candidate.changed) {
       if (prepared?.candidate.manifestHash === candidate.manifestHash) {
         show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
@@ -118,14 +151,14 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
     }
   }
 
-  async function check(manual = false) {
+  async function check(manual = false, startup = false) {
     if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
     checking = true;
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
-        if (lock) await inspect(manual);
+        if (lock) await inspect(manual, startup);
       });
     } catch (exception) {
       show("Clientの更新を確認できませんでした。");
@@ -151,7 +184,9 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
         return;
       }
       reloading = true;
-      try { stopRuntime(); } finally { location.reload(); }
+      const trial = new URL("./", location.href);
+      trial.searchParams.set("client_trial", result.value);
+      try { stopRuntime(); } finally { location.replace(trial.href); }
     } finally {
       if (!reloading) document.body.inert = previousInert;
       applying = false;
@@ -213,6 +248,6 @@ export function installClientBuildUpdate(canApply, stopRuntime) {
   return build => {
     if (activeBuild?.manifestHash === build.manifestHash) return;
     activeBuild = build;
-    void check();
+    void check(false, true);
   };
 }

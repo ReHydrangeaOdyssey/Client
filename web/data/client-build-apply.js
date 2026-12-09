@@ -9,6 +9,7 @@ import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {archiveBuildDictionary, recoverBuildDictionary} from "./client-build-dictionary-journal.js";
 import {assetPreferences} from "./asset-preferences.js";
+import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "./distribution-worker.js";
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {cacheFile, staticInventory} from "./distribution-files.js";
@@ -35,8 +36,8 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const saved = await offlineTransaction((state, control) => ({answer:{state, control}}), false, {existingOnly:true});
   const party = await readOpfsFileIfPresent(["settings", "quest_party.json"]);
   saved.party = party ? await party.text() : null;
-  const glue = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
   const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
+  const moduleUrl = new URL(`__build_probe/${candidate.manifestHash}/pkg/reorsg_client.js`, scope).href;
   const worker = new Worker(new URL("./client-build-save-probe.js", import.meta.url), {type:"module"});
   let timer;
   try {
@@ -44,7 +45,7 @@ async function probeSaveReader(scope, active, candidate, staged) {
       timer = setTimeout(() => resolve(null), 10000);
       worker.onmessage = event => resolve(event.data);
       worker.onerror = () => resolve(null);
-      worker.postMessage({glue, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files}, [glue, wasm]);
+      worker.postMessage({moduleUrl, wasm, saved, manifest:staged.managed.manifest, files:staged.managed.files}, [wasm]);
     });
     return result?.ok ? ok(null)
       : defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
@@ -60,17 +61,12 @@ async function resolveDictionary(candidate, entries) {
   if (assetPolicy("dictionaryMatchesManifest", current, entries).value) return ok({record:current, plan:null});
   const source = assetPolicy("sourceText", await (await openBuildFile(candidate.id, GAME_ASSETS_SOURCE_PATH)).text());
   if (!source.ok) return source;
-  const distributed = candidate.files.some(entry => entry.path === "./config.cfg")
-    ? assetPolicy("dictionaryUpdateSettings", await (await openBuildFile(candidate.id, "config.cfg")).text())
-    : null;
-  const overrideFile = await readOpfsFileIfPresent(["settings", "config_cfg_override.yaml"]);
-  const override = overrideFile && assetPolicy("dictionaryUpdateSettings", await overrideFile.text());
-  const preferences = {update_asset_dictionary:true, asset_dictionary_version:"latest",
-    ...distributed?.value, ...override?.value};
-  if (preferences.asset_dictionary_version !== "latest" &&
-      preferences.asset_dictionary_version !== source.value.release_tag)
-    return defer("候補Buildの素材辞書が設定された配布世代と一致しません。", "dictionary_version_mismatch");
-  if (!preferences.update_asset_dictionary &&
+  const operator = await fetchDictionaryPolicy();
+  if (!operator.ok) return defer("運営の辞書更新設定を確認できないため、更新を保留します。", "operator_policy_unavailable");
+  await saveOperatorPolicy(operator.value.text, {locked:true});
+  if (!operator.value.enabled)
+    return defer("運営が素材辞書の更新を停止しています。", "operator_dictionary_update_disabled");
+  if (!(await readDictionaryPolicy()).automatic &&
       !window.confirm("候補Buildには更新された素材辞書が含まれています。辞書も更新しますか？"))
     return defer("素材辞書の更新を確認するまで、Clientの更新を保留します。", "dictionary_update_deferred");
   const digestListText = await (await openBuildFile(candidate.id, DICTIONARY_DIGESTS_PATH)).text();
@@ -138,6 +134,12 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       return defer("候補のService Workerをまだ使用できません。しばらく待って再試行してください。", "worker_control_unavailable");
     if (!canApply())
       return defer("現在の画面から更新を適用できません。", "game_operation_active");
+    if (dictionary.value.plan) {
+      const policy = await fetchDictionaryPolicy();
+      if (!policy.ok || !policy.value.enabled)
+        return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
+      await saveOperatorPolicy(policy.value.text, {locked:true});
+    }
     const ownership = await requestBuildWorker("client-build-owner");
     if (ownership?.reason === "other_client_open")
       return defer("ほかのClientのタブやPWAウィンドウを閉じてから、更新を適用してください。", "other_client_open");
@@ -149,7 +151,10 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},
         expectedRevision:active.manifestHash, expectedBuildId:active.id, dictionaryOperation,
       });
-      if (result?.ok || (await reorsgClientBuildState()).pending?.owner === ownership.clientId) return ok(null);
+      if (result?.ok && result.trialId) return ok(result.trialId);
+      const {pending} = await reorsgClientBuildState();
+      if (pending?.owner === ownership.clientId && pending.candidate?.id === candidate.id)
+        return ok(pending.id);
       return {...fail("Clientの更新を確定できませんでした。"), diagnostic:result?.reason ?? "worker_no_response"};
     } finally {
       try { await recoverBuildDictionary({locked:true}); }
