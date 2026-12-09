@@ -49,8 +49,11 @@ impl QuestPresentation {
                 &json!([a[0], a[1], a[2], self.camera()]),
             ),
             "setForeground" => {
-                self.visible = a[0].as_bool().ok_or("invalid foreground state")?;
-                self.clock.set_foreground(self.visible);
+                let visible = a[0].as_bool().ok_or("invalid foreground state")?;
+                if visible != self.visible {
+                    self.visible = visible;
+                    self.clock.set_foreground(visible);
+                }
                 Ok(Value::Null)
             }
             "advance" => {

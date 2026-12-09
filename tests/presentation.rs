@@ -161,6 +161,10 @@ fn foreground_clock_scales_jump_and_clear_keeps_request_generation() {
     let character = view.call("character", &json!([1])).unwrap();
     assert_eq!(character["current"], json!({"x":50.0,"y":120.0}));
     assert!(view.call("advance", &json!([49])).is_err());
+    view.call("setForeground", &json!([true])).unwrap();
+    view.call("advance", &json!([100])).unwrap();
+    let landed = view.call("character", &json!([1])).unwrap();
+    assert_eq!(landed["current"], json!({"x":100.0,"y":0.0}));
     view.call("setForeground", &json!([false])).unwrap();
     view.call("clear", &json!([])).unwrap();
     view.call("addCharacter", &json!([1,{"x":0.0,"y":0.0}]))
