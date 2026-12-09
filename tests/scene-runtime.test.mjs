@@ -87,7 +87,16 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   ui.setScene("gacha");
   assert.equal(fallbackDraw.disabled, true);
   assert.equal(dataRepair.hidden, false);
-  await dataRepair.onclick();
+  const repairing = dataRepair.onclick();
+  assert.equal(gachaHome.disabled, true);
+  assert.equal(ui.canLeave().ok, false);
+  runtime.active.scene = "gacha";
+  const drawDuringRepair = ui.drawFromScene("GACHA_RARE_1");
+  runtime.active.scene = "title";
+  assert.equal((await drawDuringRepair).ok, false);
+  await repairing;
+  assert.equal(gachaHome.disabled, false);
+  assert.equal(ui.canLeave().ok, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"invalid_published_data"});
   ui.setScene("gacha");
   await dataRepair.onclick();

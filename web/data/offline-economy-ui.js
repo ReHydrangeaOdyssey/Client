@@ -146,6 +146,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   let economyRefresh = null;
   let pendingDrawReceipt = null;
   let displayedDrawResult = false;
+  const operationInProgress = () => drawing || repairing || economyRefresh !== null;
   function renderControls(economy) {
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
@@ -153,7 +154,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     balanceStatus.textContent = snapshot?.balances && free !== null
       ? `聖王石 ${snapshot.balances["1"]}・騎士ポイント ${snapshot.balances["3"]}・所持 ${ownedSlots} / ${snapshot.owned.length}・空き ${free}`
       : "残高・所持データを確認できません。";
-    home.disabled = drawing || Boolean(economyRefresh);
+    const busy = operationInProgress();
+    home.disabled = busy;
     const issues = new Set();
     for (const button of drawButtons) {
       const code = button.dataset.drawAction;
@@ -168,11 +170,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       button.textContent = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
-      button.disabled = drawing || repairing || Boolean(economyRefresh) || Boolean(reason);
+      button.disabled = busy || Boolean(reason);
     }
     repairMode = issues.has("unavailable") ? "download" : issues.has("invalid_published_data") ? "revision" : null;
     repair.hidden = !repairMode;
-    repair.disabled = repairing || drawing || Boolean(economyRefresh);
+    repair.disabled = busy;
     repair.textContent = repairMode === "revision" ? "抽選データの修正版を確認" : "抽選データを再取得";
   }
   function renderEconomy(economy, openReceipt = false) {
@@ -198,6 +200,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
     lookup.disabled = true;
+    home.disabled = repair.disabled = true;
+    for (const button of drawButtons) button.disabled = true;
     economyRefresh = (async () => {
       const initializeEconomy = runtime.gameAssets.hasPublishedCandidate
         ? () => runtime.gameAssets.initialEconomyState() : null;
@@ -263,13 +267,13 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   const ui = {
     refreshOfflineEconomy,
     canLeave() {
-      return scene === "gacha" && (drawing || repairing || economyRefresh)
+      return scene === "gacha" && operationInProgress()
         ? fail("ガチャの処理が終わるまでお待ちください。") : ok(null);
     },
     async drawFromScene(code) {
       const active = runtime.active;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
-      if (!stillDisplayed() || drawing || repairing || economyRefresh) return fail("ガチャを実行できません。");
+      if (!stillDisplayed() || operationInProgress()) return fail("ガチャを実行できません。");
       const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
