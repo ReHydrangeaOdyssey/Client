@@ -402,8 +402,10 @@ async function start(networkOnly, signal) {
   const canLeaveScene = view.canTransition;
   view.canTransition = (name, authorization) => {
     const permitted = canLeaveScene(name, authorization);
-    if (!permitted.ok || !partyView.editing) return permitted;
-    return partyView.requestClose();
+    if (!permitted.ok) return permitted;
+    const economy = economyUI.canLeave();
+    if (!economy.ok) return economy;
+    return partyView.editing ? partyView.requestClose() : ok(null);
   };
   document.querySelector("#offline-quest-edit-party").onclick = () => partyView.open();
   runtime.registerQuestBattleEntry = prepare => {

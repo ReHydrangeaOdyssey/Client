@@ -33,6 +33,9 @@ test("the title has no standalone economy controls and saved results display onl
     ["#offline-draw-awards", awards], ["#offline-draw-history", history], ["#offline-draw-lookup", lookup]]);
   const result = {querySelector:selector => nodes.get(selector)};
   nodes.set("#offline-draw-result", result);
+  const owned = {replaceChildren(){}};
+  const inventory = {querySelector:selector => selector === "ol" ? owned : {}};
+  nodes.set("#offline-gacha-inventory", inventory);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:selector => nodes.get(selector), createElement:() => ({}),
   }});
@@ -42,9 +45,11 @@ test("the title has no standalone economy controls and saved results display onl
   const ui = installOfflineEconomyUI(runtime, {current:() => true});
   ui.setScene("title");
   assert.equal(result.hidden, true);
+  assert.equal(inventory.hidden, true);
   assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
+  assert.equal(inventory.hidden, false);
   assert.deepEqual(history.options.map(option => option.value), ["12","2"]);
   assert.equal(history.value, "12");
   runtime.offlineEconomy.value = {

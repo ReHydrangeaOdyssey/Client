@@ -275,6 +275,16 @@ impl GameAssetsCore {
         }.to_string()
     }
     pub fn party_character_abilities(&self, collections: Vec<String>) -> String {
+        crate::platform::response(self.0.party_choices(&Self::name_collections(collections)))
+    }
+    pub fn character_choices(&self, collections: Vec<String>) -> String {
+        serde_json::Value::Array(
+            self.0
+                .character_choices(&Self::name_collections(collections)),
+        )
+        .to_string()
+    }
+    fn name_collections(collections: Vec<String>) -> serde_json::Value {
         use crate::assets::character_source::{COLLECTION_FILES, parse_name_collection};
         let collections = COLLECTION_FILES
             .into_iter()
@@ -285,7 +295,7 @@ impl GameAssetsCore {
                     .map(|value| (name.trim_end_matches(".json").into(), value))
             })
             .collect::<serde_json::Map<String, serde_json::Value>>();
-        crate::platform::response(self.0.party_choices(&collections.into()))
+        collections.into()
     }
     pub fn party(&self, text: &str) -> String {
         match self.0.party(text) {

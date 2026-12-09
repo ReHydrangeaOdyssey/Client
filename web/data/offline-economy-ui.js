@@ -2,7 +2,7 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
-export function showOfflineDraw(panel, economy) {
+function showOfflineDraw(panel, economy, renderCharacters) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
   const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
   const lookupFailure = economy.ok ? economy.value.lookupFailure : null;
@@ -27,19 +27,19 @@ export function showOfflineDraw(panel, economy) {
   if (lookupFailure) {
     status.textContent = missing ? lookupFailure.error : userError("GACHA_RECEIPT_READ_FAILED",
       "確定済みのガチャ結果を読み込めませんでした。", lookupFailure.error);
-    awardsList.replaceChildren();
+    renderCharacters(awardsList, []);
     panel.open = true;
     return;
   }
   if (syncFailure) {
     status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
       "ガチャの結果を所持データに反映できませんでした。", syncFailure.error);
-    awardsList.replaceChildren();
+    renderCharacters(awardsList, []);
     panel.open = true;
     return;
   }
   if (!receipt) {
-    awardsList.replaceChildren();
+    renderCharacters(awardsList, []);
     status.textContent = economy.ok ? "確定済みの結果はありません。" : "結果を読み込めませんでした。";
     return;
   }
@@ -47,13 +47,76 @@ export function showOfflineDraw(panel, economy) {
   status.textContent = recovered
     ? `操作 ${receipt.gacha_operation_id} の確定結果を復元しました。`
     : `操作 ${receipt.gacha_operation_id}`;
-  const awards = receipt.awarded.map(({character_id, owned_instance_id}) => {
-    const item = document.createElement("li");
-    item.textContent = `Character ID ${character_id}（所持個体 ${owned_instance_id}）`;
-    return item;
-  });
-  awardsList.replaceChildren(...awards);
+  renderCharacters(awardsList, receipt.awarded);
   if (recovered) panel.open = true;
+}
+
+function characterLists(gameAssets, showError) {
+  let session;
+  const requests = new WeakMap();
+  function display(list, records, labels = null, imageUrl = null) {
+    list.replaceChildren(...records.map(({character_id, owned_instance_id}) => {
+      const item = document.createElement("li");
+      if (imageUrl) {
+        const image = document.createElement("img");
+        image.src = imageUrl;
+        image.alt = "";
+        image.width = image.height = 40;
+        image.loading = "lazy";
+        item.append(image);
+      }
+      const label = labels?.get(character_id);
+      item.append(`${label ?? `Character ID ${character_id}`}${labels && !label ? "（Master未収録）" : ""}・所持個体 ${owned_instance_id}`);
+      return item;
+    }));
+  }
+  async function presentation(active) {
+    const [names, image] = await Promise.all([
+      boundary(() => gameAssets().characterChoices()),
+      boundary(() => gameAssets().readCharacterFallbackImage()),
+    ]);
+    const result = image.ok ? image.value : image;
+    const bitmap = result.ok ? result.value : null;
+    let imageUrl = null;
+    try {
+      if (session !== active) return null;
+      if (!names.ok) showError(names.error, "キャラクター名を読み込めませんでした。", "CHARACTER_NAME_READ_FAILED");
+      if (!result.ok) showError(result.error, "キャラクター画像を読み込めませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
+      if (bitmap) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 40;
+        // Fit the longest image edge to the square thumbnail without changing its aspect ratio.
+        const scale = canvas.width / Math.max(bitmap.width, bitmap.height);
+        const width = bitmap.width * scale;
+        const height = bitmap.height * scale;
+        canvas.getContext("2d").drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve));
+        if (blob && session === active) active.imageUrl = imageUrl = URL.createObjectURL(blob);
+      }
+      return {labels:names.ok ? new Map(names.value.map(entry => [entry.character_id, entry.label])) : null, imageUrl};
+    } finally { bitmap?.close(); }
+  }
+  return {
+    clear(list) { requests.delete(list); list.replaceChildren(); },
+    render(list, records) {
+      const request = Symbol();
+      requests.set(list, request);
+      display(list, records);
+      if (!records.length) return;
+      const active = session ??= {};
+      active.ready ??= presentation(active);
+      void active.ready.then(result => {
+        if (result && session === active && requests.get(list) === request)
+          display(list, records, result.labels, result.imageUrl);
+      }).catch(error => {
+        if (session === active) showError(error.message, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
+      });
+    },
+    reset() {
+      if (session?.imageUrl) URL.revokeObjectURL(session.imageUrl);
+      session = null;
+    },
+  };
 }
 
 export function installOfflineEconomyUI(runtime, {current, showError}) {
@@ -61,6 +124,11 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
   const inventoryRetry = document.querySelector("#offline-inventory-retry");
   const history = drawResult.querySelector("#offline-draw-history");
   const lookup = drawResult.querySelector("#offline-draw-lookup");
+  const inventory = document.querySelector("#offline-gacha-inventory");
+  const owned = inventory.querySelector("ol");
+  const inventoryStatus = inventory.querySelector("[role=status]");
+  const characters = characterLists(() => runtime.gameAssets, showError);
+  const renderReceipt = (list, records) => characters.render(list, records);
   drawResult.hidden = true;
   drawResult.open = false;
   inventoryRetry.disabled = false;
@@ -68,6 +136,17 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
   let drawing = false;
   let economyRefresh = null;
   let pendingDrawReceipt = null;
+  function renderEconomy(economy) {
+    showOfflineDraw(drawResult, economy, renderReceipt);
+    if (!inventory.open || (economy.ok && economy.value.owned === undefined &&
+      economy.value.inventory.ok && economy.value.latestDraw)) return;
+    const snapshot = economy.ok ? economy.value.owned : null;
+    const records = snapshot?.filter(record => record !== null) ?? [];
+    inventoryStatus.textContent = snapshot
+      ? records.length ? `所持 ${records.length} / ${snapshot.length}` : "所持キャラクターはいません。"
+      : economy.ok && !economy.value.inventory.ok ? "所持データの同期が必要です。" : "確定済みの所持データを確認できません。";
+    characters.render(owned, records);
+  }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
     if (operationId !== null) {
       pendingDrawReceipt = operationId;
@@ -96,12 +175,12 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
       if (!current()) return;
       if (economy.ok && economy.value === null) {
         runtime.offlineEconomy = ok({latestDraw:null, recoveredDraw:null, inventory:ok(null), receiptIds:[]});
-        if (scene === "gacha") showOfflineDraw(drawResult, runtime.offlineEconomy);
+        if (scene === "gacha") renderEconomy(runtime.offlineEconomy);
         return;
       }
       runtime.offlineEconomy = economy;
       if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
-      if (scene === "gacha") showOfflineDraw(drawResult, economy);
+      if (scene === "gacha") renderEconomy(economy);
     })().finally(() => {
       economyRefresh = null;
       if (current()) inventoryRetry.disabled = false;
@@ -117,6 +196,10 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
     if (scene === "gacha" && current() && drawResult.open && !economyRefresh)
       return refreshOfflineEconomy(null, true);
   };
+  inventory.ontoggle = () => {
+    if (scene === "gacha" && current() && inventory.open) return refreshOfflineEconomy(null, true);
+    characters.clear(owned);
+  };
   inventoryRetry.onclick = async () => {
     if (scene !== "gacha" || !current()) return;
     const refreshed = await boundary(() => refreshOfflineEconomy(null, true));
@@ -126,6 +209,10 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
   };
   return {
     refreshOfflineEconomy,
+    canLeave() {
+      return scene === "gacha" && (drawing || economyRefresh)
+        ? fail("ガチャの処理が終わるまでお待ちください。") : ok(null);
+    },
     async drawFromScene(code) {
       const active = runtime.active;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
@@ -145,8 +232,7 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
         if (!current()) return result;
         await refreshOfflineEconomy(result.kind === "recovery_required" ? result.operationId ?? null : null);
         if (result.ok && stillDisplayed()) {
-          showOfflineDraw(drawResult, ok({latestDraw:result.value, inventory:ok(null), recoveredDraw:null,
-            receiptIds:runtime.offlineEconomy?.value?.receiptIds ?? []}));
+          renderEconomy(ok({...runtime.offlineEconomy?.value, latestDraw:result.value, inventory:ok(null), recoveredDraw:null}));
           drawResult.open = true;
         }
         return result;
@@ -158,9 +244,16 @@ export function installOfflineEconomyUI(runtime, {current, showError}) {
       scene = name;
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
+      inventory.hidden = scene !== "gacha";
+      inventory.open = false;
+      characters.clear(owned);
+      characters.reset();
       if (scene === "gacha")
-        showOfflineDraw(drawResult, runtime.offlineEconomy ?? ok({inventory:ok(null), latestDraw:null}));
+        renderEconomy(runtime.offlineEconomy ?? ok({inventory:ok(null), latestDraw:null}));
     },
-    dispose() { inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = null; },
+    dispose() {
+      inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventory.ontoggle = null;
+      characters.reset();
+    },
   };
 }

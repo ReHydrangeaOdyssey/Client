@@ -129,14 +129,7 @@ impl Catalog {
             .as_ref()
             .filter(|_| self.party_ready)
             .ok_or(Self::PARTY_MASTERS_UNAVAILABLE)?;
-        let characters = sources
-            .characters
-            .values()
-            .map(|character| {
-                let label = character.party_label(collections);
-                json!({"character_id":character.id,"attribute":character.attribute,"label":label})
-            })
-            .collect::<Vec<_>>();
+        let characters = self.character_choices(collections);
         let abilities = sources.abilities.iter()
             .map(|(id, ability)| json!({
                 "ability_id":id,"name":ability.name,"allowed_attributes":ability.allowed_attributes
@@ -151,6 +144,16 @@ impl Catalog {
             })
             .collect::<Vec<_>>();
         Ok(json!({"characters":characters,"abilities":abilities,"formations":formations}))
+    }
+    pub fn character_choices(&self, collections: &Value) -> Vec<Value> {
+        self.candidate
+            .iter()
+            .flat_map(|sources| sources.characters.values())
+            .map(|character| {
+                let label = character.party_label(collections);
+                json!({"character_id":character.id,"attribute":character.attribute,"label":label})
+            })
+            .collect()
     }
     pub fn initial_economy_state(&self) -> Result<Value, String> {
         let sources = self

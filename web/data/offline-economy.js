@@ -53,6 +53,7 @@ async function finishDrawSnapshot(snapshot, copy) {
   return {
     state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
     receiptIds: snapshot.history.ids,
+    owned: synced.ok ? snapshot.inventory : null,
     recoveredDraw: synced.ok && synced.value ? snapshot.history.latest : null,
     latestDraw: synced.ok ? snapshot.history.latest : null,
   };

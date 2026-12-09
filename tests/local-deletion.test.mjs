@@ -1146,7 +1146,10 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal((await saveOfflineDraw({operationId:draw.operationId,prepareDraw:noReinitialization})).ok,false);
     const replayed = await readOfflineDrawReceipt(draw.operationId);
     const beforeLookup = structuredClone(env.records.get("state"));
-    assert.deepEqual((await readOfflineDrawHistory()).receiptIds, [2]);
+    const history = await readOfflineDrawHistory();
+    assert.deepEqual(history.receiptIds, [2]);
+    assert.equal(history.owned.length, 1000);
+    assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001});
     assert.equal((await readOfflineDrawReceipt(1)).kind,"receipt_missing");
     await assert.rejects(readOfflineDrawReceipt(3),/not issued/);
     assert.deepEqual(env.records.get("state"),beforeLookup);
