@@ -139,7 +139,7 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
     if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
     return ok(includeSnapshot ? {receipt:snapshot.receipt, receiptIds:snapshot.history.ids,
-      owned:snapshot.inventory, balances:snapshot.balances} : snapshot.receipt);
+      owned:snapshot.inventory, balances:snapshot.balances, repaired:repaired.value} : snapshot.receipt);
   }, {wait:true});
 }
 

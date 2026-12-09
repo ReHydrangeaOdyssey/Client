@@ -1299,6 +1299,11 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(inspected.value.receiptIds, [2]);
     assert.equal(inspected.value.balances["3"], 100);
     assert.deepEqual(inspected.value.owned[1], {owned_instance_id:2,character_id:1001});
+    assert.equal(inspected.value.repaired, false);
+    env.files.delete(copy);
+    const repaired = await readOfflineDrawReceipt(draw.operationId, {includeSnapshot:true});
+    assert.equal(repaired.value.repaired, true);
+    assert.deepEqual(repaired.value.receipt, inspected.value.receipt);
     const history = await readOfflineDrawHistory();
     assert.deepEqual(history.receiptIds, [2]);
     assert.equal(history.owned.length, 1000);

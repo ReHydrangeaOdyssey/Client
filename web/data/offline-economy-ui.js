@@ -145,6 +145,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   let repairMode = null;
   let economyRefresh = null;
   let pendingDrawReceipt = null;
+  let displayedDrawResult = false;
   function renderControls(economy) {
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
@@ -174,9 +175,12 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     repair.disabled = repairing || drawing || Boolean(economyRefresh);
     repair.textContent = repairMode === "revision" ? "抽選データの修正版を確認" : "抽選データを再取得";
   }
-  function renderEconomy(economy) {
+  function renderEconomy(economy, openReceipt = false) {
     renderControls(economy);
+    const wasOpen = drawResult.open;
     showOfflineDraw(drawResult, economy, renderReceipt);
+    if (openReceipt) drawResult.open = true;
+    if (!wasOpen && drawResult.open) displayedDrawResult = true;
     if (!inventory.open || (economy.ok && economy.value.owned === undefined &&
       economy.value.inventory.ok && economy.value.latestDraw)) return;
     const snapshot = economy.ok ? economy.value.owned : null;
@@ -205,8 +209,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
           if ((receipt.ok || receipt.kind === "receipt_missing") && pendingDrawReceipt === receiptId)
             pendingDrawReceipt = null;
           if (receipt.ok) {
-            const {receipt: selected, ...snapshot} = receipt.value;
-            return ok({...snapshot, latestDraw:selected, recoveredDraw:selected, inventory:ok(null)});
+            const {receipt: selected, repaired, ...snapshot} = receipt.value;
+            return ok({...snapshot, latestDraw:selected, recoveredDraw:repaired ? selected : null, inventory:ok(null)});
           }
           const previous = runtime.offlineEconomy?.value;
           const missing = receipt.kind === "receipt_missing";
@@ -225,7 +229,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       }
       runtime.offlineEconomy = economy;
       if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
-      if (scene === "gacha") renderEconomy(economy);
+      if (scene === "gacha") renderEconomy(economy, receiptId !== null);
     })().finally(() => {
       economyRefresh = null;
       if (current()) inventoryRetry.disabled = false;
@@ -239,6 +243,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     if (Number.isSafeInteger(id) && id > 0) return refreshOfflineEconomy(id);
   };
   drawResult.ontoggle = () => {
+    const displayed = displayedDrawResult;
+    displayedDrawResult = false;
+    if (displayed) return;
     if (scene === "gacha" && current() && drawResult.open && !economyRefresh)
       return refreshOfflineEconomy(null, true);
   };
@@ -277,11 +284,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
         const result = await runtime.gameAssets.saveDraw(kind, id, draws, quoted.value);
         if (!current()) return result;
-        await refreshOfflineEconomy(result.kind === "recovery_required" ? result.operationId ?? null : null);
-        if (result.ok && stillDisplayed()) {
-          renderEconomy(ok({...runtime.offlineEconomy?.value, latestDraw:result.value, inventory:ok(null), recoveredDraw:null}));
-          drawResult.open = true;
-        }
+        const operationId = result.ok ? result.value.gacha_operation_id
+          : result.kind === "recovery_required" ? result.operationId ?? null : null;
+        await refreshOfflineEconomy(operationId, true);
         return result;
       } finally {
         drawing = false;
@@ -295,6 +300,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       home.hidden = fixedDestinations.has("home");
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
+      displayedDrawResult = false;
       inventory.hidden = scene !== "gacha";
       inventory.open = false;
       characters.clear(owned);
