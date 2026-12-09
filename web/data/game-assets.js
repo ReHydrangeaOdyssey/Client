@@ -5,7 +5,7 @@ import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {presentQuestRetirement} from "../quest/quest-retirement.js";
-import {checkOfflineDrawStorage, saveOfflineDraw} from "./offline-economy.js";
+import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "./offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";
@@ -136,7 +136,10 @@ export class GameAssets {
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
-  homeProgress(state) { return JSON.parse(this.#core.home_progress(JSON.stringify(state))); }
+  async homeProgress() {
+    const collections = await this.#characterCollections();
+    return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
+  }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));

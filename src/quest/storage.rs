@@ -94,9 +94,10 @@ fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static st
     state["results"].as_object().ok_or("保存データが不正です")
 }
 
-pub fn home_progress(
+pub fn home_progress<'a>(
     state: &Value,
     character_ids: impl Iterator<Item = u32>,
+    character_name: impl Fn(u32) -> Option<&'a str>,
 ) -> Result<Value, String> {
     economy_inventory(state)?;
     let points = episode_points(&state["episode_pt_by_character_id"])?;
@@ -107,7 +108,7 @@ pub fn home_progress(
     let episode: Vec<_> = ids
         .into_iter()
         .map(|id| {
-            json!({"character_id":id,
+            json!({"character_id":id,"name":character_name(id),
         "points":points.get(&id.to_string()).and_then(Value::as_u64).unwrap_or(0)})
         })
         .collect();

@@ -215,12 +215,14 @@ impl Catalog {
         }
         Ok(json!(display))
     }
-    pub fn home_progress(&self, state: &Value) -> Result<Value, String> {
+    pub fn home_progress(&self, state: &Value, collections: &Value) -> Result<Value, String> {
         let ids = self
             .candidate
             .iter()
             .flat_map(|sources| sources.characters.keys().copied());
-        let mut progress = crate::quest::storage::home_progress(state, ids)?;
+        let mut progress = crate::quest::storage::home_progress(state, ids, |id| {
+            super::character_source::collection_name(id, collections)
+        })?;
         progress["balances"] = self.item_balances(state)?;
         Ok(progress)
     }

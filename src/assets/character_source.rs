@@ -111,7 +111,7 @@ pub(super) fn variant_error(id: u32, bp: u8) -> Option<&'static str> {
     })
 }
 
-fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
+pub(crate) fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
     // Display lookup: file = base / 1000; index = (base % 1000) - 1.
     let base = base_character_id(character_id);
     let file = match base / 1_000 {

@@ -1,5 +1,4 @@
 import {boundary} from "../shared/io.js";
-import {readOfflineHomeProgress} from "../data/offline-economy.js";
 import {OFFLINE_SAVE_CHANNEL} from "../data/offline-store.js";
 
 function renderList(root, title, values, describe) {
@@ -61,7 +60,7 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     const revision = runtime.gameAssets.questCatalogRevision;
     content.replaceChildren();
     status.textContent = "保存済みデータを確認しています。";
-    const loaded = await boundary(() => readOfflineHomeProgress(state => runtime.gameAssets.homeProgress(state)));
+    const loaded = await boundary(() => runtime.gameAssets.homeProgress());
     if (!home || !current() || !details.open || ticket !== request ||
         revision !== runtime.gameAssets.questCatalogRevision) return;
     const result = loaded.ok ? loaded.value : loaded;
@@ -70,7 +69,8 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     const {balances, episode, history} = result.value;
     status.textContent = "";
     renderList(content, "アイテム残高", balances, entry => `${entry.name}：${entry.amount}`);
-    renderList(content, "Episode Pt", episode, entry => `Character ID ${entry.character_id}：${entry.points}`);
+    renderList(content, "Episode Pt", episode, entry =>
+      `${entry.name ? `${entry.name} / ID ${entry.character_id}` : `Character ID ${entry.character_id}`}：${entry.points}`);
     renderList(content, "クエスト履歴", history, record => resultText(record, id => runtime.gameAssets.offlineItemLabel(id)));
   }
 

@@ -94,17 +94,22 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         "12":{"quest_run_id":12,"quest_id":9,"wave_index":2,"result_finalized":true,"outcome":"defeat"}
     });
     let progress =
-        reorsg_client::quest::storage::home_progress(&saved, [1002, 1009].into_iter()).unwrap();
+        reorsg_client::quest::storage::home_progress(&saved, [1002, 1009].into_iter(), |id| {
+            (id == 1009).then_some("Saved character")
+        })
+        .unwrap();
     assert_eq!(
         progress["episode"],
         json!([
-            {"character_id":10,"points":3},{"character_id":1002,"points":0},{"character_id":1009,"points":8}
+            {"character_id":10,"name":null,"points":3},
+            {"character_id":1002,"name":null,"points":0},
+            {"character_id":1009,"name":"Saved character","points":8}
         ])
     );
     assert_eq!(progress["history"][0]["quest_run_id"], 12);
     assert_eq!(progress["history"][1]["quest_run_id"], 2);
     assert_eq!(
-        catalog.home_progress(&saved).unwrap()["balances"],
+        catalog.home_progress(&saved, &Value::Null).unwrap()["balances"],
         json!(rows)
     );
     assert!(

@@ -233,10 +233,11 @@ impl GameAssetsCore {
             crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
         crate::platform::response(result)
     }
-    pub fn home_progress(&self, state: &str) -> String {
-        crate::platform::response(
-            crate::serialization::json::parse(state).and_then(|state| self.0.home_progress(&state)),
-        )
+    pub fn home_progress(&self, state: &str, collections: Vec<String>) -> String {
+        crate::platform::response(crate::serialization::json::parse(state).and_then(|state| {
+            self.0
+                .home_progress(&state, &Self::name_collections(collections))
+        }))
     }
     pub fn offline_item_label(&self, id: u32) -> String {
         self.0.offline_item_label(id)
