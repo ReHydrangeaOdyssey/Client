@@ -2,6 +2,8 @@ import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {AudioSystem} from "../web/audio/audio-system.js";
+import {verifyTrialAudio} from "../web/audio/trial-audio.js";
+import {setRustCore} from "../web/shared/rust-core.js";
 
 test("WASM PCM channels cross the typed-array boundary in stereo order", () => {
   const pcm = new core.StereoPcm(new Float32Array([1,2,3,4]),22050);
@@ -19,4 +21,33 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
     for(let i=0;i<7;i++) await assert.rejects(audio.play({hash:"effect"},"se"),/synthetic gain failure/);
     assert.equal(attempts,7);
   } finally {audio.destroy();audio.destroy();}
+});
+
+test("trial audio validates decoded PCM without opening the persistent key cache", async t => {
+  t.after(() => setRustCore(core));
+  let freed = 0;
+  let pcm = new Float32Array([0.1, -0.1]);
+  setRustCore({
+    validate_audio_pcm(samples, rate) { return samples.length === 2 && rate === 22_050; },
+    HcaStream:class {
+      constructor(bytes, key, subkey) {
+        assert.deepEqual([...bytes], [1, 2, 3]);
+        assert.equal(key, "");
+        assert.equal(subkey, 0);
+      }
+      sample_rate() { return 22_050; }
+      channel_count() { return 2; }
+      pull_pcm() { return pcm; }
+      free() { freed++; }
+    },
+  });
+  const source = {bytes:async path => {
+    assert.equal(path, "./assets/bgm/title.hca");
+    return {bytes:new Uint8Array([1, 2, 3]).buffer, hash:"verified"};
+  }};
+  const input = {file:"./assets/bgm/title.hca"};
+  assert.deepEqual(await verifyTrialAudio(input, source), {hash:"verified", sampleRate:22_050, channels:2});
+  pcm = new Float32Array();
+  await assert.rejects(verifyTrialAudio(input, source), /Invalid worker PCM/);
+  assert.equal(freed, 2);
 });

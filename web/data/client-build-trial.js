@@ -3,13 +3,11 @@ import {confirmStartupBuild, rollbackStartupBuild} from "./client-build-startup.
 import {requestBuildWorker} from "./distribution-worker.js";
 import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "./distribution-files.js";
 import {offlineTransaction} from "./offline-store.js";
-import {prepareSceneRuntime} from "../scene/scene-startup.js";
 import {openBuildFile} from "./client-build-storage.js";
-import {validateSceneIndex} from "../scene/scene-runtime.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
 import {openTrialAssets} from "./trial-asset-channel.js";
-import {TrialSceneAssets} from "../scene/trial-scene-assets.js";
+import {renderTrialTitle} from "../scene/trial-scene-renderer.js";
 
 function requireSuccess(result) {
   if (!result.ok) throw Object.assign(new Error(result.error), {diagnostic:result.diagnostic, path:result.path});
@@ -46,25 +44,11 @@ async function inspectTrial(trial) {
   await verifyFallback(wasm, trial, files, cache, scope);
   const indexPath = "assets/scene/scene_index.json";
   const index = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope)));
-  requireSuccess(await validateSceneIndex(wasm, index));
-  let view;
-  let audio;
+  const title = requireSuccess(await readVerifiedScene(cache, files, scope, "title"));
   const channel = await openTrialAssets(trial.active.dictionary);
   try {
-    const {runtime, sceneAssets} = requireSuccess(await prepareSceneRuntime(wasm, {
-      version:manifestHash,
-      readScene:name => readVerifiedScene(cache, files, scope, name),
-    }, {
-      onView:value => { view = value; },
-      onAudio:value => { audio = value; },
-      createAssets:options => new TrialSceneAssets(options, channel.request, trial.active.dictionary.generation_id),
-    }));
-    await sceneAssets.prepareDictionaries();
-    requireSuccess(await runtime.setIndex(index));
-    requireSuccess(await runtime.transition("title", manifestHash, sceneAssets.dictionaryGenerationId));
+    await renderTrialTitle(wasm, {manifestHash, generation:trial.active.dictionary.generation_id, index, title}, channel.port);
   } finally {
-    view?.destroy();
-    audio?.destroy();
     channel.close();
   }
 }

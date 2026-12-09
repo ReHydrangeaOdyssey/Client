@@ -1,4 +1,5 @@
 import {AudioSystem} from "../audio/audio-system.js";
+import {verifyTrialAudio} from "../audio/trial-audio.js";
 import {audioErrorMessages, sceneDataMessages} from "../data/game-data-diagnostics.js";
 import {WebGLRenderer} from "../graphics/webgl-renderer.js";
 import {boundary, fail, ok} from "../shared/io.js";
@@ -7,7 +8,9 @@ import {SceneAssets} from "./scene-assets.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 
-export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView, createAssets = options => new SceneAssets(options)}) {
+export async function prepareSceneRuntime(wasm, distribution, {
+  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false,
+}) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail, {component:"scene", operation:"display"});
@@ -35,10 +38,11 @@ export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView, 
       ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
       : "ゲーム画面の描画を開始できませんでした。"};
   const renderer = rendering.value;
-  const audio = new AudioSystem((detail, code) =>
+  const audio = trial ? null : new AudioSystem((detail, code) =>
     showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   onAudio(audio);
-  const sceneAssets = createAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const audioDecoder = trial ? verifyTrialAudio : (data, assets) => audio.prepare(data, assets);
+  const sceneAssets = createAssets({audioDecoder});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },

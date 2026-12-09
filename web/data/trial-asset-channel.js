@@ -69,9 +69,5 @@ export async function openTrialAssets(dictionary) {
   const source = await new SceneAssets().forDictionaryGeneration(dictionary);
   const {port1, port2} = new MessageChannel();
   const stop = serveTrialAssets(port1, source);
-  const client = connectTrialAssets(port2);
-  return {
-    request:client.request,
-    close() { client.close(); stop(); },
-  };
+  return {port:port2, close:stop};
 }
