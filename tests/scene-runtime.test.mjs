@@ -541,6 +541,56 @@ test("a missing Gacha table in an active fixed Build does not fail static startu
   assert.equal(strict.ok,false);
 });
 
+test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.invalid/play/";
+  const page = "<main>local client</main>";
+  const script = "export {};";
+  const sha = value => createHash("sha256").update(value).digest("hex");
+  const files = [["index.html", "html", page], ["app.js", "javascript", script]].map(([path, kind, body]) =>
+    ({path:"./" + path, kind, size_bytes:Buffer.byteLength(body), sha256:sha(body)}));
+  const manifest = JSON.stringify({schema_version:3, client_build_id:7, files});
+  const active = {id:7, manifestHash:sha(manifest), cacheName:"reorsg-build-candidate-" + sha(manifest)};
+  const stored = new Map([["static_manifest.json", manifest], ["index.html", page], ["app.js", script]]);
+  const cacheFiles = new Map();
+  const handlers = new Map();
+  function directory(parts = []) {
+    return {
+      async getDirectoryHandle(part) { return directory([...parts, part]); },
+      async getFileHandle(name) {
+        assert.deepEqual(parts, ["game", "versions", "7"]);
+        return {getFile:async () => new Blob([stored.get(name)])};
+      },
+    };
+  }
+  runInNewContext(worker, {
+    self:{location:new URL("sw.js", scope), registration:{scope}, reorsgClientBuildState:async () => ({active}),
+      navigator:{storage:{getDirectory:async () => directory()}},
+      addEventListener:(name, handler) => handlers.set(name, handler)},
+    indexedDB:{}, URL, Request, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    caches:{open:async () => ({
+      match:async url => cacheFiles.get(String(url))?.clone(),
+      put:async (url, response) => cacheFiles.set(String(url), response),
+    })},
+    fetch:async () => assert.fail("verified local copies must not require network access"),
+  });
+  const boot = () => new Promise(resolve => handlers.get("message")({
+    data:{type:"bootstrap-state", protocol:1}, ports:[{postMessage:resolve}], waitUntil(){},
+  }));
+  const request = file => new Promise(resolve => handlers.get("fetch")({
+    request:new Request(new URL("builds/7/" + file, scope)), respondWith:resolve,
+  }));
+  assert.equal((await boot()).fixedBuildId, 7);
+  assert.equal(await (await request("index.html")).text(), page);
+  cacheFiles.set(scope + "app.js", new Response("corrupt"));
+  const restored = await request("app.js");
+  assert.equal(restored.headers.get("content-type"), "text/javascript");
+  assert.equal(await restored.text(), script);
+  cacheFiles.delete(scope + "app.js");
+  stored.set("app.js", "corrupt");
+  assert.equal((await request("app.js")).type, "error");
+});
+
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.invalid/play/";

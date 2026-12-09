@@ -71,6 +71,52 @@ async function bootEntryVerified(cache, entry) {
   const bytes = await response.arrayBuffer();
   return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256;
 }
+
+async function readFixedStorage(id, path, limit) {
+  const parts = path.split("/");
+  if (!Number.isSafeInteger(id) || id < 1 ||
+      parts.some(part => !part || part === "." || part === ".." || part.includes("\\"))) return null;
+  const prefix = parts[0] === "assets" ? [".versions", String(id)] : ["game", "versions", String(id)];
+  if (parts[0] === "assets") prefix.unshift(parts.shift());
+  parts.unshift(...prefix);
+  const name = parts.pop();
+  try {
+    let directory = await self.navigator.storage.getDirectory();
+    for (const part of parts) directory = await directory.getDirectoryHandle(part);
+    const file = await (await directory.getFileHandle(name)).getFile();
+    return file.size <= limit ? file.arrayBuffer() : null;
+  } catch (error) {
+    if (["NotFoundError", "TypeMismatchError", "NotAllowedError", "SecurityError"].includes(error.name)) return null;
+    throw error;
+  }
+}
+
+async function restoreFixedManifest(cache, active) {
+  if (!self.navigator?.storage?.getDirectory) return null;
+  const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
+  if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
+  const manifest = JSON.parse(new TextDecoder().decode(bytes));
+  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
+    return null;
+  await cache.put(manifestUrl().href, new Response(bytes, {headers:{
+    "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":active.manifestHash,
+  }}));
+  return manifest;
+}
+
+async function restoreFixedEntry(cache, id, entry) {
+  if (!self.navigator?.storage?.getDirectory) return null;
+  const path = entry.path.slice(2);
+  const bytes = await readFixedStorage(id, path, entry.size_bytes);
+  if (!bytes || bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return null;
+  const url = new URL(entry.path, self.registration.scope);
+  const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript",
+    wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
+  const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
+  const response = new Response(bytes, {headers:{"Content-Type":type}});
+  await cache.put(url.href, response.clone());
+  return response;
+}
 async function activeCache() {
   const control = await caches.open(CONTROL_CACHE);
   const response = await control.match(new URL(ACTIVE_POINTER, self.location).href);
@@ -154,11 +200,12 @@ async function readBootstrapState() {
     }
   }
   const {active, pending} = state;
-  if (!active || !await caches.has(active.cacheName)) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending)};
+  if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending)};
   const cache = await caches.open(active.cacheName);
-  const manifest = await cachedManifest(cache, active.manifestHash);
+  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
   const page = manifest?.files.find(file => file.path === "./index.html");
-  const ready = manifest?.client_build_id === active.id && page && await bootEntryVerified(cache, page);
+  const ready = manifest?.client_build_id === active.id && page && (await bootEntryVerified(cache, page) ||
+    manifest.schema_version === 3 && await restoreFixedEntry(cache, active.id, page));
   return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending),
     fixedBuildId:ready && manifest.schema_version === 3 ? active.id : null};
 }
@@ -723,12 +770,20 @@ async function fetchDistributionFile(request, event) {
   // Boot cached recovery code even if its manifest needs to be downloaded again.
   if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
   const saved = await cache.match(url.href);
-  if (saved) return saved;
-  if (!manifest) return Response.error();
-  const managed = manifest.files.some(entry => {
+  const managed = manifest?.files.find(entry => {
     const expected = new URL(entry.path, manifestLocation);
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
+  if (saved) {
+    if (!fixed || !managed || !["html", "javascript", "wasm", "css"].includes(managed.kind)) return saved;
+    const bytes = await saved.clone().arrayBuffer();
+    if (bytes.byteLength === managed.size_bytes && await sha256(bytes) === managed.sha256) return saved;
+  }
+  if (!manifest) return Response.error();
+  if (fixed && managed && !url.search) {
+    const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed);
+    if (restored) return restored;
+  }
   // An absent Active file must not come from a newer deployment.
   return fixed || managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
 }
