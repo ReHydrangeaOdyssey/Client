@@ -5,9 +5,25 @@ use reorsg_client::assets::{
 use reorsg_client::serialization;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, env, fs, path::Path, process::ExitCode};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env, fs,
+    path::Path,
+    process::ExitCode,
+};
 
 mod published_scene_assets;
+
+fn permanent_gacha_blockers(catalog: &game_assets::Sources) -> BTreeMap<&str, &BTreeSet<String>> {
+    catalog
+        .gacha_blockers
+        .iter()
+        .filter(|(path, blockers)| {
+            !blockers.is_empty() && gacha_source::identity(path).is_ok_and(|(_, id)| id == 0)
+        })
+        .map(|(path, blockers)| (path.as_str(), blockers))
+        .collect()
+}
 
 fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let source =
@@ -54,16 +70,7 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
             .iter()
             .filter(|(_, blockers)| !blockers.is_empty())
             .collect();
-        let mut gacha = BTreeMap::new();
-        for entry in &manifest.files {
-            if entry.kind == "gacha_json"
-                && gacha_source::identity(&entry.path)?.1 == 0
-                && let Some(blockers) = catalog.gacha_blockers.get(&entry.path)
-                && !blockers.is_empty()
-            {
-                gacha.insert(&entry.path, blockers);
-            }
-        }
+        let gacha = permanent_gacha_blockers(&catalog);
         if catalog.blockers.is_empty()
             && quest.is_empty()
             && gacha.is_empty()
@@ -158,5 +165,32 @@ fn main() -> ExitCode {
             );
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publication_reports_permanent_gacha_tables_even_when_omitted_from_manifest() {
+        let manifest = game_assets::Manifest {
+            schema_version: 1,
+            files: vec![],
+        };
+        let mut catalog = game_assets::sources(&manifest, &BTreeMap::new()).unwrap();
+        catalog.gacha_blockers.insert(
+            "./assets/gacha/gacha_rare_1.json".to_owned(),
+            BTreeSet::from(["not_in_scope:gacha_nonpermanent_operation".to_owned()]),
+        );
+        let blockers = permanent_gacha_blockers(&catalog);
+        let missing = BTreeSet::from(["missing_gacha_table".to_owned()]);
+        assert_eq!(
+            blockers,
+            BTreeMap::from([
+                ("./assets/gacha/gacha_normal_0.json", &missing),
+                ("./assets/gacha/gacha_rare_0.json", &missing),
+            ])
+        );
     }
 }
