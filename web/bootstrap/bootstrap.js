@@ -1,12 +1,13 @@
 const status = document.querySelector("#boot-status");
 const retry = document.querySelector("#boot-retry");
+const install = document.querySelector("#boot-install");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
-function requestState(worker) {
+function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS) {
   return new Promise(resolve => {
     const channel = new MessageChannel();
-    const timer = setTimeout(() => finish(null), STARTUP_UPDATE_CHECK_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(null), timeout);
     function finish(result) {
       clearTimeout(timer);
       channel.port1.close();
@@ -14,7 +15,7 @@ function requestState(worker) {
     }
     channel.port1.onmessage = event => finish(event.data);
     try {
-      worker.postMessage({type:"bootstrap-state", protocol:BOOTSTRAP_PROTOCOL}, [channel.port2]);
+      worker.postMessage({type, protocol:BOOTSTRAP_PROTOCOL}, [channel.port2]);
     } catch {
       channel.port2.close();
       finish(null);
@@ -24,6 +25,7 @@ function requestState(worker) {
 
 async function boot() {
   retry.hidden = true;
+  install.hidden = true;
   status.textContent = "起動用データを確認しています…";
   try {
     if (!window.isSecureContext || !navigator.serviceWorker)
@@ -35,18 +37,45 @@ async function boot() {
     const activeRegistration = registration.active ? registration : await navigator.serviceWorker.ready;
     if (activeRegistration.scope !== parent.href)
       throw new Error("起動用の Service Worker の範囲が一致しません。");
-    const state = await requestState(activeRegistration.active);
+    const state = await requestBootstrap(activeRegistration.active, "bootstrap-state");
     if (!state?.ok) throw new Error("使用中の配布データを確認できませんでした。");
     if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
-    if (!state.ready) throw new Error(state.hasActive
-      ? "使用中の配布データを読み込めませんでした。"
-      : "この端末には起動できる配布データがまだありません。");
+    if (!state.ready) {
+      if (state.hasActive) throw new Error("使用中の配布データを読み込めませんでした。");
+      status.textContent = "この端末で初めて起動するには、配布データが必要です。";
+      install.hidden = false;
+      return;
+    }
     location.replace(new URL("./client.html", parent).href);
   } catch (exception) {
     status.textContent = exception.message;
     retry.hidden = false;
   }
 }
+
+install.addEventListener("click", async () => {
+  install.disabled = true;
+  retry.hidden = true;
+  status.textContent = "初回の配布目録を確認しています…";
+  try {
+    const controller = navigator.serviceWorker.controller;
+    if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
+    const prepared = await requestBootstrap(controller, "bootstrap-prepare", 15_000);
+    if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
+      throw new Error("固定世代の配布目録を確認できませんでした。");
+    const {installFirstBuild} = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
+    const result = await installFirstBuild({...prepared, onProgress(task, done, total) {
+      status.textContent = `${task} ${done}/${total}`;
+    }});
+    if (!result.ok) throw new Error(result.error);
+    await boot();
+  } catch (exception) {
+    status.textContent = exception.message;
+    retry.hidden = false;
+  } finally {
+    install.disabled = false;
+  }
+});
 
 retry.addEventListener("click", () => void boot());
 void boot();

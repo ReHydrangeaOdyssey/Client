@@ -19,6 +19,7 @@ const BOOTSTRAP_FILES = new Map([
 ]);
 const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
 const trialWatchdogs = new Map();
+const bootstrapInstallers = new Map();
 let candidatePolicy;
 
 function manifestUrl() {
@@ -85,6 +86,12 @@ async function matchesActivation(control, {version, operationId, replacement}, a
 }
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
+  if (event.data?.type === "bootstrap-prepare" && event.data.protocol === BOOTSTRAP_PROTOCOL) {
+    event.waitUntil(prepareBootstrapInstall(event.source?.id).then(
+      result => event.ports[0]?.postMessage(result),
+      error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    return;
+  }
   if (event.data?.type === "bootstrap-state") {
     if (event.data.protocol !== BOOTSTRAP_PROTOCOL) {
       event.ports[0]?.postMessage({ok:false, reason:"bootstrap_protocol_mismatch"});
@@ -105,7 +112,8 @@ self.addEventListener("message", event => {
     return;
   }
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
-    "client-build-confirm", "client-build-rollback", "client-build-adopt-initial"].includes(event.data?.type)) {
+    "client-build-confirm", "client-build-rollback", "client-build-adopt-initial",
+    "client-build-adopt-fixed"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => {
         event.ports[0]?.postMessage(result);
@@ -183,19 +191,25 @@ async function saveBootstrap() {
   }
 }
 
-async function downloadBootstrap(cache) {
+async function fixedBootstrapRelease() {
   const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
   const latest = await fetch(bootstrapUrl(MANIFEST), options);
   const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
   const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
-  if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1)
-    return;
+  if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1 ||
+      !Array.isArray(manifest.files)) throw new Error("Unsupported bootstrap manifest");
   const base = bootstrapUrl(`builds/${manifest.client_build_id}/`);
   const pinned = await fetch(new URL(MANIFEST, base), options);
   const hash = await sha256(raw);
   const fixed = await readBootstrapBytes(pinned, raw.byteLength);
   if (await sha256(fixed) !== hash)
     throw new Error("Bootstrap fixed manifest hash mismatch");
+  return {base, manifest, hash, raw};
+}
+
+async function downloadBootstrap(cache) {
+  const {base, manifest, hash, raw} = await fixedBootstrapRelease();
+  const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
   const files = new Map();
   for (const [path, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
@@ -208,6 +222,36 @@ async function downloadBootstrap(cache) {
   }
   for (const [path, response] of files) await cache.put(bootstrapUrl(path), response);
   await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+}
+
+async function prepareBootstrapInstall(clientId) {
+  const state = await self.reorsgClientBuildState();
+  if (!clientId || state.active || state.pending || state.preparing || state.dictionaryJournal)
+    return {ok:false, reason:"initial_install_unavailable"};
+  const release = await fixedBootstrapRelease();
+  const cache = await caches.open(UPDATE_PREFIX + release.hash);
+  await cache.put(manifestUrl().href, new Response(release.raw, {
+    headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
+  }));
+  bootstrapInstallers.set(clientId, release.hash);
+  return {ok:true, id:release.manifest.client_build_id, hash:release.hash};
+}
+
+async function serveBootstrapInstallFile(clientId, hash, request) {
+  if (bootstrapInstallers.get(clientId) !== hash || !await caches.has(UPDATE_PREFIX + hash)) return Response.error();
+  const relative = request.url.slice(bootstrapUrl(`__bootstrap_install/${hash}/`).length);
+  const cache = await caches.open(UPDATE_PREFIX + hash);
+  const manifest = await cachedManifest(cache, hash);
+  const entry = manifest?.files.find(file => file.path === "./" + relative);
+  if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
+  if (await bootEntryVerified(cache, entry)) return await cache.match(bootstrapUrl(relative)) ?? Response.error();
+  const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
+  const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  const bytes = await readBootstrapBytes(received, entry.size_bytes);
+  if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return Response.error();
+  const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
+  await cache.put(bootstrapUrl(relative), response.clone());
+  return response;
 }
 
 async function readBootstrapFile(path) {
@@ -234,15 +278,23 @@ async function handleBuildMessage(event) {
     return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
       baseRevision:trial?.previousRevision};
   }
-  if (type === "client-build-adopt-initial") {
-    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+  if (type === "client-build-adopt-initial" || type === "client-build-adopt-fixed") {
+    const fixed = type === "client-build-adopt-fixed";
+    if (!VERSION.test(candidate?.manifestHash) ||
         candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
-        !Number.isSafeInteger(deadline) || Date.now() >= deadline ||
-        cacheRevision((await activeCache()) ?? "") !== candidate.manifestHash)
+        !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+      return {ok:false, reason:"initial_build_mismatch"};
+    if (fixed ? bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256)
+      : candidate.id !== CLIENT_BUILD_ID || cacheRevision((await activeCache()) ?? "") !== candidate.manifestHash)
       return {ok:false, reason:"initial_build_mismatch"};
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
-    if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
+    if (manifest?.client_build_id !== candidate.id || (fixed && manifest.schema_version !== 3))
+      return {ok:false, reason:"invalid_candidate_cache"};
+    if (fixed && (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
+        candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
+        candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash)))
+      return {ok:false, reason:"invalid_initial_dictionary"};
     for (const entry of manifest.files) {
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }
@@ -250,7 +302,10 @@ async function handleBuildMessage(event) {
       if (Date.now() < deadline && !current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
         return {...current, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
     });
-    return {ok:state.active?.manifestHash === candidate.manifestHash};
+    const adopted = state.active?.manifestHash === candidate.manifestHash &&
+      (!fixed || state.active.dictionary?.generation_id === candidate.dictionary.generation_id);
+    if (adopted && fixed) bootstrapInstallers.delete(clientId);
+    return {ok:adopted};
   }
   if (type === "client-build-release") {
     await releaseBuildPeers(clientId);
@@ -472,6 +527,9 @@ async function activateDistribution(event) {
 }
 async function fetchDistributionFile(request, event) {
   const scope = new URL("./", self.location).href;
+  const installer = request.url.startsWith(scope) &&
+    /^__bootstrap_install\/([a-f0-9]{64})\//.exec(request.url.slice(scope.length));
+  if (installer) return serveBootstrapInstallFile(event.clientId, installer[1], request);
   const probe = request.url.startsWith(scope) &&
     /^__build_probe\/([a-f0-9]{64})\/pkg\/reorsg_client\.js$/.exec(request.url.slice(scope.length));
   if (probe) return readCandidateProbe(probe[1]);

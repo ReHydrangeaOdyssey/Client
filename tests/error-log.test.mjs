@@ -111,6 +111,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
     ["LICENSE", "license"], ["assets/fallback_assets/character.png", "fallback_asset"],
     ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
     ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
+    ["data/bootstrap-install.js", "javascript"],
     ["index.html", "html"], ["manifest.webmanifest", "web_app_manifest"],
     ["pkg/reorsg_client.js", "javascript"], ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
   ].map(([path, kind]) => ({path:`./${path}`, kind, size_bytes:1, sha256:"a".repeat(64)}));
@@ -174,6 +175,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     ["bootstrap/index.html", "<title>Recovery</title>"],
     ["bootstrap/bootstrap.js", "void 0;"],
     ["manifest.webmanifest", "{}"],
+    ["data/bootstrap-install.js", "export const value = 1;"],
   ]);
   const manifest = JSON.stringify({schema_version:3, client_build_id:123,
     files:[...files].map(([path, bytes]) => ({
@@ -189,6 +191,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
+      reorsgClientBuildState:async () => ({active:null, pending:null}),
       navigator:{locks:{request:(_key, work) => work()}}},
     caches:{has:async name => stores.has(name), open:async name => cache(name)},
     fetch:async url => {
@@ -201,6 +204,20 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   });
   runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
   await runInContext("rememberBootstrap()", context);
+  const install = await runInContext('prepareBootstrapInstall("owner")', context);
+  assert.equal(install.id, 123);
+  const installerUrl = `${root}__bootstrap_install/${install.hash}/data/bootstrap-install.js`;
+  context.installerRequest = {url:installerUrl, headers:new Map()};
+  const unowned = await runInContext('fetchDistributionFile(installerRequest, {clientId:"other"})', context);
+  assert.equal(unowned.type, "error");
+  const expectedInstaller = files.get("data/bootstrap-install.js");
+  files.set("data/bootstrap-install.js", expectedInstaller.replace("1", "2"));
+  const mismatched = await runInContext('fetchDistributionFile(installerRequest, {clientId:"owner"})', context);
+  assert.equal(mismatched.type, "error");
+  files.set("data/bootstrap-install.js", expectedInstaller);
+  const installed = await runInContext('fetchDistributionFile(installerRequest, {clientId:"owner"})', context);
+  assert.equal(await installed.text(), expectedInstaller);
+  stores.delete("reorsg-build-candidate-" + install.hash);
   online = false;
   const response = await runInContext(
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
