@@ -11,6 +11,8 @@ import subprocess
 import sys
 import urllib.parse
 
+from publish_build import BOOTSTRAP_FILES
+
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
 LOOPBACK_HOST = "127.0.0.1"
@@ -46,8 +48,11 @@ def verify_fixed_distribution(root, latest, raw):
     if required_file(root, f"{build}/{BUILD_MANIFEST}").read_bytes() != raw:
         raise ValueError(f"{BUILD_MANIFEST} が固定 Build の目録と一致しません。")
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
-    for path in ("bootstrap.js", "sw.js", "build-state.js", "manifest.webmanifest", "config.cfg"):
+    for path in ("sw.js", "build-state.js", "config.cfg"):
         required_file(root, path)
+    for path, artifact in BOOTSTRAP_FILES.items():
+        required_file(root, path)
+        required_file(root, f"{build}/{artifact}")
     dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")

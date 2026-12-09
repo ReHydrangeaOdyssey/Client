@@ -9,6 +9,7 @@ import unittest
 from argparse import Namespace
 from unittest.mock import patch
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 spec = importlib.util.spec_from_file_location(
     "serve_https", pathlib.Path(__file__).resolve().parents[1] / "tools" / "serve_https.py")
 server = importlib.util.module_from_spec(spec)
@@ -17,7 +18,6 @@ data_spec = importlib.util.spec_from_file_location(
     "managed_assets", pathlib.Path(__file__).resolve().parents[1] / "tools" / "managed_assets.py")
 managed = importlib.util.module_from_spec(data_spec)
 data_spec.loader.exec_module(managed)
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import build
 import publish_dictionary
 
@@ -75,8 +75,10 @@ class AssetRouting(unittest.TestCase):
                 target.write_text(content, encoding="utf-8")
                 return target
 
-            write("index.html", "<title>Bootstrap</title>")
-            for path in ("bootstrap.js", "sw.js", "build-state.js", "manifest.webmanifest", "config.cfg"):
+            for path, artifact in server.BOOTSTRAP_FILES.items():
+                write(path, "")
+                write(f"builds/7/{artifact}", "")
+            for path in ("sw.js", "build-state.js", "config.cfg"):
                 write(path, "")
             build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
                                          "supported_dictionary_schema_versions": [1]})
@@ -91,6 +93,11 @@ class AssetRouting(unittest.TestCase):
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            for path in ("shared/error-log.js", "builds/7/shared/error-log-storage.js"):
+                (root / path).unlink()
+                with self.assertRaisesRegex(ValueError, path):
+                    server.required_distribution_manifest(root)
+                write(path, "")
             pinned.write_text(dictionary + " ", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "asset_dictionary_manifest"):
                 server.required_distribution_manifest(root)
