@@ -8,6 +8,7 @@ import "./wasm-core.mjs";
 import {readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
+import {installClientBuildUpdate} from "../web/data/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
 import {distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
@@ -521,6 +522,35 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   recoverySource = bytes;
   active = {...active, id:43};
   assert.equal((await getModule()).type, "error");
+});
+
+test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {
+  const saved = ["window", "navigator", "document", "fetch"].map(key =>
+    [key, Object.getOwnPropertyDescriptor(globalThis,key)]);
+  t.after(() => {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis,key,descriptor);
+      else delete globalThis[key];
+    }
+  });
+  const signals = [];
+  const mocks = {
+    window:{isSecureContext:true,addEventListener(){}},
+    document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
+    navigator:{serviceWorker:{addEventListener(){}}, locks:{request:() => assert.fail("expired discovery requested the lock")}},
+    fetch:async (_url, options) => {
+      signals.push(options.signal);
+      return new Promise(resolve => options.signal.addEventListener("abort", () => resolve(new Response("late"))));
+    },
+  };
+  for (const [key, value] of Object.entries(mocks)) Object.defineProperty(globalThis,key,{configurable:true,value});
+  const begin = installClientBuildUpdate(() => true, () => {});
+  const active = {id:7,manifestHash:"a".repeat(64)};
+  assert.deepEqual(await begin(active, performance.now() + 20), [null,null,null]);
+  assert.ok(signals.length > 0 && signals.every(signal => signal.aborted));
+  const requests = signals.length;
+  await begin(active, performance.now() - 1);
+  assert.equal(signals.length, requests);
 });
 
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {

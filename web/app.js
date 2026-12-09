@@ -6,7 +6,7 @@ import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
-import {installClientBuildUpdate} from "./data/client-build-update.js";
+import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build-update.js";
 import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
 import {selectClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
@@ -154,6 +154,7 @@ const questPartyMessages = {
 async function initialize(networkOnly = false) {
   if (starting || importing) return;
   starting = true;
+  const updateDeadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
   retry.textContent = "タイトルを再試行";
@@ -181,8 +182,8 @@ async function initialize(networkOnly = false) {
   assetRecoveryHelp.hidden = true;
   assetRecoveryControls.hidden = true;
   stageAssetSelection(null);
-  message.textContent = "起動用データを確認しています…";
-  const result = await boundary(() => start(networkOnly, controller.signal));
+  message.textContent = networkOnly ? "起動用データを確認しています…" : "ダウンロードチェック中";
+  const result = await boundary(() => start(networkOnly, controller.signal, updateDeadline));
   startupDownload = null;
   startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
@@ -238,7 +239,7 @@ const setActiveClientBuild = installClientBuildUpdate(
     void applyDictionaryUpdate(release);
   });
 
-async function start(networkOnly, signal) {
+async function start(networkOnly, signal, updateDeadline) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -265,7 +266,7 @@ async function start(networkOnly, signal) {
   await recoverBuildDictionary();
   await syncActiveBuildDictionary(versioned);
   const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
-  if (saved) setActiveClientBuild(saved);
+  let updateCheck = saved ? setActiveClientBuild(saved, updateDeadline) : null;
   const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; });
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
@@ -287,7 +288,7 @@ async function start(networkOnly, signal) {
     cacheName:versioned?.cacheName,
     active_revision:versioned?.active_revision,
   };
-  setActiveClientBuild(activeBuild);
+  if (!saved) updateCheck = setActiveClientBuild(activeBuild, updateDeadline);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
@@ -539,6 +540,11 @@ async function start(networkOnly, signal) {
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
+  if (updateCheck) {
+    if (performance.now() < updateDeadline) startupTask(signal, "ダウンロードチェック中", 0, null);
+    await updateCheck;
+  }
+  signal.throwIfAborted();
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   localControllers.start();

@@ -8,7 +8,7 @@ import {discardUncommittedBuild} from "./client-build-storage.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {checkDictionaryRelease} from "./dictionary-release.js";
 
-const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+export const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
 function updateManifestChecks(active, manual, signal) {
   const build = boundary(() => checkPublishedClientBuild(active, signal));
@@ -27,12 +27,13 @@ function updateManifestChecks(active, manual, signal) {
   return [build, policy, dictionary];
 }
 
-async function checkForStartup(active) {
-  const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
+async function checkForStartup(active, deadline) {
+  const completed = [null, null, null];
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) return completed;
   const controller = new AbortController();
   let timer;
   const expired = () => performance.now() >= deadline;
-  const completed = [null, null, null];
   const checks = updateManifestChecks(active, false, controller.signal)
     .map((pending, index) => pending.then(result => {
       if (!controller.signal.aborted && !expired()) completed[index] = result;
@@ -41,7 +42,7 @@ async function checkForStartup(active) {
     await Promise.race([
       Promise.all(checks),
       new Promise(resolve => {
-        timer = setTimeout(resolve, STARTUP_UPDATE_CHECK_TIMEOUT_MS);
+        timer = setTimeout(resolve, Math.max(0, deadline - performance.now()));
       }),
     ]);
     return completed;
@@ -181,7 +182,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
-  async function check(manual = false, startup = false) {
+  async function check(manual = false, startup = null) {
     if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
     checking = true;
     const expected = activeBuild;
@@ -189,7 +190,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
-      const startupChecks = startup ? await checkForStartup(expected) : null;
+      const startupChecks = startup ? await startup : null;
       if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
         if (lock && activeBuild === expected)
@@ -281,9 +282,11 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void check();
   });
-  return build => {
-    if (activeBuild?.manifestHash === build.manifestHash) return;
-    activeBuild = build;
-    void check(false, true);
+  return (build, deadline) => {
+    if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision)
+      activeBuild = build;
+    const discovery = checkForStartup(activeBuild, deadline);
+    void check(false, discovery);
+    return discovery;
   };
 }
