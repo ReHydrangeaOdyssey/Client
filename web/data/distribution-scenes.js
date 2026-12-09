@@ -5,7 +5,7 @@ import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributi
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
-import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
+import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
 
 export function isOptionalScene(path) {
   return /^assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(path) &&
@@ -28,10 +28,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
     ?? readVerifiedScene(cache, sceneFiles, baseUrl, name);
   async function currentDistribution() {
     if (!activeBuild) return await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
-    if (selectedClientBuild()?.manifestHash !== manifest.version) return false;
-    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-    return active?.id === activeBuild.id && active.manifestHash === manifest.version &&
-      active.cacheName === activeBuild.cacheName && !pending && !preparing && !dictionaryJournal;
+    return activeBuild.manifestHash === manifest.version && await isActiveBuildWritable(activeBuild);
   }
   async function repairScene(name, validateScene) {
     const path = sceneDistributionPath(name);

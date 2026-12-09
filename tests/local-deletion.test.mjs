@@ -1705,9 +1705,12 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const previousBuild = selectedClientBuild();
     const savedFetch = globalThis.fetch;
     const savedCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    const savedBuildState = Object.getOwnPropertyDescriptor(globalThis, "reorsgClientBuildState");
     const cachedPaths = [], repairedPaths = [];
     try {
       selectClientBuild(fixedBuild);
+      let buildState = {active:{...fixedBuild, id:fixedBuild.id + 1}};
+      Object.defineProperty(globalThis, "reorsgClientBuildState", {configurable:true, value:async () => buildState});
       Object.defineProperty(globalThis, "location", {configurable:true,
         value:new URL(localOrigin + buildPrefix + "index.html")});
       Object.defineProperty(globalThis, "caches", {configurable:true, value:{async open(name) {
@@ -1722,6 +1725,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         return path === buildPrefix + paths[1].slice(2)
           ? new Response(bodies.get(paths[1])) : new Response(invalidTable);
       };
+      assert.equal((await installed.prepare({redownload:true})).ok, false);
+      assert.deepEqual(repairedPaths, []);
+      buildState = {active:fixedBuild};
       const repaired = await installed.prepare({redownload:true});
       assert.equal(installed.gachaReady("rare", 0).ok,true,JSON.stringify(repaired));
       assert.deepEqual(repairedPaths, paths.slice(1).map(path => buildPrefix + path.slice(2)));
@@ -1731,6 +1737,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(repaired.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
     } finally {
       selectClientBuild(previousBuild);
+      if (savedBuildState) Object.defineProperty(globalThis, "reorsgClientBuildState", savedBuildState);
+      else delete globalThis.reorsgClientBuildState;
       globalThis.fetch = savedFetch;
       Object.defineProperty(globalThis, "location", {configurable:true, value:{origin:localOrigin}});
       if (savedCaches) Object.defineProperty(globalThis, "caches", savedCaches);

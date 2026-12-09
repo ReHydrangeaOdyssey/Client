@@ -1,7 +1,7 @@
 import {allocateLocalId} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
-import {buildStorageParts, selectedClientBuild} from "./client-build-storage.js";
+import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
 import {cacheStaticFile, storeStaticFile} from "./distribution-files.js";
 import {checkedBytes, decodeFile, FEATURE_FILES} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
@@ -22,13 +22,8 @@ function validateFeature(wasm, manifest, files, entry) {
 
 // Caller holds the game data and asset storage writer locks.
 export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, failures, files, onProgress, signal}) {
-  const active = () => {
-    const current = selectedClientBuild();
-    return current?.id === build.id && current.manifestHash === build.manifestHash &&
-      current.cacheName === build.cacheName;
-  };
   await requireSettledAssetOperations();
-  if (!active()) throw new Error("使用中のBuildが変更されました。");
+  if (!await isActiveBuildWritable(build)) throw new Error("使用中のBuildが変更されました。");
   const indexed = new Map(entries.filter(entry => FEATURE_FILES.has(entry.kind)).map(entry => [entry.path, entry]));
   const remaining = [];
   const cache = await caches.open(build.cacheName);
@@ -43,7 +38,7 @@ export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, f
       continue;
     }
     const repaired = await boundary(async () => {
-      if (!active()) return fail("使用中のBuildが変更されました。");
+      if (!await isActiveBuildWritable(build)) return fail("使用中のBuildが変更されました。");
       const path = entry.path.slice(2);
       const received = await fetchBytes(`builds/${build.id}/${path}`, {
         updateRevision:build.manifestHash, limit:entry.size_bytes, signal,
@@ -57,7 +52,7 @@ export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, f
       const semantic = validateFeature(wasm, manifest, {...files, ...decodedFiles}, entry);
       if (!semantic.ok) return semantic;
       signal?.throwIfAborted();
-      if (!active()) return fail("使用中のBuildが変更されました。");
+      if (!await isActiveBuildWritable(build)) return fail("使用中のBuildが変更されました。");
       const parts = buildStorageParts(build.id, path);
       const operationId = await allocateLocalId("operation_id");
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>

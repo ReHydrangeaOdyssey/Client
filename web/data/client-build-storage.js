@@ -7,6 +7,14 @@ let selectedBuild = null;
 export function selectClientBuild(build) { selectedBuild = build; }
 export function selectedClientBuild() { return selectedBuild; }
 
+export async function isActiveBuildWritable(build) {
+  const matches = current => current?.id === build.id && current.manifestHash === build.manifestHash &&
+    current.cacheName === build.cacheName;
+  if (!matches(selectedBuild)) return false;
+  const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+  return matches(active) && !pending && !preparing && !dictionaryJournal;
+}
+
 export function buildStorageParts(id, path) {
   const parts = path.split("/");
   return parts[0] === "assets" ? ["assets", ".versions", String(id), ...parts.slice(1)]
