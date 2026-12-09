@@ -229,7 +229,7 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !applyingDictionary && !importing && !audioSettings?.busy && (!activeRuntime ||
+  () => !starting && !applyingDictionary && !importing && !audioSettings?.busy && !assetSettingsUI.busy && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
@@ -802,7 +802,7 @@ assetImportScreen.installActions({
   importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries: () => importEntries,
 });
 function openSettingsAssetImport() {
-  if (starting || importing || audioSettings?.busy || !recoveryAssets || !assetSettings.open ||
+  if (starting || importing || audioSettings?.busy || assetSettingsUI.busy || !recoveryAssets || !assetSettings.open ||
       activeRuntime?.active?.scene !== "title")
     return fail("現在はアセットの追加を開けません。");
   assetSettings.close();
@@ -816,24 +816,24 @@ function showSettings() {
   if (starting || importing || assetSettings.open || activeRuntime?.loading || activeRuntime?.active?.scene !== "title") return;
   activeView?.cancelPointer();
   assetSettings.showModal();
-  void loadAssetSettings();
+  void assetSettingsUI.load();
 }
 openSettings.addEventListener("click", showSettings);
 document.querySelector("#settings-asset-add").addEventListener("click", openSettingsAssetImport);
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 document.querySelector("#return-title").addEventListener("click", () => {
-  if (starting || importing || audioSettings?.busy) return;
+  if (starting || importing || audioSettings?.busy || assetSettingsUI.busy) return;
   assetSettings.close();
   void initialize();
 });
 document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
-  if (starting || importing || audioSettings?.busy) return;
+  if (starting || importing || audioSettings?.busy || assetSettingsUI.busy) return;
   assetSettings.close();
   void initialize(true);
 });
 async function repairCurrentDictionary() {
-  if (starting || importing || audioSettings?.busy || !assetSettings.open ||
+  if (starting || importing || audioSettings?.busy || assetSettingsUI.busy || !assetSettings.open ||
       activeRuntime?.active?.scene !== "title") return;
   const status = document.querySelector("#dictionary-repair-status");
   starting = true;
@@ -866,7 +866,7 @@ async function repairCurrentDictionary() {
 document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
 async function applyDictionaryUpdate(release = null) {
   const manual = release === null;
-  if (starting || applyingDictionary || importing || audioSettings?.busy || assetSettings.open !== manual ||
+  if (starting || applyingDictionary || importing || audioSettings?.busy || assetSettingsUI.busy || assetSettings.open !== manual ||
       activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
   if (!manual) pendingDictionaryRelease = null;
   const runtime = activeRuntime;
@@ -879,7 +879,7 @@ async function applyDictionaryUpdate(release = null) {
     const attempt = await boundary(() => applyPublishedDictionary({
       manual, release,
       canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
-        !runtime.loading && !starting && !importing && !audioSettings?.busy && assetSettings.open === manual,
+        !runtime.loading && !starting && !importing && !audioSettings?.busy && !assetSettingsUI.busy && assetSettings.open === manual,
       stopRuntime() {
         stopped = true;
         starting = true;
@@ -915,7 +915,7 @@ assetImportBack.addEventListener("click", () => {
   document.querySelector("#startup").hidden = true;
   showSettings();
 });
-const loadAssetSettings = installAssetSettingsUI({
+const assetSettingsUI = installAssetSettingsUI({
   allowAssetOverwrite, assetSettingsStatus,
   allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
   operatorStatus: document.querySelector("#operator-dictionary-policy"),

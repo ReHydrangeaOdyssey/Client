@@ -6,6 +6,7 @@ import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
+import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -283,6 +284,24 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("asset settings remain busy through the preference write and its readback", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const field = () => ({checked:false, addEventListener(name, handler) { this[name] = handler; }});
+  const allowAssetOverwrite = field();
+  const assetSettingsStatus = {};
+  const settings = installAssetSettingsUI({
+    allowAssetOverwrite, assetSettingsStatus, allowDictionaryUpdate:field(), operatorStatus:{},
+  });
+  assert.equal(settings.busy, false);
+  const saved = allowAssetOverwrite.change();
+  assert.equal(settings.busy, true);
+  await saved;
+  assert.equal(settings.busy, false);
+  assert.equal(env.files.get("config.cnf"), "allow_user_asset_override: false\n");
+  assert.equal(assetSettingsStatus.textContent, "保存しました。");
+});
 
 test("offline storage notifies Home only after an economy or deletion change commits", async t => {
   const env = browser();
