@@ -485,7 +485,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const homePath = "./assets/scene/home.json";
   const title = '{"scene":"title"}';
   const manifest = JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
-    files:[[titlePath,"scene_json"], [homePath,"scene_json"],
+    files:[[titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
       path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
     }))});

@@ -355,7 +355,9 @@ async function handleBuildMessage(event) {
           !["./assets/scene/title.json", "./assets/scene/scene_index.json"].includes(entry.path);
       const gacha = entry.kind === "gacha_json" &&
         /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
-      if (fixed && (optionalScene || gacha) &&
+      const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
+        (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
+      if (fixed && (optionalScene || gacha || quest) &&
           !await cache.match(new URL(entry.path, self.location).href)) continue;
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }

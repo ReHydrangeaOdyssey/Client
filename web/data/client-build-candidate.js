@@ -2,7 +2,7 @@ import {assetPolicy, digest, fail, fetchBytes, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
-import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
+import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "./game-assets-files.js";
 import {validateStaticSources} from "./data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
   verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
@@ -65,8 +65,12 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   const core = new wasm.GameAssetsCore();
   try {
     const result = JSON.parse(core.validate(parsed.value.text, JSON.stringify(files)));
-    if (!result.ok) return result;
-    const features = JSON.parse(core.revision_feature_status());
+    const deferredQuest = entries.some(entry => ["quest_json", "quest_metadata_json"].includes(entry.kind)
+      && unavailable.has(entry.path.slice(2)));
+    const onlyQuestMissing = deferredQuest && result.kind === "missing" &&
+      result.blockers?.length === 1 && result.blockers[0] === "missing_quest_json";
+    if (!result.ok && !onlyQuestMissing) return result;
+    const features = JSON.parse(core.revision_feature_status(deferredQuest));
     if (!features.ok) return features;
     return ok({revision:await digest(raw), entries, manifest:parsed.value.text, files});
   } finally {
@@ -106,7 +110,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, readSource);
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
-      if (!allowUnavailableFeatures || (!scene && entry.kind !== "gacha_json") ||
+      if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
           !["missing", "network"].includes(saved.kind)) return saved;
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);

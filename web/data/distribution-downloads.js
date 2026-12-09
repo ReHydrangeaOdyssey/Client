@@ -1,6 +1,7 @@
 import {fetchBytes, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {corruptData} from "./data-validation.js";
+import {FEATURE_FILES} from "./game-assets-files.js";
 import {verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 
 export async function collectDistributionFiles({
@@ -25,8 +26,8 @@ export async function collectDistributionFiles({
     });
     receivedBytes += currentBytes;
     if (!acquired.ok) {
-      const gacha = fixedBuild && entry.kind === "gacha_json";
-      if (stageRevision || (!scenePaths.has(entry.path) && !gacha && entry.required_for !== "optional")) return acquired;
+      const feature = fixedBuild && FEATURE_FILES.has(entry.kind);
+      if (stageRevision || (!scenePaths.has(entry.path) && !feature && entry.required_for !== "optional")) return acquired;
       if (acquired.kind !== "missing" || entry.required_for !== "optional") {
         reportError("OPTIONAL_DISTRIBUTION_FILE_FAILED", {
           component:"static_distribution", operation:"acquire_file",
