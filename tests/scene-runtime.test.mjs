@@ -9,6 +9,7 @@ import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
+import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
@@ -850,7 +851,7 @@ test("pointer release activates once and releases browser capture", async () => 
   const captures=new Set(),activations=[],errors=[];
   const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};
   const state={models:new Map([["button.a",{data:{}}]])};
-  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:()=>true},current:state,sequence:0,refresh(){},
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
   try {
@@ -863,11 +864,33 @@ test("pointer release activates once and releases browser capture", async () => 
     assert.deepEqual(activations,[["button.a",1]]);
     assert.equal(captures.size,0);
     input.press(event);
-    input.cancel();
+    input.move({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
     assert.equal(input.pointer,null);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1]]);
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
   } finally {input.destroy();}
+});
+
+test("pointer hit testing waits for a redraw after the CSS canvas size changes", () => {
+  const renderer = Object.create(WebGLRenderer.prototype);
+  const drawnRect = {left:10,top:20,width:100,height:60};
+  const currentRect = {...drawnRect};
+  renderer.rect = drawnRect;
+  renderer.canvas = {getBoundingClientRect:() => currentRect};
+  renderer.view = {left:0,top:0,width:100,height:60,cx:50,cy:30,scale:1};
+  const node = {matrix:[1,0,0,1,0,0],geometry:{width:20,height:20}};
+  assert.equal(renderer.hit(node,60,50),true);
+  assert.equal(renderer.hitViewport(60,50),true);
+  currentRect.width = 60;
+  currentRect.height = 100;
+  assert.equal(renderer.hit(node,60,50),false);
+  assert.equal(renderer.hitViewport(60,50),false);
+  renderer.rect = {...currentRect};
+  renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
+  assert.equal(renderer.hit(node,40,70),true);
+  assert.equal(renderer.hitViewport(40,70),true);
 });
 
 test("a button activates without pointer capture or a working audio device", () => {

@@ -81,7 +81,8 @@ export class SceneInput {
 
   move(event) {
     if (!this.policy("matches",event.pointerId)) return;
-    if (!this.isInside(event)) this.cancel();
+    const samples = event.getCoalescedEvents?.() ?? [];
+    if (!this.isInside(event) || samples.some(sample => !this.isInside(sample))) this.cancel();
   }
 
   release(event) {
@@ -106,8 +107,9 @@ export class SceneInput {
     const view = this.view;
     if (view.loading || !view.current || !view.renderer.view || event.deltaMode !== 0) return;
     const viewport = view.renderer.view;
-    const rect = this.canvas.getBoundingClientRect();
-    const target = renderGeometry("wheel", viewport, {left:rect.left,top:rect.top},
+    const origin = view.renderer.pointerOrigin();
+    if (!origin) return;
+    const target = renderGeometry("wheel", viewport, origin,
       event.clientX,event.clientY,event.deltaX,event.deltaY,
       [...view.current.groups],Object.fromEntries(view.current.groupVisibility));
     if (!target) return;

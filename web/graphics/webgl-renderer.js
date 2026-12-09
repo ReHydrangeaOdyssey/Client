@@ -95,15 +95,21 @@ export class WebGLRenderer {
   }
 
   hit(node,clientX,clientY) {
-    if(this.lost||!this.view)return false;
-    const rect=this.canvas.getBoundingClientRect();
+    const origin = this.pointerOrigin();
+    if (!origin) return false;
     return renderGeometry("hit",{matrix:node.matrix,geometry:node.geometry,clip:node.clip,visible:node.visible},
-      this.view,{left:rect.left,top:rect.top},clientX,clientY);
+      this.view,origin,clientX,clientY);
   }
   hitViewport(clientX, clientY) {
-    if (this.lost || !this.view) return false;
-    const {left, top} = this.canvas.getBoundingClientRect();
-    return renderGeometry("viewportHit", this.view, {left, top}, clientX, clientY);
+    const origin = this.pointerOrigin();
+    return origin !== null && renderGeometry("viewportHit", this.view, origin, clientX, clientY);
+  }
+  pointerOrigin() {
+    if (this.lost || !this.view) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    // Rotation and resize can deliver PointerEvents before the ResizeObserver redraw.
+    if (rect.width !== this.rect.width || rect.height !== this.rect.height) return null;
+    return {left:rect.left, top:rect.top};
   }
   destroy() {
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);
