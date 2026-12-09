@@ -127,6 +127,7 @@ fn collection_name(character_id: u32, collections: &Value) -> Option<&str> {
         .get(index)?
         .get("charaName")?
         .as_str()
+        .filter(|name| !name.is_empty())
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -226,12 +227,13 @@ mod tests {
     #[test]
     fn names_use_only_the_base_id_and_the_matching_collection() {
         let collections = json!({
-            "CUT": {"unitList": [{"charaName": "Cut name"}]},
+            "CUT": {"unitList": [{"charaName": "Cut name"}, {"charaName": ""}, {"charaName": " Exact name "}]},
             "STICK": {"unitList": [{"charaName": "Stick name"}, {"charaName": 42}]},
         });
         assert_eq!(collection_name(1_311_001, &collections), Some("Cut name"));
         assert_eq!(collection_name(12_001, &collections), Some("Stick name"));
-        for id in [1_000, 1_002, 2_002, 3_001] {
+        assert_eq!(collection_name(1_003, &collections), Some(" Exact name "));
+        for id in [1_000, 1_002, 1_004, 2_002, 3_001] {
             assert_eq!(collection_name(id, &collections), None);
         }
         let records = parse(concat!(
