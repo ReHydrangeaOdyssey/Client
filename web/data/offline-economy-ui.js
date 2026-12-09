@@ -189,23 +189,22 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       const receiptId = pendingDrawReceipt;
       const economy = receiptId === null ? await boundary(viewOnly ? readOfflineDrawHistory : () => prepareOfflineEconomy(initializeEconomy))
         : await (async () => {
-          const attempt = await boundary(() => readOfflineDrawReceipt(receiptId));
+          const attempt = await boundary(() => readOfflineDrawReceipt(receiptId, {includeSnapshot:true}));
           const receipt = attempt.ok ? attempt.value : attempt;
           if ((receipt.ok || receipt.kind === "receipt_missing") && pendingDrawReceipt === receiptId)
             pendingDrawReceipt = null;
-          let previous = runtime.offlineEconomy?.value;
-          if (receipt.ok && !previous?.owned) {
-            const latest = await boundary(readOfflineDrawHistory);
-            if (latest.ok && latest.value?.inventory.ok) previous = latest.value;
+          if (receipt.ok) {
+            const {receipt: selected, ...snapshot} = receipt.value;
+            return ok({...snapshot, latestDraw:selected, recoveredDraw:selected, inventory:ok(null)});
           }
-          const previousIds = previous?.receiptIds ?? [];
-          const receiptIds = receipt.kind === "receipt_missing" ? previousIds.filter(id => id !== receiptId) : previousIds;
-          return ok({receiptIds, balances:receipt.kind === "recovery_required" ? null : previous?.balances,
-            owned:receipt.kind === "recovery_required" ? null : previous?.owned,
-            latestDraw:receipt.ok ? receipt.value : null,
-            recoveredDraw:receipt.ok ? receipt.value : null,
+          const previous = runtime.offlineEconomy?.value;
+          const missing = receipt.kind === "receipt_missing";
+          const ids = previous?.receiptIds ?? [];
+          return ok({receiptIds:missing ? ids.filter(id => id !== receiptId) : ids,
+            balances:missing ? previous?.balances : null, owned:missing ? previous?.owned : null,
+            latestDraw:null, recoveredDraw:null,
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
-            lookupFailure:!receipt.ok && receipt.kind !== "recovery_required" ? receipt : null});
+            lookupFailure:receipt.kind !== "recovery_required" ? receipt : null});
         })();
       if (!current()) return;
       if (economy.ok && economy.value === null) {
