@@ -8,6 +8,7 @@ import {startNormalEffect} from "../web/quest/quest-effect.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
+import {installQuestResults} from "../web/quest/quest-results.js";
 import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {QuestPartyView} from "../web/quest/quest-party-view.js";
@@ -529,6 +530,39 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
   assert.equal((await choices.retry()).ok,true);
   assert.equal((await controller.update({select:false})).ok,true);
   assert.deepEqual([defeatedSaves,saved,freed,restarted],[1,1,1,2]);
+});
+
+test("a finalized Quest clear retries only the result Scene and preserves the diagnostic", async () => {
+  const runtime = {};
+  const resultFailure = {ok:false,error:"result Scene unavailable",code:"SCENE_DATA_MISSING",retryScene:"result_quest"};
+  const reward = {quest_id:10};
+  let saves = 0;
+  let transitions = 0;
+  let finalPresentations = 0;
+  const displayed = [];
+  installQuestResults(runtime, {
+    async enterQuestScene(name) {
+      assert.equal(name,"result_quest");
+      return ++transitions === 1 ? resultFailure : {ok:true};
+    },
+    rewardView:{show:result => displayed.push(result)},
+  });
+  const controller = new QuestBattleController({
+    questForeground:true,
+    finalizeQuest() { saves++; return {ok:true,value:reward}; },
+  }, {wave:{evaluate_wave_end:() => JSON.stringify({ok:true,value:"quest_clear"})}}, {
+    readiness:() => ({}),
+    clear(outcome) { assert.equal(outcome,"quest_clear"); finalPresentations++; },
+    waitForForeground:async () => {},
+  }, runtime.questResults);
+  assert.deepEqual(await controller.update(), {...resultFailure,kind:"reward_scene_pending"});
+  assert.equal(controller.canRetryWaveEnd,true);
+  assert.deepEqual(displayed,[]);
+  assert.deepEqual((await controller.update()).value,{kind:"quest_clear",reward});
+  assert.equal(controller.canRetryWaveEnd,false);
+  assert.equal((await controller.update()).value,null);
+  assert.deepEqual([saves,transitions,finalPresentations],[1,2,1]);
+  assert.deepEqual(displayed,[reward]);
 });
 
 test("Quest defeat retries home navigation without deleting the checkpoint again", async () => {

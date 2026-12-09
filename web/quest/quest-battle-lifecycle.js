@@ -32,6 +32,9 @@ export function installQuestBattleLifecycle(runtime, showError) {
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
+        } else if (updated.kind === "reward_scene_pending") {
+          showError({error:updated.error, scene:updated.retryScene ?? "result_quest"},
+            "確定済みのクエスト報酬を表示できませんでした。", updated.code ?? "QUEST_REWARD_SCENE_FAILED");
         } else {
           showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
         }

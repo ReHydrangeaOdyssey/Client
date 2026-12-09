@@ -340,7 +340,11 @@ export class QuestBattleController {
         this.#finalReward = saved.value;
       }
       this.signal.throwIfAborted();
-      checkDisplay(await this.#results?.clear?.(this.#finalReward));
+      const shown = await this.#results?.clear?.(this.#finalReward);
+      if (shown?.ok !== true) {
+        return {...(shown ?? fail("クエスト結果画面が接続されていません。")),
+          kind:"reward_scene_pending"};
+      }
       this.signal.throwIfAborted();
       this.#finished = true;
       return ok({kind: "quest_clear", reward: this.#finalReward});
