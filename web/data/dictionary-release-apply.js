@@ -41,7 +41,7 @@ export async function applyPublishedDictionary({
     return ok({changed:false});
   if (next === current)
     return {...fail("同じ辞書世代に異なる配布目録が公開されています。"), diagnostic:"dictionary_manifest_conflict"};
-  const acquired = await stageDictionaryRelease(published.value, {onProgress});
+  const acquired = await stageDictionaryRelease(published.value, {onProgress, expectedActive:build});
   if (!acquired.ok) return acquired;
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
   if (!scope) return deferred("配布範囲を確認できません。", "worker_control_unavailable");

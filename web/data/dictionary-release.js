@@ -4,7 +4,7 @@ import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord} from "./
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {selectedClientBuild} from "./client-build-storage.js";
+import {isActiveBuildWritable, selectedClientBuild} from "./client-build-storage.js";
 
 const manifestName = "asset_dictionary_manifest.json";
 const extraExtensions = new Set(["css", "html", "js", "json"]);
@@ -159,7 +159,12 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   });
 }
 
-export async function stageDictionaryRelease(release, {signal, onProgress = () => {}, locked = false} = {}) {
+export async function stageDictionaryRelease(release, {
+  signal, onProgress = () => {}, locked = false, expectedActive = null,
+} = {}) {
+  const changed = () => ({...fail("使用中の配布世代が変更されました。"),
+    kind:"deferred", diagnostic:"dictionary_generation_changed"});
+  if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
   const generationId = selectedClientBuild()?.dictionary?.generation_id;
   const localParts = Number.isSafeInteger(generationId) && generationId > 0
     ? [...GENERATIONS_PATH, String(generationId)] : null;
@@ -170,6 +175,8 @@ export async function stageDictionaryRelease(release, {signal, onProgress = () =
   const runtimeDigests = manifest.files.filter(({path}) => !extraExtensions.has(path.split("/")[0]))
     .map(({path, sha256}) => ({path, sha256}));
   const save = async () => {
+    signal?.throwIfAborted();
+    if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
     const generation = await prepareVersionedDictionary({
       validationLevel:"digest_verified",
       digestListText:JSON.stringify({files:runtimeDigests}),

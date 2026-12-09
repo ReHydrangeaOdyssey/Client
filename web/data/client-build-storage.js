@@ -9,7 +9,7 @@ export function selectedClientBuild() { return selectedBuild; }
 
 export async function isActiveBuildWritable(build) {
   const matches = current => current?.id === build.id && current.manifestHash === build.manifestHash &&
-    current.cacheName === build.cacheName;
+    current.cacheName === build.cacheName && current.active_revision === build.active_revision;
   if (!matches(selectedBuild)) return false;
   const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
   return matches(active) && !pending && !preparing && !dictionaryJournal;
