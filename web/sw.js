@@ -86,8 +86,9 @@ async function matchesActivation(control, {version, operationId, replacement}, a
 }
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
-  if (event.data?.type === "bootstrap-prepare" && event.data.protocol === BOOTSTRAP_PROTOCOL) {
-    event.waitUntil(prepareBootstrapInstall(event.source?.id).then(
+  if (["bootstrap-prepare", "bootstrap-repair-prepare"].includes(event.data?.type) &&
+      event.data.protocol === BOOTSTRAP_PROTOCOL) {
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type === "bootstrap-repair-prepare").then(
       result => event.ports[0]?.postMessage(result),
       error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
@@ -225,17 +226,33 @@ async function downloadBootstrap(cache) {
   await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
 }
 
-async function prepareBootstrapInstall(clientId) {
+async function prepareBootstrapInstall(clientId, repair = false) {
   const state = await self.reorsgClientBuildState();
-  if (!clientId || state.active || state.pending || state.preparing || state.dictionaryJournal)
+  if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
-  const release = await fixedBootstrapRelease();
+  const release = repair ? await fixedActiveBootstrapRelease(state.active) : await fixedBootstrapRelease();
+  if (!release.raw) return release;
   const cache = await caches.open(UPDATE_PREFIX + release.hash);
   await cache.put(manifestUrl().href, new Response(release.raw, {
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
   }));
   bootstrapInstallers.set(clientId, release.hash);
   return {ok:true, id:release.manifest.client_build_id, hash:release.hash};
+}
+
+async function fixedActiveBootstrapRelease({id, manifestHash:hash}) {
+  if (!Number.isSafeInteger(id) || id < 1 || !VERSION.test(hash))
+    return {ok:false, reason:"invalid_active_reference"};
+  const response = await fetch(bootstrapUrl(`builds/${id}/${MANIFEST}`), {
+    cache:"no-store", mode:"same-origin", redirect:"error",
+  });
+  if (response.status === 404 || response.status === 410) return {ok:false, reason:"fixed_build_unavailable"};
+  const raw = await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
+  if (await sha256(raw) !== hash) return {ok:false, reason:"fixed_build_manifest_conflict"};
+  const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
+  if (manifest.schema_version !== 3 || manifest.client_build_id !== id || !Array.isArray(manifest.files))
+    return {ok:false, reason:"invalid_fixed_build_manifest"};
+  return {raw, hash, manifest};
 }
 
 async function serveBootstrapInstallFile(clientId, hash, request) {

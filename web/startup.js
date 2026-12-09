@@ -25,5 +25,11 @@ program.catch(async error => {
   document.querySelector("#retry").disabled = true;
   document.querySelector("#redownload").disabled = true;
   document.querySelector("#recovery").hidden = false;
-  document.querySelector("#reload").addEventListener("click", () => location.reload());
+  document.querySelector("#reload").addEventListener("click", async () => {
+    if (await globalThis.caches?.has("reorsg-bootstrap").catch(() => false)) {
+      const recovery = new URL("./", location.href);
+      recovery.searchParams.set("repair", "build");
+      location.replace(recovery.href);
+    } else location.reload();
+  });
 });

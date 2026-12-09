@@ -49,3 +49,19 @@ export async function installFirstBuild({id, hash, onProgress}) {
     });
   });
 }
+
+export async function repairInstalledBuild({id, hash, onProgress}) {
+  await init();
+  setRustCore(wasm);
+  return withLocks(["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+    if (active?.id !== id || active.manifestHash !== hash || pending || preparing || dictionaryJournal)
+      return fail("修復対象のBuildが変更されたか、ほかの更新処理が実行中です。");
+    await requireSettledAssetOperations();
+    const fixed = await readFixedClientBuild({id, manifestHash:hash});
+    if (!fixed.ok) return fixed;
+    const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+    if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
+    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true});
+  });
+}

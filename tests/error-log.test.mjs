@@ -339,6 +339,37 @@ test("a title trial serves an opaque canvas and keeps the supervisor on the prev
   assert.equal((await runInContext("fetchDistributionFile(request, {})", context)).type, "error");
 });
 
+test("Bootstrap repair prepares only the persisted fixed Build with its recorded manifest hash", async () => {
+  const root = "https://client.test/";
+  const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[]});
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const active = {id:42, manifestHash:hash};
+  let published = raw;
+  const requested = [];
+  const stored = [];
+  const context = createContext({
+    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
+      reorsgClientBuildState:async () => ({active})},
+    fetch:async url => {
+      requested.push(url);
+      return new Response(published);
+    },
+    caches:{open:async name => ({put:async (url, response) => {
+      stored.push({name, url, body:await response.text()});
+    }})},
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  const prepare = () => runInContext('prepareBootstrapInstall("owner", true)', context);
+  published = raw + " ";
+  assert.equal((await prepare()).reason, "fixed_build_manifest_conflict");
+  assert.equal(stored.length, 0);
+  published = raw;
+  assert.equal((await prepare()).hash, hash);
+  assert.deepEqual(requested, Array(2).fill(root + "builds/42/static_manifest.json"));
+  assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {
