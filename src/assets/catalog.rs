@@ -282,6 +282,27 @@ impl Catalog {
         .map_err(|error| error.to_string())
     }
 
+    pub fn remove_enemy_display(&self, saved: &str, key: &str) -> Result<Value, String> {
+        let mut saved = crate::quest::enemy_display::Selections::parse(saved)?;
+        let (quest_id, enemy_id, orientation) = crate::serialization::json::parse(key)?;
+        saved.remove(quest_id, enemy_id, orientation);
+        serde_json::to_value(saved).map_err(|error| error.to_string())
+    }
+
+    pub fn enemy_display_choices(&self) -> Vec<(u32, u32)> {
+        self.candidate
+            .iter()
+            .flat_map(|sources| &sources.quest_enemies)
+            .flat_map(|(&quest, enemies)| {
+                let ids: BTreeSet<_> = enemies
+                    .keys()
+                    .filter_map(|key| crate::serialization::json::canonical_u32(key).ok())
+                    .collect();
+                ids.into_iter().map(move |enemy| (quest, enemy))
+            })
+            .collect()
+    }
+
     pub fn update_character_display(
         &self,
         saved: &str,

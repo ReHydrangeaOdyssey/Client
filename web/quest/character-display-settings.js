@@ -12,6 +12,10 @@ function checked(text) {
   return result.value;
 }
 
+export async function readCharacterDisplaySettings() {
+  return checked(await readSettingText(FILE) ?? EMPTY);
+}
+
 export async function resolveCharacterDisplay(gameAssets, id, orientation) {
   const saved = await readSettingText(FILE) ?? EMPTY;
   return gameAssets.resolveCharacterDisplay(saved, id, orientation);
@@ -21,17 +25,18 @@ export async function readCharacterMovementModel(gameAssets, id, orientation) {
   return gameAssets.characterMovementModel(await readSettingText(FILE) ?? EMPTY, id, orientation);
 }
 
-export function saveCharacterDisplaySelection(gameAssets, selection, generation) {
-  return update(gameAssets, selection, generation, false);
+export function saveCharacterDisplaySelection(gameAssets, selection, generation, current) {
+  return update(gameAssets, selection, generation, false, current);
 }
 
-export function removeCharacterDisplaySelection(gameAssets, id, orientation, generation) {
-  return update(gameAssets, [id, orientation], generation, true);
+export function removeCharacterDisplaySelection(gameAssets, id, orientation, generation, current) {
+  return update(gameAssets, [id, orientation], generation, true, current);
 }
 
-function update(gameAssets, selection, generation, remove) {
+function update(gameAssets, selection, generation, remove, current = () => true) {
   return guardedWrite(generation, async () => {
     const saved = await readSettingText(FILE) ?? EMPTY;
+    if (!current()) throw new Error("表示設定の画面が変わりました。");
     const result = gameAssets.updateCharacterDisplay(saved, selection, remove);
     if (!result.ok) throw new Error(result.error);
     await writeValidatedSetting(FILE, TEMPORARY, JSON.stringify(result.value), checked);

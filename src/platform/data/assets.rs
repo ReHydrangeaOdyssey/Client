@@ -240,6 +240,12 @@ impl GameAssetsCore {
     pub fn resolve_enemy_display(&self, saved: &str, key: &str, models: &str) -> String {
         crate::platform::response(self.0.resolve_enemy_display(saved, key, models))
     }
+    pub fn remove_enemy_display(&self, saved: &str, key: &str) -> String {
+        crate::platform::response(self.0.remove_enemy_display(saved, key))
+    }
+    pub fn enemy_display_choices(&self) -> String {
+        serde_json::json!(self.0.enemy_display_choices()).to_string()
+    }
     pub fn update_character_display(
         &self,
         saved: &str,

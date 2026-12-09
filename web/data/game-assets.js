@@ -449,6 +449,11 @@ export class GameAssets {
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
   }
+  removeEnemyDisplay(saved, key) {
+    return JSON.parse(this.#core.remove_enemy_display(saved, JSON.stringify(key)));
+  }
+  enemyDisplayChoices() { return JSON.parse(this.#core.enemy_display_choices()); }
+  activeDisplayModels() { return JSON.parse(this.#displayModels.active()); }
   async loadDisplayModel(id, file, assets, options) {
     return this.#displayModels.load(id, file, assets, options);
   }

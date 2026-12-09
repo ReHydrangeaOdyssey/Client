@@ -107,4 +107,10 @@ impl Selections {
             .matches(&selection.structure_sha256, &selection.armature_name)
             .then_some(selection)
     }
+
+    pub fn remove(&mut self, quest_id: u32, enemy_id: u32, orientation: Orientation) {
+        self.selections.retain(|entry| {
+            (entry.quest_id, entry.enemy_id, entry.orientation) != (quest_id, enemy_id, orientation)
+        });
+    }
 }

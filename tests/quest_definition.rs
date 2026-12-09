@@ -2290,7 +2290,7 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
     let entry = json!({"quest_id":10,"enemy_id":9,"orientation":"left","structure_ref":123,"armature_name":"EnemyA","structure_sha256":hash});
     let document = |data| json!({"schema_version":1,"selections":data}).to_string();
     assert!(Selections::parse(&document(json!([entry, entry]))).is_err());
-    let selections = Selections::parse(&document(json!([entry]))).unwrap();
+    let mut selections = Selections::parse(&document(json!([entry]))).unwrap();
     let models = [(
         123,
         reorsg_client::quest::character_display::RegisteredModel {
@@ -2320,6 +2320,22 @@ fn enemy_display_bindings_are_quest_and_orientation_specific() {
         selections
             .resolve(&sources, &Default::default(), 10, 9, Orientation::Left)
             .is_none()
+    );
+    let mut other = entry.clone();
+    other["orientation"] = json!("right");
+    selections
+        .replace(serde_json::from_value(other).unwrap(), &sources, &models)
+        .unwrap();
+    selections.remove(10, 9, Orientation::Left);
+    assert!(
+        selections
+            .resolve(&sources, &models, 10, 9, Orientation::Left)
+            .is_none()
+    );
+    assert!(
+        selections
+            .resolve(&sources, &models, 10, 9, Orientation::Right)
+            .is_some()
     );
 }
 
