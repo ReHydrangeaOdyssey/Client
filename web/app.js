@@ -404,7 +404,7 @@ async function start(networkOnly, signal) {
   runtime.returnHomeForQuestRecovery = returnHome;
   const homeView = installOfflineHomeView(runtime, {
     current:isCurrentRuntime, onError:showSceneError,
-    navigate:async name => {
+    navigate:name => runRepairableSceneAction(async () => {
       const from = runtime.active;
       if (name !== "title") {
         const recovery = await readQuestRecovery();
@@ -416,7 +416,7 @@ async function start(networkOnly, signal) {
       }
       if (!isCurrentRuntime() || runtime.active !== from) return fail("画面が変更されました。");
       return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-    },
+    }),
   });
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runRepairableSceneAction(() => runtime.startOfflineQuest(id)),
