@@ -6,9 +6,9 @@ import {prepareDictionaryFromRevision} from "./dictionary-staging.js";
 import {gameDataError} from "./game-data-diagnostics.js";
 
 export async function checkAndActivateGameDataRevision({
-  gameDataIdentity, gameAssets, current, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
+  gameDataIdentity, activeBuild, gameAssets, current, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
 }) {
-  const attempt = await boundary(() => checkDistributionRevision(gameDataIdentity));
+  const attempt = await boundary(() => checkDistributionRevision(gameDataIdentity, activeBuild));
   const revision = attempt.ok ? attempt.value : attempt;
   if (!revision.ok) return {...revision, userMessage:gameDataError(revision, "GAME_DATA_REVISION_CHECK_FAILED",
     "修正版を確認できませんでした。")};

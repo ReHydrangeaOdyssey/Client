@@ -296,6 +296,10 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
+    activeBuild: {
+      id: Number(document.querySelector('meta[name="client-build-id"]')?.content),
+      manifestHash: distribution.value.version,
+    },
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
   });
   const sceneVersion = distribution.value.version;

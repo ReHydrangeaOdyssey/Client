@@ -20,7 +20,7 @@ export function readStagedDistributionMetadata(staged) {
   };
 }
 
-export async function checkDistributionRevision(currentGameData) {
+export async function checkDistributionRevision(currentGameData, activeBuild) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -30,6 +30,12 @@ export async function checkDistributionRevision(currentGameData) {
   if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
   const identity = assetPolicy("staticManifestV2", decoded.value, currentGameData);
   if (!identity.ok) return corruptData("manifest", path, identity.error);
+  const staticRevision = await digest(received.value);
+  if (activeBuild && identity.value.client_build_id !== activeBuild.id)
+    return {...fail("別のClient Buildが公開されています。現在のBuildを保持しました。"),
+      code:"CLIENT_BUILD_UPDATE_REQUIRED"};
+  if (activeBuild && staticRevision !== activeBuild.manifestHash)
+    return corruptData("manifest", path, "client_build_manifest_conflict");
   if (!identity.value.game_data_changed) return ok({changed:false});
   const metadata = identity.value.game_data;
   for (const required of [GAME_ASSETS_SOURCE_PATH, GAME_ASSETS_MANIFEST_PATH]) {
@@ -42,7 +48,7 @@ export async function checkDistributionRevision(currentGameData) {
     if (!verified.ok) return verified;
     files.set(entry.path, verified.value);
   }
-  return ok({changed:true, staticRevision:await digest(received.value), source:files.get(GAME_ASSETS_SOURCE_PATH).metadata,
+  return ok({changed:true, staticRevision, source:files.get(GAME_ASSETS_SOURCE_PATH).metadata,
     manifest:files.get(GAME_ASSETS_MANIFEST_PATH).bytes});
 }
 
