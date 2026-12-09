@@ -6,9 +6,10 @@ export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
   questPartyMessages, sceneErrors, showError,
 }) {
-  const enterQuest = (acquire, visit, from = runtime.active, continueTransition) => enterQuestSession({
+  const enterQuest = (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false) => enterQuestSession({
     acquire,
     continueTransition,
+    deferAcquisition,
     preflight: async () => {
       const generation = getGeneration();
       for (const name of ["quest_buttle", "result_quest"]) {
@@ -38,11 +39,14 @@ export function installOfflineQuestEntry(runtime, {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
       return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
-    }), visit, scene, continueTransition);
+    }), visit, scene, continueTransition, true);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
-    if (!started.ok && current() && (sameScreen || returned || started.sceneRecoveryError)) {
-      const message = Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
+    if (!started.ok && current() &&
+        (sameScreen || returned || started.sceneRecoveryError || started.savedWaveIndex !== undefined)) {
+      const message = started.savedWaveIndex !== undefined
+        ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。ホームからクエストを再開してください。`
+        : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED"].includes(started.code)

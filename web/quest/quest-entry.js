@@ -8,10 +8,17 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     if (prepared.ok && currentScene() !== target) return fail("クエストの画面が更新されました。");
     return prepared;
   }
-  return async ({wave}, canEnter, onFailure, continueTransition) => {
+  const prepare = async (session, canEnter, onFailure, continueTransition) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
     const origin = currentScene();
-    const stage = stageField && ((target, current) => stageField(wave, target, () => current() && canEnter()));
+    const stage = stageField && (async (target, current) => {
+      const active = () => current() && canEnter();
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      const acquired = typeof session === "function" ? await session(active) : ok(session);
+      if (!acquired.ok) return acquired;
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      return stageField(acquired.value.wave, target, active);
+    });
     const entered = stage
       ? await (continueTransition ?? enterScene)(scene, undefined, stage)
       : await (continueTransition ?? enterScene)(scene);
@@ -22,7 +29,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
     if (!stage) {
-      const prepared = await prepareField(wave);
+      const prepared = await prepareField(session.wave);
       if (!prepared.ok) return prepared;
     }
     return ok({
@@ -46,11 +53,13 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       },
     });
   };
+  prepare.supportsDeferredAcquisition = Boolean(stageField);
+  return prepare;
 }
 
 export async function enterQuestSession({acquire, prepare, attach, current, canEnter, activateClock, detachClock, preflight,
-  continueTransition}) {
-  if (typeof prepare !== "function") return {
+  continueTransition, deferAcquisition = false}) {
+  if (typeof prepare !== "function" || (deferAcquisition && !prepare.supportsDeferredAcquisition)) return {
     ...fail("この配布にはクエスト戦闘画面の設定がありません。"),
     code:"QUEST_BATTLE_SCENE_NOT_CONFIGURED",
   };
@@ -59,18 +68,28 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     const ready = checked.ok ? checked.value : checked;
     if (!ready.ok) return ready;
   }
-  const acquired = await boundary(() => canEnter()
-    ? acquire(canEnter) : fail("クエストの開始操作が更新されました。"));
-  if (!acquired.ok || !acquired.value.ok) return acquired.ok ? acquired.value : acquired;
-  const session = acquired.value.value;
+  let session;
+  const acquireSession = async (stillCurrent = canEnter) => {
+    if (session || !stillCurrent()) return fail("クエストの開始操作が更新されました。");
+    const outcome = await boundary(() => acquire(stillCurrent));
+    const acquired = outcome.ok ? outcome.value : outcome;
+    if (acquired.ok) session = acquired.value;
+    return acquired;
+  };
+  if (!deferAcquisition) {
+    const acquired = await acquireSession();
+    if (!acquired.ok) return acquired;
+  }
   let entered = false;
   let restoreScene = null;
   let cleanup;
+  let savedWaveIndex;
   let result;
   try {
     result = await boundary(async () => {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-      const display = await prepare(session, canEnter, restore => { restoreScene = restore; }, continueTransition);
+      const display = await prepare(deferAcquisition ? acquireSession : session,
+        canEnter, restore => { restoreScene = restore; }, continueTransition);
       if (!display.ok) return display;
       if (display.noRoute) return ok(null);
       if (!current()) return fail("クエストの画面が更新されました。");
@@ -81,9 +100,10 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       return ok(controller);
     });
   } finally {
-    if (!entered) {
+    if (!entered && session) {
       cleanup = await boundary(async () => {
         try {
+          if (deferAcquisition) savedWaveIndex = session.wave.wave_index();
           detachClock(session.wave);
         } finally {
           try {
@@ -96,6 +116,9 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     }
   }
   let outcome = result.ok ? result.value : result;
+  if (!outcome.ok && savedWaveIndex !== undefined) {
+    outcome = {...outcome, savedWaveIndex};
+  }
   if (cleanup && !cleanup.ok)
     outcome = {...outcome, ok:false, error:outcome.error ?? cleanup.error, questCleanupError:cleanup.error};
   if (entered || !restoreScene) return outcome;

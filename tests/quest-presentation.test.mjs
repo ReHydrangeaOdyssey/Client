@@ -758,6 +758,49 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
+test("new Quest acquires its Run only after battle Scene preparation and keeps a saved Wave on display failure", async () => {
+  const calls = [];
+  const success = value => ({ok:true,value});
+  let rejectScene = true;
+  let rejectField = true;
+  let active = {scene:"quest_select"};
+  const prepare = questBattleEntry({
+    scene:"quest_buttle", currentScene:() => active, display:{},
+    async enterScene(name, _authorization, stage) {
+      calls.push("prepare scene");
+      if (rejectScene) return {ok:false,error:"BGM preparation failed"};
+      const staged = await stage({}, () => true);
+      if (!staged.ok) return staged;
+      active = {scene:name};
+      calls.push("commit scene");
+      return success(active);
+    },
+    stageField() {
+      calls.push("prepare field");
+      return rejectField ? {ok:false,error:"field failed"} : success(null);
+    },
+  });
+  const attempt = () => enterQuestSession({
+    deferAcquisition:true, prepare, canEnter:() => active.scene === "quest_select", current:() => true,
+    acquire:async () => {
+      calls.push("allocate and save Wave");
+      return success({wave:{wave_index:() => 1, free:() => calls.push("free")},
+        storage:{release:async () => calls.push("release")}});
+    },
+    detachClock:() => calls.push("detach"), activateClock:() => success(null), attach:() => "attached",
+  });
+  assert.equal((await attempt()).error,"BGM preparation failed");
+  assert.deepEqual(calls,["prepare scene"]);
+  calls.length = 0;
+  rejectScene = false;
+  assert.equal((await attempt()).savedWaveIndex,1);
+  assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","detach","free","release"]);
+  calls.length = 0;
+  rejectField = false;
+  assert.equal((await attempt()).value,"attached");
+  assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","commit scene"]);
+});
+
 test("Quest Wave setup applies the saved side and primary cell once per individual", () => {
   const view = new QuestPresentation();
   const roster = [
