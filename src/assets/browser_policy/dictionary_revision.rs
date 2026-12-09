@@ -36,6 +36,19 @@ fn validate_generation_metadata(record: &Value) -> Result<(), &'static str> {
     {
         return Err("Invalid dictionary generation metadata");
     }
+    if let Some(version) = record.get("dictionary_version") {
+        if !version
+            .as_u64()
+            .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+            || record["dictionary_schema_version"] != 1
+            || record["validation_level"] != "digest_verified"
+            || !hash(&record["manifest_sha256"])
+        {
+            return Err("Invalid published dictionary generation identity");
+        }
+    } else if record.get("dictionary_schema_version").is_some() {
+        return Err("Incomplete published dictionary generation identity");
+    }
     Ok(())
 }
 

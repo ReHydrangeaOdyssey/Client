@@ -2,7 +2,7 @@ import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
 import {DECODER} from "./game-assets-files.js";
-import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 
 export async function prepareStartupDictionaries(options) {
   const attempt = await boundary(() => prepareDictionaries(options));
@@ -21,9 +21,13 @@ async function prepareDictionaries({
     await sceneAssets.prepareDictionaries();
     return ok(null);
   } catch (error) {
-    if (networkOnly && await repairActiveDictionaryGeneration()) {
-      await sceneAssets.prepareDictionaries();
-      return ok(null);
+    if (networkOnly) {
+      const repaired = await repairSavedDictionaryRelease({signal, onProgress});
+      if (repaired && !repaired.ok) return repaired;
+      if (repaired?.ok || await repairActiveDictionaryGeneration()) {
+        await sceneAssets.prepareDictionaries();
+        return ok(null);
+      }
     }
     if (error.name !== "NotFoundError") throw error;
   }
@@ -35,7 +39,7 @@ async function prepareDictionaries({
     const verified = await stageDictionaryRelease(release.value, {signal, onProgress});
     if (!verified.ok) return verified;
     return activateInitialDictionary(sceneAssets, verified.value.generation, {
-      commitSha:verified.value.sourceCommit, releaseTag:null,
+      commitSha:verified.value.sourceCommit, releaseTag:null, release:verified.value,
     });
   }
   if (release.kind !== "missing" || release.path !== "asset_dictionary_manifest.json") return release;

@@ -1,7 +1,8 @@
 import {assetPolicy, digest, fail, fetchBytes, ok, opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
-import {GENERATIONS_PATH, prepareVersionedDictionary} from "./dictionary-generation.js";
+import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
+import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 
 const manifestName = "asset_dictionary_manifest.json";
 const extraExtensions = new Set(["css", "html", "js", "json"]);
@@ -11,7 +12,7 @@ async function fetchFile(path, limit, signal) {
   const request = () => fetchBytes(path, {dictionaryRelease:true, limit, signal});
   const first = await request();
   signal?.throwIfAborted();
-  return first.kind === "network" && !first.diagnostic ? request() : first;
+  return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
 }
 
 export async function checkDictionaryRelease(signal) {
@@ -48,6 +49,52 @@ async function acquireReleaseFiles(release, signal, progress) {
     progress("素材辞書を取得・検証中", files.size, total);
   }
   return ok(files);
+}
+
+export async function repairSavedDictionaryRelease({signal, onProgress = () => {}} = {}) {
+  const readActive = async () => {
+    try { return await readActiveRecord(await opfsDirectory(["assets", "dict"])); }
+    catch (error) {
+      if (error.name === "NotFoundError") return null;
+      throw error;
+    }
+  };
+  const active = await readActive();
+  if (!active?.dictionary_version) return null;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const prefix = `dictionaries/${active.dictionary_version}/`;
+  const bytes = await fetchFile(prefix + manifestName, limit.value, signal);
+  if (!bytes.ok) return bytes;
+  const hash = await digest(bytes.value);
+  if (hash !== active.manifest_sha256)
+    return {...fail("保存した辞書世代と固定目録の内容が異なります。"), diagnostic:"dictionary_manifest_conflict"};
+  const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(bytes.value));
+  if (!parsed.ok) return parsed;
+  if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
+    return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
+  const release = {manifest:parsed.value, prefix, hash, bytes:bytes.value};
+  const acquired = await acquireReleaseFiles(release, signal, onProgress);
+  if (!acquired.ok) return acquired;
+  return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+    await requireSettledAssetOperations();
+    const current = await readActive();
+    if (current?.generation_id !== active.generation_id || current.manifest_sha256 !== hash)
+      return {...fail("修復中に使用中の辞書が変わりました。"), diagnostic:"dictionary_generation_changed"};
+    const parts = [...GENERATIONS_PATH, String(active.generation_id)];
+    for (const entry of release.manifest.files) {
+      const [extension, name] = entry.path.split("/");
+      signal?.throwIfAborted();
+      const directory = await opfsDirectory([...parts, extension], true);
+      await writeFile(directory, name, acquired.value.get(entry.path));
+      const checked = await verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
+      if (!checked.ok) return checked;
+    }
+    const root = await opfsDirectory(parts);
+    await writeFile(root, manifestName, release.bytes);
+    return await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) === hash ? ok(null)
+      : {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
+  });
 }
 
 export async function stageDictionaryRelease(release, {signal, onProgress = () => {}} = {}) {

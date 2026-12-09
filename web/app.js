@@ -20,6 +20,7 @@ import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
+import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
 import {withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
@@ -209,7 +210,7 @@ function showAssetImport(fromTitle) {
 
 let validateDistributionSources;
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !importing && (!activeRuntime ||
+  () => !starting && !importing && !audioSettings?.busy && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   () => {
@@ -763,6 +764,33 @@ document.querySelector("#settings-distribution-repair").addEventListener("click"
   assetSettings.close();
   void initialize(true);
 });
+async function repairCurrentDictionary() {
+  if (starting || importing || audioSettings?.busy || !assetSettings.open ||
+      activeRuntime?.active?.scene !== "title") return;
+  const status = document.querySelector("#dictionary-repair-status");
+  starting = true;
+  assetSettings.inert = true;
+  status.textContent = "使用中の辞書を確認しています…";
+  try {
+    const attempt = await boundary(() => repairSavedDictionaryRelease({
+      onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
+    }));
+    const result = attempt.ok ? attempt.value : attempt;
+    if (result?.ok) status.textContent = "使用中の辞書を確認し、再取得しました。";
+    else if (!result) status.textContent = "固定世代が記録されていないため、使用中の辞書を再取得できません。";
+    else {
+      status.textContent = "使用中の辞書を再取得できませんでした。";
+      reportError("ASSET_DICTIONARY_REPAIR_FAILED", {
+        component:"distribution", operation:"repair_dictionary_generation", exception:result.exception,
+        detail:{path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
+      });
+    }
+  } finally {
+    assetSettings.inert = false;
+    starting = false;
+  }
+}
+document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
 assetImportBack.addEventListener("click", () => {
   if (importing) return;
   stageAssetSelection(null);

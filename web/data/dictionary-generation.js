@@ -247,7 +247,7 @@ export async function repairActiveDictionaryGeneration() {
   });
 }
 
-export async function checkedDictionaryReplacement(generation, {commitSha, releaseTag}, active) {
+export async function checkedDictionaryReplacement(generation, {commitSha, releaseTag, release}, active) {
   if (!assetPolicy("source", {schema_version: 2, commit_sha: commitSha, release_tag: releaseTag}).ok)
     throw new Error("Invalid dictionary release identity");
   if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
@@ -281,11 +281,14 @@ export async function checkedDictionaryReplacement(generation, {commitSha, relea
     commit_sha: commitSha, release_tag: releaseTag,
     validation_level: generation.validationLevel, files,
   };
+  if (release) Object.assign(record, {
+    dictionary_version:release.version, dictionary_schema_version:release.schema, manifest_sha256:release.hash,
+  });
   return {record:policy("dictionaryGeneration", JSON.stringify(record)), transitions};
 }
 
 export async function activateDictionaryGeneration(generation, {
-  commitSha, releaseTag, baseActiveRevision, prepareActivation,
+  commitSha, releaseTag, release, baseActiveRevision, prepareActivation,
 }) {
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await verifyAssetWriterStopped();
@@ -294,7 +297,7 @@ export async function activateDictionaryGeneration(generation, {
     if ((active?.active_revision ?? null) !== baseActiveRevision) throw new Error("Dictionary active revision changed");
     if (active && typeof prepareActivation !== "function")
       throw new Error("Dictionary replacement requires Scene validation");
-    const {record, transitions} = await checkedDictionaryReplacement(generation, {commitSha, releaseTag}, active);
+    const {record, transitions} = await checkedDictionaryReplacement(generation, {commitSha, releaseTag, release}, active);
     // On first installation there is no displayed Scene or existing generation to replace.
     if (prepareActivation) await prepareActivation(record, transitions);
     await writeFile(dictionary, ACTIVE_RECORD_FILENAME, JSON.stringify(record));
