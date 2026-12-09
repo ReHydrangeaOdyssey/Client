@@ -1625,6 +1625,18 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     return response;
   };
   try {
+    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(manifest).digest("hex")};
+    env.files.set("game/versions/7/game_assets_manifest.json", manifest);
+    for (const [path, body] of bodies) {
+      if (available.has(path)) env.files.set("assets/.versions/7/" + path.slice("./assets/".length), body);
+    }
+    const installed = new GameAssets(core, source, "fixture-build", undefined, null, fixedBuild);
+    const prepared = await installed.prepare();
+    assert.equal(installed.hasPublishedCandidate, true);
+    assert.equal(installed.gachaReady("normal", 0).ok, true);
+    assert.equal(installed.gachaReady("rare", 0).ok, false);
+    assert.ok(prepared.failures.some(failure => failure.path === paths[1]));
+
     const original = new GameAssets(core, source, "fixture-build");
     const staticEntry = {size_bytes: png.length, sha256: pngHash};
     assert.equal((await original.prepareCharacterFallback({...staticEntry, size_bytes: 1})).diagnostic,

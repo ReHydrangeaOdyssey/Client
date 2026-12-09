@@ -507,7 +507,6 @@ export class GameAssets {
       if (!saved.ok) return saved;
       const {files, failures} = saved.value;
       signal?.throwIfAborted();
-      if (failures.length) return failures[0];
       return this.#validate(text, files, failures, marker, entries.length);
     });
     return attempt.ok ? attempt.value : attempt;
