@@ -1947,12 +1947,24 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(newBuild.questReady(1).ok,true);
     assert.equal(await new Blob([env.files.get(skillPath.slice(2))]).text(),revisedSkill);
     assert.equal(JSON.parse(env.files.get(markerPath)).revision,nextMarker.revision);
-    const startQuest = () => newBuild.startQuestWave(1, async () => ({ok:true,value:{
+    const startQuest = options => newBuild.startQuestWave(1, async () => ({ok:true,value:{
       party_snapshot:{formation_id:1,members:[{character_id:1001,position_no:1,ability_ids:[0,0]}]},
-      party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},epochMicroseconds:1000000n,
-    }}));
-    const started = await startQuest();
+      party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},
+    }}), options);
+    const nextRunId = env.records.get("state").next_run_id;
+    const noClock = () => assert.fail("Rejected Quest admission must not read the start clock");
+    assert.equal((await startQuest({current:() => false, readClock:noClock})).ok,false);
+    assert.equal((await startQuest({verifyParty:async () => ({ok:false,code:"QUEST_PARTY_CONFLICT"}),
+      readClock:noClock})).code,"QUEST_PARTY_CONFLICT");
+    assert.equal(env.records.get("state").next_run_id,nextRunId);
+    let clockReads = 0;
+    const started = await startQuest({readClock:() => {
+      clockReads++;
+      assert.equal(env.records.get("state").next_run_id, nextRunId + 1);
+      return 1000000n;
+    }});
     assert.equal(started.ok,true,JSON.stringify(started));
+    assert.equal(clockReads,1);
     await started.value.storage.release();
     started.value.wave.free();
     const checkpoint = (await readQuestRecovery()).value.checkpoint;

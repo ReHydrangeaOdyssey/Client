@@ -44,9 +44,9 @@ export function installOfflineQuestEntry(runtime, {
       if (!snapshot.ok) return snapshot;
       const settings = await readQuestStartSettings();
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-      // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
-      return ok({...snapshot.value, settings, epochMicroseconds: BigInt(Date.now()) * 1000n});
-    }), visit, scene, continueTransition, true);
+      return ok({...snapshot.value, settings});
+    }, {current:canEnter, verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
+    visit, scene, continueTransition, true);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && current() &&

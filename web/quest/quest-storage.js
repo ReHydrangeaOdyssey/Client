@@ -257,8 +257,13 @@ class QuestStorage {
     }
     finally { this.#busy = false; }
   }
-  allocateRun(capacity) {
-    return this.#exclusive(() => transaction(state => reduce(state, "allocateRun", capacity)));
+  allocateRun(capacity, {current = () => true, verify = () => ok(null)} = {}) {
+    return this.#exclusive(async () => {
+      const checked = await verify();
+      if (!checked.ok) return checked;
+      return transaction(state => current() ? reduce(state, "allocateRun", capacity)
+        : fail("クエストの開始操作が更新されました。"));
+    });
   }
   checkRewardCapacity(capacity) {
     return this.#exclusive(() => transaction(state => reduce(state, "checkRewardCapacity", capacity), "readonly"));

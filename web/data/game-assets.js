@@ -210,19 +210,21 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
   }
-  async startQuestWave(questId, readStartInputs) {
+  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty,
+    // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
+    readClock = () => BigInt(Date.now()) * 1000n} = {}) {
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
     let started;
     try {
-      started = await this.#startQuestWave(questId, readStartInputs, storage);
+      started = await this.#startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock});
       return started.ok ? ok({wave: started.value, storage}) : started;
     } finally {
       if (!started?.ok) await storage.release();
     }
   }
-  async #startQuestWave(questId, readStartInputs, storage) {
+  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock}) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
@@ -240,21 +242,26 @@ export class GameAssets {
       if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
       const inputs = await readStartInputs();
       if (!inputs.ok) return inputs;
-      const {party_snapshot, party_revision, settings, epochMicroseconds} = inputs.value;
+      const {party_snapshot, party_revision, settings} = inputs.value;
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
       if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      const allocated = await storage.allocateRun(capacity.value);
+      const active = () => marker === this.#published && current();
+      const allocated = await storage.allocateRun(capacity.value, {
+        current:active, verify:verifyParty && (() => verifyParty(party_revision)),
+      });
       if (!allocated.ok) return allocated;
       if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      const epochMicroseconds = readClock();
       const wave = this.#core.prepare_initial_quest_wave(JSON.stringify({
         quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
         auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
         party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
       }), quest, metadata);
       try {
-        const saved = await this.#saveQuestWave(wave, storage, {marker, quest});
+        const saved = await this.#saveQuestWave(wave, storage, {marker, quest}, active);
         if (!saved.ok) return saved;
         this.#questWaves.set(wave, {marker, quest});
         return ok(wave);
@@ -264,10 +271,11 @@ export class GameAssets {
     });
     return started.ok ? started.value : started;
   }
-  async #saveQuestWave(wave, storage, input) {
+  async #saveQuestWave(wave, storage, input, current = () => true) {
     const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
     return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
       if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
+      if (!current()) return fail("クエストの開始操作が更新されました。");
       const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
       if (!verified.ok) return verified;
       this.#questWaves.delete(verified.value);

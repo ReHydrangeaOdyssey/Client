@@ -69,6 +69,13 @@ export class QuestPartyStorage {
     return ok({party_snapshot: structuredClone({formation_id, members}), party_revision: revision});
   }
 
+  // Quest Run admission already holds the economy and asset-storage writer locks.
+  async checkStartRevision(expected) {
+    const saved = await this.#read();
+    if (!saved.ok) return saved;
+    return saved.value?.revision === expected ? ok(null) : conflict();
+  }
+
   async #read() {
     const saved = await readText();
     if (!saved.ok) return saved;

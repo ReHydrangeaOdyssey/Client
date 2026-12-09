@@ -144,6 +144,7 @@ export function currentRuntime() { return activeRuntime; }
 
 const questPartyMessages = {
   QUEST_PARTY_NOT_CONFIGURED: "クエストの編成を保存してから開始してください。",
+  QUEST_PARTY_CONFLICT: "編成が更新されました。編成を確認してから、もう一度開始してください。",
   QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
   QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
   QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
