@@ -23,7 +23,10 @@ function defer(message, diagnostic) {
 }
 
 async function probeSaveReader(scope, active, candidate, staged) {
-  const cache = await caches.open(active.cacheName ?? staticPrefix + active.manifestHash);
+  const cacheName = active.cacheName ?? staticPrefix + active.manifestHash;
+  if (!await caches.has(cacheName))
+    return defer("使用中のBuildの検証済み復旧データがなく、保存データの互換性を確認できません。", "save_compatibility_unverified");
+  const cache = await caches.open(cacheName);
   const previous = await staticInventory(cache, active.manifestHash, scope);
   const stagedCache = await caches.open(staged.cacheName);
   const inventory = await staticInventory(stagedCache, candidate.manifestHash, scope);

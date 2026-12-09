@@ -2,10 +2,12 @@ const status = document.querySelector("#boot-status");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const repair = document.querySelector("#boot-repair");
+const replacementApply = document.querySelector("#boot-replacement-apply");
 const questRecovery = document.querySelector("#boot-quest-recovery");
 const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+let replacement = null;
 
 function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS) {
   return new Promise(resolve => {
@@ -30,6 +32,8 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
   retry.hidden = true;
   install.hidden = true;
   repair.hidden = true;
+  replacementApply.hidden = true;
+  replacement = null;
   questRecovery.hidden = true;
   questAction.hidden = true;
   status.textContent = "起動用データを確認しています…";
@@ -67,6 +71,8 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
 }
 
 async function acquire(repairing) {
+  replacement = null;
+  replacementApply.hidden = true;
   install.disabled = true;
   repair.disabled = true;
   questRecovery.disabled = true;
@@ -76,19 +82,19 @@ async function acquire(repairing) {
   try {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
-    const prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare", 15_000);
-    if (prepared?.reason === "fixed_build_unavailable")
-      throw new Error("使用中の Build の固定配布が終了しているため、この世代は修復できません。");
-    if (prepared?.reason === "fixed_build_manifest_conflict")
-      throw new Error("固定世代の目録が保存済みの SHA-256 と一致しません。");
-    if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
-      throw new Error("固定世代の配布目録を確認できませんでした。");
-    const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
-    const action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
-    const result = await action({...prepared, onProgress(task, done, total) {
-      status.textContent = `${task} ${done}/${total}`;
-    }});
+    let prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare", 15_000);
+    let result = await acquirePrepared(prepared, repairing);
+    if (repairing && !prepared.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
+      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", 15_000);
+      result = await acquirePrepared(prepared, repairing);
+    }
     if (!result.ok) throw new Error(result.error);
+    if (prepared.replacing) {
+      replacement = result.value;
+      replacementApply.hidden = false;
+      status.textContent = `使用中の Build ${replacement.previousId} は修復できません。候補 Build ${replacement.id} の配布データを検証しました。`;
+      return;
+    }
     await boot(false);
   } catch (exception) {
     status.textContent = exception.message;
@@ -100,8 +106,48 @@ async function acquire(repairing) {
   }
 }
 
+async function acquirePrepared(prepared, repairing) {
+  if (prepared?.reason === "fixed_build_unavailable")
+    throw new Error("使用中の Build の固定配布が終了しているため、この世代は修復できません。");
+  if (prepared?.reason === "replacement_build_unavailable")
+    throw new Error("使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。");
+  if (prepared?.reason === "fixed_build_manifest_conflict")
+    throw new Error("固定世代の目録が保存済みの SHA-256 と一致しません。");
+  if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
+    throw new Error("固定世代の配布目録を確認できませんでした。");
+  const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
+  let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
+  if (prepared.replacing) action = installer.prepareReplacementBuild;
+  return action({...prepared, onProgress(task, done, total) {
+    status.textContent = `${task} ${done}/${total}`;
+  }});
+}
+
 install.addEventListener("click", () => void acquire(false));
 repair.addEventListener("click", () => void acquire(true));
+replacementApply.addEventListener("click", async () => {
+  if (!replacement || replacementApply.disabled) return;
+  const candidate = replacement;
+  const previousInert = document.body.inert;
+  document.body.inert = true;
+  replacementApply.disabled = true;
+  try {
+    status.textContent = "候補 Build の適用条件を確認しています…";
+    const applied = await candidate.apply();
+    if (!applied.ok) {
+      status.textContent = applied.error;
+      return;
+    }
+    const trial = new URL("./", location.href);
+    trial.searchParams.set("client_trial", applied.value);
+    location.replace(trial.href);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    replacementApply.disabled = false;
+    document.body.inert = previousInert;
+  }
+});
 questRecovery.addEventListener("click", async () => {
   questRecovery.disabled = true;
   questAction.hidden = true;
