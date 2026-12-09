@@ -80,7 +80,8 @@ impl Catalog {
                 .keys()
                 .map(|&id| {
                     let readiness = Self::known_quest_readiness(candidate, id);
-                    json!({"quest_id":id,"readiness":readiness})
+                    let wave_count = candidate.quest_waves.get(&id).map(Vec::len);
+                    json!({"quest_id":id,"wave_count":wave_count,"readiness":readiness})
                 })
                 .collect(),
         )

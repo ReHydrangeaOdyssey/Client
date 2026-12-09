@@ -2608,8 +2608,8 @@ fn unresolved_skill_blocks_only_its_quest() {
     assert_eq!(
         complete_catalog.quest_entries(),
         json!([
-            {"quest_id":1,"readiness":complete_catalog.quest_ready(&json!(1))},
-            {"quest_id":2,"readiness":readiness}
+            {"quest_id":1,"wave_count":1,"readiness":complete_catalog.quest_ready(&json!(1))},
+            {"quest_id":2,"wave_count":1,"readiness":readiness}
         ])
     );
     let mut partial_files = complete_files.clone();
