@@ -1709,6 +1709,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const savedCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
     const savedBuildState = Object.getOwnPropertyDescriptor(globalThis, "reorsgClientBuildState");
     const cachedPaths = [], repairedPaths = [];
+    const repairedCache = new Map();
+    let corruptCacheRead = false;
     try {
       selectClientBuild(fixedBuild);
       let buildState = {active:{...fixedBuild, id:fixedBuild.id + 1}};
@@ -1718,7 +1720,13 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       Object.defineProperty(globalThis, "caches", {configurable:true, value:{async open(name) {
         if (name === "reorsg-active") return {match:async () => undefined};
         assert.equal(name,fixedBuild.cacheName);
-        return {put:async url => cachedPaths.push(String(url))};
+        return {
+          match:async url => corruptCacheRead ? new Response("corrupt") : repairedCache.get(String(url))?.clone(),
+          put:async (url, response) => {
+            cachedPaths.push(String(url));
+            repairedCache.set(String(url), response);
+          },
+        };
       }}});
       globalThis.fetch = async (input, options) => {
         const path = new URL(input).pathname;
@@ -1738,6 +1746,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(env.files.has(storagePrefix + paths[2].slice(9)), false);
       assert.equal(repaired.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
       assert.equal(repaired.failures.find(failure => failure.path === missingQuest).kind, "missing");
+      env.files.delete(repairedStorage);
+      corruptCacheRead = true;
+      const badReadback = await installed.prepare({redownload:true, repairKinds:["gacha_json"]});
+      assert.equal(installed.gachaReady("rare", 0).ok, false);
+      assert.equal(badReadback.failures.find(failure => failure.path === paths[1]).diagnostic, "size_mismatch");
     } finally {
       selectClientBuild(previousBuild);
       if (savedBuildState) Object.defineProperty(globalThis, "reorsgClientBuildState", savedBuildState);

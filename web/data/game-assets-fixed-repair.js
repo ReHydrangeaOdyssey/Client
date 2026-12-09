@@ -2,7 +2,7 @@ import {allocateLocalId} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
-import {cacheStaticFile, storeStaticFile} from "./distribution-files.js";
+import {cacheStaticFile, storeStaticFile, verifyCachedStaticFile} from "./distribution-files.js";
 import {checkedBytes, decodeFile, FEATURE_FILES} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {distributionBaseUrl} from "../shared/distribution-url.js";
@@ -65,7 +65,10 @@ export async function repairFixedFeatureFiles(wasm, build, {
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, verified.value, entry, "game_assets"));
       if (!saved.ok) return saved;
-      await cacheStaticFile(cache, new URL(path, baseUrl), saved.value, "application/json");
+      const url = new URL(path, baseUrl);
+      await cacheStaticFile(cache, url, saved.value, "application/json");
+      const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
+      if (!cached.ok) return cached;
       Object.assign(files, decodedFiles);
       return ok(null);
     });
