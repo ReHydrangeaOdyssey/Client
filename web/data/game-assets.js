@@ -504,6 +504,7 @@ export class GameAssets {
   }
 
   async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
+    if (this.#questClock.wave) return redownload ? deferredGameAssetsSwitch() : this.status;
     if (this.#clientBuild) return this.#prepareBuildData(redownload, onProgress, signal, repairKinds);
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await withGameAssetsWriter(async () => {
@@ -532,6 +533,7 @@ export class GameAssets {
       signal?.throwIfAborted();
       if (redownload && failures.length) {
         const repairs = await withGameAssetsWriter(async () => {
+          if (this.#questClock.wave) return deferredGameAssetsSwitch();
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
             {manifest:text, entries, failures, files, onProgress, signal, repairKinds});
           return this.#validate(text, files, outcomes, marker, entries.length);
@@ -738,6 +740,7 @@ export class GameAssets {
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, entries.length, candidate);
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
+    if (candidate === this.#core && this.#questClock.wave) return this.status;
     const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
     if (failures.length) result.failures = failures;
