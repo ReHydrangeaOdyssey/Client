@@ -370,6 +370,33 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
 });
 
+test("Bootstrap exposes Quest recovery only from the verified saved Build without falling back to the network", async () => {
+  const root = "https://client.test/";
+  const path = "data/bootstrap-quest-recovery.js";
+  const bytes = "export {};";
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const raw = JSON.stringify({schema_version:3, client_build_id:42,
+    files:[{path:"./"+path, sha256:digest(bytes), size_bytes:Buffer.byteLength(bytes)}]});
+  const hash = digest(raw);
+  let recoverySource = bytes;
+  const context = createContext({
+    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
+      reorsgClientBuildState:async () => ({active:{id:42, manifestHash:hash, cacheName:"saved"}})},
+    caches:{has:async name => name === "saved", open:async () => ({
+      match:async url => url === root + "static_manifest.json" ? new Response(raw) : new Response(recoverySource),
+    })},
+    fetch:async () => assert.fail("Recovery must not read a different Build from the network"),
+    file:{url:`${root}__bootstrap_install/${hash}/${path}`}, hash,
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
+  const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
+  assert.equal(await (await getModule()).text(), bytes);
+  recoverySource += " ";
+  assert.equal((await getModule()).type, "error");
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {

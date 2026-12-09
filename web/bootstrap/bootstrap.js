@@ -2,6 +2,8 @@ const status = document.querySelector("#boot-status");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const repair = document.querySelector("#boot-repair");
+const questRecovery = document.querySelector("#boot-quest-recovery");
+const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
@@ -28,6 +30,8 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
   retry.hidden = true;
   install.hidden = true;
   repair.hidden = true;
+  questRecovery.hidden = true;
+  questAction.hidden = true;
   status.textContent = "起動用データを確認しています…";
   try {
     if (!window.isSecureContext || !navigator.serviceWorker)
@@ -46,6 +50,7 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
       if (state.hasActive) {
         status.textContent = "使用中の配布データを固定世代から修復できます。";
         repair.hidden = false;
+        questRecovery.hidden = false;
         retry.hidden = false;
         return;
       }
@@ -63,6 +68,8 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
 async function acquire(repairing) {
   install.disabled = true;
   repair.disabled = true;
+  questRecovery.disabled = true;
+  questAction.hidden = true;
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
   try {
@@ -88,10 +95,66 @@ async function acquire(repairing) {
   } finally {
     install.disabled = false;
     repair.disabled = false;
+    questRecovery.disabled = false;
   }
 }
 
 install.addEventListener("click", () => void acquire(false));
 repair.addEventListener("click", () => void acquire(true));
+questRecovery.addEventListener("click", async () => {
+  questRecovery.disabled = true;
+  questAction.hidden = true;
+  try {
+    const controller = navigator.serviceWorker.controller;
+    const prepared = controller && await requestBootstrap(controller, "bootstrap-recovery-prepare");
+    if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
+      throw new Error("保存と互換性のある復旧用 Build を確認できませんでした。");
+    const {openBootstrapQuestRecovery} = await import(
+      `./__bootstrap_install/${prepared.hash}/data/bootstrap-quest-recovery.js`);
+    await showQuestRecovery(await openBootstrapQuestRecovery(prepared));
+  } catch (exception) {
+    status.textContent = exception.message;
+  } finally {
+    questRecovery.disabled = false;
+  }
+});
+
+async function showQuestRecovery(recovery) {
+  questAction.hidden = true;
+  const inspected = await recovery.inspect();
+  if (!inspected.ok) { status.textContent = inspected.error; return; }
+  const {kind, result} = inspected.value;
+  let action;
+  let confirmation;
+  if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
+    const retrying = kind === "defeat_confirmation";
+    questAction.textContent = retrying ? "再挑戦を辞退する" : "未完了のクエストを破棄する";
+    confirmation = retrying
+      ? "再挑戦待ちの保存を削除します。元に戻せません。辞退しますか？"
+      : "未完了のクエストの再開データを削除します。元に戻せません。破棄しますか？";
+    action = () => recovery.discard(inspected.checkpointDigest, kind);
+  } else if (kind === "reward") {
+    const received = result.reward_applied === true;
+    questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
+    action = () => recovery.reward(result.quest_run_id, received);
+  } else {
+    status.textContent = "更新を保留しているクエスト保存はありません。";
+    return;
+  }
+  status.textContent = "クエストの保存状態を確認しました。実行する操作を選んでください。";
+  questAction.hidden = false;
+  questAction.onclick = async () => {
+    if (confirmation && !window.confirm(confirmation)) return;
+    questAction.disabled = true;
+    try {
+      const completed = await action();
+      if (!completed.ok) status.textContent = completed.error;
+      else await showQuestRecovery(recovery);
+    } finally {
+      questAction.disabled = false;
+    }
+  };
+}
+
 retry.addEventListener("click", () => void boot(false));
 void boot();

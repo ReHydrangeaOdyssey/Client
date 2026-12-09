@@ -2097,7 +2097,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       const next = JSON.parse(verifiedRetry.value.checkpoint);
       assert.ok(next.quest_run_id > retried.quest_run_id);
       assert.deepEqual(next,{...retried,quest_run_id:next.quest_run_id});
-      assert.equal((await discardUnavailableCheckpoint(verifiedRetry.checkpointDigest)).ok,true);
+      assert.equal((await discardUnavailableCheckpoint(verifiedRetry.checkpointDigest, "defeat_confirmation")).ok,false);
+      assert.equal((await discardUnavailableCheckpoint(verifiedRetry.checkpointDigest, "resume_confirmation")).ok,true);
       assert.equal(env.files.has(".cache/quest.json"),false);
       const afterDefeat = env.records.get("state");
       assert.deepEqual(afterDefeat.results[retried.quest_run_id],recoveredDefeat.value.result);

@@ -197,11 +197,11 @@ export async function resumeQuestCheckpoint(expectedDigest, restore) {
   }
 }
 
-export async function discardUnavailableCheckpoint(expectedDigest) {
+export async function discardUnavailableCheckpoint(expectedDigest, expectedKind) {
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   try {
-    return await acquired.value.discardUnavailableCheckpoint(expectedDigest);
+    return await acquired.value.discardUnavailableCheckpoint(expectedDigest, expectedKind);
   } finally {
     await acquired.value.release();
   }
@@ -501,7 +501,7 @@ class QuestStorage {
       return removed.ok ? removed.value : removed;
     });
   }
-  discardUnavailableCheckpoint(expectedDigest) {
+  discardUnavailableCheckpoint(expectedDigest, expectedKind) {
     return this.#exclusive(async () => {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
@@ -510,9 +510,16 @@ class QuestStorage {
       if (pending.value !== null) return fail("受け取り確認待ちの Quest 報酬があります。");
       const directory = await opfsDirectory([".cache"]);
       const handle = await directory.getFileHandle("quest.json");
-      if (typeof expectedDigest !== "string" ||
-          await digest(await (await handle.getFile()).arrayBuffer()) !== expectedDigest)
+      const bytes = await (await handle.getFile()).arrayBuffer();
+      if (typeof expectedDigest !== "string" || await digest(bytes) !== expectedDigest)
         return fail("保存データが更新されました。再試行して確認してください。");
+      if (expectedKind !== undefined) {
+        if (!["resume_confirmation", "defeat_confirmation"].includes(expectedKind))
+          return fail("この保存状態では再開データを削除できません。");
+        const recovery = reduce(state.value, "recovery", checkpointDecoder.decode(bytes));
+        if (!recovery.ok || recovery.value.kind !== expectedKind)
+          return fail("保存データが更新されました。再試行して確認してください。");
+      }
       if (await optionalCheckpointBytes(directory, checkpointWriteJournal))
         await directory.removeEntry(checkpointWriteJournal);
       await directory.removeEntry("quest.json");
