@@ -112,6 +112,41 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         catalog.home_progress(&saved, &Value::Null).unwrap()["balances"],
         json!(rows)
     );
+    let mut damaged_history = saved.clone();
+    damaged_history["results"]["12"]["wave_index"] = json!(0);
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
+            .is_err()
+    );
+    damaged_history["results"]["12"] = json!({
+        "quest_run_id":12,"quest_id":9,"result_finalized":true,"reward_applied":true,
+        "reward_receipt_acknowledged":true,"fixed_rewards":[],"drops":[],
+        "recovery_reductions":{"quest_run_id":12,"items":[],"episode":[{
+            "character_id":1009,"before":8,"reduction":2
+        }]}
+    });
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
+            .is_ok()
+    );
+    damaged_history["results"]["12"]["recovery_reductions"]["episode"] = json!({});
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
+            .is_err()
+    );
+    damaged_history["results"]["12"]
+        .as_object_mut()
+        .unwrap()
+        .remove("recovery_reductions");
+    damaged_history["results"]["12"]["reward_applied"] = json!(false);
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
+            .is_err()
+    );
     assert!(
         initial["owned_characters"].as_array().unwrap()[2..]
             .iter()

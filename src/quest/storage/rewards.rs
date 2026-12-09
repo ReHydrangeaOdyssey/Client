@@ -120,6 +120,39 @@ pub(super) fn finalized_reward_totals(result: &Value) -> Result<ItemTotals, &'st
     )
 }
 
+pub(super) fn validate_history_reward(result: &Value) -> Result<(), &'static str> {
+    let invalid = "不正なQuest履歴の受取状態または減額明細です";
+    let applied = result["reward_applied"].as_bool().ok_or(invalid)?;
+    let acknowledged = result["reward_receipt_acknowledged"]
+        .as_bool()
+        .ok_or(invalid)?;
+    if acknowledged && !applied {
+        return Err(invalid);
+    }
+    finalized_reward_totals(result)?;
+    validate_gold_breakdown(result.get("gold_breakdown"))?;
+    if let Some(points) = result.get("episode_pt_by_character_id") {
+        episode_points(points)?;
+    }
+    if let Some(reductions) = result.get("recovery_reductions") {
+        if !applied || reductions["quest_run_id"] != result["quest_run_id"] {
+            return Err(invalid);
+        }
+        for (field, key) in [("items", "item_id"), ("episode", "character_id")] {
+            for entry in reductions[field].as_array().ok_or(invalid)? {
+                count(&entry[key])
+                    .and_then(|id| u32::try_from(id).ok())
+                    .ok_or(invalid)?;
+                let before = integer(&entry["before"]).ok_or(invalid)?;
+                count(&entry["reduction"])
+                    .filter(|reduction| *reduction <= before)
+                    .ok_or(invalid)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn finalized_episode_points<'a>(
     result: &'a Value,
     state: &Value,

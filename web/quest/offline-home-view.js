@@ -26,10 +26,12 @@ function resultText(record, itemLabel) {
   const state = record.reward_applied !== true ? "未受取"
     : record.reward_receipt_acknowledged === true ? "受取・確認済み" : "受取済み";
   const amount = ({item_id, count}) => `${itemLabel(item_id)} × ${count}`;
+  const gold = record.gold_breakdown;
   const details = [
     ...record.fixed_rewards.map(reward => "固定報酬 " + amount(reward)),
     ...record.drops.map(reward => "ドロップ " + amount(reward)),
     ...(record.gold_reward ? [amount(record.gold_reward)] : []),
+    ...(gold ? [`Gold内訳（敵 ${gold.enemy}／固定 ${gold.fixed}／ドロップ ${gold.drop}）`] : []),
     ...Object.entries(record.episode_pt_by_character_id ?? {}).map(([id, points]) =>
       `Character ID ${id} Episode Pt ＋${points}`),
     ...(record.recovery_reductions?.items ?? []).map(({item_id, reduction}) =>

@@ -122,11 +122,12 @@ pub fn home_progress<'a>(
         {
             return Err("Invalid saved Quest result".into());
         }
-        if result["outcome"] != "defeat" {
-            rewards::finalized_reward_totals(result)?;
-            if let Some(points) = result.get("episode_pt_by_character_id") {
-                episode_points(points)?;
-            }
+        if result["outcome"] == "defeat" {
+            count(&result["wave_index"])
+                .and_then(|wave| u32::try_from(wave).ok())
+                .ok_or("不正なQuest敗北履歴のWaveです")?;
+        } else {
+            rewards::validate_history_reward(result)?;
         }
         history.insert(run, result);
     }
