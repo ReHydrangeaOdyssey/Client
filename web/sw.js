@@ -68,7 +68,6 @@ async function matchesActivation(control, {version, operationId, replacement}, a
     record.base_active_revision === active && record.manifest_path === MANIFEST &&
     record.manifest_sha256 === version;
 }
-self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
   if (event.data?.type === "distribution-build") {
@@ -105,6 +104,10 @@ async function activateDistribution(event) {
   return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
 }
 async function fetchDistributionFile(request) {
+  if (request.headers.get("X-ReORSG-Update-Manifest") === "1") {
+    if (request.url !== manifestUrl().href) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
   const name = await activeCache();
   if (!name) return fetch(request);

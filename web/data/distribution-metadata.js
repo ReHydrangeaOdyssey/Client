@@ -20,6 +20,24 @@ export function readStagedDistributionMetadata(staged) {
   };
 }
 
+export async function checkPublishedClientBuild(activeBuild) {
+  const path = staticManifestPath;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value});
+  if (!received.ok) return {...received, diagnostic:received.diagnostic ?? "manifest_request_failed"};
+  const manifestHash = await digest(received.value);
+  const measured = {actual_sha256:manifestHash, expected_sha256:activeBuild?.manifestHash};
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), ...measured};
+  const identity = assetPolicy("staticManifestV2", decoded.value, null);
+  if (!identity.ok) return {...corruptData("manifest", path, identity.error), ...measured};
+  const id = identity.value.client_build_id;
+  if (activeBuild?.id === id && activeBuild.manifestHash !== manifestHash)
+    return {...corruptData("manifest", path, "client_build_manifest_conflict"), ...measured, actual_build_id:id};
+  return ok({id, manifestHash, changed:activeBuild?.id !== id});
+}
+
 export async function checkDistributionRevision(currentGameData, activeBuild) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");

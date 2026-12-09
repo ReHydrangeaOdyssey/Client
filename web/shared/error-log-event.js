@@ -40,7 +40,7 @@ function contextOf(detail) {
   const context = {};
   const path = safePath(detail?.path);
   if (path) context.path = path;
-  for (const key of ["diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind"]) {
+  for (const key of ["diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state"]) {
     if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
   }
   for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",

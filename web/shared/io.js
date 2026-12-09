@@ -46,12 +46,16 @@ export async function readBoundedBody(response, limit, onBytes = () => {}) {
     buffer.free();
   }
 }
-export async function fetchBytes(path, {networkOnly = false, limit = null, signal, onBytes} = {}) {
+export async function fetchBytes(path, {networkOnly = false, updateManifest = false, limit = null, signal, onBytes} = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const response = await boundary(() => fetch("./" + path, {cache: "no-store",
     mode: "same-origin", redirect: "error", signal,
-    headers: networkOnly ? {"X-ReORSG-Redownload": "1"} : {}}));
+    headers: updateManifest ? {"X-ReORSG-Update-Manifest":"1"}
+      : networkOnly ? {"X-ReORSG-Redownload":"1"} : {}}));
   if (!response.ok) return Object.assign(response, {kind:"network", path});
+  if (updateManifest && response.value.headers.has("X-ReORSG-Manifest-SHA256"))
+    return {...fail("更新確認にはネットワークから取得した配布目録が必要です。"),
+      diagnostic:"legacy_service_worker_response", path};
   const httpStatus = response.value.status;
   if (!response.value.ok) return {...fail("配布データを取得できません: " + path),
     kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};

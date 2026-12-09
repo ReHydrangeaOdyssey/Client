@@ -5,6 +5,7 @@ import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
 import {prepareDistribution} from "./data/distribution.js";
+import {installClientBuildUpdate} from "./data/client-build-update.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/startup-game-data.js";
@@ -200,6 +201,7 @@ function showAssetImport(fromTitle) {
 }
 
 let validateDistributionSources;
+const setActiveClientBuild = installClientBuildUpdate();
 
 async function start(networkOnly, allowSchemaOnly, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
@@ -231,6 +233,11 @@ async function start(networkOnly, allowSchemaOnly, signal) {
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
+  const activeBuild = {
+    id: Number(document.querySelector('meta[name="client-build-id"]')?.content),
+    manifestHash: distribution.value.version,
+  };
+  setActiveClientBuild(activeBuild);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer: {control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
@@ -296,10 +303,7 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
-    activeBuild: {
-      id: Number(document.querySelector('meta[name="client-build-id"]')?.content),
-      manifestHash: distribution.value.version,
-    },
+    activeBuild,
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
   });
   const sceneVersion = distribution.value.version;
