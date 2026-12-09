@@ -102,6 +102,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) =>
         show(`${task} ${complete}/${total}（Build ${candidate.id}）`)));
       const stage = result.ok ? result.value : result;
+      if (activeBuild !== expected) return;
       if (stage.nextCandidate) {
         candidate = stage.nextCandidate;
         continue;
@@ -116,7 +117,6 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         logFailure(stage, "stage_candidate", expected, candidate);
         return;
       }
-      if (activeBuild !== expected) return;
       prepared = {candidate, staged:stage.value, active:expected, scope};
       show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
       showActions();
@@ -124,14 +124,14 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     }
   }
 
-  async function inspect(manual, startup, acceptDictionary) {
-    const expected = activeBuild;
+  async function inspect(manual, expected, startupChecks, acceptDictionary) {
+    const checked = startupChecks ?? await Promise.all(updateManifestChecks(expected, manual));
+    if (activeBuild !== expected) return;
+    const [revision, policy, dictionary] = checked;
     const workerCheck = boundary(async () => {
       const registration = await navigator.serviceWorker?.getRegistration();
       if (registration) await registration.update();
     });
-    const checked = startup ? await checkForStartup(expected) : await Promise.all(updateManifestChecks(expected, manual));
-    const [revision, policy, dictionary] = checked;
     if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
     if (policy?.ok && policy.value.ok)
       void boundary(() => saveOperatorPolicy(policy.value.value.text));
@@ -184,12 +184,16 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   async function check(manual = false, startup = false) {
     if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
     checking = true;
+    const expected = activeBuild;
     let release;
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
     try {
+      const startupChecks = startup ? await checkForStartup(expected) : null;
+      if (activeBuild !== expected || startupChecks?.every(result => result === null)) return;
       await navigator.locks.request("reorsg-client-build-check", {ifAvailable:!manual}, async lock => {
-        if (lock) await inspect(manual, startup, candidate => { release = candidate; });
+        if (lock && activeBuild === expected)
+          await inspect(manual, expected, startupChecks, candidate => { release = candidate; });
       });
     } catch (exception) {
       show("Clientの更新を確認できませんでした。");
@@ -197,7 +201,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     } finally {
       checking = false;
       for (const button of buttons) button.disabled = false;
-      if (release) onDictionaryRelease?.(release);
+      if (release && activeBuild === expected) onDictionaryRelease?.(release);
     }
   }
 
