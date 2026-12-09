@@ -7,6 +7,7 @@ const questRecovery = document.querySelector("#boot-quest-recovery");
 const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
 let replacement = null;
 
 function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS) {
@@ -47,7 +48,7 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
     const activeRegistration = registration.active ? registration : await navigator.serviceWorker.ready;
     if (activeRegistration.scope !== parent.href)
       throw new Error("起動用の Service Worker の範囲が一致しません。");
-    const state = await requestBootstrap(activeRegistration.active, "bootstrap-state");
+    const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     if (!state?.ok) throw new Error("使用中の配布データを確認できませんでした。");
     if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
     if (!state.ready || forceRecovery) {
@@ -82,10 +83,11 @@ async function acquire(repairing) {
   try {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
-    let prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare", 15_000);
+    let prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare",
+      BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     let result = await acquirePrepared(prepared, repairing);
     if (repairing && !prepared.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
-      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", 15_000);
+      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
       result = await acquirePrepared(prepared, repairing);
     }
     if (!result.ok) throw new Error(result.error);

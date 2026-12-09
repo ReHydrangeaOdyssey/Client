@@ -589,6 +589,10 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
   cacheFiles.delete(scope + "app.js");
   stored.set("app.js", "corrupt");
   assert.equal((await request("app.js")).type, "error");
+  const unavailable = await boot();
+  assert.equal(unavailable.ready, false);
+  assert.equal(unavailable.hasActive, true);
+  assert.equal(unavailable.fixedBuildId, null);
 });
 
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {

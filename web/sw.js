@@ -12,6 +12,7 @@ const BUILD_PROTOCOL = 1;
 const BOOTSTRAP_PROTOCOL = 1;
 const BOOTSTRAP_CACHE = "reorsg-bootstrap";
 const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
+const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css"]);
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
@@ -117,6 +118,16 @@ async function restoreFixedEntry(cache, id, entry) {
   await cache.put(url.href, response.clone());
   return response;
 }
+
+async function fixedBuildShellReady(cache, manifest) {
+  if (!manifest.files.some(entry => entry.path === "./index.html" && entry.kind === "html")) return false;
+  for (const entry of manifest.files) {
+    if (!FIXED_BUILD_EXECUTABLE_KINDS.has(entry.kind)) continue;
+    if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
+      return false;
+  }
+  return true;
+}
 async function activeCache() {
   const control = await caches.open(CONTROL_CACHE);
   const response = await control.match(new URL(ACTIVE_POINTER, self.location).href);
@@ -203,9 +214,14 @@ async function readBootstrapState() {
   if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending)};
   const cache = await caches.open(active.cacheName);
   const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
-  const page = manifest?.files.find(file => file.path === "./index.html");
-  const ready = manifest?.client_build_id === active.id && page && (await bootEntryVerified(cache, page) ||
-    manifest.schema_version === 3 && await restoreFixedEntry(cache, active.id, page));
+  let ready = false;
+  if (manifest?.client_build_id === active.id) {
+    if (manifest.schema_version === 3) ready = await fixedBuildShellReady(cache, manifest);
+    else {
+      const page = manifest.files.find(file => file.path === "./index.html");
+      ready = Boolean(page && await bootEntryVerified(cache, page));
+    }
+  }
   return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending),
     fixedBuildId:ready && manifest.schema_version === 3 ? active.id : null};
 }
@@ -775,7 +791,7 @@ async function fetchDistributionFile(request, event) {
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
   if (saved) {
-    if (!fixed || !managed || !["html", "javascript", "wasm", "css"].includes(managed.kind)) return saved;
+    if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_KINDS.has(managed.kind)) return saved;
     const bytes = await saved.clone().arrayBuffer();
     if (bytes.byteLength === managed.size_bytes && await sha256(bytes) === managed.sha256) return saved;
   }
