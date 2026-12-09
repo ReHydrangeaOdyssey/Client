@@ -1,9 +1,9 @@
-import {assetPolicy, fail, ok} from "../shared/io.js";
+import {assetPolicy, fail, fetchBytes, ok} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {SceneAssets} from "../scene/scene-assets.js";
 import {decodeScene} from "../scene/scene-schema.js";
 import {confirmCriticalSceneFiles} from "../scene/scene-resources.js";
-import {staticInventory, verifyCachedStaticFile} from "./distribution-files.js";
+import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {isOptionalScene} from "./distribution-scenes.js";
 
 const extensions = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
@@ -46,8 +46,17 @@ async function checkScene(bytes, name, candidate, previous, preserve, checkCriti
   return ok(null);
 }
 
+async function readSceneForCompatibility(cache, scope, build, entry, fetchMissingOptionalScenes) {
+  const cached = await verifyCachedStaticFile(cache, new URL("./" + entry.path, scope), entry, "scene");
+  if (cached.kind !== "missing" || !fetchMissingOptionalScenes || !isOptionalScene(entry.path)) return cached;
+  const bytes = await fetchBytes(`builds/${build.id}/${entry.path}`, {
+    updateRevision:build.manifestHash, limit:entry.size_bytes,
+  });
+  return bytes.ok ? verifiedBytes(bytes.value, entry, "scene") : bytes;
+}
+
 export async function verifyBuildDictionaryCompatibility(build, scope, dictionary, {
-  previous = null, preserve, checkCritical = true, unavailableScenes, allowMissingOptionalScenes = false,
+  previous = null, preserve, checkCritical = true, unavailableScenes, fetchMissingOptionalScenes = false,
 } = {}) {
   if (!build.generation?.supported_dictionary_schema_versions.includes(dictionary.dictionary_schema_version))
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
@@ -71,10 +80,9 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
   for (const entry of inventory.files.values()) {
     if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
     const name = entry.path.slice("assets/scene/".length, -".json".length);
-    const cached = await verifyCachedStaticFile(cache, new URL("./" + entry.path, scope), entry, "scene");
-    if (cached.kind === "missing" && allowMissingOptionalScenes && isOptionalScene(entry.path)) continue;
-    if (!cached.ok) return cached;
-    const checked = await checkScene(cached.value, name, candidate, old, preserve, checkCritical);
+    const scene = await readSceneForCompatibility(cache, scope, build, entry, fetchMissingOptionalScenes);
+    if (!scene.ok) return scene;
+    const checked = await checkScene(scene.value, name, candidate, old, preserve, checkCritical);
     if (!checked.ok) return checked;
   }
   return ok(null);
