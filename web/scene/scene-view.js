@@ -114,7 +114,8 @@ export class SceneView {
       }
       const display=this.logic(state,"sprite",model.ref,this.pointer?.ref);
       const sprite=model.states.get(display.key);if(!sprite||!visible.get(model.ref))continue;
-      const node={...sprite,ref:model.ref,matrix:[...model.matrix],interactive:display.interactive};
+      const node={...sprite,ref:model.ref,matrix:[...model.matrix],
+        interactive:display.interactive && state.ready.has(model.ref)};
       this.applyScroll(state,model,node);
       nodes.push(node);
     }

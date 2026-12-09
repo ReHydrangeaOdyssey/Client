@@ -18,6 +18,9 @@ export class SceneInput {
     this.listen("pointerdown", event => this.press(event));
     this.listen("pointermove", event => this.move(event));
     this.listen("pointerup", event => this.release(event));
+    this.listen("pointerleave", event => {
+      if (this.policy("matches", event.pointerId) && !this.canvas.hasPointerCapture?.(event.pointerId)) this.cancel();
+    });
     this.listen("wheel", event => this.wheel(event));
     for (const type of ["pointercancel", "lostpointercapture"]) {
       this.listen(type, event => {
@@ -34,12 +37,24 @@ export class SceneInput {
   press(event) {
     const view = this.view;
     if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
-    view.audio?.unlock().catch(error => view.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
+    try {
+      view.audio?.unlock().catch(error => view.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
+    } catch (error) {
+      view.onError(error.message, "AUDIO_PLAYBACK_FAILED");
+    }
     const hits = view.renderer.nodes.filter(node =>
       node.interactive && view.renderer.hit(node, event.clientX, event.clientY));
     if (!this.policy("press",event.pointerId,hits.map(node=>node.ref))) return;
     this.pressedState = view.current;
-    this.canvas.setPointerCapture(event.pointerId);
+    try {
+      this.canvas.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      if (error.name === "NotFoundError") {
+        this.cancel();
+        return;
+      }
+      throw error;
+    }
     view.refresh();
   }
 
@@ -92,7 +107,7 @@ export class SceneInput {
 
   releaseCapture(pointer) {
     this.pressedState = null;
-    if (pointer && this.canvas.hasPointerCapture(pointer.id)) {
+    if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
       this.canvas.releasePointerCapture(pointer.id);
     }
     if (pointer && this.view.current) this.view.refresh();

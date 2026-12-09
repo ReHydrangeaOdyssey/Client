@@ -666,6 +666,35 @@ test("pointer release activates once and releases browser capture", async () => 
   } finally {input.destroy();}
 });
 
+test("a button activates without pointer capture or a working audio device", () => {
+  const listeners = new Map();
+  const actions = [];
+  const failures = [];
+  const canvas = {
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const input = new SceneInput({
+    renderer:{canvas, nodes:[{interactive:true, ref:"ui.button.title"}], hit:() => true},
+    audio:{unlock() { throw new Error("No audio device"); }},
+    current:{models:new Map([["ui.button.title", {data:{}}]])},
+    sequence:0,
+    refresh() {},
+    onError:(_message, code) => failures.push(code),
+    activate(reference) { actions.push(reference); },
+  });
+  try {
+    const event = {pointerId:1, button:0, clientX:0, clientY:0};
+    listeners.get("pointerdown")(event);
+    listeners.get("pointerup")(event);
+    listeners.get("pointerdown")(event);
+    listeners.get("pointerleave")(event);
+    listeners.get("pointerup")(event);
+    assert.deepEqual(actions, ["ui.button.title"]);
+    assert.deepEqual(failures, ["AUDIO_PLAYBACK_FAILED", "AUDIO_PLAYBACK_FAILED"]);
+  } finally { input.destroy(); }
+});
+
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const needsCrypto = !globalThis.crypto;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");
