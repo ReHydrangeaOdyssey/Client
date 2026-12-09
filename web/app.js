@@ -352,9 +352,11 @@ async function start(networkOnly, signal) {
       if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
       await requireSettledAssetOperations();
       const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
-      if (!dictionaries.ok) return {...dictionaries, code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE"};
+      if (!dictionaries.ok)
+        return {...dictionaries, code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
       if (![...sceneAssets.dictionaries.values()].some(dictionary => dictionary.paths.size))
-        return {...fail("利用できる素材辞書の項目がありません。"), code:"ASSET_DICTIONARY_UNAVAILABLE"};
+        return {...fail("利用できる素材辞書の項目がありません。"),
+          code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
       const fallback = await gameAssets.readCharacterFallbackImage();
       if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
       fallback.value.close();

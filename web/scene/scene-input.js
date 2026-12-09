@@ -98,7 +98,7 @@ export class SceneInput {
     const action = view.activate?.(pointer.ref, activationId);
     Promise.resolve(action)
       .then(result => {
-        if (result && !result.ok) view.onError(result.error, result.code ?? "SCENE_ACTION_FAILED");
+        if (result && !result.ok) view.onError(result.error, result.code ?? "SCENE_ACTION_FAILED", result);
       }, error => view.onError(error.message, "SCENE_ACTION_FAILED"));
   }
 

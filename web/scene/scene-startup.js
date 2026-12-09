@@ -11,9 +11,13 @@ import {SceneView} from "./scene-view.js";
 export async function prepareSceneRuntime(wasm, distribution, {
   onAudio, onView, createAssets = options => new SceneAssets(options), trial = false,
 }) {
-  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
+  const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
-    error.textContent = userError(code, text, detail, {component:"scene", operation:"display"});
+    error.textContent = userError(code, text, detail, {
+      component:"scene", operation:"display", exception:failure?.exception,
+      detail:failure ? {error:detail, path:failure.path, diagnostic:failure.diagnostic,
+        scene:failure.retryScene, http_status:failure.httpStatus} : detail,
+    });
     error.hidden = false;
   };
   const sceneErrors = {
@@ -29,9 +33,12 @@ export async function prepareSceneRuntime(wasm, distribution, {
     GRAPHICS_DRAW_FAILED: "ゲーム画面を描画できませんでした。",
     SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
   };
-  const showSceneError = (detail, code) => {
-    if (Object.hasOwn(sceneErrors, code)) showError(detail, sceneErrors[code], code);
-    else showError(detail);
+  const showSceneError = (detail, code, failure) => {
+    const text = Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined;
+    const message = failure?.dictionaryRepair && text
+      ? text + "タイトルの設定から「使用中の辞書を再取得」をお試しください。"
+      : text;
+    showError(detail, message, code, failure);
   };
   const rendering = await boundary(() => new WebGLRenderer(document.querySelector("#scene"), showSceneError));
   if (!rendering.ok) return {...rendering,
