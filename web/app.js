@@ -393,6 +393,7 @@ async function start(networkOnly, signal) {
   });
   const sceneVersion = distribution.value.version;
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+  runtime.returnHomeForQuestRecovery = returnHome;
   const homeView = installOfflineHomeView(runtime, {
     current:isCurrentRuntime, onError:showSceneError,
     returnToTitle:() => runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId),

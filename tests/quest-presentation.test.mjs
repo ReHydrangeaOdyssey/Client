@@ -550,9 +550,12 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
   assert.equal((await controller.update()).error,"defeat display unavailable");
   assert.equal(controller.canRetryWaveEnd,true);
   assert.equal(choices,undefined);
-  assert.equal((await controller.update()).error,"result Scene unavailable");
+  const resultFailure = await controller.update();
+  assert.equal(resultFailure.error,"result Scene unavailable");
+  assert.equal(resultFailure.kind,"defeat_scene_pending");
   assert.equal(choices,undefined);
   assert.equal((await controller.update()).value,"defeat");
+  assert.equal(defeatDisplays,2);
   assert.equal(controller.canRetryWaveEnd,false);
   const deferred = await choices.retry(async scene => {
     assert.equal(scene,"quest_buttle");
@@ -576,6 +579,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   let saves = 0;
   let transitions = 0;
   let finalPresentations = 0;
+  let stopped = 0;
   const displayed = [];
   installQuestResults(runtime, {
     async enterQuestScene(name) {
@@ -586,6 +590,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   });
   const controller = new QuestBattleController({
     questForeground:true,
+    detachQuestClock() { stopped++; },
     finalizeQuest() { saves++; return {ok:true,value:reward}; },
   }, {wave:{evaluate_wave_end:() => JSON.stringify({ok:true,value:"quest_clear"})}}, {
     readiness:() => ({}),
@@ -599,6 +604,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   assert.equal(controller.canRetryWaveEnd,false);
   assert.equal((await controller.update()).value,null);
   assert.deepEqual([saves,transitions,finalPresentations],[1,2,1]);
+  assert.equal(stopped,1);
   assert.deepEqual(displayed,[reward]);
 });
 

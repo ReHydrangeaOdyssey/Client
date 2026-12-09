@@ -27,6 +27,8 @@ export class QuestBattleController {
   #nextWaveDisplayReady = false;
   #finalReward = null;
   #defeatSaved = false;
+  #defeatShown = false;
+  #savedWaveIndex;
   #lifecycle = new AbortController();
   #release = null;
 
@@ -36,6 +38,7 @@ export class QuestBattleController {
     this.#storage = storage;
     this.#display = display;
     this.#results = results;
+    this.#savedWaveIndex = wave.wave_index?.();
   }
 
   async update({select = true} = {}) {
@@ -90,6 +93,8 @@ export class QuestBattleController {
         this.#outcome = null;
         this.#endingPreparation = false;
         this.#defeatSaved = false;
+        this.#defeatShown = false;
+        this.#savedWaveIndex = this.#wave.wave_index?.();
         this.#finished = false;
         return ok(null);
       });
@@ -128,6 +133,7 @@ export class QuestBattleController {
     return !this.#endingPreparation && !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted;
   }
   get stoppingWaveInput() { return this.#endingPreparation || this.waveTransitionPending; }
+  get savedWaveIndex() { return this.#savedWaveIndex; }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
       (this.#outcome === "next_wave" || this.#outcome === "quest_clear" || this.#outcome === "defeat");
@@ -168,8 +174,8 @@ export class QuestBattleController {
     }
     if (decision !== "continue") {
       this.#outcome = decision;
+      this.#assets.detachQuestClock?.(this.#wave);
       if (this.waveTransitionPending) {
-        this.#assets.detachQuestClock(this.#wave);
         this.#results?.waveTransition?.(true);
       }
       return null;
@@ -287,10 +293,14 @@ export class QuestBattleController {
           retry: continueTransition => this.retry(continueTransition),
           decline: () => this.declineRetry(),
         };
-        const shown = await this.#display.defeat?.(choices);
-        if (shown?.ok === false) return shown;
+        if (!this.#defeatShown) {
+          const shown = await this.#display.defeat?.(choices);
+          if (shown?.ok === false) return shown;
+          this.#defeatShown = true;
+        }
         this.signal.throwIfAborted();
-        checkDisplay(await this.#results?.defeat?.(choices));
+        const displayed = await this.#results?.defeat?.(choices);
+        if (displayed?.ok === false) return {...displayed, kind:"defeat_scene_pending"};
         this.signal.throwIfAborted();
         this.#finished = true;
         return ok("defeat");
@@ -314,6 +324,7 @@ export class QuestBattleController {
           const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
           if (!saved.ok) return saved;
           this.#nextWaveSaved = true;
+          this.#savedWaveIndex = this.#wave.wave_index?.();
           this.#results?.retiredWave?.();
         }
         this.signal.throwIfAborted();

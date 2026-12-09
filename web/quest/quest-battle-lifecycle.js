@@ -1,14 +1,17 @@
 import {boundary} from "../shared/io.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
+import {readQuestRecovery} from "./quest-storage.js";
 
 export function installQuestBattleLifecycle(runtime, showError) {
   let failedBattle = null;
+  let returningHome = false;
   const questInputAvailable = () => runtime.gameAssets.questForeground &&
     runtime.questBattle?.acceptsInput && runtime.questBattle !== failedBattle;
   runtime.attachQuestBattle = (session, display) => {
     const controller = new QuestBattleController(runtime.gameAssets, session, display, runtime.questResults);
     disposeQuestBattle();
     waveRetry.hidden = true;
+    waveRecover.hidden = true;
     runtime.questBattle = controller;
     return controller;
   };
@@ -20,6 +23,8 @@ export function installQuestBattleLifecycle(runtime, showError) {
   };
   let updatingBattle = null;
   const waveRetry = document.querySelector("#quest-wave-retry");
+  const waveRecover = document.querySelector("#quest-wave-recover");
+  const waveStatus = document.querySelector("#quest-wave-status");
   const advanceBattle = battle => {
     updatingBattle = battle;
     if (!waveRetry.hidden) waveRetry.disabled = true;
@@ -28,13 +33,20 @@ export function installQuestBattleLifecycle(runtime, showError) {
       const updated = result.ok ? result.value : result;
       if (!updated.ok) {
         failedBattle = battle;
-        waveRetry.hidden = !battle.canRetryWaveEnd;
+        const sceneFailure = ["reward_scene_pending", "defeat_scene_pending"].includes(updated.kind);
+        waveRetry.hidden = !sceneFailure || !battle.canRetryWaveEnd;
+        waveRetry.textContent = "確定済みの結果を再表示";
+        waveRecover.hidden = false;
+        waveStatus.hidden = false;
+        waveStatus.textContent = sceneFailure ? "結果は保存済みです。"
+          : battle.savedWaveIndex === undefined ? "ホームで保存済みデータを確認してください。"
+            : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
-        } else if (updated.kind === "reward_scene_pending") {
+        } else if (sceneFailure) {
           showError({error:updated.error, scene:updated.retryScene ?? "result_quest"},
-            "確定済みのクエスト報酬を表示できませんでした。", updated.code ?? "QUEST_REWARD_SCENE_FAILED");
+            "確定済みのクエスト結果を表示できませんでした。", updated.code ?? "QUEST_RESULT_SCENE_FAILED");
         } else {
           showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
         }
@@ -42,6 +54,8 @@ export function installQuestBattleLifecycle(runtime, showError) {
         runtime.gameAssets.resetQuestClock();
         failedBattle = null;
         waveRetry.hidden = true;
+        waveRecover.hidden = true;
+        waveStatus.hidden = true;
         document.querySelector("#error").hidden = true;
       }
     }).finally(() => {
@@ -53,9 +67,39 @@ export function installQuestBattleLifecycle(runtime, showError) {
   };
   waveRetry.onclick = () => {
     const battle = runtime.questBattle;
-    if (battle && battle === failedBattle && updatingBattle !== battle &&
+    if (!waveRetry.hidden && !returningHome && battle && battle === failedBattle && updatingBattle !== battle &&
         battle.canRetryWaveEnd && runtime.gameAssets.questForeground)
       advanceBattle(battle);
+  };
+  waveRecover.onclick = async () => {
+    const battle = failedBattle;
+    if (!battle || updatingBattle || returningHome || waveRecover.hidden) return;
+    const scene = runtime.active;
+    returningHome = true;
+    waveRecover.disabled = waveRetry.disabled = true;
+    try {
+      const recovered = await boundary(async () => {
+        await battle.dispose();
+        if (failedBattle !== battle || runtime.active !== scene) return {ok:true};
+        const saved = await readQuestRecovery();
+        if (!saved.ok) return saved;
+        if (failedBattle !== battle || runtime.active !== scene) return {ok:true};
+        runtime.questBattle = null;
+        return runtime.returnHomeForQuestRecovery();
+      });
+      const result = recovered.ok ? recovered.value : recovered;
+      if (failedBattle !== battle) return;
+      if (!result.ok) {
+        showError(result.error, "保存済みデータを確認してホームへ戻れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
+        return;
+      }
+      failedBattle = null;
+      waveRecover.hidden = waveRetry.hidden = waveStatus.hidden = true;
+      document.querySelector("#error").hidden = true;
+    } finally {
+      returningHome = false;
+      waveRecover.disabled = waveRetry.disabled = false;
+    }
   };
   return {
     questInputAvailable,
@@ -68,10 +112,12 @@ export function installQuestBattleLifecycle(runtime, showError) {
       if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground)
         advanceBattle(battle);
     },
-    hideRetry() { waveRetry.hidden = true; },
+    hideRetry() { waveRetry.hidden = waveRecover.hidden = true; },
     disposeRetry() {
       waveRetry.hidden = true;
+      waveRecover.hidden = true;
       waveRetry.onclick = null;
+      waveRecover.onclick = null;
     },
   };
 }
