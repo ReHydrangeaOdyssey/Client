@@ -89,11 +89,17 @@ export class QuestSelectionView {
   async #run(action, error = "クエストを開始できませんでした。", closeOnSuccess = true, questId = null) {
     const visit = this.#visit;
     if (!visit || visit.busy) return fail("クエスト選択を操作できません。");
+    const revision = visit.revision;
     visit.busy = true;
     this.#renderSelection();
     const outcome = await boundary(action);
     const result = outcome.ok ? outcome.value : outcome;
     if (this.#visit !== visit) return result;
+    if (questId !== null && visit.revision !== revision) {
+      visit.busy = false;
+      this.#renderSelection();
+      return result;
+    }
     if (result.ok && closeOnSuccess && (questId === null || result.value !== null)) this.close();
     else {
       visit.busy = false;

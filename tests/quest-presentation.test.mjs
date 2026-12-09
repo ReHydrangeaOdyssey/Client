@@ -230,8 +230,10 @@ test("Quest selection disables unavailable entries and starts only the selected 
   let downloads = 0;
   let failOnStart = true;
   let failOnDownload = false;
+  let delayedStart = null;
   const view = new QuestSelectionView(panel, async id => {
     started.push(id);
+    if (delayedStart) return delayedStart;
     if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",error:"SHA-256 不一致"};
     return {ok:true};
   }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
@@ -292,12 +294,25 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(revision.hidden,false);
   assert.equal(start.disabled,true);
   assert.match(controls.get("[role=status]").textContent,/SHA-256 不一致\n.*再ダウンロードできません/);
-  failOnStart = false;
+  let finishStart;
+  delayedStart = new Promise(resolve => { finishStart = resolve; });
   view.refresh(ready,true,"second");
+  list.selectedIndex = 2;
+  const obsoleteStart = start.onclick();
+  view.refresh(ready,true,"third");
+  finishStart({ok:false,dataType:"game_assets",kind:"corrupt",error:"旧世代の検証エラー"});
+  await obsoleteStart;
+  assert.equal(list.selectedIndex,0);
+  assert.equal(list.children[2].disabled,false);
+  assert.equal(revision.hidden,true);
+  assert.equal(controls.get("[role=status]").textContent,"クエストを選択してください。");
+  delayedStart = null;
+  failOnStart = false;
+  view.refresh(ready,true,"third");
   list.selectedIndex = 2;
   list.onchange();
   await start.onclick();
-  assert.deepEqual(started,[9,9]);
+  assert.deepEqual(started,[9,9,9]);
   assert.equal(panel.hidden,true);
 });
 
