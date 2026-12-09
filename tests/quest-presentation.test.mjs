@@ -305,14 +305,35 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   };
   let saved;
   const party = new QuestPartyView(panel,storage,() => ({ok:true,value:{
-    formations:[{formation_id:1,name:"Fixture",positions:[3]}],
+    formations:[{formation_id:1,name:"Fixture",positions:[3,4]},
+      {formation_id:2,name:"Other",positions:[4]}],
     characters:[{character_id:7,attribute:1},{character_id:9,attribute:0}],
     abilities:[{ability_id:5,name:"Compatible",allowed_attributes:[1]}],
   }}), result => { saved = result; });
   assert.equal((await party.open()).ok,true);
   const rows = controls.get("[data-party-members]").children;
-  const actor = rows[0].children[1].children[0];
+  const actor = rows[1].children[1].children[0];
   assert.deepEqual(actor.children.map(option => option.value),["","7","9"]);
+  const formation = controls.get("select");
+  formation.value = "2";
+  formation.onchange();
+  assert.equal(formation.value, "1");
+  assert.match(controls.get("[role=status]").textContent, /位置 3/);
+  const currentRows = controls.get("[data-party-members]").children;
+  const add = currentRows[1].children[1].children[0];
+  add.value = "9";
+  add.onchange();
+  const movement = controls.get("[data-party-members]").children[0].children[4].children[0];
+  movement.value = "4";
+  movement.onchange();
+  assert.equal(party.requestClose().ok, false);
+  assert.equal(controls.get("[data-party-discard]").hidden, false);
+  const movedRow = controls.get("[data-party-members]").children[1];
+  assert.equal(movedRow.children[3].children[0].value, "5");
+  const moveBack = movedRow.children[4].children[0];
+  moveBack.value = "3";
+  moveBack.onchange();
+  controls.get("[data-party-members]").children[1].children.at(-1).onclick();
   await controls.get("[data-party-save]").onclick();
   assert.equal(saved.value.revision,2);
   assert.equal(panel.hidden,true);

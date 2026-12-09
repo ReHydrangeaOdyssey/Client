@@ -398,7 +398,13 @@ async function start(networkOnly, signal) {
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
-    saved => { runtime.questPartyState = saved; });
+    saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision);
+  const canLeaveScene = view.canTransition;
+  view.canTransition = (name, authorization) => {
+    const permitted = canLeaveScene(name, authorization);
+    if (!permitted.ok || !partyView.editing) return permitted;
+    return partyView.requestClose();
+  };
   document.querySelector("#offline-quest-edit-party").onclick = () => partyView.open();
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");

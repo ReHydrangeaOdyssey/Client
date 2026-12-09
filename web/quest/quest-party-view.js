@@ -1,4 +1,10 @@
 import {boundary, fail} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
+
+function draftIdentity({formation_id, members}) {
+  return JSON.stringify([formation_id, members.map(member =>
+    [member.character_id, member.position_no, member.ability_ids])]);
+}
 
 function options(select, choices, selected, empty) {
   const document = select.ownerDocument;
@@ -15,32 +21,54 @@ function options(select, choices, selected, empty) {
 
 export class QuestPartyView {
   #edit = null;
-  #rows = [];
 
-  constructor(panel, storage, sources, onSaved) {
+  constructor(panel, storage, sources, onSaved, catalogRevision = () => null) {
     this.panel = panel;
     this.storage = storage;
     this.sources = sources;
     this.onSaved = onSaved;
+    this.catalogRevision = catalogRevision;
     this.formation = panel.querySelector("select");
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
     this.save = panel.querySelector("[data-party-save]");
     this.replace = panel.querySelector("[data-party-replace]");
-    this.formation.onchange = () => this.#renderRows(this.#snapshot().members);
+    this.formation.onchange = () => {
+      if (this.formation.value === "") {
+        this.formation.value = String(this.#edit?.draft?.formation_id ?? "");
+        return;
+      }
+      const id = Number(this.formation.value);
+      this.#apply({type:"formation", id});
+    };
     this.save.onclick = () => this.saveParty();
     this.replace.onclick = () => this.open(true);
-    panel.querySelector("[data-party-cancel]").onclick = () => this.close();
+    panel.querySelector("[data-party-cancel]").onclick = () => this.requestClose();
+    this.discard = panel.querySelector("[data-party-discard]");
+    this.discard.onclick = () => { if (!this.#edit?.saving) this.close(); };
   }
 
   get editing() { return this.#edit !== null; }
 
+  requestClose() {
+    if (this.#edit?.saving) return fail("編成を保存中です。");
+    if (this.#edit?.dirty) {
+      this.status.textContent = "編成に未保存の変更があります。保存、破棄、または編集を続けてください。";
+      this.discard.hidden = false;
+      return fail(this.status.textContent);
+    }
+    this.close();
+    return {ok:true};
+  }
+
   async open(replace = false) {
-    const edit = {};
+    if (this.#edit?.token) return {ok:true};
+    const edit = {revision:this.catalogRevision()};
     this.#edit = edit;
     this.panel.hidden = false;
     this.formation.disabled = this.save.disabled = true;
     this.replace.hidden = true;
+    this.discard.hidden = true;
     this.members.replaceChildren();
     this.status.textContent = "";
     const loaded = await boundary(() => this.sources());
@@ -49,6 +77,10 @@ export class QuestPartyView {
     const opened = catalog.ok ? replace ? await this.storage.beginUnsupportedPartyEdit()
       : await this.storage.beginEdit() : catalog;
     if (this.#edit !== edit) return fail("編成の編集画面が変わりました。");
+    if (edit.revision !== this.catalogRevision()) {
+      this.status.textContent = "配布データが切り替わりました。編成を開き直してください。";
+      return fail(this.status.textContent);
+    }
     if (!opened.ok) {
       this.status.textContent = opened.error;
       this.replace.hidden = opened.code !== "QUEST_PARTY_SCHEMA_UNSUPPORTED";
@@ -56,19 +88,37 @@ export class QuestPartyView {
     }
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
     const party = replace ? null : opened.value.party;
+    edit.draft = {formation_id:party?.formation_id ?? null, members:party?.members ?? []};
+    edit.original = draftIdentity(edit.draft);
     options(this.formation, edit.formations.map(item => [item.formation_id, item.name]),
       party?.formation_id, {value:"",label:"陣形を選択"});
     this.formation.disabled = false;
-    this.#renderRows(party?.members ?? []);
+    this.#renderRows();
     return opened;
   }
 
-  #renderRows(members) {
-    const {formations, characters, abilities} = this.#edit;
-    const position = formations.find(item => String(item.formation_id) === this.formation.value);
+  #apply(action) {
+    const edit = this.#edit;
+    if (!edit?.draft || edit.saving) return;
+    const formation = edit.formations.find(item =>
+      item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
+    const result = JSON.parse(rustCore().quest_party_members_edit(
+      JSON.stringify([edit.draft, action, formation?.positions ?? []])));
+    if (result.ok) {
+      edit.draft = result.value;
+      edit.dirty = draftIdentity(edit.draft) !== edit.original;
+    }
+    this.status.textContent = result.ok ? "" : result.error;
+    this.formation.value = String(edit.draft.formation_id ?? "");
+    this.#renderRows();
+  }
+
+  #renderRows() {
+    const {formations, characters, abilities, draft} = this.#edit;
+    const positions = formations.find(item => item.formation_id === draft.formation_id)?.positions ?? [];
     const document = this.members.ownerDocument;
-    this.#rows = (position?.positions ?? []).map(positionNo => {
-      const previous = members.find(member => member.position_no === positionNo);
+    const rows = positions.map(positionNo => {
+      const member = draft.members.find(member => member.position_no === positionNo);
       const row = document.createElement("fieldset");
       const legend = document.createElement("legend");
       legend.textContent = `位置 ${positionNo}`;
@@ -81,39 +131,52 @@ export class QuestPartyView {
         row.append(label);
         return select;
       };
-      const character = field("キャラクター");
-      const equipment = [field("Ability 1"), field("Ability 2")];
-      options(character, characters.map(item => [item.character_id, item.label]),
-        previous?.character_id, {value:"",label:"配置なし"});
-      const refresh = selected => {
-        const actor = characters.find(item => String(item.character_id) === character.value);
-        const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
-          item.allowed_attributes.includes(actor.attribute)).map(item => [item.ability_id,item.name]);
-        equipment.forEach((select, index) => {
-          options(select, compatible, selected?.[index], {value:0,label:"未装備"});
-          select.disabled = !actor;
-        });
+      if (!member) {
+        const character = field("キャラクターを追加");
+        options(character, characters.map(item => [item.character_id, item.label]), null,
+          {value:"",label:"配置なし"});
+        character.onchange = () => {
+          if (character.value !== "") this.#apply({type:"add", position:positionNo, character:Number(character.value)});
+        };
+        return row;
+      }
+      const actor = characters.find(item => item.character_id === member.character_id);
+      const name = document.createElement("span");
+      name.textContent = actor?.label ?? `Character ID ${member.character_id}`;
+      row.append(name);
+      const compatible = abilities.filter(item => actor && item.ability_id !== 0 &&
+        item.allowed_attributes.includes(actor.attribute)).map(item => [item.ability_id, item.name]);
+      member.ability_ids.forEach((ability, slot) => {
+        const select = field(`Ability ${slot + 1}`);
+        options(select, compatible, ability, {value:0,label:"未装備"});
+        select.onchange = () => this.#apply({type:"equip", position:positionNo, slot, ability:Number(select.value)});
+      });
+      const move = field("移動・入替");
+      options(move, positions.filter(to => to !== positionNo).map(to => [to, `位置 ${to}`]), null,
+        {value:"",label:"移動先を選択"});
+      move.onchange = () => {
+        if (move.value !== "") this.#apply({type:"move", from:positionNo, to:Number(move.value)});
       };
-      character.onchange = () => refresh(equipment.map(select => select.value));
-      refresh(previous?.ability_ids);
-      return {row, position_no:positionNo, character, equipment};
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "解除";
+      remove.onclick = () => this.#apply({type:"remove", position:positionNo});
+      row.append(remove);
+      return row;
     });
-    this.members.replaceChildren(...this.#rows.map(item => item.row));
-    this.save.disabled = !position;
-  }
-
-  #snapshot() {
-    return {formation_id:Number(this.formation.value),
-      members:this.#rows.filter(item => item.character.value !== "").map(item => ({
-        character_id:Number(item.character.value),position_no:item.position_no,
-        ability_ids:item.equipment.map(select => Number(select.value)),
-      }))};
+    this.members.replaceChildren(...rows);
+    this.save.disabled = !draft.members.length;
   }
 
   async saveParty() {
     const edit = this.#edit;
     if (!edit?.token || this.save.disabled) return fail("保存する編成を選んでください。");
-    const snapshot = this.#snapshot();
+    if (edit.revision !== this.catalogRevision()) {
+      this.status.textContent = "配布データが切り替わりました。編集を閉じて編成を読み直してください。";
+      return fail(this.status.textContent);
+    }
+    const snapshot = edit.draft;
+    edit.saving = true;
     this.save.disabled = this.formation.disabled = this.members.disabled = true;
     const result = await boundary(() => edit.replace
       ? this.storage.saveUnsupportedPartyEdit(snapshot, edit.token)
@@ -121,6 +184,7 @@ export class QuestPartyView {
     const saved = result.ok ? result.value : result;
     if (saved.ok) this.onSaved(saved);
     if (this.#edit !== edit) return saved;
+    edit.saving = false;
     if (saved.ok) this.close();
     else {
       this.status.textContent = saved.error;
@@ -131,7 +195,6 @@ export class QuestPartyView {
 
   close() {
     this.#edit = null;
-    this.#rows = [];
     this.panel.hidden = true;
     this.members.disabled = false;
     this.members.replaceChildren();

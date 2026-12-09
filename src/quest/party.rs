@@ -69,7 +69,7 @@ impl Snapshot {
     }
 }
 
-fn validate_member_structure(members: &[Member]) -> Result<(), String> {
+pub(super) fn validate_member_structure(members: &[Member]) -> Result<(), String> {
     if !(1..=game_logic::formation::MAX_PARTY_SIZE).contains(&members.len()) {
         return Err("invalid Quest party member count".into());
     }

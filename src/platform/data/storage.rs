@@ -87,3 +87,8 @@ pub fn quest_party_edit(input: &str, check_only: bool) -> String {
         });
     crate::serialization::value::response(result)
 }
+
+#[wasm_bindgen]
+pub fn quest_party_members_edit(input: &str) -> String {
+    crate::platform::response(crate::quest::party_storage::edit_members(input))
+}
