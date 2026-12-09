@@ -882,6 +882,19 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   await recover.onclick();
   assert.deepEqual(events,["read","error","read","home"]);
   assert.equal(recover.hidden,true);
+  runtime.gameAssets = {questForeground:true, detachQuestClock() { events.push("detach"); }};
+  assert.equal(lifecycle.stopForPresentationFailure(), false);
+  runtime.attachQuestBattle({wave:{wave_index:() => 2, free() { events.push("free"); }},
+    storage:{async release() { events.push("release"); }}}, {});
+  events.length = 0;
+  assert.equal(lifecycle.stopForPresentationFailure(), true);
+  lifecycle.advance();
+  assert.equal(lifecycle.questInputAvailable(), false);
+  assert.equal(recover.hidden, false);
+  assert.match(controls.get("#quest-wave-status").textContent, /Wave 2/);
+  assert.deepEqual(events, ["detach","free"]);
+  await recover.onclick();
+  assert.deepEqual(events, ["detach","free","release","read","home"]);
   lifecycle.disposeRetry();
 });
 

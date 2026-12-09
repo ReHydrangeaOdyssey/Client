@@ -59,7 +59,9 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   }, () => runtime.gameAssets.readCharacterFallbackImage());
   runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
   runtime.cancelQuestInput = () => { view.cancelPointer(); questHud.cancelGestures(); };
+  let presentationFailed = false;
   view.onCommit = name => {
+    presentationFailed = false;
     battleLifecycle.clearEntryRecovery();
     fieldController.clearDamage();
     fieldController.dispose();
@@ -75,6 +77,8 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   let disposeForeground = null;
   const battleLifecycle = installQuestBattleLifecycle(runtime, showError, {repairResultScene});
   const tick = () => {
+    frame = requestAnimationFrame(tick);
+    if (presentationFailed) return;
     try {
       const now = performance.now();
       battleLifecycle.tickClock(now);
@@ -83,15 +87,13 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
       fieldController.renderFrame();
       battleLifecycle.advance();
     } catch (error) {
-      battleLifecycle.hideRetry();
-      runtime.questResults?.waveTransition(false);
-      battleLifecycle.disposeQuestBattle();
+      presentationFailed = true;
+      battleLifecycle.stopForPresentationFailure();
+      runtime.cancelQuestInput();
       fieldController.dispose();
       questHud.render(null);
       showError(error, "クエストの演出を続けられませんでした。", "QUEST_PRESENTATION_FAILED");
-      return;
     }
-    frame=requestAnimationFrame(tick);
   };
   runtime.disposeLocalControllers = () => {
     disposeDisplaySettings();

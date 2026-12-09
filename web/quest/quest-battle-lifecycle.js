@@ -27,6 +27,8 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
   const waveRetry = document.querySelector("#quest-wave-retry");
   const waveRecover = document.querySelector("#quest-wave-recover");
   const waveStatus = document.querySelector("#quest-wave-status");
+  const savedWaveStatus = battle => battle.savedWaveIndex === undefined ? "ホームで保存済みデータを確認してください。"
+    : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
   runtime.offerQuestEntryRecovery = ({savedWaveIndex, questCleanupError}) => {
     failedEntry = {scene:runtime.active, canReturn:!questCleanupError};
     waveRetry.hidden = true;
@@ -63,9 +65,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         waveRetry.textContent = needsResultDownload ? "結果画面を再取得して表示" : "確定済みの結果を再表示";
         waveRecover.hidden = false;
         waveStatus.hidden = false;
-        waveStatus.textContent = sceneFailure ? "結果は保存済みです。"
-          : battle.savedWaveIndex === undefined ? "ホームで保存済みデータを確認してください。"
-            : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
+        waveStatus.textContent = sceneFailure ? "結果は保存済みです。" : savedWaveStatus(battle);
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
@@ -133,6 +133,17 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
   return {
     questInputAvailable,
     disposeQuestBattle,
+    stopForPresentationFailure() {
+      const battle = runtime.questBattle;
+      if (!battle) return false;
+      failedBattle = battle;
+      battle.stopPresentation();
+      waveRetry.hidden = true;
+      waveRecover.hidden = false;
+      waveStatus.hidden = false;
+      waveStatus.textContent = savedWaveStatus(battle);
+      return true;
+    },
     tickClock(now) {
       if (!failedBattle) runtime.gameAssets.tickQuestClock(now);
     },
@@ -140,10 +151,6 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       const battle = runtime.questBattle;
       if (battle && updatingBattle !== battle && failedBattle !== battle && runtime.gameAssets.questForeground)
         advanceBattle(battle);
-    },
-    hideRetry() {
-      failedEntry = null;
-      waveRetry.hidden = waveRecover.hidden = true;
     },
     clearEntryRecovery() {
       if (!failedEntry) return;

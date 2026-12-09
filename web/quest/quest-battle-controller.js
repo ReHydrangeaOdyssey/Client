@@ -142,10 +142,15 @@ export class QuestBattleController {
   dispose() {
     if (this.#release) return this.#release;
     this.#release = Promise.resolve().then(() => this.#storage.release());
+    this.stopPresentation();
+    return this.#release;
+  }
+
+  stopPresentation() {
+    if (this.signal.aborted) return;
     this.#lifecycle.abort();
     if (this.#wave) this.#assets.detachQuestClock(this.#wave);
     if (!this.#busy) this.#freeWave();
-    return this.#release;
   }
 
   #endWork() {
