@@ -286,7 +286,7 @@ function browser() {
   }};
 }
 
-test("gameplay entry accepts a verified dictionary set with no entries and checks the fallback image", async t => {
+test("gameplay entry rejects an empty dictionary set and checks the fallback image", async t => {
   const env = browser();
   t.after(() => env.restore());
   const events = [];
@@ -299,6 +299,10 @@ test("gameplay entry accepts a verified dictionary set with no entries and check
   }};
   assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);
   assert.deepEqual(events, []);
+  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "ASSET_DICTIONARY_UNAVAILABLE");
+  assert.deepEqual(events, ["dictionary"]);
+  events.length = 0;
+  assets.dictionaries.get("png").paths.add("test.png");
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
 });
