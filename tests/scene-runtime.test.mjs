@@ -887,8 +887,12 @@ test("pointer hit testing waits for a redraw after the CSS canvas size changes",
   currentRect.height = 100;
   assert.equal(renderer.hit(node,60,50),false);
   assert.equal(renderer.hitViewport(60,50),false);
-  renderer.rect = {...currentRect};
-  renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
+  renderer.draw = propagate => {
+    assert.equal(propagate, true);
+    renderer.rect = {...currentRect};
+    renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
+  };
+  assert.equal(renderer.preparePointerDown(),true);
   assert.equal(renderer.hit(node,40,70),true);
   assert.equal(renderer.hitViewport(40,70),true);
 });

@@ -38,6 +38,12 @@ export class SceneInput {
     const view = this.view;
     if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
     try {
+      if (view.renderer.preparePointerDown?.() === false) return;
+    } catch (error) {
+      view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+      return;
+    }
+    try {
       view.audio?.unlock().catch(error => view.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
     } catch (error) {
       view.onError(error.message, "AUDIO_PLAYBACK_FAILED");

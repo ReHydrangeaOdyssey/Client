@@ -104,10 +104,12 @@ fn viewport(width: f64, height: f64, inset: &Value) -> Outcome {
     } else {
         h / 720.0
     };
+    let game_width = w.min(1280.0 * q);
     let game_height = if portrait { 720.0 * q } else { h };
-    // Game area top = Safe Area top + half the unused height.
+    // Center the clipped 16:9 game area within the available Safe Area.
     Ok(json!({"scale":q*2.0/3.0,"cx":left+w/2.0,"cy":top+h/2.0,
-        "left":left,"top":top+(h-game_height)/2.0,"width":w,"height":game_height}))
+        "left":left+(w-game_width)/2.0,"top":top+(h-game_height)/2.0,
+        "width":game_width,"height":game_height}))
 }
 
 fn image(image: &Value, data: &Value) -> Outcome {

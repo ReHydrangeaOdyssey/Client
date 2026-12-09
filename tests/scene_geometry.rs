@@ -72,3 +72,39 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
         false
     );
 }
+
+#[test]
+fn scaled_sprite_draw_and_hit_share_the_safe_area_projection() {
+    use reorsg_client::presentation::render;
+
+    let matrix = dispatch(
+        "transform",
+        &json!([{"px":150,"py":30,"sx":2,"sy":0.5,"rotate":0}]),
+    )
+    .unwrap();
+    let geometry = dispatch("imageGeometry", &json!([{"width":100,"height":80},{}])).unwrap();
+    let node = json!({"matrix":matrix,"geometry":geometry});
+    let view = dispatch(
+        "viewport",
+        &json!([1640,740,{"left":20,"right":20,"bottom":20}]),
+    )
+    .unwrap();
+    assert_eq!(view["left"], 180.0);
+    assert_eq!(view["width"], 1280.0);
+    let plan = render::dispatch(
+        "draw",
+        &json!([node, view, {"width":1640,"height":740},3280]),
+    )
+    .unwrap();
+    assert_eq!(plan["scissor"], json!([360.0, 40.0, 2560.0, 1440.0]));
+    let vertices = &plan["patches"][0]["vertices"];
+    let css_x = |i: usize| (vertices[i].as_f64().unwrap() + 1.0) * 820.0;
+    assert!((css_x(8) - css_x(0) - 200.0 * 2.0 / 3.0).abs() < 1e-9);
+    let origin = json!({"left":10,"top":20});
+    for (x, y, expected) in [(995, 360, true), (998, 360, false), (930, 374, false)] {
+        assert_eq!(
+            render::dispatch("hit", &json!([node, view, origin, x, y])).unwrap(),
+            expected
+        );
+    }
+}

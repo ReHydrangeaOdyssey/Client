@@ -111,6 +111,10 @@ export class WebGLRenderer {
     if (rect.width !== this.rect.width || rect.height !== this.rect.height) return null;
     return {left:rect.left, top:rect.top};
   }
+  preparePointerDown() {
+    if (!this.pointerOrigin()) this.draw(true);
+    return this.pointerOrigin() !== null;
+  }
   destroy() {
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);
     for(const image of this.textures.keys())this.release(image);
