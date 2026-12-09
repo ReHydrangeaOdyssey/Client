@@ -16,6 +16,7 @@ import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
+import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -477,15 +478,16 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.deepEqual(requests,["./static_manifest.json"]);
 });
 
-test("fixed first install adopts verified startup files with an unavailable individual Scene", async () => {
+test("fixed first install adopts verified startup files with unavailable Scene and Gacha data", async () => {
   const source = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.test/game/";
   const titlePath = "./assets/scene/title.json";
   const homePath = "./assets/scene/home.json";
   const title = '{"scene":"title"}';
   const manifest = JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
-    files:[titlePath, homePath].map(path => ({
-      path, kind:"scene_json", size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
+    files:[[titlePath,"scene_json"], [homePath,"scene_json"],
+      ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
+      path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
     }))});
   const files = new Map();
   const cache = {put:async (url, response) => { files.set(String(url), response); },
@@ -520,6 +522,23 @@ test("fixed first install adopts verified startup files with an unavailable indi
   files.delete(new URL(homePath, scope).href);
   assert.equal((await adopt()).ok,true);
   assert.equal(state.active.id,7);
+});
+
+test("a missing Gacha table in an active fixed Build does not fail static startup", async () => {
+  const path = "assets/gacha/gacha_rare_0.json";
+  const unavailable = new Map();
+  const source = {
+    files:[{path,kind:"gacha_json",size_bytes:12}],
+    baseUrl:new URL("https://client.test/"),
+    cache:{match:async () => undefined},
+    reuseActive:true, fixedBuild:true, scenePaths:new Set(), unavailable, onProgress(){},
+  };
+  const collected = await collectDistributionFiles(source);
+  assert.equal(collected.ok,true);
+  assert.equal(collected.value.has(path),false);
+  assert.equal(unavailable.get(path).kind,"missing");
+  const strict = await collectDistributionFiles({...source, fixedBuild:false, unavailable:new Map()});
+  assert.equal(strict.ok,false);
 });
 
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {

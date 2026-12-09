@@ -350,9 +350,12 @@ async function handleBuildMessage(event) {
         candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash)))
       return {ok:false, reason:"invalid_initial_dictionary"};
     for (const entry of manifest.files) {
-      if (fixed && entry.kind === "scene_json" &&
+      const optionalScene = entry.kind === "scene_json" &&
           /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
-          !["./assets/scene/title.json", "./assets/scene/scene_index.json"].includes(entry.path) &&
+          !["./assets/scene/title.json", "./assets/scene/scene_index.json"].includes(entry.path);
+      const gacha = entry.kind === "gacha_json" &&
+        /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
+      if (fixed && (optionalScene || gacha) &&
           !await cache.match(new URL(entry.path, self.location).href)) continue;
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }

@@ -5,7 +5,7 @@ import {verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
-  signal, onProgress, scenePaths, unavailable,
+  signal, onProgress, scenePaths, unavailable, fixedBuild = false,
 }) {
   const staged = new Map();
   const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
@@ -25,7 +25,8 @@ export async function collectDistributionFiles({
     });
     receivedBytes += currentBytes;
     if (!acquired.ok) {
-      if (stageRevision || (!scenePaths.has(entry.path) && entry.required_for !== "optional")) return acquired;
+      const gacha = fixedBuild && entry.kind === "gacha_json";
+      if (stageRevision || (!scenePaths.has(entry.path) && !gacha && entry.required_for !== "optional")) return acquired;
       if (acquired.kind !== "missing" || entry.required_for !== "optional") {
         reportError("OPTIONAL_DISTRIBUTION_FILE_FAILED", {
           component:"static_distribution", operation:"acquire_file",
