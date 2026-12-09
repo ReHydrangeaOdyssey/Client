@@ -281,9 +281,9 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   });
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  runtime.gameAssets = gameAssets;
   const {deletionUI}=installLocalControllers(runtime, view, audio, showError, {assetAddTitle, assetSettings});
   pendingDispose=runtime.disposeLocalControllers;
-  runtime.gameAssets = gameAssets;
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const dataRetry = document.querySelector("#game-data-retry");
   const isCurrentRuntime = () => activeRuntime === runtime;
