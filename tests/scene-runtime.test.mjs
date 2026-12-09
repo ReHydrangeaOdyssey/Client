@@ -970,10 +970,16 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
   const originalFetch = globalThis.fetch;
   const originalBuildState = globalThis.reorsgClientBuildState;
   const originalSelection = selectedClientBuild();
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{storage:{
+    async getDirectory() { throw Object.assign(new Error("missing"), {name:"NotFoundError"}); },
+  }}});
   t.after(() => {
     globalThis.fetch = originalFetch;
     globalThis.reorsgClientBuildState = originalBuildState;
     selectClientBuild(originalSelection);
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else delete globalThis.navigator;
   });
   const requestPaths = [];
   const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];

@@ -34,17 +34,29 @@ export async function checkDictionaryRelease(signal) {
   return ok({manifest, prefix, hash, bytes:immutable.value});
 }
 
-async function acquireReleaseFiles(release, signal, progress) {
+async function readMatchingDictionary(parts, entry) {
+  const file = await readOpfsFileIfPresent([...parts, ...entry.path.split("/")]);
+  if (!file) return null;
+  const checked = await verifiedBytes(file, entry, "dictionary");
+  return checked.ok ? checked : null;
+}
+
+async function acquireReleaseFiles(release, signal, progress, localParts = null) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const files = new Map();
   const total = release.manifest.files.length;
   progress("素材辞書を取得・検証中", 0, total);
   for (const entry of release.manifest.files) {
+    signal?.throwIfAborted();
     const path = release.prefix + entry.path;
-    const result = await fetchFile(path, Math.min(entry.size_bytes, limit.value), signal);
-    if (!result.ok) return result;
-    const verified = await verifiedBytes(result.value, entry, "dictionary");
+    if (entry.size_bytes > limit.value) return {...fail("素材辞書が許容サイズを超えています。"), path};
+    let verified = localParts && await readMatchingDictionary(localParts, entry);
+    if (!verified) {
+      const result = await fetchFile(path, entry.size_bytes, signal);
+      if (!result.ok) return result;
+      verified = await verifiedBytes(result.value, entry, "dictionary");
+    }
     if (!verified.ok) return {...verified, path};
     const valid = assetPolicy("dictionaryReleaseText", decoder.decode(verified.value), entry.path.split("/")[0]);
     if (!valid.ok) return {...valid, path};
@@ -103,7 +115,11 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const prefix = `dictionaries/${active.dictionary_version}/`;
-  const bytes = await fetchFile(prefix + manifestName, limit.value, signal);
+  const parts = [...GENERATIONS_PATH, String(active.generation_id)];
+  const savedManifest = await readOpfsFileIfPresent([...parts, manifestName]);
+  const localBytes = savedManifest && savedManifest.size <= limit.value && await savedManifest.arrayBuffer();
+  const bytes = localBytes && await digest(localBytes) === active.manifest_sha256 ? ok(localBytes)
+    : await fetchFile(prefix + manifestName, limit.value, signal);
   if (!bytes.ok) return checkReplacementDictionary(bytes, active, signal, onProgress);
   const hash = await digest(bytes.value);
   if (hash !== active.manifest_sha256)
@@ -113,7 +129,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
     return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
   const release = {manifest:parsed.value, prefix, hash, bytes:bytes.value};
-  const acquired = await acquireReleaseFiles(release, signal, onProgress);
+  const acquired = await acquireReleaseFiles(release, signal, onProgress, parts);
   if (!acquired.ok) return checkReplacementDictionary(acquired, active, signal, onProgress);
   return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     await requireSettledAssetOperations();
@@ -121,7 +137,6 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
     if (current?.generation_id !== active.generation_id || current.manifest_sha256 !== hash ||
         current.active_revision !== active.active_revision)
       return {...fail("修復中に使用中の辞書が変わりました。"), diagnostic:"dictionary_generation_changed"};
-    const parts = [...GENERATIONS_PATH, String(active.generation_id)];
     for (const entry of release.manifest.files) {
       const [extension, name] = entry.path.split("/");
       signal?.throwIfAborted();

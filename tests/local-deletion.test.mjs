@@ -7,6 +7,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
+import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -285,6 +286,43 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("fixed dictionary repair downloads only files missing from the verified local generation", async t => {
+  const env = browser();
+  const selected = selectedClientBuild();
+  const buildState = globalThis.reorsgClientBuildState;
+  const fetch = globalThis.fetch;
+  t.after(() => {
+    env.restore();
+    selectClientBuild(selected);
+    globalThis.reorsgClientBuildState = buildState;
+    globalThis.fetch = fetch;
+  });
+  const hash = value => createHash("sha256").update(value).digest("hex");
+  const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
+  const runtimeExtensions = ["exportjson","hca","jpg","plist","png","usm"];
+  const metadata = {size_bytes:2, sha256:hash("{}")};
+  const manifest = JSON.stringify({schema_version:1, dictionary_version:7, dictionary_schema_version:1,
+    source_commit_sha:"a".repeat(40), files:extensions.map(extension => ({path:`${extension}/assets_dict.json`, ...metadata}))});
+  const root = "assets/dict/generations/12/";
+  env.files.set(root + "asset_dictionary_manifest.json", manifest);
+  for (const extension of extensions.filter(extension => extension !== "png"))
+    env.files.set(root + extension + "/assets_dict.json", "{}");
+  const dictionary = {generation_id:12, active_revision:3, commit_sha:"a".repeat(40), release_tag:null,
+    validation_level:"digest_verified", dictionary_version:7, dictionary_schema_version:1, manifest_sha256:hash(manifest),
+    files:Object.fromEntries(runtimeExtensions.map(extension => [extension,metadata]))};
+  const active = {id:7, manifestHash:"b".repeat(64), active_revision:3, dictionary};
+  selectClientBuild(active);
+  globalThis.reorsgClientBuildState = async () => ({active});
+  const requests = [];
+  globalThis.fetch = async url => {
+    requests.push(String(url));
+    return new Response("{}");
+  };
+  assert.equal((await repairSavedDictionaryRelease()).ok, true);
+  assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json"]);
+  assert.deepEqual(env.writes, [root + "png/assets_dict.json"]);
+});
 
 test("gameplay entry rejects an empty dictionary set and checks the fallback image", async t => {
   const env = browser();
