@@ -100,9 +100,10 @@ export async function rollbackStartupBuild(error) {
   if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return false;
   const trialId = new URL(location.href).searchParams.get("client_trial");
   if (!trialId) return false;
-  const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
+  const status = await requestBuildWorker("client-build-status");
+  if (!status?.ok || !status.pending || status.trialId !== trialId) return false;
   const rolledBack = await requestBuildWorker("client-build-rollback", {
-    buildId:pageId, trialId, diagnostic:error.diagnostic,
+    buildId:status.active.id, trialId, diagnostic:error.diagnostic,
   });
   if (!rolledBack?.ok) return false;
   location.replace(new URL("./", location.href).href);

@@ -371,6 +371,15 @@ async function handleBuildMessage(event) {
         !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
         !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
       return {ok:false, reason:"invalid_candidate_dictionary"};
+    if (manifest.schema_version === 3) {
+      const previous = readiness.active;
+      if (!previous || !await caches.has(previous.cacheName)) return {ok:false, reason:"trial_supervisor_unavailable"};
+      const previousCache = await caches.open(previous.cacheName);
+      const previousManifest = await cachedManifest(previousCache, previous.manifestHash);
+      const supervisor = previousManifest?.files.find(file => file.path === "./data/isolated-title-trial.js");
+      if (!supervisor || !await bootEntryVerified(previousCache, supervisor))
+        return {ok:false, reason:"trial_supervisor_unavailable"};
+    }
     for (const entry of manifest.files) {
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }
@@ -548,7 +557,7 @@ async function cacheForClient(event) {
   }
   if (state.pending) {
     if (state.pending.bootClient === (event.resultingClientId || event.clientId))
-      return state.pending.candidate?.cacheName;
+      return state.pending.previous?.cacheName ?? state.pending.previousCache;
     if (event.request.mode === "navigate") return false;
     return state.pending.previous?.cacheName ?? state.pending.previousCache;
   }
@@ -588,6 +597,9 @@ async function fetchDistributionFile(request, event) {
   const probe = request.url.startsWith(scope) &&
     /^__build_probe\/([a-f0-9]{64})\/frame\.html$/.exec(request.url.slice(scope.length));
   if (probe) return request.mode === "navigate" ? buildSaveProbeFrame(probe[1]) : Response.error();
+  const titleTrial = request.url.startsWith(scope) &&
+    /^__build_probe\/([a-f0-9]{64})\/title\.html$/.exec(request.url.slice(scope.length));
+  if (titleTrial) return request.mode === "navigate" ? buildTitleTrialFrame(titleTrial[1]) : Response.error();
   if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
     const relative = request.url.slice(new URL("./", self.location).href.length);
     const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json))$/;
@@ -684,6 +696,52 @@ if (self.origin === "null") parent.postMessage({type:"isolated-save-probe-ready"
 </script>`, {headers:{
     "Content-Type":"text/html; charset=utf-8",
     "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    "Cache-Control":"no-store",
+  }});
+}
+
+async function buildTitleTrialFrame(revision) {
+  const {pending} = await self.reorsgClientBuildState();
+  if (!pending?.bootClient || pending.candidate.manifestHash !== revision || trialClock() >= pending.expiresAt)
+    return Response.error();
+  const nonce = crypto.randomUUID();
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Client Build 試験起動</title>
+<canvas id="scene" width="640" height="360"></canvas><p id="error" hidden></p><p id="loading" hidden></p>
+<script nonce="${nonce}">
+addEventListener("message", async function receive(event) {
+  if (event.source !== parent || event.ports.length !== 2 || self.origin !== "null") return;
+  removeEventListener("message", receive);
+  const [result, assets] = event.ports;
+  const urls = [];
+  try {
+    const imports = Object.create(null);
+    for (const [name, code] of event.data.modules) {
+      const url = URL.createObjectURL(new Blob([code], {type:"text/javascript"}));
+      imports[name] = url;
+      urls.push(url);
+    }
+    const map = document.createElement("script");
+    map.type = "importmap";
+    map.nonce = "${nonce}";
+    map.textContent = JSON.stringify({imports});
+    document.head.append(map);
+    const wasm = await import("reorsg-trial/pkg/reorsg_client.js");
+    await wasm.default({module_or_path:event.data.wasm});
+    const {renderTrialTitle} = await import("reorsg-trial/scene/trial-scene-renderer.js");
+    await renderTrialTitle(wasm, event.data, assets);
+    result.postMessage({ok:true});
+  } catch {
+    result.postMessage({ok:false, diagnostic:"candidate_title_render_failed"});
+  } finally {
+    for (const url of urls) URL.revokeObjectURL(url);
+    assets.close();
+    result.close();
+  }
+});
+if (self.origin === "null") parent.postMessage({type:"isolated-title-trial-ready"}, "*");
+</script>`, {headers:{
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; img-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
     "Cache-Control":"no-store",
   }});
 }

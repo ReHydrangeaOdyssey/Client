@@ -7,7 +7,8 @@ import {openBuildFile} from "./client-build-storage.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
 import {openTrialAssets} from "./trial-asset-channel.js";
-import {renderTrialTitle} from "../scene/trial-scene-renderer.js";
+import {loadTrialModules} from "./trial-module-graph.js";
+import {runIsolatedTitleTrial} from "./isolated-title-trial.js";
 
 function requireSuccess(result) {
   if (!result.ok) throw Object.assign(new Error(result.error), {diagnostic:result.diagnostic, path:result.path});
@@ -45,19 +46,26 @@ async function inspectTrial(trial) {
   const indexPath = "assets/scene/scene_index.json";
   const index = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(await cacheFile(cache, files.get(indexPath), scope)));
   const title = requireSuccess(await readVerifiedScene(cache, files, scope, "title"));
+  const modules = await loadTrialModules(cache, files, scope);
+  const candidateWasm = await cacheFile(cache, files.get("pkg/reorsg_client_bg.wasm"), scope);
   const channel = await openTrialAssets(trial.active.dictionary);
   try {
-    await renderTrialTitle(wasm, {manifestHash, generation:trial.active.dictionary.generation_id, index, title}, channel.port);
+    const url = new URL(`__build_probe/${manifestHash}/title.html`, scope).href;
+    const result = await runIsolatedTitleTrial(url, {
+      manifestHash, generation:trial.active.dictionary.generation_id, index, title, modules, wasm:candidateWasm,
+    }, channel.port);
+    if (!result?.ok) throw Object.assign(new Error("候補Buildのタイトルを描画できませんでした。"), {
+      diagnostic:result?.diagnostic ?? "candidate_title_render_failed",
+    });
   } finally {
     channel.close();
   }
 }
 
 export async function runClientBuildTrial(trialId) {
-  const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
   try {
     const trial = await requestBuildWorker("client-build-status");
-    if (!trial?.ok || !trial.pending || trial.trialId !== trialId || trial.active?.id !== pageId)
+    if (!trial?.ok || !trial.pending || trial.trialId !== trialId || !trial.active?.id)
       throw new Error("試験起動の対象を確認できません。");
     await inspectTrial(trial);
     requireSuccess(await confirmStartupBuild(trial));

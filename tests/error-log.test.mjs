@@ -319,6 +319,26 @@ test("the save probe uses an opaque sandbox and refuses to run its worker on the
   assert.equal(results[0].ok, false);
 });
 
+test("a title trial serves an opaque canvas and keeps the supervisor on the previous Build", async () => {
+  const hash = "a".repeat(64);
+  const root = "https://client.test/";
+  const state = {pending:{bootClient:"supervisor", candidate:{manifestHash:hash, cacheName:"candidate"},
+    previous:{cacheName:"previous"}, expiresAt:30_000}};
+  const context = createContext({
+    URL, Response, crypto:globalThis.crypto, indexedDB:{},
+    performance:{timeOrigin:0, now:() => 1_000},
+    self:{location:new URL("sw.js", root), addEventListener(){}, reorsgClientBuildState:async () => state},
+    request:{url:`${root}__build_probe/${hash}/title.html`, mode:"navigate", headers:new Map()},
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  assert.equal(await runInContext('cacheForClient({clientId:"supervisor", request:{mode:"same-origin"}})', context), "previous");
+  const page = await runInContext("fetchDistributionFile(request, {})", context);
+  assert.match(page.headers.get("Content-Security-Policy"), /^sandbox allow-scripts; default-src 'none'/);
+  assert.match(await page.text(), /renderTrialTitle/);
+  state.pending.expiresAt = 900;
+  assert.equal((await runInContext("fetchDistributionFile(request, {})", context)).type, "error");
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {

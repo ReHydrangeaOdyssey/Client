@@ -13,6 +13,18 @@ import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from 
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
+import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
+
+test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {
+  const modules = new Map(await collectTrialModules(["scene/trial-scene-renderer.js"], path =>
+    readFile(new URL("../web/" + path, import.meta.url), "utf8")));
+  assert.ok(modules.has("reorsg-trial/graphics/webgl-renderer.js"));
+  assert.ok(modules.has("reorsg-trial/audio/trial-audio.js"));
+  for (const source of modules.values())
+    assert.doesNotMatch(source, /(^[ \t]*import[ \t]*|\bfrom[ \t]+)["']\.\.?\//m);
+  assert.throws(() => rewriteTrialImports("scene/trial-scene-renderer.js", 'import "https://example.test/remote.js";'),
+    /Unsupported import/);
+});
 
 test("trial rendering can request verified asset bytes but has no write operation", async () => {
   const {port1, port2} = new MessageChannel();
