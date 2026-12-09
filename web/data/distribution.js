@@ -1,4 +1,5 @@
 import {corruptData} from "./data-validation.js";
+import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
@@ -42,7 +43,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
   onProgress("配布目録を確認中", 0, null);
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const baseUrl = location.href;
+  const baseUrl = distributionBaseUrl();
   if (clientBuildId === null && !stageRevision)
     return {...corruptData("manifest", "index.html", "missing_client_build_id"),
       code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",

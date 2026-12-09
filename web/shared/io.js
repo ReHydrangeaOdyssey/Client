@@ -1,4 +1,5 @@
 import {rustCore} from "./rust-core.js";
+import {fixedBuildScope} from "./distribution-url.js";
 
 export const ok = value => ({ok: true, value});
 export const fail = error => ({ok: false, error: String(error)});
@@ -51,7 +52,9 @@ export async function fetchBytes(path, {
   updateRevision = null, limit = null, signal, onBytes,
 } = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
-  const response = await boundary(() => fetch("./" + path, {cache: "no-store",
+  const root = fixedBuildScope();
+  const url = root ? new URL(path, root).href : "./" + path;
+  const response = await boundary(() => fetch(url, {cache: "no-store",
     mode: "same-origin", redirect: "error", signal,
     headers: updateManifest ? {"X-ReORSG-Update-Manifest":"1"}
       : updatePolicy ? {"X-ReORSG-Update-Policy":"1"}

@@ -9,6 +9,7 @@ import {readDistributionManifest, readFixedClientBuild} from "../web/data/distri
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
+import {distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
@@ -337,6 +338,38 @@ test("a title trial serves an opaque canvas and keeps the supervisor on the prev
   assert.match(await page.text(), /renderTrialTitle/);
   state.pending.expiresAt = 900;
   assert.equal((await runInContext("fetchDistributionFile(request, {})", context)).type, "error");
+});
+
+test("fixed game URLs resolve only through the selected Build while the PWA manifest stays at the public root", async () => {
+  const scope = "https://client.test/game/";
+  const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[{path:"./app.js"}]});
+  const hash = createHash("sha256").update(raw).digest("hex");
+  const cacheName = "reorsg-build-candidate-" + hash;
+  const context = createContext({
+    URL, Response, TextDecoder, crypto:globalThis.crypto, indexedDB:{},
+    self:{location:new URL("sw.js", scope), addEventListener(){},
+      reorsgClientBuildState:async () => ({active:{cacheName}})},
+    caches:{has:async () => false, open:async name => ({
+      match:async url => {
+        assert.equal(name, cacheName);
+        if (url === scope + "static_manifest.json") return new Response(raw);
+        if (url === scope + "app.js") return new Response("verified application");
+      },
+    })},
+    fetch:async () => assert.fail("Unmatched fixed assets must not reach the network"),
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  const fetchFixed = path => {
+    context.request = {url:scope+path, headers:new Map()};
+    return runInContext("fetchDistributionFile(request, {request, clientId:'active'})", context);
+  };
+  assert.equal(distributionBaseUrl(scope+"builds/42/index.html"), scope);
+  assert.equal(distributionBaseUrl(scope+"client.html"), scope+"client.html");
+  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), "verified application");
+  assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
+  assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
+  const pwa = await fetchFixed("builds/42/manifest.webmanifest");
+  assert.equal(pwa.headers.get("Location"), scope+"manifest.webmanifest");
 });
 
 test("Bootstrap repair prepares only the persisted fixed Build with its recorded manifest hash", async () => {

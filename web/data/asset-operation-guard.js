@@ -1,4 +1,5 @@
 import {pendingImportBatches} from "./asset-import-batches.js";
+import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {operationRoot, readOperationJournal} from "./asset-operation-journal.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {activeCacheName, staticUpdateJournalKey} from "./distribution-cache-names.js";
@@ -23,7 +24,7 @@ export async function requireSettledDictionaryReplacement(path) {
   if (!globalThis.caches || !globalThis.location?.href) return;
   try {
     const control = await caches.open(activeCacheName);
-    const response = await control.match(new URL(staticUpdateJournalKey, location.href));
+    const response = await control.match(new URL(staticUpdateJournalKey, distributionBaseUrl()));
     if (!response) return;
     const journal = await response.json();
     if (journal.stage === "committed" || !journal.dictionary) return;

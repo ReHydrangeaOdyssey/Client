@@ -58,7 +58,8 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
       install.hidden = false;
       return;
     }
-    location.replace(new URL("./client.html", parent).href);
+    const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
+    location.replace(new URL(entry, parent).href);
   } catch (exception) {
     status.textContent = exception.message;
     retry.hidden = false;

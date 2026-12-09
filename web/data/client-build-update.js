@@ -216,7 +216,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
         return;
       }
       reloading = true;
-      const trial = new URL("./", location.href);
+      const trial = new URL("./", prepared.scope);
       trial.searchParams.set("client_trial", result.value);
       try { stopRuntime(); } finally { location.replace(trial.href); }
     } finally {

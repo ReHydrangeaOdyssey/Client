@@ -1,4 +1,5 @@
 import {reportError, startErrorLog} from "./shared/error-log.js";
+import {distributionBaseUrl} from "./shared/distribution-url.js";
 
 const trialId = new URL(location.href).searchParams.get("client_trial");
 if (trialId === null) startErrorLog();
@@ -13,7 +14,7 @@ program.catch(async error => {
     .catch(() => false);
   if (restored) return;
   if (trialId !== null) {
-    location.replace(new URL("./", location.href).href);
+    location.replace(new URL("./", distributionBaseUrl()).href);
     return;
   }
   console.error(code, error);
@@ -27,7 +28,7 @@ program.catch(async error => {
   document.querySelector("#recovery").hidden = false;
   document.querySelector("#reload").addEventListener("click", async () => {
     if (await globalThis.caches?.has("reorsg-bootstrap").catch(() => false)) {
-      const recovery = new URL("./", location.href);
+      const recovery = new URL("./", distributionBaseUrl());
       recovery.searchParams.set("repair", "build");
       location.replace(recovery.href);
     } else location.reload();

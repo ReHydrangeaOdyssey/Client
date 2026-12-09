@@ -1,4 +1,5 @@
 import {CHARACTER_FALLBACK} from "./asset-source.js";
+import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {boundary, ok, readOpfsFile} from "../shared/io.js";
 import {corruptData} from "./data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
@@ -64,7 +65,7 @@ export async function persistDistributionFiles({cache, manifest, planned, staged
         if (!saved.ok) return saved;
         bytes = saved.value;
       }
-      const url = new URL("./" + entry.path, location.href);
+      const url = new URL("./" + entry.path, distributionBaseUrl());
       const type = planned.files[index].content_type;
       await cacheStaticFile(cache, url, bytes, type);
       const verified = await verifyCachedStaticFile(cache, url, entry, "static");

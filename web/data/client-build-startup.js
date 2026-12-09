@@ -1,4 +1,5 @@
 import "../build-state.js";
+import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {assetPolicy, fail, ok, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
@@ -13,7 +14,7 @@ export async function resolveStartupBuild(pageId) {
   const trialId = new URL(location.href).searchParams.get("client_trial");
   const trial = trialId && state.pending?.id === trialId ? state.pending : null;
   if (trialId && !trial) {
-    location.replace(new URL("./", location.href).href);
+    location.replace(new URL("./", distributionBaseUrl()).href);
     return fail("Clientの試行起動を終了しました。");
   }
   const expected = trial?.candidate ?? state.active;
@@ -29,7 +30,7 @@ export async function resolveStartupBuild(pageId) {
 
 export async function readActiveClientVersion(build, interrupted) {
   if (!build || !await caches.has(build.cacheName)) return null;
-  const inventory = await staticInventory(await caches.open(build.cacheName), build.manifestHash, location.href);
+  const inventory = await staticInventory(await caches.open(build.cacheName), build.manifestHash, distributionBaseUrl());
   if (inventory.buildId !== build.id) throw new Error("保存済みのClient Build IDが配布目録と一致しません。");
   const {buildId, clientVersion} = inventory;
   setErrorLogClientIdentity({buildId, clientVersion});
@@ -74,11 +75,12 @@ async function logInterruptedBuild(interrupted) {
 
 export async function readSavedClientBuild(pageId) {
   const control = await caches.open(activeCacheName);
-  const name = await readActiveCacheName(control, new URL(activeCacheKey, location.href));
+  const base = distributionBaseUrl();
+  const name = await readActiveCacheName(control, new URL(activeCacheKey, base));
   if (!name?.startsWith(staticPrefix)) return null;
   const revision = name.slice(staticPrefix.length);
   if (!revisionPattern.test(revision)) return null;
-  const inventory = await staticInventory(await caches.open(name), revision, location.href);
+  const inventory = await staticInventory(await caches.open(name), revision, base);
   const {client_build_id:id} = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(inventory.bytes));
   return id === pageId ? {id, manifestHash:revision, cacheName:name} : null;
 }
@@ -106,6 +108,6 @@ export async function rollbackStartupBuild(error) {
     buildId:status.active.id, trialId, diagnostic:error.diagnostic,
   });
   if (!rolledBack?.ok) return false;
-  location.replace(new URL("./", location.href).href);
+  location.replace(new URL("./", distributionBaseUrl()).href);
   return true;
 }

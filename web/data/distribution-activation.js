@@ -1,4 +1,5 @@
 import {corruptData, invalidPublishedData} from "./data-validation.js";
+import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
@@ -74,7 +75,7 @@ async function prepareActivationCache(staging, next, version, baseUrl) {
 
 async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate) {
   if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
-  const baseUrl = location.href;
+  const baseUrl = distributionBaseUrl();
   const control = await caches.open(activeCacheName);
   await recoverStaticRevision(control, baseUrl);
   await requireSettledAssetOperations();

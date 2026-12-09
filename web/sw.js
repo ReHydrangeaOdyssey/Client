@@ -159,7 +159,8 @@ async function readBootstrapState() {
   const manifest = await cachedManifest(cache, active.manifestHash);
   const page = manifest?.files.find(file => file.path === "./index.html");
   const ready = manifest?.client_build_id === active.id && page && await bootEntryVerified(cache, page);
-  return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending)};
+  return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending),
+    fixedBuildId:ready && manifest.schema_version === 3 ? active.id : null};
 }
 
 function bootstrapUrl(path) {
@@ -675,7 +676,10 @@ async function fetchDistributionFile(request, event) {
     return new Response("Clientを更新中です。更新が終わってから開き直してください。", {
       status:503, headers:{"Content-Type":"text/plain; charset=utf-8"},
     });
-  if (!name) return fetch(request);
+  const prefix = new URL("builds/", scope).pathname;
+  const fixed = requested.href.startsWith(scope) && requested.pathname.startsWith(prefix) &&
+    /^([1-9][0-9]{0,14})\/(.*)$/.exec(requested.pathname.slice(prefix.length));
+  if (!name) return fixed ? Response.error() : fetch(request);
   const revision = name.startsWith(UPDATE_PREFIX) ? name.slice(UPDATE_PREFIX.length) : cacheRevision(name);
   if (revision === null) return Response.error();
   const cache = await caches.open(name);
@@ -685,6 +689,13 @@ async function fetchDistributionFile(request, event) {
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
   const manifest = await cachedManifest(cache, revision);
+  if (fixed) {
+    if (manifest?.schema_version !== 3 || manifest.client_build_id !== Number(fixed[1])) return Response.error();
+    if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
+    const logical = new URL(fixed[2] || "index.html", scope);
+    if (!logical.href.startsWith(scope)) return Response.error();
+    url.pathname = logical.pathname;
+  }
   // Boot cached recovery code even if its manifest needs to be downloaded again.
   if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
   const saved = await cache.match(url.href);
@@ -695,7 +706,7 @@ async function fetchDistributionFile(request, event) {
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
   // An absent Active file must not come from a newer deployment.
-  return managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
+  return fixed || managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
 }
 
 async function buildSaveProbeFrame(revision) {
