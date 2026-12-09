@@ -323,7 +323,9 @@ async function fetchDistributionFile(request, event) {
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
   if (request.headers.get("X-ReORSG-Update-Manifest") === "1") {
-    if (request.url !== manifestUrl().href) return Response.error();
+    const fixedPath = request.url.startsWith(scope) && /^builds\/[1-9][0-9]{0,14}\/static_manifest\.json$/
+      .test(request.url.slice(scope.length));
+    if (request.method !== "GET" || (request.url !== manifestUrl().href && !fixedPath)) return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
   const revisionHeader = request.headers.get("X-ReORSG-Update-Revision");

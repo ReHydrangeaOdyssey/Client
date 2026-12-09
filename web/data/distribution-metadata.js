@@ -30,13 +30,25 @@ export async function checkPublishedClientBuild(activeBuild, signal) {
   const measured = {actual_sha256:manifestHash, expected_sha256:activeBuild?.manifestHash};
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), ...measured};
-  const identity = assetPolicy("staticManifestV2", decoded.value, null);
+  const parsed = await boundary(() => JSON.parse(decoded.value));
+  if (!parsed.ok) return {...corruptData("manifest", path, "invalid_json"), ...measured};
+  const versioned = parsed.value?.schema_version === 3;
+  const identity = assetPolicy(versioned ? "staticManifestV3" : "staticManifestV2", decoded.value, null);
   if (!identity.ok) return {...corruptData("manifest", path, identity.error), ...measured};
   const id = identity.value.client_build_id;
   if (activeBuild?.id === id && activeBuild.manifestHash !== manifestHash)
     return {...corruptData("manifest", path, "client_build_manifest_conflict"), ...measured, actual_build_id:id};
+  if (versioned) {
+    const fixedPath = `builds/${id}/${path}`;
+    const fixed = await fetchBytes(fixedPath, {updateManifest:true, limit:limit.value, signal});
+    if (!fixed.ok) return fixed;
+    const lookup = new Uint8Array(fixed.value);
+    const latest = new Uint8Array(received.value);
+    if (lookup.length !== latest.length || lookup.some((byte, index) => byte !== latest[index]))
+      return {...corruptData("manifest", fixedPath, "fixed_build_manifest_conflict"), ...measured, actual_build_id:id};
+  }
   return ok({id, manifestHash, changed:activeBuild?.id !== id,
-    bytes:received.value, files:JSON.parse(decoded.value).files});
+    bytes:received.value, files:parsed.value.files, generation:versioned ? identity.value : null});
 }
 
 export async function checkDistributionRevision(currentGameData, activeBuild) {
