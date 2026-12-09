@@ -399,6 +399,26 @@ async function readBootstrapFile(path) {
   return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256 ? response : null;
 }
 
+async function readActiveBootstrapFile(path) {
+  if (!BOOTSTRAP_FILES.has(path) || typeof self.reorsgClientBuildState !== "function") return null;
+  const {active} = await self.reorsgClientBuildState();
+  if (!active || !await caches.has(active.cacheName)) return null;
+  const cache = await caches.open(active.cacheName);
+  const manifest = await cachedManifest(cache, active.manifestHash);
+  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id) return null;
+  let selected = null;
+  for (const [name, relative] of BOOTSTRAP_FILES) {
+    const entry = manifest.files.find(file => file.path === relative);
+    if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+    const response = await cache.match(bootstrapUrl(relative));
+    if (!response) return null;
+    const bytes = await response.clone().arrayBuffer();
+    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return null;
+    if (name === path) selected = response;
+  }
+  return selected;
+}
+
 async function handleBuildMessage(event) {
   const {type, candidate, expectedRevision, expectedBuildId, expectedActiveRevision,
     buildId, dictionaryOperation, deadline} = event.data;
@@ -770,7 +790,12 @@ async function fetchDistributionFile(request, event) {
   const requested = new URL(request.url);
   if (requested.href.startsWith(scope) && !requested.searchParams.has("client_trial")) {
     const local = requested.pathname.slice(new URL(scope).pathname.length);
-    const recovery = await readBootstrapFile(local || "index.html");
+    const bootstrapPath = local || "index.html";
+    const confirmed = await readActiveBootstrapFile(bootstrapPath).catch(error => {
+      console.warn("ACTIVE_BOOTSTRAP_UNAVAILABLE", error.name);
+      return null;
+    });
+    const recovery = confirmed ?? await readBootstrapFile(bootstrapPath);
     if (recovery && (local !== "manifest.webmanifest" || request.mode !== "navigate")) return recovery;
   }
   const name = await cacheForClient(event);

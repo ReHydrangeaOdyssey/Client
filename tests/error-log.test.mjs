@@ -215,10 +215,11 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     return {match:async url => stored.get(String(url))?.clone(), put:async (url, response) => stored.set(String(url), response)};
   };
   let online = true;
+  let active = null;
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
-      reorsgClientBuildState:async () => ({active:null, pending:null}),
+      reorsgClientBuildState:async () => ({active, pending:null}),
       navigator:{locks:{request:(_key, work) => work()}}},
     caches:{has:async name => stores.has(name), open:async name => cache(name)},
     fetch:async url => {
@@ -252,6 +253,21 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
   assert.equal(await response.text(), files.get("bootstrap/index.html"));
   assert.equal(stores.size, 1);
+  const activeFiles = new Map(files);
+  activeFiles.set("bootstrap/index.html", "<title>Confirmed Build</title>");
+  const activeManifest = JSON.stringify({schema_version:3, client_build_id:124,
+    files:[...activeFiles].map(([path, body]) => ({
+      path:"./" + path, size_bytes:Buffer.byteLength(body), sha256:createHash("sha256").update(body).digest("hex"),
+    }))});
+  const activeHash = createHash("sha256").update(activeManifest).digest("hex");
+  active = {id:124, manifestHash:activeHash, cacheName:"reorsg-build-candidate-" + activeHash};
+  const activeCache = cache(active.cacheName);
+  await activeCache.put(root + "static_manifest.json", new Response(activeManifest));
+  for (const [path, body] of activeFiles) await activeCache.put(root + path, new Response(body));
+  const rootRequest = 'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})';
+  assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
+  await activeCache.put(root + "shared/error-log.js", new Response("damaged module"));
+  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
   stores.get("reorsg-bootstrap").set(root + "index.html", new Response("wrong content"));
   assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
 });
