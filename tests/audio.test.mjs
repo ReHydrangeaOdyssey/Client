@@ -23,6 +23,35 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
   } finally {audio.destroy();audio.destroy();}
 });
 
+test("hiding during an audio resume still leaves the audio context suspended", async () => {
+  const audio = new AudioSystem();
+  const calls = [];
+  let finishResume;
+  let waitForResume;
+  const resumeStarted = new Promise(resolve => { waitForResume = resolve; });
+  const context = {
+    state:"running",
+    async suspend() { calls.push("suspend"); this.state = "suspended"; },
+    async resume() {
+      calls.push("resume");
+      await new Promise(resolve => { finishResume = resolve; waitForResume(); });
+      this.state = "running";
+    },
+    close() {},
+  };
+  audio.context = context;
+  try {
+    await audio.setForeground(false);
+    const resumed = audio.setForeground(true);
+    await resumeStarted;
+    const hidden = audio.setForeground(false);
+    finishResume();
+    await Promise.all([resumed, hidden]);
+    assert.deepEqual(calls, ["suspend","resume","suspend"]);
+    assert.equal(context.state, "suspended");
+  } finally { audio.destroy(); }
+});
+
 test("permission-pending BGM keeps its prepared PCM until unlock or replacement", async () => {
   const calls = [];
   const audio = new AudioSystem();

@@ -30,5 +30,6 @@ export function installQuestForeground(runtime, audio, {cancelGestures, showErro
     pagePresent = true;
     foreground(!document.hidden);
   }, {signal});
+  void foreground(!document.hidden);
   return () => lifecycle.abort();
 }

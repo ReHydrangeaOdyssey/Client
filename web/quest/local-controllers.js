@@ -113,10 +113,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   return {
     deletionUI,
     start() {
-      const foreground = !document.hidden;
-      runtime.questPresentation.setForeground(foreground);
-      runtime.gameAssets.setQuestForeground(foreground);
-      runtime.questVoice.setForeground(foreground);
       disposeForeground = installQuestForeground(runtime, audio, {
         cancelGestures: () => questHud.cancelGestures(), showError,
       });

@@ -8,6 +8,7 @@ const IDLE_POLL_MS = 50;
 
 export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
+  #foregroundChange = Promise.resolve();
   #policy(method, ...args) {
     const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
     if(!result.ok)throw new Error(result.error);
@@ -32,13 +33,20 @@ export class AudioSystem {
       return this.play(resource, "bgm", prepared);
     });
   }
-  async setForeground(value) {
-    if(!this.context)return;
-    if(!value&&this.context.state==="running"){
-      this.backgroundPaused=true;await this.context.suspend();
-    }else if(value&&this.backgroundPaused){
-      this.backgroundPaused=false;await this.context.resume();
-    }
+  setForeground(value) {
+    const context = this.context;
+    const change = this.#foregroundChange.catch(() => {}).then(async () => {
+      if (!this.#core || !context || this.context !== context || context.state === "closed") return;
+      if (!value && context.state === "running") {
+        await context.suspend();
+        this.backgroundPaused = true;
+      } else if (value && this.backgroundPaused) {
+        await context.resume();
+        this.backgroundPaused = false;
+      }
+    });
+    this.#foregroundChange = change;
+    return change;
   }
   setVolume(kind,value){const volume=this.#policy("volume",kind,value);for(const p of this.playbacks)if(p.kind===kind)p.gain.gain.value=volume;}
   setVolumePercent(kind, percent) {
