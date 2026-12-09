@@ -1,5 +1,8 @@
 use reorsg_client::assets::browser_policy::dispatch;
-use reorsg_client::{serialization, ui::runtime::Runtime};
+use reorsg_client::{
+    serialization,
+    ui::{runtime::Runtime, scene::Scene},
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path};
@@ -12,7 +15,7 @@ fn scene_name(path: &str) -> Option<&str> {
     path.strip_prefix("./assets/scene/")?.strip_suffix(".json")
 }
 
-fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<(), String> {
+fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<Runtime, String> {
     let index_entry = entries
         .iter()
         .find(|entry| entry["path"] == SCENE_INDEX && entry["kind"] == "scene_index")
@@ -21,7 +24,8 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<(), String> {
     let text = std::str::from_utf8(&bytes).map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
     let index: Value =
         serialization::json::parse(text).map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
-    Runtime::default()
+    let mut runtime = Runtime::default();
+    runtime
         .call("setIndex", &json!([&index]))
         .map_err(|error| format!("{SCENE_INDEX}: {error}"))?;
 
@@ -54,7 +58,7 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<(), String> {
             }
         }
     }
-    Ok(())
+    Ok(runtime)
 }
 
 fn verified_file(root: &Path, entry: &Value) -> Result<Vec<u8>, String> {
@@ -118,7 +122,7 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
     let entries = manifest["files"]
         .as_array()
         .ok_or("Invalid Build manifest")?;
-    verify_scene_index(build, entries)?;
+    let runtime = verify_scene_index(build, entries)?;
     for item in entries {
         let path = item["path"].as_str().ok_or("Invalid Build path")?;
         if let Some(relative) = path.strip_prefix("./assets/")
@@ -132,13 +136,17 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         let name = scene_name(path).ok_or("Invalid Scene path")?;
         let text = String::from_utf8(verified_file(build, item)?)
             .map_err(|error| format!("{path}: {error}"))?;
-        let references = dispatch("sceneDictionaryPaths", &json!([text, name]))
+        let scene = Scene::parse(&text, name).map_err(|error| format!("{path}: {error}"))?;
+        let issue = runtime
+            .transition_issue(&scene, None)
             .map_err(|error| format!("{path}: {error}"))?;
-        for reference in references
-            .as_array()
-            .ok_or("Invalid Scene asset references")?
-        {
-            let reference = reference.as_str().ok_or("Invalid Scene asset reference")?;
+        if !issue.is_null() {
+            return Err(format!("{path}: scene_transition_target_missing: {issue}"));
+        }
+        let references = scene
+            .dictionary_asset_paths()
+            .map_err(|error| format!("{path}: {error}"))?;
+        for reference in references {
             let extension = reference
                 .rsplit('.')
                 .next()
