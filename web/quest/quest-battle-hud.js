@@ -46,13 +46,19 @@ function allyControls(document, id, submit) {
     skill.setPointerCapture(event.pointerId);
     gestures.set(event.pointerId, skill.getBoundingClientRect().left - skillDragMargin);
   };
-  skill.onpointermove = event => {
+  const confirmDrag = event => {
     const boundary = gestures.get(event.pointerId);
-    if (boundary === undefined || event.clientX > boundary) return;
+    if (boundary === undefined || (event.clientX > boundary &&
+        !(event.getCoalescedEvents?.() ?? []).some(sample => sample.clientX <= boundary))) return;
     finish(event.pointerId);
     if (!skill.disabled) submit("skill", id);
   };
-  skill.onpointerup = skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
+  skill.onpointermove = confirmDrag;
+  skill.onpointerup = event => {
+    confirmDrag(event);
+    finish(event.pointerId);
+  };
+  skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
   row.append(skill, attack, gauge, hp, wait);
   return {row, attack, attackLabel, portrait, skill, hp, gauge, wait, cancel};
 }
