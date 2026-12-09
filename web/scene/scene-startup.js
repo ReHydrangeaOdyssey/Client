@@ -20,6 +20,8 @@ export async function prepareSceneRuntime(wasm, distribution, {
     ...sceneDataMessages,
     SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
     SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
+    CHARACTER_FALLBACK_LOAD_FAILED: "キャラクターの代替画像を確認できませんでした。設定から配布データを再取得してください。",
+    ASSET_IMPORT_RECOVERY_REQUIRED: "素材データの処理が終わってから、もう一度お試しください。",
     AUDIO_PLAYBACK_FAILED: "音声を再生できませんでした。",
     VIDEO_PLAYBACK_FAILED: "動画を再生できませんでした。",
     GRAPHICS_INTERRUPTED: "画面の描画が一時的に中断されました。",

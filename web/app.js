@@ -22,7 +22,7 @@ import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
-import {withAssetImportJob} from "./data/asset-operation-recovery.js";
+import {requireSettledAssetOperations, withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
@@ -346,6 +346,21 @@ async function start(networkOnly, signal) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
+  view.checkEntry = async name => {
+    if (runtime.active?.scene !== "title" || name !== "home") return ok(null);
+    return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
+      if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
+      await requireSettledAssetOperations();
+      const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
+      if (!dictionaries.ok) return {...dictionaries, code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE"};
+      if (![...sceneAssets.dictionaries.values()].some(dictionary => dictionary.paths.size))
+        return {...fail("利用できる素材辞書の項目がありません。"), code:"ASSET_DICTIONARY_UNAVAILABLE"};
+      const fallback = await gameAssets.readCharacterFallbackImage();
+      if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
+      fallback.value.close();
+      return ok(null);
+    });
+  };
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text));
   const localControllers = installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings});
   const {deletionUI} = localControllers;

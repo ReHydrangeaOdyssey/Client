@@ -113,6 +113,14 @@ fn draw(node: &Value, view: &View, size: Size, canvas_width: f64) -> Outcome {
     }
     Ok(json!({"scissor":scissor,"patches":patches}))
 }
+fn contains(rect: Rect, x: f64, y: f64) -> bool {
+    rect.width > 0.0
+        && rect.height > 0.0
+        && x >= rect.x
+        && x <= rect.x + rect.width
+        && y >= rect.y
+        && y <= rect.y + rect.height
+}
 fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) -> Outcome {
     if node["visible"] == false {
         return Ok(json!(false));
@@ -120,13 +128,7 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
     let x = client_x - n(&rect["left"])?;
     let y = client_y - n(&rect["top"])?;
     let c = clip(view, node)?;
-    if c.width == 0.0
-        || c.height == 0.0
-        || x < c.x
-        || x > c.x + c.width
-        || y < c.y
-        || y > c.y + c.height
-    {
+    if !contains(c, x, y) {
         return Ok(json!(false));
     }
     let m: [f64; 6] = parse(&node["matrix"])?;
@@ -175,6 +177,12 @@ fn wheel(a: &Value) -> Outcome {
 }
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
+        "viewportHit" => {
+            let view: View = parse(&a[0])?;
+            let x = n(&a[2])? - n(&a[1]["left"])?;
+            let y = n(&a[3])? - n(&a[1]["top"])?;
+            Ok(json!(contains(clip(&view, &Value::Null)?, x, y)))
+        }
         "draw" => draw(&a[0], &parse(&a[1])?, parse(&a[2])?, n(&a[3])?),
         "clip" => Ok(json!(clip(&parse(&a[1])?, &a[0])?)),
         "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),

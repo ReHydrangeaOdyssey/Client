@@ -26,6 +26,23 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     );
 }
 #[test]
+fn title_background_hit_excludes_the_canvas_margins() {
+    let viewport = reorsg_client::presentation::scene_geometry::dispatch(
+        "viewport",
+        &json!([400, 900, {"top":20,"bottom":30}]),
+    )
+    .unwrap();
+    let origin = json!({"left":5,"top":10});
+    assert_eq!(
+        dispatch("viewportHit", &json!([viewport, origin, 205, 455])).unwrap(),
+        true
+    );
+    assert_eq!(
+        dispatch("viewportHit", &json!([viewport, origin, 205, 100])).unwrap(),
+        false
+    );
+}
+#[test]
 fn wheel_requires_one_visible_group() {
     let group = json!({"px":0,"py":0,"width":100,"height":100,"x":3,"y":4});
     let input = json!([view(),{"left":0,"top":0},640,360,10,20,[["a",group]],{"a":true}]);

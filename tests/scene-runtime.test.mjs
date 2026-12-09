@@ -738,6 +738,58 @@ test("a button activates without pointer capture or a working audio device", () 
   } finally { input.destroy(); }
 });
 
+test("title background taps exclude buttons and wait for home entry validation", async () => {
+  let ready = false;
+  const checked = [];
+  const canvas = {addEventListener(){}, removeEventListener(){}};
+  const renderer = {canvas, nodes:[{button:true, interactive:false, ref:"ui.button.login"}],
+    hit:(_node, x) => x === 20, hitViewport:x => x > 0};
+  const view = {renderer, refresh(){}, sequence:0};
+  const runtime = new SceneRuntime(core, {
+    setLoading:value => { view.loading = value; },
+    checkEntry:name => {
+      checked.push(name);
+      return name === "title" || ready ? {ok:true} : {ok:false,error:"fallback unavailable"};
+    },
+    isCurrent:() => true,
+    prepare:async scene => ({ok:true,value:{scene,models:new Map(),ready:new Set()}}),
+    commit(state) { view.current = state; return {ok:true}; },
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
+  }))}));
+  const index = ["home","title"].map(scene_name => ({scene_name,
+    scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  assert.equal((await runtime.transition("title","version",1)).ok,true);
+  let action;
+  view.onError = () => {};
+  view.activate = (reference, activationId) =>
+    (action = runtime.activate(reference,{activationId,version:"version",generation:1}));
+  const input = new SceneInput(view);
+  const pointer = x => ({pointerId:1,button:0,clientX:x,clientY:50});
+  try {
+    for (const x of [0,20]) {
+      input.press(pointer(x));
+      input.release(pointer(x));
+    }
+    input.press(pointer(10));
+    input.move(pointer(20));
+    input.release(pointer(10));
+    assert.equal(action,undefined);
+    input.press(pointer(10));
+    input.release(pointer(10));
+    assert.equal((await action).error,"fallback unavailable");
+    assert.equal(runtime.active.scene,"title");
+    ready = true;
+    input.press(pointer(10));
+    input.release(pointer(10));
+    assert.equal((await action).ok,true);
+    assert.equal(runtime.active.scene,"home");
+    assert.deepEqual(checked,["title","home","home"]);
+  } finally { input.destroy(); }
+});
+
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const needsCrypto = !globalThis.crypto;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");

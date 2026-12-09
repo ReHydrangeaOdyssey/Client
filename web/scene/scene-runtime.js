@@ -187,6 +187,8 @@ export class SceneRuntime {
   async #activate(reference, context) {
     if (this.loading || !this.#active) return fail("Scene入力を受け付けられません");
     const scene = this.#active;
+    if (reference === "start_game")
+      return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
     if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
     const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
     const button = this.#adapters.buttonData

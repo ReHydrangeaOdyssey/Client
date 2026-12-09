@@ -42,9 +42,9 @@ export class SceneInput {
     } catch (error) {
       view.onError(error.message, "AUDIO_PLAYBACK_FAILED");
     }
-    const hits = view.renderer.nodes.filter(node =>
-      node.interactive && view.renderer.hit(node, event.clientX, event.clientY));
-    if (!this.policy("press",event.pointerId,hits.map(node=>node.ref))) return;
+    const hits = this.buttonHits(event);
+    const background = hits.length === 0 && this.onTitleBackground(event);
+    if (!this.policy("press",event.pointerId,hits.filter(node => node.interactive).map(node=>node.ref),background)) return;
     this.pressedState = view.current;
     try {
       this.canvas.setPointerCapture?.(event.pointerId);
@@ -58,7 +58,22 @@ export class SceneInput {
     view.refresh();
   }
 
+  buttonHits(event) {
+    const renderer = this.view.renderer;
+    return renderer.nodes.filter(node => (node.button || node.interactive) &&
+      renderer.hit(node, event.clientX, event.clientY));
+  }
+
+  onTitleBackground(event) {
+    if (this.view.current?.scene?.scene !== "title") return false;
+    const document = this.canvas.ownerDocument;
+    if (document && document.elementFromPoint(event.clientX, event.clientY) !== this.canvas) return false;
+    return this.view.renderer.hitViewport?.(event.clientX, event.clientY) === true;
+  }
+
   isInside(event) {
+    if (this.pointer?.ref === "start_game")
+      return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
     const renderer = this.view.renderer;
     const node = renderer.nodes.find(node => node.ref === this.pointer?.ref);
     return node?.interactive && renderer.hit(node, event.clientX, event.clientY);
@@ -79,7 +94,7 @@ export class SceneInput {
     if(!valid)return;
     const model = view.current.models.get(pointer.ref);
     const activationId = ++view.sequence;
-    if (model.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
+    if (model?.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
     const action = view.activate?.(pointer.ref, activationId);
     Promise.resolve(action)
       .then(result => {

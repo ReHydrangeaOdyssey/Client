@@ -100,6 +100,11 @@ export class WebGLRenderer {
     return renderGeometry("hit",{matrix:node.matrix,geometry:node.geometry,clip:node.clip,visible:node.visible},
       this.view,{left:rect.left,top:rect.top},clientX,clientY);
   }
+  hitViewport(clientX, clientY) {
+    if (this.lost || !this.view) return false;
+    const {left, top} = this.canvas.getBoundingClientRect();
+    return renderGeometry("viewportHit", this.view, {left, top}, clientX, clientY);
+  }
   destroy() {
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);
     for(const image of this.textures.keys())this.release(image);

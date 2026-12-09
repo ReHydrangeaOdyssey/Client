@@ -11,8 +11,13 @@ impl Input {
             "available" => Ok(json!(self.pointer.is_none() && a[0] == false && a[1] == 0)),
             "press" => {
                 let hits = a[1].as_array().ok_or("Invalid pointer hits")?;
-                if self.pointer.is_none() && hits.len() == 1 {
-                    self.pointer = Some(json!({"id":a[0],"ref":hits[0]}));
+                let target = match hits.as_slice() {
+                    [reference] => Some(reference.clone()),
+                    [] if a[2] == true => Some(json!("start_game")),
+                    _ => None,
+                };
+                if let (None, Some(reference)) = (&self.pointer, target) {
+                    self.pointer = Some(json!({"id":a[0],"ref":reference}));
                     Ok(json!(true))
                 } else {
                     Ok(json!(false))

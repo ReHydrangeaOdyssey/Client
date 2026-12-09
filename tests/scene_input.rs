@@ -45,3 +45,21 @@ fn overlapping_hits_and_cancel_cannot_activate() {
             .is_null()
     );
 }
+
+#[test]
+fn title_background_is_a_fallback_when_no_button_was_hit() {
+    let mut input = Input::default();
+    assert_eq!(input.call("press", &json!([1, [], false])).unwrap(), false);
+    assert_eq!(
+        input.call("press", &json!([1, ["a", "b"], true])).unwrap(),
+        false
+    );
+    assert_eq!(input.call("press", &json!([1, ["a"], true])).unwrap(), true);
+    assert_eq!(input.call("cancel", &json!([])).unwrap()["ref"], "a");
+    assert_eq!(input.call("press", &json!([1, [], true])).unwrap(), true);
+    let released = input
+        .call("release", &json!([1, false, true, true]))
+        .unwrap();
+    assert_eq!(released["pointer"]["ref"], "start_game");
+    assert_eq!(released["valid"], true);
+}

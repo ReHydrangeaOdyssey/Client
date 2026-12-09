@@ -139,6 +139,7 @@ export class SceneView {
       const display=this.logic(state,"sprite",model.ref,this.pointer?.ref);
       const sprite=model.states.get(display.key);if(!sprite||!visible.get(model.ref))continue;
       const node={...sprite,ref:model.ref,matrix:[...model.matrix],
+        button:model.kind === "button" || model.kind === "toggle button",
         interactive:display.interactive && state.ready.has(model.ref)};
       this.applyScroll(state,model,node);
       nodes.push(node);
@@ -147,7 +148,7 @@ export class SceneView {
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     this.renderer.setNodes(nodes);
     if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
-    if(this.pointer&&!nodes.some(n=>n.ref===this.pointer.ref&&n.interactive))this.cancelPointer();
+    if(this.pointer&&this.pointer.ref!=="start_game"&&!nodes.some(n=>n.ref===this.pointer.ref&&n.interactive))this.cancelPointer();
   }
   applyScroll(state,model,node) {
     Object.assign(node,this.logic(state,"scrollNode",model.ref,{matrix:node.matrix,clip:node.clip}));
