@@ -15,24 +15,29 @@ MANIFEST = "asset_dictionary_manifest.json"
 MAX_SAFE_INTEGER = (1 << 53) - 1
 
 
+def validate_dictionary_file(raw, path):
+    records = validate_dictionary_names(raw, path, unique_object)
+    dictionary_paths(records)
+    if any(set(entry) != {"path", "paths"} for entry in records.values()):
+        raise ValueError("Unexpected dictionary entry field: " + path)
+
+
 def dictionary_input(repository, commit):
     if not re.fullmatch("[0-9a-f]{40}", commit):
         raise ValueError("A fixed 40-character GameAssets commit SHA is required")
     for extension in EXTENSIONS:
         path = f"{extension}/assets_dict.json"
         raw = subprocess.check_output(["git", "-C", str(repository), "cat-file", "blob", f"{commit}:dict/{path}"])
-        entries = validate_dictionary_names(raw, path, unique_object)
-        dictionary_paths(entries)
-        if any(set(entry) != {"path", "paths"} for entry in entries.values()):
-            raise ValueError("Unexpected dictionary entry field: " + path)
+        validate_dictionary_file(raw, path)
         yield path, raw
 
 
 def check_previous_manifest(raw, version, candidate):
     previous = json.loads(raw, object_pairs_hook=unique_object)
     previous_version = previous.get("dictionary_version") if isinstance(previous, dict) else None
-    if (not isinstance(previous, dict) or previous.get("schema_version") != 1
-            or previous.get("dictionary_schema_version") != 1
+    if (not isinstance(previous, dict)
+            or any(type(previous.get(key)) is not int or previous[key] != 1
+                   for key in ("schema_version", "dictionary_schema_version"))
             or type(previous_version) is not int or not 1 <= previous_version <= MAX_SAFE_INTEGER):
         raise ValueError("Invalid previous dictionary manifest")
     if version < previous_version:
@@ -44,9 +49,6 @@ def check_previous_manifest(raw, version, candidate):
 def publish_dictionary(output, repository, commit, version, previous_manifest=None):
     if not 1 <= version <= MAX_SAFE_INTEGER:
         raise ValueError("Dictionary version must be a positive safe integer")
-    generations = output / "dictionaries"
-    generations.mkdir(parents=True, exist_ok=True)
-    latest = output / MANIFEST
     files = list(dictionary_input(repository, commit))
     manifest = {
         "schema_version": 1,
@@ -57,6 +59,43 @@ def publish_dictionary(output, repository, commit, version, previous_manifest=No
                   for path, raw in files],
     }
     data = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    publish_files(output, version, data, files, previous_manifest)
+
+
+def reuse_dictionary(output, source, version, previous_manifest=None):
+    data = (source / MANIFEST).read_bytes()
+    check_previous_manifest(data, version, data)
+    manifest = json.loads(data, object_pairs_hook=unique_object)
+    commit = manifest.get("source_commit_sha")
+    expected = [f"{extension}/assets_dict.json" for extension in EXTENSIONS]
+    entries = manifest.get("files")
+    if (set(manifest) != {"schema_version", "dictionary_version", "dictionary_schema_version",
+                          "source_commit_sha", "files"}
+            or manifest["dictionary_version"] != version
+            or not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)
+            or not isinstance(entries, list) or len(entries) != len(expected)):
+        raise ValueError("Invalid fixed dictionary manifest")
+    files = []
+    for item, path in zip(entries, expected):
+        if (not isinstance(item, dict) or set(item) != {"path", "size_bytes", "sha256"}
+                or item["path"] != path or type(item["size_bytes"]) is not int
+                or not 1 <= item["size_bytes"] <= MAX_SAFE_INTEGER):
+            raise ValueError("Invalid fixed dictionary manifest entry: " + path)
+        target = source / path
+        if target.stat().st_size != item["size_bytes"]:
+            raise ValueError("Fixed dictionary file size disagrees with its manifest: " + path)
+        raw = target.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != item["sha256"]:
+            raise ValueError("Fixed dictionary file disagrees with its manifest: " + path)
+        validate_dictionary_file(raw, path)
+        files.append((path, raw))
+    publish_files(output, version, data, files, previous_manifest)
+
+
+def publish_files(output, version, data, files, previous_manifest):
+    generations = output / "dictionaries"
+    generations.mkdir(parents=True, exist_ok=True)
+    latest = output / MANIFEST
     if latest.is_file():
         check_previous_manifest(latest.read_bytes(), version, data)
     if previous_manifest is not None:
@@ -97,13 +136,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=pathlib.Path)
     parser.add_argument("--game-assets", type=pathlib.Path, default=ROOT / "assets")
-    parser.add_argument("--commit", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--commit", help="GameAssets commit to publish")
+    source.add_argument("--reuse-generation", type=pathlib.Path,
+                        help="Directory containing an already published fixed manifest and dictionary files")
     parser.add_argument("--dictionary-version", required=True, type=int)
     parser.add_argument("--previous-manifest", type=pathlib.Path,
                         help="Previously published dictionary manifest when assembling a fresh deployment directory")
     args = parser.parse_args()
     try:
-        publish_dictionary(args.output, args.game_assets, args.commit, args.dictionary_version, args.previous_manifest)
+        if args.reuse_generation is not None:
+            reuse_dictionary(args.output, args.reuse_generation, args.dictionary_version, args.previous_manifest)
+        else:
+            publish_dictionary(args.output, args.game_assets, args.commit, args.dictionary_version, args.previous_manifest)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"DICTIONARY_PUBLICATION_FAILED: {error}\n")
 

@@ -280,6 +280,30 @@ class AssetRouting(unittest.TestCase):
             updated = json.loads((root / "updated" / publish_dictionary.MANIFEST).read_bytes())
             self.assertEqual(updated["dictionary_version"], 10)
 
+    def test_reusing_a_fixed_dictionary_preserves_the_raw_generation_without_a_git_checkout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            initial = root / "previous"
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(initial, root / "fixture", "a" * 40, 9)
+            source = initial / "dictionaries/9"
+            published = initial / publish_dictionary.MANIFEST
+            raw = published.read_bytes() + b"\n"
+            published.write_bytes(raw)
+            (source / publish_dictionary.MANIFEST).write_bytes(raw)
+            with patch.object(publish_dictionary.subprocess, "check_output",
+                              side_effect=AssertionError("A reused generation must not read Git")):
+                publish_dictionary.reuse_dictionary(root / "next", source, 9, published)
+                (source / "png/assets_dict.json").write_bytes(b"[]")
+                with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json"):
+                    publish_dictionary.reuse_dictionary(root / "corrupt", source, 9, published)
+            installed = root / "next"
+            self.assertEqual((installed / publish_dictionary.MANIFEST).read_bytes(), raw)
+            self.assertEqual((installed / "dictionaries/9" / publish_dictionary.MANIFEST).read_bytes(), raw)
+            self.assertEqual((installed / "dictionaries/9/png/assets_dict.json").read_bytes(), b"{}")
+            self.assertFalse((root / "corrupt" / publish_dictionary.MANIFEST).exists())
+
     def test_fixed_build_identity_is_reserved_only_after_candidate_validation(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = pathlib.Path(temporary)
