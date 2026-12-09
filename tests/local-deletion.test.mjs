@@ -33,6 +33,26 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asse
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
 import {importCharacterNames} from "../web/data/character-name-import.js";
 
+test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  env.files.set(".cache/quest.json", "invalid checkpoint");
+  env.files.set("settings/quest_party.json", "party");
+  env.files.set("log/error.log", "diagnostics");
+  env.files.set("assets/test.png", "user asset");
+  const deletion = new LocalDeletion(() => assert.fail("asset selection is outside the confirmed scope"));
+  const original = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
+  assert.deepEqual(original.files.map(item => item.path), [".cache/quest.json"]);
+  env.files.set(".cache/quest.json", "replacement checkpoint");
+  await assert.rejects(deletion.execute(original), /Data changed/);
+  const updated = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
+  assert.equal((await deletion.execute(updated)).complete, true);
+  assert.equal(env.files.has(".cache/quest.json"), false);
+  assert.equal(env.files.get("settings/quest_party.json"), "party");
+  assert.equal(env.files.get("log/error.log"), "diagnostics");
+  assert.equal(env.files.get("assets/test.png"), "user asset");
+});
+
 test("character name import validates, confirms replacement and preserves the previous file on failure", async t => {
   const env = browser();
   t.after(() => env.restore());

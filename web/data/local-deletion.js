@@ -6,7 +6,7 @@ import {forgetAssetVerification} from "./asset-verification.js";
 import {importPayloadPath} from "./asset-import-payloads.js";
 import {markQueuedPayloadDiscarded, queuedDeletionRecord, queuedPayloadChoices} from "./asset-import-records.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {INVENTORY, file, inspectDeletionFiles, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
+import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];
 function deletionFailure(category,path,error) {
@@ -51,6 +51,8 @@ export class LocalDeletion {
     if (selection.categories.includes("checkpoint") && await file(QUEST_CHECKPOINT_WRITE_PATH))
       throw Object.assign(new Error("Questの再開データに未完了の保存処理があります。"),
         {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
+    if (selection.categories.length === 1 && selection.categories[0] === "checkpoint")
+      return {allowed:[], files:await inspectDeletionPath(".cache/quest.json")};
     const allowed = selection.categories.includes("assets") ? await this.#allowedUserPaths() : [];
     if (selection.categories.includes("queued_imports")) {
       for (const item of await queuedPayloadChoices()) {

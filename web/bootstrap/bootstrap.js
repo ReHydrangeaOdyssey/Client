@@ -122,11 +122,22 @@ questRecovery.addEventListener("click", async () => {
 async function showQuestRecovery(recovery) {
   questAction.hidden = true;
   const inspected = await recovery.inspect();
-  if (!inspected.ok) { status.textContent = inspected.error; return; }
+  if (!inspected.ok) {
+    status.textContent = inspected.error;
+    if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
+      questAction.textContent = "再開データの初期化を確認";
+      questAction.hidden = false;
+      questAction.onclick = () => void confirmCheckpointReset(recovery, inspected.checkpointDigest);
+    }
+    return;
+  }
   const {kind, result} = inspected.value;
   let action;
   let confirmation;
-  if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
+  if (kind === "checkpoint_reset_pending") {
+    questAction.textContent = "再開データの初期化を再試行";
+    action = recovery.resumeCheckpointReset;
+  } else if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
     const retrying = kind === "defeat_confirmation";
     questAction.textContent = retrying ? "再挑戦を辞退する" : "未完了のクエストを破棄する";
     confirmation = retrying
@@ -154,6 +165,28 @@ async function showQuestRecovery(recovery) {
       questAction.disabled = false;
     }
   };
+}
+
+async function confirmCheckpointReset(recovery, digest) {
+  questAction.disabled = true;
+  try {
+    const preview = await recovery.previewCheckpointReset(digest);
+    if (!preview.ok) { status.textContent = preview.error; return; }
+    const [checkpoint] = preview.value.files;
+    if (!window.confirm([
+      `対象: Quest再開データ（${checkpoint.size} バイト）`,
+      "このクエストを再開・再挑戦できなくなります。削除は元に戻せません。",
+      "未受取・未確認の報酬がある場合は処理を保留します。",
+    ].join("\n"))) return;
+    const result = await recovery.resetCheckpoint(preview.value);
+    if (result.ok) await showQuestRecovery(recovery);
+    else {
+      await showQuestRecovery(recovery);
+      status.textContent = result.error;
+    }
+  } finally {
+    questAction.disabled = false;
+  }
 }
 
 retry.addEventListener("click", () => void boot(false));

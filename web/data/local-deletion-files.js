@@ -13,6 +13,11 @@ async function fingerprint(path,blob) {
   return {path,size:blob.size,sha256:hash};
 }
 
+export async function inspectDeletionPath(path) {
+  const blob = await file(path);
+  return blob ? [await fingerprint(path, blob)] : [];
+}
+
 export async function inspectDeletionFiles(allowed, onUserPath) {
   const files=[];
   async function visit(directory,prefix="") {
