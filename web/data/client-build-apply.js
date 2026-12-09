@@ -53,13 +53,15 @@ async function probeSaveReader(scope, active, candidate, staged) {
     : defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
 }
 
-async function resolveDictionary(candidate, staged, scope) {
+async function resolveDictionary(candidate, staged, scope, active) {
   const {entries} = staged.managed;
+  if (candidate.generation) {
+    const checked = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary ?? null));
+    if (!checked.ok) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
+    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, checked.value, entries);
+  }
   const current = await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!current) return defer("使用中の素材辞書を確認できません。", "active_dictionary_missing");
-  if (candidate.generation) {
-    return resolveFixedDictionary({...candidate, cacheName:staged.cacheName}, scope, current, entries);
-  }
   if (assetPolicy("dictionaryMatchesManifest", current, entries).value) return ok({record:current, plan:null});
   const source = assetPolicy("sourceText", await (await openBuildFile(candidate.id, GAME_ASSETS_SOURCE_PATH)).text());
   if (!source.ok) return source;
@@ -104,7 +106,7 @@ async function resolveFixedDictionary(candidate, scope, current, entries) {
   const release = staged.value;
   const replacement = await planDictionary(release.generation, {
     commit_sha:release.sourceCommit, release_tag:null,
-  }, entries, release);
+  }, entries, release, current);
   if (!replacement.ok) return replacement;
   const preserve = new Set();
   const {plan, record} = replacement.value;
@@ -114,9 +116,9 @@ async function resolveFixedDictionary(candidate, scope, current, entries) {
   return verified.ok ? ok({...replacement.value, preserve}) : verified;
 }
 
-async function planDictionary(dictionary, source, entries, release) {
+async function planDictionary(dictionary, source, entries, release, activeDictionary) {
   const plan = await planStaticDictionaryReplacement(dictionary, source, entries, {
-    release,
+    release, activeDictionary,
     allowOverwrite:(await assetPreferences()).allow_user_asset_override === true,
     async chooseRelocationGroup(name, groups) {
       const choices = Object.entries(groups);
@@ -159,11 +161,15 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
     if (!canApply() || await questBlocksDataSwitch())
       return defer("進行中のゲームや保存処理を終えてから、更新を適用してください。", "game_operation_active");
     await requireSettledAssetOperations();
+    const current = candidate.generation ? (await reorsgClientBuildState()).active : active;
+    if (!current || current.id !== active.id || current.manifestHash !== active.manifestHash ||
+        (active.active_revision !== undefined && current.active_revision !== active.active_revision))
+      return defer("使用中の配布世代が変わりました。候補Buildを再確認してください。", "active_build_changed");
     const compatible = await probeSaveReader(scope, active, candidate, staged);
     if (!compatible.ok) return compatible;
     const safe = await validateManagedDestinations(staged.managed.entries);
     if (!safe.ok) return safe;
-    const dictionary = await resolveDictionary(candidate, staged, scope);
+    const dictionary = await resolveDictionary(candidate, staged, scope, current);
     if (!dictionary.ok) return dictionary;
     const latest = await checkPublishedClientBuild(candidate);
     if (!latest.ok) return latest;
@@ -183,6 +189,12 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       return defer("ほかのClientのタブやPWAウィンドウを閉じてから、更新を適用してください。", "other_client_open");
     if (!ownership?.ok) return fail("更新を実行するウィンドウを確認できませんでした。");
     try {
+      if (candidate.generation) {
+        const latestActive = (await reorsgClientBuildState()).active;
+        if (latestActive?.manifestHash !== current.manifestHash ||
+            latestActive?.active_revision !== current.active_revision)
+          return defer("使用中の配布世代が変わりました。候補Buildを再確認してください。", "active_build_changed");
+      }
       const dictionaryOperation = await archiveBuildDictionary(dictionary.value.plan, candidate.manifestHash, ownership.clientId);
       if (dictionaryOperation !== null && candidate.generation) {
         const repeated = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope,
@@ -196,6 +208,7 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
         candidate:{id:candidate.id, manifestHash:candidate.manifestHash, cacheName:staged.cacheName,
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},
         expectedRevision:active.manifestHash, expectedBuildId:active.id, dictionaryOperation,
+        expectedActiveRevision:current.active_revision,
       });
       if (result?.ok && result.trialId) return ok(result.trialId);
       const {pending} = await reorsgClientBuildState();

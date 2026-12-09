@@ -64,7 +64,8 @@ export async function applyPublishedDictionary({
       const plan = await planStaticDictionaryReplacement(staged.generation, {
         commit_sha:staged.sourceCommit, release_tag:null,
       }, [], {
-        release:staged, chooseRelocationGroup:manual ? chooseRelocationGroup : undefined,
+        release:staged, activeDictionary:active.dictionary,
+        chooseRelocationGroup:manual ? chooseRelocationGroup : undefined,
         allowOverwrite:manual && (await assetPreferences()).allow_user_asset_override === true,
         confirmRelocation({sources, targets, overwrites, evidence}) {
           if (!manual) return false;

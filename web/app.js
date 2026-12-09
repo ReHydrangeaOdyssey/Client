@@ -281,6 +281,7 @@ async function start(networkOnly, signal) {
     id: pageId,
     manifestHash: distribution.value.version,
     cacheName:versioned?.cacheName,
+    active_revision:versioned?.active_revision,
   };
   setActiveClientBuild(activeBuild);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;

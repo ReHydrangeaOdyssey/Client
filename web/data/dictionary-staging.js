@@ -16,10 +16,9 @@ export {ACTIVE_DICTIONARY_PATH, activateDictionaryGeneration, activeDictionaryMa
 const ASSET_PATH_PREFIX = "./assets/";
 
 export async function planStaticDictionaryReplacement(generation, source, entries, {
-  confirmRelocation, chooseRelocationGroup, allowOverwrite = false, release,
+  confirmRelocation, chooseRelocationGroup, allowOverwrite = false, release, activeDictionary,
 } = {}) {
-  const directory = await opfsDirectory(["assets", "dict"]);
-  const previous = await readActiveRecord(directory);
+  const previous = activeDictionary ?? await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!previous) throw new Error("使用中の素材辞書が見つかりません。");
   const {record:next, transitions} = await checkedDictionaryReplacement(generation, {
     commitSha:source.commit_sha, releaseTag:source.release_tag, release,
