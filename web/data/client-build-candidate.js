@@ -1,4 +1,4 @@
-import {assetPolicy, digest, fail, fetchBytes, ok} from "../shared/io.js";
+import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
@@ -8,24 +8,31 @@ import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, stor
   verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
-import {buildStorageParts, openBuildFile} from "./client-build-storage.js";
+import {buildStorageParts} from "./client-build-storage.js";
 import {isOptionalScene} from "./distribution-scenes.js";
 
-async function prepareFile(cache, candidate, entry, scope, contentType, readSource) {
+async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive}) {
   const url = new URL(entry.path, scope);
+  const parts = buildStorageParts(candidate.id, entry.path);
+  const stored = repairActive && await readOpfsFileIfPresent(parts);
+  const verifiedStored = stored && await verifiedBytes(stored, entry, "static");
   let collected = await verifyCachedStaticFile(cache, url, entry, "static");
   if (!collected.ok) {
-    const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
-    collected = readSource ? await readSource(entry)
-      : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes});
-    if (!collected.ok) return collected;
-    const verified = await verifiedBytes(collected.value, entry, "static");
-    if (!verified.ok) return verified;
+    if (verifiedStored?.ok) collected = verifiedStored;
+    else {
+      const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
+      const downloaded = readSource ? await readSource(entry)
+        : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes});
+      if (!downloaded.ok) return downloaded;
+      collected = await verifiedBytes(downloaded.value, entry, "static");
+      if (!collected.ok) return collected;
+    }
     await cacheStaticFile(cache, url, collected.value, contentType);
     collected = await verifyCachedStaticFile(cache, url, entry, "static");
     if (!collected.ok) return collected;
   }
-  return storeStaticFile(buildStorageParts(candidate.id, entry.path), collected.value, entry, "static");
+  if (verifiedStored?.ok) return verifiedStored;
+  return storeStaticFile(parts, collected.value, entry, "static");
 }
 
 function validateBuildMarkers(candidate, contents) {
@@ -40,7 +47,7 @@ function validateBuildMarkers(candidate, contents) {
   return ok(null);
 }
 
-async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource, unavailable) {
+async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable) {
   const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
   if (!raw) return fail("GameAssets全量目録がありません。");
   const wasm = rustCore();
@@ -56,7 +63,8 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
     if (shared && (shared.sha256 !== entry.sha256 || shared.size_bytes !== entry.size_bytes))
       return {...fail("静的配布目録とGameAssets全量目録が一致しません。"), path};
     if (unavailable.has(path)) continue;
-    const saved = await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream", readSource);
+    const saved = contents.has(path) ? ok(contents.get(path))
+      : await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream", sourceOptions);
     if (!saved.ok) return saved;
     const decoded = await decodeFile(wasm, entry, saved.value, files, false);
     if (!decoded.ok) return decoded;
@@ -81,33 +89,36 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
 export async function stageClientBuild(candidate, scope, onProgress, {
   readSource = null, repairActive = false, allowUnavailableFeatures = false,
 } = {}) {
+  let cacheName = buildCandidatePrefix + candidate.manifestHash;
   if (repairActive) {
     const {active, pending} = await reorsgClientBuildState();
     if (pending || active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
       return fail("修復するClient Buildが変更されました。");
+    cacheName = active.cacheName;
   }
-  const cacheName = buildCandidatePrefix + candidate.manifestHash;
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
   const plan = assetPolicy(candidate.generation ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
   if (!plan.ok || plan.value.invalid_path || manifest.files.some(entry => entry.path === staticManifestPath))
     return fail("更新候補の配布パスが不正です。");
   const manifestUrl = new URL(staticManifestPath, scope);
-  const existing = await openBuildFile(candidate.id, staticManifestPath).catch(error => {
-    if (error.name !== "NotFoundError") throw error;
-    return null;
-  });
-  if (!repairActive && existing && await digest(await existing.arrayBuffer()) !== candidate.manifestHash)
+  const manifestParts = buildStorageParts(candidate.id, staticManifestPath);
+  const existing = await readOpfsFileIfPresent(manifestParts);
+  const manifestMatches = existing && await digest(await existing.arrayBuffer()) === candidate.manifestHash;
+  if (!repairActive && existing && !manifestMatches)
     return {...fail("同じBuild IDに異なる配布目録が保存されています。"), diagnostic:"client_build_manifest_conflict"};
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
-  const savedManifest = await storeStaticFile(buildStorageParts(candidate.id, staticManifestPath),
-    candidate.bytes, {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest");
-  if (!savedManifest.ok) return savedManifest;
+  if (!manifestMatches) {
+    const savedManifest = await storeStaticFile(manifestParts, candidate.bytes,
+      {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest");
+    if (!savedManifest.ok) return savedManifest;
+  }
   const contents = new Map();
   const unavailable = new Map();
+  const sourceOptions = {readSource, repairActive};
   onProgress("Clientを取得・検証中", 0, manifest.files.length);
   for (const [index, entry] of manifest.files.entries()) {
-    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, readSource);
+    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, sourceOptions);
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
       if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
@@ -126,7 +137,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
   const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
   if (!validated.ok) return validated;
-  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, readSource, unavailable);
+  const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
   if (!managed.ok) return managed;
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   const published = await checkPublishedClientBuild(candidate);
