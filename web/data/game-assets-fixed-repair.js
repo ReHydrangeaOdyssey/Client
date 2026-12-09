@@ -47,11 +47,16 @@ export async function repairFixedFeatureFiles(wasm, build, {
     const repaired = await boundary(async () => {
       if (!await isActiveBuildWritable(build)) return fail("使用中のBuildが変更されました。");
       const path = entry.path.slice(2);
-      const received = await fetchBytes(`builds/${build.id}/${path}`, {
-        updateRevision:build.manifestHash, limit:entry.size_bytes, signal,
-      });
-      if (!received.ok) return received;
-      const verified = await checkedBytes(entry, received.value);
+      const url = new URL(path, baseUrl);
+      const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
+      let verified = cached;
+      if (!cached.ok) {
+        const received = await fetchBytes(`builds/${build.id}/${path}`, {
+          updateRevision:build.manifestHash, limit:entry.size_bytes, signal,
+        });
+        if (!received.ok) return received;
+        verified = await checkedBytes(entry, received.value);
+      }
       if (!verified.ok) return verified;
       const decodedFiles = {};
       const decoded = await decodeFile(wasm, entry, verified.value, decodedFiles, false);
@@ -65,10 +70,11 @@ export async function repairFixedFeatureFiles(wasm, build, {
       const saved = await trackDestinationWrites(operationId, ["./" + parts.join("/")], () =>
         storeStaticFile(parts, verified.value, entry, "game_assets"));
       if (!saved.ok) return saved;
-      const url = new URL(path, baseUrl);
-      await cacheStaticFile(cache, url, saved.value, "application/json");
-      const cached = await verifyCachedStaticFile(cache, url, entry, "game_assets");
-      if (!cached.ok) return cached;
+      if (!cached.ok) {
+        await cacheStaticFile(cache, url, saved.value, "application/json");
+        const readback = await verifyCachedStaticFile(cache, url, entry, "game_assets");
+        if (!readback.ok) return readback;
+      }
       Object.assign(files, decodedFiles);
       return ok(null);
     });
