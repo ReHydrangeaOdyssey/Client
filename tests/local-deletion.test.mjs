@@ -17,6 +17,7 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
+import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt,
@@ -1680,6 +1681,27 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(installed.gachaReady("normal", 0).ok, true);
     assert.equal(installed.gachaReady("rare", 0).ok, false);
     assert.ok(prepared.failures.some(failure => failure.path === paths[1]));
+    const [localPath, cachePath] = [paths[0], paths[1]];
+    const localUrl = localOrigin + localPath.slice(1);
+    const cached = new Map([[localOrigin + cachePath.slice(1), new Response(bodies.get(cachePath))]]);
+    const recovered = await collectDistributionFiles({
+      files:files.filter(entry => [localPath, cachePath].includes(entry.path)).map(entry =>
+        ({...entry, path:entry.path.slice(2)})),
+      plannedFiles:[{content_type:"application/json"}, {content_type:"application/json"}],
+      baseUrl:new URL(localOrigin), activeBuild:fixedBuild, reuseActive:true, fixedBuild:true,
+      scenePaths:new Set(), unavailable:new Map(), onProgress(){},
+      cache:{
+        match:async url => cached.get(String(url))?.clone(),
+        put:async (url, response) => cached.set(String(url), response),
+      },
+    });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.value.size, 2);
+    assert.equal(await cached.get(localUrl).text(), bodies.get(localPath));
+    const repairedStorage = storagePrefix + cachePath.slice("./assets/".length);
+    assert.equal(await new Blob([env.files.get(repairedStorage)]).text(), bodies.get(cachePath));
+    env.files.delete(repairedStorage);
+    assert.deepEqual(requestedPaths, []);
     const previousBuild = selectedClientBuild();
     const savedFetch = globalThis.fetch;
     const savedCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");

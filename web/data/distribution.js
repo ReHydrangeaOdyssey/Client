@@ -97,7 +97,7 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
     const priorCache = stageRevision && activeName ? await caches.open(activeName) : null;
     const collected = await collectDistributionFiles({
       files: manifest.files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
-      signal, onProgress, scenePaths, unavailable, fixedBuild:versioned,
+      signal, onProgress, scenePaths, unavailable, fixedBuild:versioned, activeBuild, plannedFiles:planned.files,
     });
     if (!collected.ok) return collected;
     const staged = collected.value;

@@ -1,23 +1,25 @@
-import {fetchBytes, ok} from "../shared/io.js";
+import {fetchBytes, ok, readOpfsFileIfPresent} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {corruptData} from "./data-validation.js";
 import {FEATURE_FILES} from "./game-assets-files.js";
-import {verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
+import {buildStorageParts} from "./client-build-storage.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
-  signal, onProgress, scenePaths, unavailable, fixedBuild = false,
+  signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [],
 }) {
   const staged = new Map();
   const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
   const bytesTotal = files.reduce((sum, entry) => sum + entry.size_bytes, 0);
   let receivedBytes = 0;
   onProgress(task, 0, files.length);
-  for (const entry of files) {
+  for (const [index, entry] of files.entries()) {
     signal?.throwIfAborted();
     let currentBytes = 0;
     const acquired = await acquireDistributionFile(entry, {
       baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal,
+      activeBuild, contentType:plannedFiles[index]?.content_type,
       onBytes(count) {
         currentBytes = count;
         onProgress(task, staged.size, files.length,
@@ -46,10 +48,12 @@ export async function collectDistributionFiles({
 
 async function acquireDistributionFile(entry, {
   baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal, onBytes,
+  activeBuild, contentType,
 }) {
   const url = new URL("./" + entry.path, baseUrl);
   if (reuseActive) {
-    return verifyCachedStaticFile(cache, url, entry, "static");
+    const cached = await verifyCachedStaticFile(cache, url, entry, "static");
+    return activeBuild ? reconcileActiveFile(activeBuild, entry, cache, url, contentType, cached) : cached;
   }
   if (!networkOnly || stageRevision) {
     const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
@@ -59,6 +63,16 @@ async function acquireDistributionFile(entry, {
   const acquired = previous?.ok ? previous : await fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes});
   if (acquired.ok) await stagingCache.put(url, new Response(acquired.value));
   return acquired;
+}
+
+async function reconcileActiveFile(build, entry, cache, url, contentType, cached) {
+  const parts = buildStorageParts(build.id, entry.path);
+  const file = await readOpfsFileIfPresent(parts);
+  const stored = file && await verifiedBytes(file, entry, "static");
+  if (cached.ok) return stored?.ok ? cached : storeStaticFile(parts, cached.value, entry, "static");
+  if (!stored?.ok) return cached.kind === "missing" && stored ? stored : cached;
+  await cacheStaticFile(cache, url, stored.value, contentType);
+  return verifyCachedStaticFile(cache, url, entry, "static");
 }
 
 async function fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes}) {
