@@ -87,6 +87,7 @@ export class GameAssets {
   questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
+  gachaButtonDraw(code) { return JSON.parse(this.#core.gacha_button_draw(code)); }
   async quoteDraw(kind, id, draws) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");

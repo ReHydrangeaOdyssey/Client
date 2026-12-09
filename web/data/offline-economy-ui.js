@@ -27,7 +27,7 @@ export async function showOfflineItemBalances(runtime, current) {
 export function installOfflineDrawControls(runtime, resultPanel, refreshEconomy, current, checkRevision) {
   const panel = document.querySelector("#offline-draw");
   const status = panel.querySelector("[role=status]");
-  const buttons = [...panel.querySelectorAll("button[data-kind]")];
+  const buttons = [...panel.querySelectorAll("button[data-gacha-code]")];
   const check = panel.querySelector("#offline-draw-check-revision");
   let busy = false;
   let checking = false;
@@ -62,7 +62,10 @@ export function installOfflineDrawControls(runtime, resultPanel, refreshEconomy,
       const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
       status.textContent += `\n${currency}：${table.error}`;
     }
-    for (const button of buttons) button.disabled = !storage.ok || !tables.get(button.dataset.kind).ok;
+    for (const button of buttons) {
+      const draw = runtime.gameAssets.gachaButtonDraw(button.dataset.gachaCode);
+      button.disabled = !storage.ok || !draw.ok || !tables.get(draw.value.kind)?.ok;
+    }
   }
 
   panel.ontoggle = refresh;
@@ -77,28 +80,33 @@ export function installOfflineDrawControls(runtime, resultPanel, refreshEconomy,
     const detail = outcome.ok ? outcome.value.userMessage : "修正版を確認できませんでした。";
     if (detail) status.textContent += `\n${detail}`;
   };
-  for (const button of buttons) button.onclick = async () => {
-    if (!current() || busy || button.disabled) return;
+  async function draw(code, stillDisplayed) {
+    if (!current() || !stillDisplayed() || busy || checking) return fail("ガチャを実行できません。");
+    const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
+    if (!drawRequest.ok) return drawRequest;
+    const {kind, id, draws} = drawRequest.value;
     busy = true;
     let result;
     try {
       await refresh();
-      const kind = button.dataset.kind;
-      const draws = Number(button.dataset.draws);
-      const quoted = await runtime.gameAssets.quoteDraw(kind, 0, draws);
-      if (!current() || !panel.open) return;
-      if (!quoted.ok) { result = quoted; return; }
+      const quoted = await runtime.gameAssets.quoteDraw(kind, id, draws);
+      if (!current() || !stillDisplayed()) return fail("画面が変更されました。");
+      if (!quoted.ok) {
+        result = quoted;
+        return result;
+      }
       const {cost, balance, free_slots} = quoted.value.capacity;
       const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
-      if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return;
-      result = await runtime.gameAssets.saveDraw(kind, 0, draws, quoted.value);
-      if (!current()) return;
+      if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
+      result = await runtime.gameAssets.saveDraw(kind, id, draws, quoted.value);
+      if (!current()) return result;
       await refreshEconomy(result.kind === "recovery_required" ? result.operationId ?? null : null);
-      if (!current()) return;
+      if (!current()) return result;
       if (result.ok) {
         showOfflineDraw(resultPanel, ok({latestDraw: result.value, inventory: ok(null), recoveredDraw: null}));
         resultPanel.open = true;
       }
+      return result;
     } finally {
       busy = false;
       await refresh();
@@ -116,8 +124,11 @@ export function installOfflineDrawControls(runtime, resultPanel, refreshEconomy,
             : gameDataError(result, "GACHA_DRAW_FAILED", "ガチャを実行できませんでした。");
       }
     }
+  }
+  for (const button of buttons) button.onclick = () => {
+    if (!button.disabled) void draw(button.dataset.gachaCode, () => panel.open);
   };
-  return {panel, refresh};
+  return {panel, refresh, draw};
 }
 
 export function showOfflineDraw(panel, economy) {
@@ -211,6 +222,10 @@ export function installOfflineEconomyUI(runtime, {current, checkRevision, showEr
   return {
     refreshOfflineEconomy,
     refreshDrawControls: drawControls.refresh,
+    drawFromScene(code) {
+      const scene = runtime.active;
+      return drawControls.draw(code, () => scene?.scene === "gacha" && runtime.active === scene);
+    },
     show() {
       itemBalances.hidden = false;
       drawControls.panel.hidden = false;

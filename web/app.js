@@ -408,6 +408,7 @@ async function start(networkOnly, signal) {
     enterQuestScene: name => enterQuestScene(name),
     checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
     partyView, questSelection,
+    drawGacha: economyUI.drawFromScene,
     receiveRewards: () => rewardView.receive(),
     closeResult: continueTransition => rewardView.visible
       ? rewardView.close(continueTransition) : defeatView.close(continueTransition),

@@ -14,6 +14,16 @@ pub(crate) fn valid_draw_count(draws: u32) -> bool {
     matches!(draws, 1 | TEN_DRAWS)
 }
 
+pub fn button_draw(code: &str) -> Option<(&'static str, u32)> {
+    match code {
+        "GACHA_RARE_1" => Some(("rare", 1)),
+        "GACHA_RARE_10" => Some(("rare", TEN_DRAWS)),
+        "GACHA_NORMAL_1" => Some(("normal", 1)),
+        "GACHA_NORMAL_10" => Some(("normal", TEN_DRAWS)),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 pub enum Currency {
     HolyStone,

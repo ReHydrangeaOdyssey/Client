@@ -1,4 +1,5 @@
 import core from "./wasm-core.mjs";
+import {installOfflineSceneActions} from "../web/quest/offline-scene-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
@@ -881,6 +882,29 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal(runtime.active.scene,"quest_buttle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
   assert.equal((await captured("quest_buttle")).ok,false);
+});
+
+test("a registered Gacha action requires the current Gacha Scene and no JSON transition", async () => {
+  const draws = [];
+  let actions;
+  const runtime = {
+    active:{scene:"home"},
+    loadBindings(_registry, handlers) { actions = handlers; },
+  };
+  installOfflineSceneActions(runtime, {
+    current:() => true,
+    drawGacha:code => { draws.push(code); return {ok:true}; },
+  });
+  runtime.registerOfflineSceneActions({});
+  const action = actions.get("GACHA_NORMAL_10");
+  assert.equal(action.scene,"gacha");
+  assert.equal(action.sameScene,true);
+  assert.equal((await action.execute({})).ok,false);
+  runtime.active = {scene:"gacha"};
+  assert.equal((await action.execute({sceneOwnsTransition:true})).ok,false);
+  assert.deepEqual(draws,[]);
+  assert.equal((await action.execute({})).ok,true);
+  assert.deepEqual(draws,["GACHA_NORMAL_10"]);
 });
 
 test("Scene BGM selection has no implicit choice among multiple registrations", async () => {

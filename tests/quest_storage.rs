@@ -2,6 +2,22 @@ use reorsg_client::quest::storage::apply;
 use serde_json::{Value, json};
 
 #[test]
+fn gacha_button_codes_match_only_the_four_fixed_draws() {
+    use reorsg_client::assets::gacha_source::button_draw;
+    for (code, kind, draws) in [
+        ("GACHA_RARE_1", "rare", 1),
+        ("GACHA_RARE_10", "rare", 10),
+        ("GACHA_NORMAL_1", "normal", 1),
+        ("GACHA_NORMAL_10", "normal", 10),
+    ] {
+        assert_eq!(button_draw(code), Some((kind, draws)));
+    }
+    for code in ["", "GACHA_NORMAL_100", "GACHA_RARE_1 ", "gacha_rare_1"] {
+        assert_eq!(button_draw(code), None);
+    }
+}
+
+#[test]
 fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     use reorsg_client::assets::{character_source, game_assets::Sources};
     use reorsg_client::quest::{data::OfflineItem, storage::initial_state};
