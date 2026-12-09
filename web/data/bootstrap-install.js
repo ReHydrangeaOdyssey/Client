@@ -88,7 +88,7 @@ export async function prepareReplacementBuild({id, hash, previousId, previousHas
   );
   if (!checked.ok) return checked;
   return ok({
-    id, previousId,
+    id, hash, previousId, previousHash,
     async apply() {
       const state = await reorsgClientBuildState();
       if (!expected(state.active) || state.active.active_revision !== checked.value.active.active_revision ||

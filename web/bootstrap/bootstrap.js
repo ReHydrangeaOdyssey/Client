@@ -18,10 +18,18 @@ const errorLog = import("./shared/error-log.js").then(log => {
   return null;
 });
 
-function reportBootFailure(operation, failure) {
+function reportBootFailure(operation, failure, build) {
   void errorLog.then(log => log?.reportError("BOOTSTRAP_FAILED", {
     component:"bootstrap", operation, exception:failure.exception ?? (failure instanceof Error ? failure : undefined),
-    detail:{path:failure.path, diagnostic:failure.diagnostic ?? failure.reason, http_status:failure.httpStatus},
+    detail:{...failure.logContext, stage:failure.logContext?.stage ?? operation,
+      path:failure.path ?? failure.logContext?.path,
+      diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
+      http_status:failure.httpStatus ?? failure.logContext?.http_status,
+      expected_build_id:build?.previousId ?? failure.logContext?.expected_build_id,
+      expected_sha256:build?.previousHash ?? failure.logContext?.expected_sha256,
+      actual_build_id:build?.id ?? failure.logContext?.actual_build_id,
+      actual_sha256:build?.hash ?? failure.logContext?.actual_sha256,
+      sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
   }));
 }
 
@@ -96,18 +104,19 @@ async function acquire(repairing) {
   questAction.hidden = true;
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
+  let prepared;
   try {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
-    let prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare",
+    prepared = await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare",
       BOOTSTRAP_RECOVERY_TIMEOUT_MS);
     let result = await acquirePrepared(prepared, repairing);
-    if (repairing && !prepared.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
+    if (repairing && !prepared?.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
       prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
       result = await acquirePrepared(prepared, repairing);
     }
     if (!result.ok) {
-      reportBootFailure("acquire_build", result);
+      reportBootFailure("acquire_build", result, prepared);
       status.textContent = result.error;
       retry.hidden = false;
       return;
@@ -120,7 +129,7 @@ async function acquire(repairing) {
     }
     await boot(false);
   } catch (exception) {
-    reportBootFailure("acquire_build", exception);
+    reportBootFailure("acquire_build", exception, prepared);
     status.textContent = exception.message;
     retry.hidden = false;
   } finally {
@@ -131,14 +140,16 @@ async function acquire(repairing) {
 }
 
 async function acquirePrepared(prepared, repairing) {
-  if (prepared?.reason === "fixed_build_unavailable")
-    throw new Error("使用中の Build の固定配布が終了しているため、この世代は修復できません。");
-  if (prepared?.reason === "replacement_build_unavailable")
-    throw new Error("使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。");
-  if (prepared?.reason === "fixed_build_manifest_conflict")
-    throw new Error("固定世代の目録が保存済みの SHA-256 と一致しません。");
-  if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
-    throw new Error("固定世代の配布目録を確認できませんでした。");
+  if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash)) {
+    const messages = {
+      fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
+      replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
+      fixed_build_manifest_conflict:"固定世代の目録が保存済みの SHA-256 と一致しません。",
+    };
+    return {ok:false, path:"static_manifest.json",
+      diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
+      error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
+  }
   const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
   let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
   if (prepared.replacing) action = installer.prepareReplacementBuild;
@@ -159,6 +170,7 @@ replacementApply.addEventListener("click", async () => {
     status.textContent = "候補 Build の適用条件を確認しています…";
     const applied = await candidate.apply();
     if (!applied.ok) {
+      if (applied.kind !== "deferred") reportBootFailure("apply_replacement_build", applied, candidate);
       status.textContent = applied.error;
       return;
     }
@@ -166,6 +178,7 @@ replacementApply.addEventListener("click", async () => {
     trial.searchParams.set("client_trial", applied.value);
     location.replace(trial.href);
   } catch (error) {
+    reportBootFailure("apply_replacement_build", error, candidate);
     status.textContent = error.message;
   } finally {
     replacementApply.disabled = false;
@@ -184,6 +197,7 @@ questRecovery.addEventListener("click", async () => {
       `./__bootstrap_install/${prepared.hash}/data/bootstrap-quest-recovery.js`);
     await showQuestRecovery(await openBootstrapQuestRecovery(prepared));
   } catch (exception) {
+    reportBootFailure("open_quest_recovery", exception);
     status.textContent = exception.message;
   } finally {
     questRecovery.disabled = false;
