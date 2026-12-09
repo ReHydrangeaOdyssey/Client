@@ -88,8 +88,25 @@ impl View {
         self.overrides = pending;
         Ok(())
     }
-    pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
+    fn active_toggle(&self, reference: &str) -> Result<&Value, &'static str> {
         let model = self.models.get(reference).ok_or("Toggle unavailable")?;
+        if model["kind"] != "toggle button"
+            || model["enabled"] == false
+            || !self.visibility()?["visible"]
+                .as_array()
+                .is_some_and(|nodes| {
+                    nodes
+                        .iter()
+                        .any(|entry| entry[0] == reference && entry[1] == true)
+                })
+        {
+            return Err("Toggle unavailable");
+        }
+        Ok(model)
+    }
+
+    pub(super) fn toggle_plan(&self, reference: &str) -> Outcome {
+        let model = self.active_toggle(reference)?;
         let mut pending = Vec::new();
         if model["on"] != true {
             for (name, child) in &self.models {
@@ -111,7 +128,7 @@ impl View {
         Ok(json!(pending))
     }
     pub(super) fn toggle(&mut self, reference: &str) -> Outcome {
-        let model = self.models.get(reference).ok_or("Toggle unavailable")?;
+        let model = self.active_toggle(reference)?;
         if let Some(group) = model["data"]["group"]
             .as_str()
             .filter(|s| !s.is_empty())

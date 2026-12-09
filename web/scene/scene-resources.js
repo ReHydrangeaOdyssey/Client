@@ -56,37 +56,47 @@ export async function confirmCriticalSceneFiles(scene, assets) {
 }
 
 export async function loadSceneModel(view, state, model, assets) {
+  const images = [];
+  const sprites = new Map();
+  let animation;
+  let committed = false;
   try {
     if (model.kind === "animation") {
-      const animation = await assets.animation(model.data);
-      if (state.disposed) {
-        animation.dispose();
-        return;
-      }
-      state.animations.add(animation);
+      animation = await assets.animation(model.data);
+      if (state.disposed) return;
       view.renderer.prepareImages(animation.images);
+      state.animations.add(animation);
       model.animation = animation;
-      state.ready.add(model.ref);
-      if (view.current === state) view.refresh();
-      return;
-    }
-
-    for (const key of imageStates(model)) {
-      const source = imageSource(model, key);
-      const image = await assets.image(source);
-      if (state.disposed) {
-        image.close?.();
-        return;
+    } else {
+      for (const key of imageStates(model)) {
+        const source = imageSource(model, key);
+        const image = await assets.image(source);
+        images.push(image);
+        if (state.disposed) return;
+        const geometry = model.kind === "window" ? windowGeometry(image, model.data) : imageGeometry(image, source);
+        sprites.set(key, {image, geometry});
       }
-      state.images.add(image);
-      const geometry = model.kind === "window" ? windowGeometry(image, model.data) : imageGeometry(image, source);
-      view.renderer.prepareImages([image]);
-      model.states.set(key, {image, geometry});
+      view.renderer.prepareImages(images);
+      for (const image of images) state.images.add(image);
+      model.states = sprites;
     }
     state.ready.add(model.ref);
+    committed = true;
   } catch (error) {
-    model.error = error.message;
-    if (view.current === state) view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED");
+    model.error = String(error?.message ?? error);
+    if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
+      view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED");
+  } finally {
+    if (!committed) {
+      for (const image of images) {
+        view.renderer.release(image);
+        image.close?.();
+      }
+      if (animation) {
+        for (const image of animation.images) view.renderer.release(image);
+        animation.dispose();
+      }
+    }
   }
   if (view.current === state && !state.disposed) view.refresh();
 }

@@ -258,6 +258,7 @@ export class SceneRuntime {
     // The view also owns validated event-created toggles; only fixed UI has Registry bindings.
     const changed = await this.#adapters.toggle(reference);
     if (!changed.ok) return changed;
+    if (this.#active !== scene) return fail("画面が変更されました。");
     const binding = this.#bindingFor(scene, reference);
     if (!binding) return changed;
     const result = await binding({...context, toggleOn: changed.value, sceneOwnsTransition: false});

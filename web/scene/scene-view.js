@@ -108,7 +108,11 @@ export class SceneView {
       return ok(state);
     }catch(error){await this.dispose(state);return fail(error.message);}
   }
-  load(state, model) {
+  load(state, model, {retry = false} = {}) {
+    if (retry && model.error) {
+      model.error = null;
+      model.pending = null;
+    }
     return model.pending ??= Promise.resolve().then(() => {
       if (!state.disposed) return loadSceneModel(this, state, model, state.assets);
     });
@@ -208,9 +212,13 @@ export class SceneView {
     const state=this.current,model=state?.models.get(ref);if(!model||this.loading||this.toggleBusy)return fail("Toggle unavailable");
     this.toggleBusy=true;
     try{
-      for(const reference of this.logic(state,"togglePlan",ref)) {
+      const plan = this.command(state,"togglePlan",ref);
+      if (!plan.ok) return plan;
+      for (const reference of plan.value) {
         const child=state.models.get(reference);
-        await this.load(state, child);if(child.error)return fail(child.error);
+        await this.load(state, child, {retry:true});
+        if (this.current !== state || state.disposed || this.loading) return fail("Stale toggle activation");
+        if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED"};
       }
       if(this.current!==state||state.disposed)return fail("Stale toggle activation");
       const changed=this.command(state,"toggle",ref);if(!changed.ok)return changed;

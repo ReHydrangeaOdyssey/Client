@@ -1251,11 +1251,14 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
   const imageHandle = () => ({width:16,height:16,close(){}});
   const reads = [];
-  let finishHiddenImage;
+  let finishHiddenImage, failHiddenImage;
+  let discardedIdle = 0;
   const assets={async image(data) {
     reads.push(data.file);
-    if (data.file === "./assets/ui/hidden.png")
-      return new Promise(resolve => { finishHiddenImage = resolve; });
+    if (data.file === "./assets/ui/hidden-idle.png")
+      return {...imageHandle(),close() { discardedIdle++; }};
+    if (data.file === "./assets/ui/hidden-pressed.png")
+      return new Promise((resolve, reject) => { finishHiddenImage = resolve; failHiddenImage = reject; });
     return imageHandle();
   }};
   const view=new SceneView(renderer,assets);
@@ -1269,8 +1272,11 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
     data:{px:80,py:0,sx:2,sy:0.5,rotate:0,state:{idle:sprite,"on push":sprite}},
   }}]};
   const b = {...toggle("off"),events:[{type:"show",asset:{
-    group:"image",name:"hidden",layer:3,critical:true,prefetch:false,
-    data:{px:0,py:0,sx:1,sy:1,rotate:0,file:"./assets/ui/hidden.png"},
+    group:"button",name:"hidden",layer:3,critical:true,prefetch:false,
+    data:{px:0,py:0,sx:1,sy:1,rotate:0,state:{
+      idle:{...sprite,file:"./assets/ui/hidden-idle.png"},
+      "on push":{...sprite,file:"./assets/ui/hidden-pressed.png"},
+    }},
   }}]};
   const scene={assets:{ui:{"toggle button":{a,b}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
   const prepared=await view.prepare(scene,{});
@@ -1279,15 +1285,29 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   await view.current.models.get(revealed).pending;
   assert.equal(view.buttonData(revealed).sx,2);
   assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
-  assert.equal(reads.includes("./assets/ui/hidden.png"),false);
+  assert.equal(reads.includes("./assets/ui/hidden-idle.png"),false);
   const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
+  const missing = view.toggle(refs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  failHiddenImage(new Error("pressed sprite unavailable"));
+  const failure = await missing;
+  assert.equal(failure.code,"SCENE_ASSET_LOAD_FAILED");
+  assert.match(failure.error,/ui\.button\.hidden.*pressed sprite unavailable/);
+  assert.equal(discardedIdle,1);
+  assert.equal(view.current.models.get("ui.button.hidden").states.size,0);
+  assert.equal(view.current.models.get(refs[0]).on,true);
   const toggleOn = view.toggle(refs[1]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(view.current.models.get(refs[0]).on,true);
-  assert.equal(renderer.nodes.some(node => node.ref === "ui.image.hidden"),false);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),false);
+  assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
   finishHiddenImage(imageHandle());
-  assert.equal((await toggleOn).value,true);
-  assert.equal(renderer.nodes.some(node => node.ref === "ui.image.hidden"),true);
+  assert.equal((await toggleOn).ok,false);
+  assert.equal(view.current.models.get(refs[0]).on,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),false);
+  assert.equal(view.setButtonEnabled(refs[1],true).ok,true);
+  assert.equal((await view.toggle(refs[1])).value,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),true);
   assert.equal(view.current.models.get(refs[0]).on,false);
   assert.equal(view.buttonData(revealed),undefined);
   assert.equal(renderer.nodes[1].image,image);
