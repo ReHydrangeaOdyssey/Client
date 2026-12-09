@@ -83,7 +83,7 @@ export async function applyPublishedDictionary({
       const target = {...build, generation:identity.value};
       const preserve = new Set();
       const compatible = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
-        previous:plan.previous, preserve, checkCritical:plan.obsolete.length === 0,
+        previous:plan.previous, preserve, checkCritical:plan.obsolete.length === 0, allowMissingOptionalScenes:true,
       });
       if (!compatible.ok) return compatible;
       if (plan.obsolete.length && (!manual || !window.confirm(`辞書更新に伴い素材 ${plan.obsolete.length} 件を退避しますか？`)))
@@ -93,7 +93,9 @@ export async function applyPublishedDictionary({
       const operation = await archiveBuildDictionary(plan, build.manifestHash, ownership.clientId);
       await verifyBuildDictionary();
       if (operation !== null) {
-        const available = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {preserve});
+        const available = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
+          preserve, allowMissingOptionalScenes:true,
+        });
         if (!available.ok) return available;
       }
       const allowed = await currentPolicy(true);
