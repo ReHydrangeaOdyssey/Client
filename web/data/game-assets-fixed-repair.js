@@ -21,22 +21,29 @@ function validateFeature(wasm, manifest, files, entry) {
 }
 
 // Caller holds the game data and asset storage writer locks.
-export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, failures, files, onProgress, signal}) {
+export async function repairFixedFeatureFiles(wasm, build, {
+  manifest, entries, failures, files, onProgress, signal, repairKinds = FEATURE_FILES,
+}) {
+  const allowed = new Set(repairKinds);
   await requireSettledAssetOperations();
   if (!await isActiveBuildWritable(build)) throw new Error("使用中のBuildが変更されました。");
-  const indexed = new Map(entries.filter(entry => FEATURE_FILES.has(entry.kind)).map(entry => [entry.path, entry]));
+  const indexed = new Map(entries.filter(entry => FEATURE_FILES.has(entry.kind) && allowed.has(entry.kind))
+    .map(entry => [entry.path, entry]));
   const remaining = [];
   const cache = await caches.open(build.cacheName);
   const baseUrl = distributionBaseUrl();
   const task = "不足しているゲームデータを再取得中";
-  onProgress(task, 0, failures.length);
-  for (const [index, failure] of failures.entries()) {
+  const repairable = failure => indexed.has(failure.path) && ["missing", "corrupt"].includes(failure.kind);
+  const total = failures.filter(repairable).length;
+  let completed = 0;
+  onProgress(task, 0, total);
+  for (const failure of failures) {
     signal?.throwIfAborted();
-    const entry = indexed.get(failure.path);
-    if (!entry || !["missing", "corrupt"].includes(failure.kind)) {
+    if (!repairable(failure)) {
       remaining.push(failure);
       continue;
     }
+    const entry = indexed.get(failure.path);
     const repaired = await boundary(async () => {
       if (!await isActiveBuildWritable(build)) return fail("使用中のBuildが変更されました。");
       const path = entry.path.slice(2);
@@ -65,7 +72,7 @@ export async function repairFixedFeatureFiles(wasm, build, {manifest, entries, f
     signal?.throwIfAborted();
     const outcome = repaired.ok ? repaired.value : repaired;
     if (!outcome.ok) remaining.push({...outcome, path:entry.path});
-    onProgress(task, index + 1, failures.length);
+    onProgress(task, ++completed, total);
   }
   return remaining;
 }

@@ -1657,7 +1657,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["manifest.webmanifest", "web_app_manifest"], ["pkg/reorsg_client.js", "javascript"],
       ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
     ].map(([path, kind]) => ["./" + path, kind, "{}"]);
-    const rows = [...fixedEntries, ["./assets/scene/gacha.json", "scene_json", "{}"], ...packaged];
+    const missingQuest = "./assets/quest/1.json";
+    const rows = [...fixedEntries, [missingQuest, "quest_json", "{}"],
+      ["./assets/scene/gacha.json", "scene_json", "{}"], ...packaged];
     rows.sort(([left], [right]) => left < right ? -1 : Number(left !== right));
     const {files} = JSON.parse(manifestFor(rows));
     const fixedManifest = JSON.stringify({schema_version:3, client_version:clientVersion, client_build_id:id,
@@ -1728,13 +1730,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal((await installed.prepare({redownload:true})).ok, false);
       assert.deepEqual(repairedPaths, []);
       buildState = {active:fixedBuild};
-      const repaired = await installed.prepare({redownload:true});
+      const repaired = await installed.prepare({redownload:true, repairKinds:["gacha_json"]});
       assert.equal(installed.gachaReady("rare", 0).ok,true,JSON.stringify(repaired));
       assert.deepEqual(repairedPaths, paths.slice(1).map(path => buildPrefix + path.slice(2)));
       assert.deepEqual(cachedPaths, [localOrigin + paths[1].slice(1)]);
       assert.equal(await new Blob([env.files.get(storagePrefix + paths[1].slice(9))]).text(), bodies.get(paths[1]));
       assert.equal(env.files.has(storagePrefix + paths[2].slice(9)), false);
       assert.equal(repaired.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
+      assert.equal(repaired.failures.find(failure => failure.path === missingQuest).kind, "missing");
     } finally {
       selectClientBuild(previousBuild);
       if (savedBuildState) Object.defineProperty(globalThis, "reorsgClientBuildState", savedBuildState);

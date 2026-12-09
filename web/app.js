@@ -388,7 +388,7 @@ async function start(networkOnly, signal) {
     current: isCurrentRuntime, showError, returnHome:() => returnHome(),
     repairGameData: redownload => {
       if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
-      return redownload ? prepareGameData(true) : checkGameDataRevision();
+      return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();
     },
   });
   const {refreshOfflineEconomy} = economyUI;
@@ -425,7 +425,8 @@ async function start(networkOnly, signal) {
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     id => runRepairableSceneAction(() => runtime.startOfflineQuest(id)),
     returnHome, checkGameDataRevision,
-    () => dataRetry.disabled ? fail("ゲームデータを確認中です。") : prepareGameData(true));
+    () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
+      : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
     saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision);

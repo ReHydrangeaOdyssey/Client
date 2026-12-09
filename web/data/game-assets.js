@@ -503,8 +503,8 @@ export class GameAssets {
     return this.#characterFallback.readImage();
   }
 
-  async prepare({redownload = false, onProgress = () => {}, signal} = {}) {
-    if (this.#clientBuild) return this.#prepareBuildData(redownload, onProgress, signal);
+  async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
+    if (this.#clientBuild) return this.#prepareBuildData(redownload, onProgress, signal, repairKinds);
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await withGameAssetsWriter(async () => {
       const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
@@ -514,7 +514,7 @@ export class GameAssets {
     });
     return result.ok ? result.value : result;
   }
-  async #prepareBuildData(redownload, onProgress, signal) {
+  async #prepareBuildData(redownload, onProgress, signal, repairKinds) {
     const marker = {source:this.#source, build:this.#build, revision:this.#clientBuild.gameAssetsHash,
       clientBuildId:this.#clientBuild.id, materialized:true, unavailable:[]};
     const attempt = await boundary(async () => {
@@ -533,7 +533,7 @@ export class GameAssets {
       if (redownload && failures.length) {
         const repairs = await withGameAssetsWriter(async () => {
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
-            {manifest:text, entries, failures, files, onProgress, signal});
+            {manifest:text, entries, failures, files, onProgress, signal, repairKinds});
           return this.#validate(text, files, outcomes, marker, entries.length);
         });
         return repairs.ok ? repairs.value : repairs;

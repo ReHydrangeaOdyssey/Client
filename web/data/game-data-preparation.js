@@ -4,11 +4,11 @@ export function createGameDataPreparation(runtime, {
   dataRetry, dataStatus, current, refreshQuestSelection, verifyQuestResume,
   refreshRewardItems, refreshOfflineEconomy, questPartyMessages, showError,
 }) {
-  return async (redownload, alreadyPrepared) => {
+  return async (redownload, alreadyPrepared, repairKinds) => {
     dataRetry.disabled = true;
     try {
       const result = alreadyPrepared ?? await runtime.gameAssets.prepare({
-        redownload, onProgress: dataStatus.onProgress,
+        redownload, onProgress: dataStatus.onProgress, repairKinds,
       });
       dataStatus.showDataStatus(result);
       if (current() && (result.ok || result.publication))
