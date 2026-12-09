@@ -43,7 +43,7 @@ fn title_background_hit_excludes_the_canvas_margins() {
     );
 }
 #[test]
-fn wheel_requires_one_visible_group() {
+fn wheel_requires_one_visible_group_inside_the_game_viewport() {
     let group = json!({"px":0,"py":0,"width":100,"height":100,"x":3,"y":4});
     let input = json!([view(),{"left":0,"top":0},640,360,10,20,[["a",group]],{"a":true}]);
     assert_eq!(
@@ -54,4 +54,15 @@ fn wheel_requires_one_visible_group() {
     ambiguous[6] = json!([["a", group], ["b", group]]);
     ambiguous[7]["b"] = json!(true);
     assert!(dispatch("wheel", &ambiguous).unwrap().is_null());
+    let portrait = reorsg_client::presentation::scene_geometry::dispatch(
+        "viewport",
+        &json!([400, 900, {"top":20,"bottom":30}]),
+    )
+    .unwrap();
+    let tall_group = json!({"px":0,"py":0,"width":1000,"height":4320,"x":0,"y":0});
+    let mut scroll =
+        json!([portrait,{"left":5,"top":10},205,100,10,20,[["a",tall_group]],{"a":true}]);
+    assert!(dispatch("wheel", &scroll).unwrap().is_null());
+    scroll[3] = json!(455);
+    assert_eq!(dispatch("wheel", &scroll).unwrap()["name"], "a");
 }

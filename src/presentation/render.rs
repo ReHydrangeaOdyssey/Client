@@ -149,12 +149,14 @@ fn hit(node: &Value, view: &View, rect: &Value, client_x: f64, client_y: f64) ->
 fn wheel(a: &Value) -> Outcome {
     let view: View = parse(&a[0])?;
     let rect = &a[1];
-    if view.scale == 0.0 {
+    let canvas_x = n(&a[2])? - n(&rect["left"])?;
+    let canvas_y = n(&a[3])? - n(&rect["top"])?;
+    if view.scale == 0.0 || !contains(clip(&view, &Value::Null)?, canvas_x, canvas_y) {
         return Ok(Value::Null);
     }
     // Invert viewport: scene x=(client x-left-cx)/scale, y=(cy-client y+top)/scale.
-    let x = (n(&a[2])? - n(&rect["left"])? - view.cx) / view.scale;
-    let y = (view.cy - n(&a[3])? + n(&rect["top"])?) / view.scale;
+    let x = (canvas_x - view.cx) / view.scale;
+    let y = (view.cy - canvas_y) / view.scale;
     let mut selected = None;
     for entry in a[6].as_array().ok_or("Invalid scroll groups")? {
         let name = entry[0].as_str().ok_or("Invalid scroll group")?;
