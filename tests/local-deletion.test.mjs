@@ -1168,9 +1168,14 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(JSON.parse(env.files.get(copy))[1],{owned_instance_id:2,character_id:1001});
     env.records.delete("state");
     env.files.delete(copy);
+    await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
     await assert.rejects(prepareOfflineEconomy(noReinitialization), /正本が見つかりません/);
     assert.equal(env.records.has("state"),false);
     env.records.delete("economy-initialized");
+    env.files.set(copy, "[]");
+    await assert.rejects(readOfflineDrawHistory(), /正本が見つかりません/);
+    env.files.delete(copy);
+    assert.equal(await readOfflineDrawHistory(), null);
     assert.equal(await prepareOfflineEconomy(null), null);
     assert.equal(env.records.has("state"), false);
   } finally {

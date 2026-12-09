@@ -61,13 +61,21 @@ async function finishDrawSnapshot(snapshot, copy) {
   };
 }
 
+function requireUninitializedEconomy(initialized, copy) {
+  if (initialized !== undefined || copy)
+    throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
+}
+
 export function readOfflineDrawHistory() {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-    const snapshot = await offlineTransaction((state, control) => {
+    const copy = await inventoryCopy();
+    const snapshot = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, null);
-      return {answer:state === undefined ? null : drawSnapshot(state)};
+      if (state !== undefined) return {answer:drawSnapshot(state)};
+      requireUninitializedEconomy(initialized, copy);
+      return {answer:null};
     });
-    return finishDrawSnapshot(snapshot, snapshot ? await inventoryCopy() : null);
+    return finishDrawSnapshot(snapshot, copy);
   }, {wait:true});
 }
 
@@ -78,8 +86,7 @@ export async function prepareOfflineEconomy(initialState) {
       deletionPolicy("guard", control, null);
       if (state !== undefined)
         return {answer:drawSnapshot(state), economyInitialized:true};
-      if (initialized !== undefined || copy)
-        throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
+      requireUninitializedEconomy(initialized, copy);
       if (!initialState) return {answer: null};
       const initial = initialState();
       if (!initial.ok) throw new Error(initial.error);

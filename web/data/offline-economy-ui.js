@@ -40,7 +40,8 @@ function showOfflineDraw(panel, economy, renderCharacters) {
   }
   if (!receipt) {
     renderCharacters(awardsList, []);
-    status.textContent = economy.ok ? "確定済みの結果はありません。" : "結果を読み込めませんでした。";
+    status.textContent = economy.ok ? "確定済みの結果はありません。"
+      : userError("GACHA_RECEIPT_READ_FAILED", "結果を読み込めませんでした。", economy.error);
     return;
   }
   const recovered = economy.value.recoveredDraw !== null;
