@@ -46,6 +46,12 @@ export class QuestPartyView {
     panel.querySelector("[data-party-cancel]").onclick = () => this.requestClose();
     this.discard = panel.querySelector("[data-party-discard]");
     this.discard.onclick = () => { if (!this.#edit?.saving) this.close(); };
+    this.reload = panel.querySelector("[data-party-reload]");
+    this.reload.onclick = () => {
+      if (this.reload.hidden || this.#edit?.saving) return;
+      this.close();
+      return this.open();
+    };
   }
 
   get editing() { return this.#edit !== null; }
@@ -69,6 +75,7 @@ export class QuestPartyView {
     this.formation.disabled = this.save.disabled = true;
     this.replace.hidden = true;
     this.discard.hidden = true;
+    this.reload.hidden = true;
     this.members.replaceChildren();
     this.status.textContent = "";
     const loaded = await boundary(() => this.sources());
@@ -99,7 +106,7 @@ export class QuestPartyView {
 
   #apply(action) {
     const edit = this.#edit;
-    if (!edit?.draft || edit.saving) return;
+    if (!edit?.draft || edit.saving || edit.conflict) return;
     const formation = edit.formations.find(item =>
       item.formation_id === (action.type === "formation" ? action.id : edit.draft.formation_id));
     const result = JSON.parse(rustCore().quest_party_members_edit(
@@ -172,8 +179,9 @@ export class QuestPartyView {
     const edit = this.#edit;
     if (!edit?.token || this.save.disabled) return fail("保存する編成を選んでください。");
     if (edit.revision !== this.catalogRevision()) {
-      this.status.textContent = "配布データが切り替わりました。編集を閉じて編成を読み直してください。";
-      return fail(this.status.textContent);
+      const result = {...fail("配布データが切り替わりました。"), code:"QUEST_PARTY_CONFLICT"};
+      this.#showConflict(result);
+      return result;
     }
     const snapshot = edit.draft;
     edit.saving = true;
@@ -189,8 +197,16 @@ export class QuestPartyView {
     else {
       this.status.textContent = saved.error;
       this.save.disabled = this.formation.disabled = this.members.disabled = false;
+      if (saved.code === "QUEST_PARTY_CONFLICT") this.#showConflict(saved);
     }
     return saved;
+  }
+
+  #showConflict(result) {
+    this.#edit.conflict = true;
+    this.save.disabled = this.formation.disabled = this.members.disabled = true;
+    this.reload.hidden = false;
+    this.status.textContent = result.error + " 最新の編成を読み直してから編集してください。";
   }
 
   close() {

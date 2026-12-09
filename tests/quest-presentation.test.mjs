@@ -295,11 +295,13 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   }};
   const schema = {formation_id:1,members:[{character_id:7,position_no:3,ability_ids:[0,5]}]};
   const token = Symbol();
+  let shouldConflict = true;
   const storage = {
     beginEdit:async () => ({ok:true,value:{party:schema,token}}),
     async save(edited, issued) {
       assert.equal(issued,token);
       assert.deepEqual(edited,schema);
+      if (shouldConflict) return {ok:false,code:"QUEST_PARTY_CONFLICT",error:"保存済み編成が更新されました"};
       return {ok:true,value:{...edited,revision:2}};
     },
   };
@@ -334,6 +336,13 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   moveBack.value = "3";
   moveBack.onchange();
   controls.get("[data-party-members]").children[1].children.at(-1).onclick();
+  assert.equal((await controls.get("[data-party-save]").onclick()).code,"QUEST_PARTY_CONFLICT");
+  const reload = controls.get("[data-party-reload]");
+  assert.equal(reload.hidden,false);
+  assert.equal(controls.get("[data-party-save]").disabled,true);
+  assert.equal(panel.hidden,false);
+  shouldConflict = false;
+  assert.equal((await reload.onclick()).ok,true);
   await controls.get("[data-party-save]").onclick();
   assert.equal(saved.value.revision,2);
   assert.equal(panel.hidden,true);
