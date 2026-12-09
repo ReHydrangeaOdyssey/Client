@@ -1,7 +1,24 @@
-import {ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../shared/io.js";
 import {confirmCriticalSceneFiles} from "../scene/scene-resources.js";
 import {decodeScene} from "../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
+import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+
+export function checkGameplayEntry(name, sceneAssets, gameAssets) {
+  if (name === "title") return ok(null);
+  return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
+    if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
+    await requireSettledAssetOperations();
+    const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
+    if (!dictionaries.ok)
+      return {...dictionaries, path:dictionaries.exception?.assetPath,
+        code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
+    const fallback = await gameAssets.readCharacterFallbackImage();
+    if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
+    fallback.value.close();
+    return ok(null);
+  });
+}
 
 export async function prepareStartupGameData({
   gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,

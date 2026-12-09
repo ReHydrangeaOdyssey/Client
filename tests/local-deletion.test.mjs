@@ -7,6 +7,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
+import {checkGameplayEntry} from "../web/data/startup-game-data.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -284,6 +285,23 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("gameplay entry accepts a verified dictionary set with no entries and checks the fallback image", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const events = [];
+  const assets = {dictionaries:new Map([["png",{paths:new Set()}]]), async prepareDictionaries() {
+    events.push("dictionary");
+  }};
+  const gameAssets = {async readCharacterFallbackImage() {
+    events.push("fallback");
+    return {ok:true, value:{close() { events.push("closed"); }}};
+  }};
+  assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);
+  assert.deepEqual(events, []);
+  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
+  assert.deepEqual(events, ["dictionary","fallback","closed"]);
+});
 
 test("asset settings remain busy through the preference write and its readback", async t => {
   const env = browser();

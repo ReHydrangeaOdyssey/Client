@@ -14,7 +14,7 @@ import {recordInitialClientBuild} from "./data/client-build-initial.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
-import {prepareStartupGameData} from "./data/startup-game-data.js";
+import {checkGameplayEntry, prepareStartupGameData} from "./data/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
@@ -22,7 +22,7 @@ import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
-import {requireSettledAssetOperations, withAssetImportJob} from "./data/asset-operation-recovery.js";
+import {withAssetImportJob} from "./data/asset-operation-recovery.js";
 import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
@@ -351,24 +351,7 @@ async function start(networkOnly, signal) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
-  view.checkEntry = async name => {
-    if (name === "title") return ok(null);
-    return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
-      if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
-      await requireSettledAssetOperations();
-      const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
-      if (!dictionaries.ok)
-        return {...dictionaries, path:dictionaries.exception?.assetPath,
-          code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
-      if (![...sceneAssets.dictionaries.values()].some(dictionary => dictionary.paths.size))
-        return {...fail("利用できる素材辞書の項目がありません。"),
-          code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
-      const fallback = await gameAssets.readCharacterFallbackImage();
-      if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
-      fallback.value.close();
-      return ok(null);
-    });
-  };
+  view.checkEntry = name => checkGameplayEntry(name, sceneAssets, gameAssets);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision);
   const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
