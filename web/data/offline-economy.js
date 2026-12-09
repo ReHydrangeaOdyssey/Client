@@ -43,33 +43,49 @@ function observedTimeMilliseconds() {
   return Number.isFinite(origin) && Number.isFinite(elapsed) ? origin + elapsed : null;
 }
 
+function drawSnapshot(state) {
+  return {inventory:checkedInventory(state), history:economyOperation(state, "gachaReceiptHistory").answer};
+}
+
+async function finishDrawSnapshot(snapshot, copy) {
+  if (!snapshot) return null;
+  const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
+  return {
+    state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
+    receiptIds: snapshot.history.ids,
+    recoveredDraw: synced.ok && synced.value ? snapshot.history.latest : null,
+    latestDraw: synced.ok ? snapshot.history.latest : null,
+  };
+}
+
+export function readOfflineDrawHistory() {
+  return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    const snapshot = await offlineTransaction((state, control) => {
+      deletionPolicy("guard", control, null);
+      return {answer:state === undefined ? null : drawSnapshot(state)};
+    });
+    return finishDrawSnapshot(snapshot, snapshot ? await inventoryCopy() : null);
+  }, {wait:true});
+}
+
 export async function prepareOfflineEconomy(initialState) {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const copy = await inventoryCopy();
     const snapshot = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, null);
       if (state !== undefined)
-        return {answer: {
-          inventory: checkedInventory(state),
-          latestReceipt: economyOperation(state, "latestGachaReceipt").answer,
-        }, economyInitialized: true};
+        return {answer:drawSnapshot(state), economyInitialized:true};
       if (initialized !== undefined || copy)
         throw new Error("オフライン経済の正本が見つかりません。初期化せず復旧を待機します。");
       if (!initialState) return {answer: null};
       const initial = initialState();
       if (!initial.ok) throw new Error(initial.error);
       return {state: initial.value, answer: {
-        inventory: checkedInventory(initial.value), latestReceipt: null,
+        inventory: checkedInventory(initial.value), history:{ids:[], latest:null},
       }, economyInitialized: true};
     }, true);
 
-    if (!snapshot) return null;
-    const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
-    return {
-      state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
-      recoveredDraw: synced.ok && synced.value ? snapshot.latestReceipt : null,
-      latestDraw: synced.ok ? snapshot.latestReceipt : null,
-    };
+    return finishDrawSnapshot(snapshot, copy);
   });
 }
 

@@ -3,7 +3,7 @@ use crate::assets::gacha_source::{Currency, table_path_parts, valid_draw_count};
 use crate::assets::release_source::commit_sha;
 use crate::serialization::value::positive_safe_u64;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub(in crate::quest) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
     let id = positive_safe_u64(id).ok_or("Invalid Gacha operation ID")?;
@@ -67,18 +67,21 @@ pub(super) fn valid_table_origin(value: &Value, currency: Currency) -> bool {
 }
 
 pub(in crate::quest) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
+    Ok(history(state)?["latest"].clone())
+}
+
+pub(in crate::quest) fn history(state: &Value) -> Result<Value, &'static str> {
     let ledger = state["gacha_receipts"]
         .as_object()
         .ok_or("Invalid Gacha receipt ledger")?;
-    let mut latest = None;
+    let mut records = Vec::with_capacity(ledger.len());
     for (key, receipt) in ledger {
-        let order = validate_receipt(key, receipt)?;
-        if latest
-            .as_ref()
-            .is_none_or(|(latest_order, _)| order > *latest_order)
-        {
-            latest = Some((order, receipt));
-        }
+        let (_, id) = validate_receipt(key, receipt)?;
+        records.push((id, receipt));
     }
-    Ok(latest.map_or(Value::Null, |(_, receipt)| receipt.clone()))
+    records.sort_unstable_by_key(|(id, _)| std::cmp::Reverse(*id));
+    Ok(
+        json!({"ids":records.iter().map(|(id, _)| id).collect::<Vec<_>>(),
+        "latest":records.first().map(|(_, receipt)| *receipt)}),
+    )
 }

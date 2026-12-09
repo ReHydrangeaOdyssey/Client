@@ -157,6 +157,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
         "gachaPlayerId" => json!(super::gacha_storage::player_id(&a[0])?),
         "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
+        "gachaReceiptHistory" => super::gacha_storage::history(&state)?,
         "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
         "allocateRun" => {

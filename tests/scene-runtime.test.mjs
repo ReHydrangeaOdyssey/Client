@@ -27,13 +27,17 @@ test("the title has no standalone economy controls and saved results display onl
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const retry = {}, status = {}, awards = {replaceChildren(){}};
+  const history = {replaceChildren(...options) { this.options = options; }};
+  const lookup = {};
   const nodes = new Map([["#offline-inventory-retry", retry], ["#offline-draw-status", status],
-    ["#offline-draw-awards", awards]]);
+    ["#offline-draw-awards", awards], ["#offline-draw-history", history], ["#offline-draw-lookup", lookup]]);
   const result = {querySelector:selector => nodes.get(selector)};
   nodes.set("#offline-draw-result", result);
-  Object.defineProperty(globalThis, "document", {configurable:true, value:{querySelector:selector => nodes.get(selector)}});
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{
+    querySelector:selector => nodes.get(selector), createElement:() => ({}),
+  }});
   const runtime = {active:{scene:"title"}, offlineEconomy:{ok:true, value:{
-    latestDraw:{gacha_operation_id:1, awarded:[]}, recoveredDraw:null, inventory:{ok:true},
+    latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
   }}};
   const ui = installOfflineEconomyUI(runtime, {current:() => true});
   ui.setScene("title");
@@ -41,6 +45,8 @@ test("the title has no standalone economy controls and saved results display onl
   assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
+  assert.deepEqual(history.options.map(option => option.value), ["12","2"]);
+  assert.equal(history.value, "12");
   runtime.offlineEconomy.value = {
     latestDraw:null, recoveredDraw:null, inventory:{ok:true},
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},

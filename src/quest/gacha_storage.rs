@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 mod receipts;
 
-pub(super) use receipts::{latest_receipt, receipt};
+pub(super) use receipts::{history, latest_receipt, receipt};
 use receipts::{valid_table_origin, validate_receipt};
 
 const CURRENCY_SHORTAGE: &str = "Insufficient Gacha currency";
