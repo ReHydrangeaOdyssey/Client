@@ -35,11 +35,18 @@ impl ModelRegistry {
             .selections
             .iter()
             .filter(|entry| entry.structure_ref == id)
-            .map(|entry| entry.structure_sha256.as_str())
-            .chain(enemies.fingerprints(id))
+            .map(|entry| {
+                (
+                    entry.structure_sha256.as_str(),
+                    entry.armature_name.as_str(),
+                )
+            })
+            .chain(enemies.model_references(id))
             .peekable();
         if restore {
-            if saved.peek().is_none() || saved.any(|hash| hash != model.structure_sha256) {
+            if saved.peek().is_none()
+                || saved.any(|(hash, armature)| !model.matches(hash, armature))
+            {
                 return Err("Saved display selections do not match the resupplied model".into());
             }
         } else if saved.peek().is_some() || self.identities.contains_key(&id) {

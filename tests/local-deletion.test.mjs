@@ -2154,7 +2154,13 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       structure_sha256:"b".repeat(64),
     }]}));
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,false);
+    env.files.set(enemySettings,JSON.stringify({schema_version:1,selections:[{
+      quest_id:1,enemy_id:2,orientation:"left",structure_ref:17,armature_name:"missing armature",
+      structure_sha256:selection.structure_sha256,
+    }]}));
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,false);
     env.files.delete(enemySettings);
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true,expectedHash:"b".repeat(64)})).ok,false);
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(restarted,1001,"right")).value,selection);
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);

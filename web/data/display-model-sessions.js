@@ -16,7 +16,7 @@ export class DisplayModelSessions {
     return this.#displayModels.active();
   }
 
-  async load(id, file, assets, {restore = false, current = () => true} = {}) {
+  async load(id, file, assets, {restore = false, expectedHash, current = () => true} = {}) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     const attempt = Symbol();
     this.#modelLoads.set(id, attempt);
@@ -25,6 +25,8 @@ export class DisplayModelSessions {
       if (this.#modelLoads.get(id) !== attempt || !current()) return fail("Display model registration was superseded");
       if (!inspected.ok) return inspected;
       const {fingerprint, structureSha256, armatures} = inspected.value;
+      if (expectedHash !== undefined && expectedHash !== structureSha256)
+        return fail("選択した表示設定と構造モデルのFingerprintが一致しません。");
       const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
         const [characters, enemies] = await Promise.all([
           readSettingText("character_display_selections.json"),

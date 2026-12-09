@@ -45,11 +45,14 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
 
   function render() {
     const selected = selectedSetting();
-    load.disabled = busy || !file.value;
+    const model = selected && models[selected.structure_ref];
+    const supplied = model && model.structure_sha256 === selected.structure_sha256 &&
+      model.armatures.includes(selected.armature_name);
+    load.disabled = busy || !file.value || !registration.value;
     save.disabled = busy || !target.value || !armature.value;
     remove.disabled = busy || !selected;
     active.textContent = selected
-      ? `モデル ${selected.structure_ref}・${selected.armature_name}${models[selected.structure_ref] ? "" : "（再供給が必要）"}`
+      ? `モデル ${selected.structure_ref}・${selected.armature_name}${supplied ? "" : "（再供給が必要）"}`
       : "表示モデル未設定";
   }
 
@@ -73,9 +76,9 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     }
     replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : []);
     replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
-      String(entry.structure_ref),
-      `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}`,
-    ]).filter(([id], index, rows) => rows.findIndex(([other]) => other === id) === index)]);
+      JSON.stringify([entry.structure_ref, entry.structure_sha256, actorKey(entry), entry.orientation]),
+      `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}・${entry.armature_name}`,
+    ])]);
     replaceChoices(target, [...indexed]);
     replaceChoices(armature, Object.entries(models).flatMap(([id, model]) =>
       model.armatures.map(name => [JSON.stringify([id, name]), `モデル ${id}・${name}`])));
@@ -103,13 +106,13 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     const path = file.value;
     if (!path) return fail("構造モデルを選択してください。");
     const restore = registration.value !== "new";
-    let id = Number(registration.value);
+    let [id, expectedHash] = restore ? JSON.parse(registration.value) : [];
     if (!restore) {
       const used = new Set([...Object.keys(models).map(Number), ...saved.map(entry => entry.structure_ref)]);
       while (used.has(nextId)) nextId++;
       id = nextId++;
     }
-    return gameAssets().loadDisplayModel(id, "./assets/" + path, assets, {restore, current:visible});
+    return gameAssets().loadDisplayModel(id, "./assets/" + path, assets, {restore, expectedHash, current:visible});
   }));
   save.onclick = () => run(() => changed(async () => {
     if (!target.value || !armature.value) return fail("対象と Armature を選択してください。");

@@ -30,11 +30,16 @@ pub struct Selections {
 }
 
 impl Selections {
-    pub(super) fn fingerprints(&self, id: u32) -> impl Iterator<Item = &str> {
+    pub(super) fn model_references(&self, id: u32) -> impl Iterator<Item = (&str, &str)> {
         self.selections
             .iter()
             .filter(move |entry| entry.structure_ref == id)
-            .map(|entry| entry.structure_sha256.as_str())
+            .map(|entry| {
+                (
+                    entry.structure_sha256.as_str(),
+                    entry.armature_name.as_str(),
+                )
+            })
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
