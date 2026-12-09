@@ -1,0 +1,148 @@
+import {boundary, fail} from "../shared/io.js";
+import {generation} from "../data/offline-store.js";
+import {readCharacterDisplaySettings, removeCharacterDisplaySelection, saveCharacterDisplaySelection}
+  from "./character-display-settings.js";
+import {readEnemyDisplaySettings, removeEnemyDisplaySelection, saveEnemyDisplaySelection}
+  from "./enemy-display-settings.js";
+
+function replaceChoices(select, rows) {
+  const previous = select.value;
+  select.replaceChildren(...rows.map(([key, label]) => {
+    const option = document.createElement("option");
+    option.value = key;
+    option.textContent = label;
+    return option;
+  }));
+  if (rows.some(([key]) => key === previous)) select.value = previous;
+}
+
+function actorKey(entry) {
+  return entry.character_id === undefined ? [entry.quest_id, entry.enemy_id] : [entry.character_id];
+}
+
+export function installDisplayModelSettings(panel, {gameAssets, assets, current}) {
+  const file = panel.querySelector("[data-model-file]");
+  const registration = panel.querySelector("[data-model-registration]");
+  const target = panel.querySelector("[data-model-target]");
+  const orientation = panel.querySelector("[data-model-orientation]");
+  const armature = panel.querySelector("[data-model-armature]");
+  const active = panel.querySelector("[data-model-current]");
+  const status = panel.querySelector("[role=status]");
+  const load = panel.querySelector("[data-model-load]");
+  const save = panel.querySelector("[data-model-save]");
+  const remove = panel.querySelector("[data-model-remove]");
+  let saved = [];
+  let models = {};
+  let busy = false;
+  let nextId = 0;
+  let disposed = false;
+  const visible = () => !disposed && panel.open && current();
+
+  function selectedSetting() {
+    return saved.find(entry => JSON.stringify(actorKey(entry)) === target.value &&
+      orientation.value === entry.orientation);
+  }
+
+  function render() {
+    const selected = selectedSetting();
+    load.disabled = busy || !file.value;
+    save.disabled = busy || !target.value || !armature.value;
+    remove.disabled = busy || !selected;
+    active.textContent = selected
+      ? `モデル ${selected.structure_ref}・${selected.armature_name}${models[selected.structure_ref] ? "" : "（再供給が必要）"}`
+      : "表示モデル未設定";
+  }
+
+  async function readChoices() {
+    const source = gameAssets();
+    const [characters, enemies, names, paths] = await Promise.all([
+      readCharacterDisplaySettings(), readEnemyDisplaySettings(), source.characterChoices(),
+      boundary(() => assets.paths("exportjson")),
+    ]);
+    if (!visible()) return;
+    saved = [...characters.selections, ...enemies.selections];
+    models = source.activeDisplayModels();
+    const actorTargets = [...names.map(({character_id, label}) => [[character_id], label]),
+      ...source.enemyDisplayChoices().map(key => [key, `Quest ${key[0]}・敵 ${key[1]}`])];
+    const indexed = new Map(actorTargets.map(([key, label]) => [JSON.stringify(key), label]));
+    for (const entry of saved) {
+      const key = actorKey(entry);
+      const encoded = JSON.stringify(key);
+      if (!indexed.has(encoded)) indexed.set(encoded, key.length === 1
+        ? `Character ID ${key[0]}（設定済み）` : `Quest ${key[0]}・敵 ${key[1]}（設定済み）`);
+    }
+    replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : []);
+    replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
+      String(entry.structure_ref),
+      `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}`,
+    ]).filter(([id], index, rows) => rows.findIndex(([other]) => other === id) === index)]);
+    replaceChoices(target, [...indexed]);
+    replaceChoices(armature, Object.entries(models).flatMap(([id, model]) =>
+      model.armatures.map(name => [JSON.stringify([id, name]), `モデル ${id}・${name}`])));
+    if (!paths.ok) return fail(paths.error);
+  }
+
+  async function run(work) {
+    if (!visible() || busy) return;
+    busy = true;
+    render();
+    const result = await boundary(work);
+    busy = false;
+    if (!visible()) return;
+    const failure = !result.ok ? result : result.value?.ok === false ? result.value : null;
+    status.textContent = failure ? failure.error : "";
+    render();
+  }
+
+  async function changed(work) {
+    const result = await work();
+    if (result.ok) await readChoices();
+    return result;
+  }
+  load.onclick = () => run(() => changed(async () => {
+    const path = file.value;
+    if (!path) return fail("構造モデルを選択してください。");
+    const restore = registration.value !== "new";
+    let id = Number(registration.value);
+    if (!restore) {
+      const used = new Set([...Object.keys(models).map(Number), ...saved.map(entry => entry.structure_ref)]);
+      while (used.has(nextId)) nextId++;
+      id = nextId++;
+    }
+    return gameAssets().loadDisplayModel(id, "./assets/" + path, assets, {restore, current:visible});
+  }));
+  save.onclick = () => run(() => changed(async () => {
+    if (!target.value || !armature.value) return fail("対象と Armature を選択してください。");
+    const key = JSON.parse(target.value);
+    const [id, name] = JSON.parse(armature.value);
+    const direction = orientation.value;
+    const epoch = await generation();
+    if (!visible()) return fail("表示設定の画面が変わりました。");
+    const source = gameAssets();
+    const model = {orientation:direction, structure_ref:Number(id),
+      structure_sha256:models[id].structure_sha256, armature_name:name};
+    return key.length === 1
+      ? saveCharacterDisplaySelection(source, {...model, character_id:key[0]}, epoch, visible)
+      : saveEnemyDisplaySelection(source, {...model, quest_id:key[0], enemy_id:key[1]}, epoch, visible);
+  }));
+  remove.onclick = () => run(() => changed(async () => {
+    const selected = selectedSetting();
+    if (!selected) return fail("解除する表示設定がありません。");
+    const key = actorKey(selected);
+    const epoch = await generation();
+    if (!visible()) return fail("表示設定の画面が変わりました。");
+    const source = gameAssets();
+    return key.length === 1
+      ? removeCharacterDisplaySelection(source, key[0], selected.orientation, epoch, visible)
+      : removeEnemyDisplaySelection(source, [...key, selected.orientation], epoch, visible);
+  }));
+  panel.ontoggle = () => run(readChoices);
+  file.onchange = target.onchange = orientation.onchange = armature.onchange = render;
+  render();
+  return () => {
+    disposed = true;
+    panel.open = false;
+    panel.ontoggle = load.onclick = save.onclick = remove.onclick = null;
+    file.onchange = target.onchange = orientation.onchange = armature.onchange = null;
+  };
+}

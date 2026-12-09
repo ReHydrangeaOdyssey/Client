@@ -6,9 +6,15 @@ import {installQuestFieldController} from "./quest-field-controller.js";
 import {installQuestBattleLifecycle} from "./quest-battle-lifecycle.js";
 import {QuestVoiceController} from "./quest-voice.js";
 import {installQuestForeground} from "./quest-foreground.js";
+import {installDisplayModelSettings} from "./display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-data-ui.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings}) {
+  const disposeDisplaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
+    gameAssets:() => runtime.gameAssets,
+    assets:view.assets,
+    current:() => runtime.active?.scene === "title" && assetSettings.open && !runtime.loading,
+  });
   const startSettings = new QuestStartSettings(document.querySelector("#quest-start-settings"));
   startSettings.setScene(null);
   runtime.questPresentation = new QuestPresentation();
@@ -87,6 +93,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     frame=requestAnimationFrame(tick);
   };
   runtime.disposeLocalControllers = () => {
+    disposeDisplaySettings();
     disposeForeground?.();
     if (frame !== null) cancelAnimationFrame(frame);
     runtime.questResults?.waveTransition(false);
