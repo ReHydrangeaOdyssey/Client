@@ -3,6 +3,53 @@ import {readActiveCacheName} from "./distribution-files.js";
 
 const ACTIVATION_TIMEOUT_MS = 10000;
 
+export async function requestBuildWorker(type, fields = {}, worker = navigator.serviceWorker?.controller) {
+  if (!worker) return null;
+  return new Promise((resolve, reject) => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => finish(null), ACTIVATION_TIMEOUT_MS);
+    function finish(result) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(result);
+    }
+    channel.port1.onmessage = event => finish(event.data);
+    try {
+      worker.postMessage({type, ...fields}, [channel.port2]);
+    } catch (error) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      channel.port2.close();
+      reject(error);
+    }
+  });
+}
+
+export async function controlCandidateBuild(buildId) {
+  const serviceWorkers = navigator.serviceWorker;
+  const registration = await serviceWorkers.getRegistration();
+  const current = await requestBuildWorker("distribution-build");
+  if (current?.protocol !== 1) return false;
+  if (current.clientBuildId === buildId) return true;
+  const waiting = registration?.waiting;
+  const candidate = await requestBuildWorker("distribution-build", {}, waiting);
+  if (candidate?.protocol !== current.protocol || candidate.clientBuildId !== buildId) return false;
+  let controllerChanged;
+  const changed = new Promise(resolve => { controllerChanged = resolve; });
+  serviceWorkers.addEventListener("controllerchange", controllerChanged, {once:true});
+  let timeout;
+  try {
+    if (!(await requestBuildWorker("client-build-use-worker", {buildId}, waiting))?.ok) return false;
+    if (serviceWorkers.controller !== waiting) {
+      await Promise.race([changed, new Promise(resolve => { timeout = setTimeout(resolve, ACTIVATION_TIMEOUT_MS); })]);
+    }
+    return (await requestBuildWorker("distribution-build"))?.clientBuildId === buildId;
+  } finally {
+    clearTimeout(timeout);
+    serviceWorkers.removeEventListener("controllerchange", controllerChanged);
+  }
+}
+
 export async function activateInitialDistribution(control, activeUrl, journal, signal) {
   const {operation_id:operationId, base_active_revision:activeName, manifest_sha256:manifestHash} = journal;
   const logContext = {stage:"activate_service_worker", api:"service_worker",

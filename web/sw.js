@@ -1,10 +1,14 @@
 const CLIENT_BUILD_ID = 0;
+if (typeof importScripts === "function") importScripts("./build-state.js");
 const PREFIX = "reorsg-static-";
+const UPDATE_PREFIX = "reorsg-build-candidate-";
 const VERSION = /^[a-f0-9]{64}$/;
 const MANIFEST = "static_manifest.json";
+const GAME_ASSETS_MANIFEST = "game_assets_manifest.json";
 const CONTROL_CACHE = "reorsg-active";
 const ACTIVE_POINTER = "./active";
 const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
+const BUILD_PROTOCOL = 1;
 
 function manifestUrl() {
   return new URL("./" + MANIFEST, self.location);
@@ -71,13 +75,90 @@ async function matchesActivation(control, {version, operationId, replacement}, a
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
   if (event.data?.type === "distribution-build") {
-    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID});
+    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID, protocol:BUILD_PROTOCOL});
+    return;
+  }
+  if (event.data?.type === "client-build-use-worker" && event.data.buildId === CLIENT_BUILD_ID) {
+    event.waitUntil(self.skipWaiting().then(() => event.ports[0]?.postMessage({ok:true})));
+    return;
+  }
+  if (["client-build-status", "client-build-begin", "client-build-confirm", "client-build-rollback"].includes(event.data?.type)) {
+    event.waitUntil(handleBuildMessage(event)
+      .then(result => event.ports[0]?.postMessage(result),
+        error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
   }
   if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
   event.waitUntil(activateDistribution(event).catch(() => false)
     .then(ok => event.ports[0]?.postMessage({ok})));
 });
+
+async function handleBuildMessage(event) {
+  const {type, candidate, expectedRevision, expectedBuildId, buildId} = event.data;
+  const clientId = event.source?.id;
+  if (!clientId) return {ok:false, reason:"missing_client"};
+  if (type === "client-build-status") {
+    const state = await self.reorsgClientBuildState();
+    return {ok:true, active:state.active, pending:state.pending?.bootClient === clientId};
+  }
+  if (type === "client-build-begin") {
+    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash)
+      return {ok:false, reason:"worker_build_mismatch"};
+    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+    const scope = self.registration.scope;
+    const others = windows.filter(client => client.id !== clientId && client.url.startsWith(scope));
+    if (others.length) {
+      for (const client of others) client.postMessage({type:"client-build-close-window"});
+      return {ok:false, reason:"other_client_open"};
+    }
+    const cache = await caches.open(candidate.cacheName);
+    const manifest = await cachedManifest(cache, candidate.manifestHash);
+    if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
+    for (const entry of manifest.files) {
+      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
+    }
+    const legacy = await activeCache();
+    const state = await self.reorsgClientBuildState(current => {
+      if (current.pending || (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision)
+        return;
+      return {active:candidate, pending:{previous:current.active, previousCache:legacy,
+        previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
+    });
+    return state.pending?.owner === clientId && state.active?.id === candidate.id
+      ? {ok:true} : {ok:false, reason:"active_build_changed"};
+  }
+  const state = await self.reorsgClientBuildState(current => {
+    const pending = current.pending;
+    if (!pending || current.active?.id !== buildId) return;
+    if (type === "client-build-confirm" && pending.bootClient === clientId)
+      return {active:current.active, pending:null};
+    if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId))
+      return {active:pending.previous, pending:null};
+  });
+  return {ok:!state.pending && (type !== "client-build-confirm" || state.active?.id === buildId)};
+}
+
+async function cacheForClient(event) {
+  if (typeof indexedDB === "undefined") return activeCache();
+  let state = await self.reorsgClientBuildState();
+  if (event.request.mode === "navigate" && event.resultingClientId && state.pending) {
+    const observed = state.pending;
+    if (observed.bootClient && observed.bootClient !== event.resultingClientId &&
+        observed.bootClient !== event.replacesClientId && await self.clients.get(observed.bootClient))
+      return null;
+    state = await self.reorsgClientBuildState(current => {
+      const pending = current.pending;
+      if (!pending || pending.owner !== observed.owner || pending.bootClient !== observed.bootClient) return;
+      if (pending.bootClient && pending.bootClient !== event.resultingClientId)
+        return {active:pending.previous, pending:null};
+      return {...current, pending:{...pending, bootClient:event.resultingClientId}};
+    });
+  }
+  if (state.pending && state.pending.bootClient !== (event.resultingClientId || event.clientId))
+    return state.pending.previous?.cacheName ?? state.pending.previousCache;
+  return state.active?.cacheName ?? activeCache();
+}
 
 async function activateDistribution(event) {
   const {version, operationId, deadline, replacement} = event.data;
@@ -103,15 +184,26 @@ async function activateDistribution(event) {
   if (!navigator.locks) return false;
   return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
 }
-async function fetchDistributionFile(request) {
+async function fetchDistributionFile(request, event) {
   if (request.headers.get("X-ReORSG-Update-Manifest") === "1") {
     if (request.url !== manifestUrl().href) return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
+  const revisionHeader = request.headers.get("X-ReORSG-Update-Revision");
+  if (revisionHeader != null) {
+    if (!VERSION.test(revisionHeader) || !await allowedCandidateUrl(request.url, revisionHeader))
+      return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
-  const name = await activeCache();
+  const name = await cacheForClient(event);
+  if (name === null && typeof indexedDB !== "undefined" &&
+      (await self.reorsgClientBuildState()).pending)
+    return new Response("Clientを更新中です。更新が終わってから開き直してください。", {
+      status:503, headers:{"Content-Type":"text/plain; charset=utf-8"},
+    });
   if (!name) return fetch(request);
-  const revision = cacheRevision(name);
+  const revision = name.startsWith(UPDATE_PREFIX) ? name.slice(UPDATE_PREFIX.length) : cacheRevision(name);
   if (revision === null) return Response.error();
   const cache = await caches.open(name);
   const url = new URL(request.url);
@@ -128,10 +220,33 @@ async function fetchDistributionFile(request) {
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
   // An absent Active file must not come from a newer deployment.
-  return managed ? Response.error() : fetch(request);
+  return managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
+}
+
+async function allowedCandidateUrl(url, revision) {
+  const name = UPDATE_PREFIX + revision;
+  if (!await caches.has(name)) return false;
+  const cache = await caches.open(name);
+  const manifest = await cachedManifest(cache, revision);
+  if (!manifest) return false;
+  const matches = entry => typeof entry?.path === "string" && entry.path.startsWith("./") &&
+    new URL(entry.path, manifestUrl()).href === url;
+  if (manifest.files.some(matches)) return true;
+  const inventory = manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST);
+  if (!inventory) return false;
+  const response = await cache.match(new URL("./" + GAME_ASSETS_MANIFEST, manifestUrl()));
+  if (!response) return false;
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength !== inventory.size_bytes || await sha256(bytes) !== inventory.sha256) return false;
+  try {
+    const files = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes)).files;
+    return Array.isArray(files) && files.some(entry => entry?.path?.startsWith("./assets/") && matches(entry));
+  } catch {
+    return false;
+  }
 }
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
-  event.respondWith(fetchDistributionFile(event.request));
+  event.respondWith(fetchDistributionFile(event.request, event));
 });

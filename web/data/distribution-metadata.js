@@ -35,7 +35,8 @@ export async function checkPublishedClientBuild(activeBuild) {
   const id = identity.value.client_build_id;
   if (activeBuild?.id === id && activeBuild.manifestHash !== manifestHash)
     return {...corruptData("manifest", path, "client_build_manifest_conflict"), ...measured, actual_build_id:id};
-  return ok({id, manifestHash, changed:activeBuild?.id !== id});
+  return ok({id, manifestHash, changed:activeBuild?.id !== id,
+    bytes:received.value, files:JSON.parse(decoded.value).files});
 }
 
 export async function checkDistributionRevision(currentGameData, activeBuild) {
