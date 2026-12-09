@@ -59,7 +59,7 @@ export async function readFixedClientBuild(activeBuild, signal) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
-  if (!received.ok) return received;
+  if (!received.ok) return received.httpStatus === 410 ? {...received, kind:"missing"} : received;
   const actual = await digest(received.value);
   if (actual !== manifestHash) return {...corruptData("manifest", path, "raw_manifest_hash_mismatch"),
     logContext:{stage:"verify_fixed_manifest", expected_sha256:manifestHash, actual_sha256:actual, expected_build_id:id}};

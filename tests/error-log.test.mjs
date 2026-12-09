@@ -142,16 +142,21 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.equal(decode("game_assets_source.json").commit_sha, commit);
   assert.deepEqual(decode("game_assets_manifest.json").files,
     entries.filter(entry => ["character_csv", "fallback_asset", "scene_json"].includes(entry.kind)));
+  let responseStatus = 200;
   t.mock.method(globalThis, "fetch", async (url, fetchOptions) => {
     assert.equal(url, `./builds/${buildId}/static_manifest.json`);
     assert.equal(fetchOptions.headers["X-ReORSG-Update-Manifest"], "1");
-    return new Response(raw);
+    return new Response(raw, {status:responseStatus});
   });
   const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
   assert.equal(repaired.value.generation.client_version, clientVersion);
   const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
   assert.equal(wrong.diagnostic, "raw_manifest_hash_mismatch");
   assert.equal(wrong.logContext.actual_sha256, hash);
+  responseStatus = 410;
+  assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "missing");
+  responseStatus = 503;
+  assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "network");
 });
 
 test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {
