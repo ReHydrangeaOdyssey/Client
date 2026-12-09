@@ -376,7 +376,7 @@ async function start(networkOnly, signal) {
     checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
   });
   const economyUI = installOfflineEconomyUI(runtime, {
-    current: isCurrentRuntime, checkRevision: () => checkGameDataRevision(), showError,
+    current: isCurrentRuntime, showError,
   });
   const {refreshOfflineEconomy} = economyUI;
   const {getHomeVisit, installCommit} = createOfflineSceneVisit();
@@ -440,7 +440,7 @@ async function start(networkOnly, signal) {
     dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
     refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function"),
     refreshRewardItems: () => rewardView.refreshItems(),
-    refreshOfflineEconomy, refreshDrawControls: economyUI.refreshDrawControls, questPartyMessages, showError,
+    refreshOfflineEconomy, questPartyMessages, showError,
   });
   const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
     id => runtime.gameAssets.offlineItemLabel(id), async () => {
@@ -466,6 +466,11 @@ async function start(networkOnly, signal) {
     disposeLocal();
   };
   pendingDispose = runtime.disposeLocalControllers;
+  const commitEconomyScene = view.onCommit;
+  view.onCommit = name => {
+    commitEconomyScene(name);
+    economyUI.setScene(name);
+  };
   installCommit(view, {
     partyView, questSelection,
     showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries, typeof prepareQuestBattle === "function"),
@@ -497,7 +502,6 @@ async function start(networkOnly, signal) {
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
   localControllers.start();
-  economyUI.show();
   pendingDispose=null;
   document.querySelector("#startup").hidden = true;
   // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.

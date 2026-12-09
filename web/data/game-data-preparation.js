@@ -2,7 +2,7 @@ import {fail} from "../shared/io.js";
 
 export function createGameDataPreparation(runtime, {
   dataRetry, dataStatus, current, refreshQuestSelection, verifyQuestResume,
-  refreshRewardItems, refreshOfflineEconomy, refreshDrawControls, questPartyMessages, showError,
+  refreshRewardItems, refreshOfflineEconomy, questPartyMessages, showError,
 }) {
   return async (redownload, alreadyPrepared) => {
     dataRetry.disabled = true;
@@ -17,7 +17,6 @@ export function createGameDataPreparation(runtime, {
       if (current() && runtime.gameAssets.hasPublishedCandidate) {
         refreshRewardItems();
         await refreshOfflineEconomy();
-        await refreshDrawControls();
       }
       if (!current()) return result;
       runtime.questPartyState = await runtime.questParty.read();

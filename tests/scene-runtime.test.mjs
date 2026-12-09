@@ -1,5 +1,6 @@
 import core from "./wasm-core.mjs";
 import {installOfflineSceneActions} from "../web/quest/offline-scene-actions.js";
+import {installOfflineEconomyUI} from "../web/data/offline-economy-ui.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
@@ -19,6 +20,31 @@ import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
 import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
+
+test("the title has no standalone economy controls and saved results display only in the Gacha Scene", async t => {
+  const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /data-gacha-code|id="offline-item-balances"/);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  const retry = {}, status = {}, awards = {replaceChildren(){}};
+  const nodes = new Map([["#offline-inventory-retry", retry], ["#offline-draw-status", status],
+    ["#offline-draw-awards", awards]]);
+  const result = {querySelector:selector => nodes.get(selector)};
+  nodes.set("#offline-draw-result", result);
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{querySelector:selector => nodes.get(selector)}});
+  const runtime = {active:{scene:"title"}, offlineEconomy:{ok:true, value:{
+    latestDraw:{gacha_operation_id:1, awarded:[]}, recoveredDraw:null, inventory:{ok:true},
+  }}};
+  const ui = installOfflineEconomyUI(runtime, {current:() => true});
+  ui.setScene("title");
+  assert.equal(result.hidden, true);
+  assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
+  ui.setScene("gacha");
+  assert.equal(result.hidden, false);
+  ui.setScene("title");
+  assert.equal(result.hidden, true);
+  assert.equal(result.open, false);
+});
 
 test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {
   const modules = new Map(await collectTrialModules(["scene/trial-scene-renderer.js"], path =>
