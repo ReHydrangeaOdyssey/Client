@@ -1,8 +1,23 @@
 import {rustCore} from "../shared/rust-core.js";
 import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import "../build-state.js";
 
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
+export const OFFLINE_SAVE_CHANNEL = "reorsg-offline-save";
+
+function notifyOfflineSave() {
+  if (typeof BroadcastChannel !== "function") return;
+  let channel;
+  try {
+    channel = new BroadcastChannel(OFFLINE_SAVE_CHANNEL);
+    channel.postMessage(null);
+  } catch (exception) {
+    reportError("OFFLINE_SAVE_NOTIFICATION_FAILED", {component:"storage", operation:"notify_commit", exception});
+  } finally {
+    channel?.close();
+  }
+}
 
 export function deletionPolicy(method,...args) {
   const result=JSON.parse(rustCore().local_deletion(method,JSON.stringify(args)));
@@ -177,7 +192,7 @@ export async function offlineTransaction(change,write=false,{existingOnly = fals
     const tx=db.transaction("quest",write?"readwrite":"readonly"),store=tx.objectStore("quest");
     const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
       economyRequest=store.get("economy-initialized");
-    let count=0,answer,error;
+    let count=0,answer,error,changed=false;
     const ready=()=>{
       if(++count!==3)return;
       try{
@@ -187,14 +202,21 @@ export async function offlineTransaction(change,write=false,{existingOnly = fals
         const result=change(stateRequest.result,control,economyRequest.result);
         answer=result.answer;
         if(write){
-          if(Object.hasOwn(result,"state"))store.put(result.state,"state");
-          if(Object.hasOwn(result,"control"))store.put(result.control,"deletion-control");
+          const changedState=Object.hasOwn(result,"state");
+          const changedControl=Object.hasOwn(result,"control");
+          if(changedState)store.put(result.state,"state");
+          if(changedControl)store.put(result.control,"deletion-control");
           if(result.economyInitialized===true)store.put(true,"economy-initialized");
+          changed=changedState||changedControl;
         }
       }catch(failure){error=failure;tx.abort();}
     };
     stateRequest.onsuccess=ready;controlRequest.onsuccess=ready;economyRequest.onsuccess=ready;
-    tx.oncomplete=()=>{db.close();resolve(answer);};
+    tx.oncomplete=()=>{
+      db.close();
+      resolve(answer);
+      if(changed)notifyOfflineSave();
+    };
     tx.onabort=()=>{db.close();reject(error??tx.error??new Error("保存が中断されました。"));};
     tx.onerror=()=>{error??=tx.error;};
   });

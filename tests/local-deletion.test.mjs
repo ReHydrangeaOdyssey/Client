@@ -6,7 +6,7 @@ import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
-import {deletionPolicy,generation,guardedWrite} from "../web/data/offline-store.js";
+import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
@@ -283,6 +283,27 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("offline storage notifies Home only after an economy or deletion change commits", async t => {
+  const env = browser();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel");
+  const sent = [];
+  Object.defineProperty(globalThis, "BroadcastChannel", {configurable:true, value:class {
+    constructor(name) { assert.equal(name, OFFLINE_SAVE_CHANNEL); }
+    postMessage(payload) { sent.push({payload, state:env.records.get("state")}); }
+    close() {}
+  }});
+  t.after(() => {
+    env.restore();
+    if (original) Object.defineProperty(globalThis, "BroadcastChannel", original);
+    else delete globalThis.BroadcastChannel;
+  });
+  await offlineTransaction(() => ({answer:null}));
+  await assert.rejects(offlineTransaction(() => { throw new Error("rejected write"); }, true), /rejected write/);
+  assert.deepEqual(sent, []);
+  await offlineTransaction(() => ({state:{revision:1}}), true);
+  assert.deepEqual(sent, [{payload:null, state:{revision:1}}]);
+});
 
 test("managed publication preflights user collisions and resumes a partial installation", async t => {
   const env = browser();

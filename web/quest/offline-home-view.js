@@ -1,5 +1,6 @@
 import {boundary} from "../shared/io.js";
 import {readOfflineHomeProgress} from "../data/offline-economy.js";
+import {OFFLINE_SAVE_CHANNEL} from "../data/offline-store.js";
 
 function renderList(root, title, values, describe) {
   const section = document.createElement("section");
@@ -75,6 +76,8 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
 
   const foreground = () => { if (!document.hidden) void refresh(); };
   document.addEventListener("visibilitychange", foreground);
+  const saveChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(OFFLINE_SAVE_CHANNEL) : null;
+  if (saveChannel) saveChannel.onmessage = foreground;
   details.ontoggle = () => {
     if (details.open) return refresh();
     request++;
@@ -107,6 +110,7 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     dispose() {
       this.setScene(null);
       document.removeEventListener("visibilitychange", foreground);
+      saveChannel?.close();
       details.ontoggle = null;
       for (const button of links.values()) button.onclick = null;
     },
