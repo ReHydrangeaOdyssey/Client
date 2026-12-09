@@ -56,8 +56,8 @@ export async function prepareSceneRuntime(wasm, distribution, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showSceneError,
-    isCurrent: ticket => ticket.version === distribution.version
-      && ticket.generation === sceneAssets.dictionaryGenerationId,
+    isCurrent: ticket => ticket.version === distribution.version &&
+      ticket.generation === (sceneAssets.dictionaryGenerationId ?? (ticket.name === "title" ? 0 : null)),
   });
   onView(view);
   const runtime = new SceneRuntime(wasm, view, distribution.readScene);

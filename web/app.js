@@ -347,11 +347,17 @@ async function start(networkOnly, signal) {
   audioSettings.load(audio, await readAudioSettings());
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
-    if (!dictionaries.ok) return {...dictionaries,
-      startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
-      startupMessage: "タイトル画面で使用する素材辞書を読み込めませんでした。",
-      logContext: {stage:"prepare_title_dictionaries"},
-    };
+    if (!dictionaries.ok) {
+      if (!versioned || networkOnly) return {...dictionaries,
+        startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
+        startupMessage:"タイトル画面で使用する素材辞書を読み込めませんでした。",
+        logContext:{stage:"prepare_title_dictionaries"},
+      };
+      reportError(dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", {
+        component:"distribution", operation:"prepare_title_dictionaries", exception:dictionaries.exception,
+        detail:{path:dictionaries.exception?.assetPath},
+      });
+    }
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
@@ -529,7 +535,7 @@ async function start(networkOnly, signal) {
   startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
-  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0);
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
