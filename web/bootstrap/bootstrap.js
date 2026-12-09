@@ -9,6 +9,21 @@ const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
 let replacement = null;
+const errorLog = import("./shared/error-log.js").then(log => {
+  log.startErrorLog();
+  document.querySelector("[data-error-log-download]").hidden = false;
+  return log;
+}).catch(() => {
+  document.querySelector("[data-error-log-status]").textContent = "エラーログを利用できませんでした。";
+  return null;
+});
+
+function reportBootFailure(operation, failure) {
+  void errorLog.then(log => log?.reportError("BOOTSTRAP_FAILED", {
+    component:"bootstrap", operation, exception:failure.exception ?? (failure instanceof Error ? failure : undefined),
+    detail:{path:failure.path, diagnostic:failure.diagnostic ?? failure.reason, http_status:failure.httpStatus},
+  }));
+}
 
 function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS) {
   return new Promise(resolve => {
@@ -66,6 +81,7 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
     const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
     location.replace(new URL(entry, parent).href);
   } catch (exception) {
+    reportBootFailure("check_active_build", exception);
     status.textContent = exception.message;
     retry.hidden = false;
   }
@@ -90,7 +106,12 @@ async function acquire(repairing) {
       prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
       result = await acquirePrepared(prepared, repairing);
     }
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) {
+      reportBootFailure("acquire_build", result);
+      status.textContent = result.error;
+      retry.hidden = false;
+      return;
+    }
     if (prepared.replacing) {
       replacement = result.value;
       replacementApply.hidden = false;
@@ -99,6 +120,7 @@ async function acquire(repairing) {
     }
     await boot(false);
   } catch (exception) {
+    reportBootFailure("acquire_build", exception);
     status.textContent = exception.message;
     retry.hidden = false;
   } finally {

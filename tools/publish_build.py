@@ -12,6 +12,10 @@ BOOTSTRAP_FILES = {
     "index.html": "bootstrap/index.html",
     "bootstrap.js": "bootstrap/bootstrap.js",
     "manifest.webmanifest": "manifest.webmanifest",
+    "shared/error-log.js": "shared/error-log.js",
+    "shared/error-log-event.js": "shared/error-log-event.js",
+    "shared/error-log-export.js": "shared/error-log-export.js",
+    "shared/error-log-storage.js": "shared/error-log-storage.js",
 }
 
 
@@ -97,6 +101,8 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             target = root / path
             if not target.exists():
                 staged = scratch / path
+                staged.parent.mkdir(parents=True, exist_ok=True)
+                target.parent.mkdir(parents=True, exist_ok=True)
                 staged.write_bytes((destination / artifact).read_bytes())
                 staged.rename(target)
         worker = scratch / "sw.js"

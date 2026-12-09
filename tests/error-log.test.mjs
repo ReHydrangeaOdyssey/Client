@@ -200,6 +200,8 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     ["bootstrap/bootstrap.js", "void 0;"],
     ["manifest.webmanifest", "{}"],
     ["data/bootstrap-install.js", "export const value = 1;"],
+    ...["error-log", "error-log-event", "error-log-export", "error-log-storage"].map(name =>
+      [`shared/${name}.js`, `// ${name} fixture`]),
   ]);
   const manifest = JSON.stringify({schema_version:3, client_build_id:123,
     files:[...files].map(([path, bytes]) => ({
@@ -243,6 +245,8 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await installed.text(), expectedInstaller);
   stores.delete("reorsg-build-candidate-" + install.hash);
   online = false;
+  const offlineLog = await runInContext('readBootstrapFile("shared/error-log.js")', context);
+  assert.equal(await offlineLog.text(), files.get("shared/error-log.js"));
   const response = await runInContext(
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
   assert.equal(await response.text(), files.get("bootstrap/index.html"));

@@ -17,6 +17,10 @@ const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
   ["manifest.webmanifest", "./manifest.webmanifest"],
+  ["shared/error-log.js", "./shared/error-log.js"],
+  ["shared/error-log-event.js", "./shared/error-log-event.js"],
+  ["shared/error-log-export.js", "./shared/error-log-export.js"],
+  ["shared/error-log-storage.js", "./shared/error-log-storage.js"],
 ]);
 const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
 const trialWatchdogs = new Map();

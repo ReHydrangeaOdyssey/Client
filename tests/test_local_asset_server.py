@@ -309,7 +309,8 @@ class AssetRouting(unittest.TestCase):
             base = pathlib.Path(temporary)
             source, root = base / "input", base / "public"
             inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "manifest.webmanifest",
-                      "sw.js", "build-state.js", "config.cfg"]
+                      "shared/error-log.js", "shared/error-log-event.js", "shared/error-log-export.js",
+                      "shared/error-log-storage.js", "sw.js", "build-state.js", "config.cfg"]
             for path in inputs:
                 destination = source / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -329,6 +330,8 @@ class AssetRouting(unittest.TestCase):
             self.assertEqual(reservations, [document])
             self.assertEqual((root / "static_manifest.json").read_bytes(),
                              (root / "builds/7/static_manifest.json").read_bytes())
+            self.assertEqual((root / "shared/error-log.js").read_bytes(),
+                             (root / "builds/7/shared/error-log.js").read_bytes())
 
 if __name__ == "__main__":
     unittest.main()
