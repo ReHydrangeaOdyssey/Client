@@ -118,14 +118,17 @@ export class SceneRuntime {
         retryScene: name};
     }
     const result = decodeScene(this.#wasm, bytes.value, name);
-    if (!result.ok) return {...result, code: "SCENE_DATA_INVALID"};
+    const path = "assets/scene/" + name + ".json";
+    if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
     const scene = result.value;
-    for (const {transition} of Object.values(scene.assets.ui.button)) {
-      if (!transition) continue;
-      for (const route of transition.routes ?? [transition]) {
-        if (!index.has(route.scene) || (route.condition && !this.#conditions.has(route.condition)))
-          return {...fail("Invalid Scene transition registration: " + route.scene), code: "SCENE_DATA_INVALID"};
-      }
+    const routes = this.#call("transitionIssue", scene, [...this.#conditions.keys()]);
+    if (!routes.ok || routes.value) {
+      const issue = routes.value;
+      const reason = issue ? issue.reference + ": " +
+        (issue.missingCondition ? "unregistered condition " + issue.condition : "unregistered Scene " + issue.scene)
+        : routes.error;
+      return {...fail(reason), code:"SCENE_DATA_INVALID", path,
+        diagnostic:issue?.missingCondition ? "scene_transition_condition_missing" : "scene_transition_invalid"};
     }
     return ok(scene);
   }

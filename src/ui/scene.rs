@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SCENE_VERSION: u32 = 2;
 pub const MAX_SCENE_ID: u64 = (1_u64 << 48) - 1;
 const MAX_ASSETS: usize = 1000;
+const MAX_ASSET_DEPTH: usize = 8;
 const MAX_SCENE_NAME_BYTES: usize = 120;
 
 pub fn valid_name(name: &str) -> bool {
@@ -94,7 +95,7 @@ impl Scene {
         entries
     }
 
-    pub(crate) fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
+    pub fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
         let mut paths = BTreeSet::new();
         let entries = self.entries();
         for entry in entries
@@ -142,18 +143,71 @@ impl Scene {
                 return Err("invalid critical/prefetch reference".into());
             }
         }
-        for button in self.assets.ui.button.values() {
-            if button.get("action").is_some() {
-                return Err("Scene v52 has no action key".into());
-            }
-            if let Some(value) = button.get("transition") {
-                let transition: Transition =
-                    serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-                transition.validate()?;
-            }
-        }
+        self.button_transitions()?;
         Ok(())
     }
+
+    pub(crate) fn button_transitions(&self) -> Result<Vec<(String, Transition)>, String> {
+        let mut transitions = Vec::new();
+        for (name, button) in &self.assets.ui.button {
+            collect_button_transition(name, button, &mut transitions)?;
+        }
+        for toggle in self.assets.ui.toggle.values() {
+            collect_shown_transitions(toggle, 0, &mut transitions)?;
+        }
+        Ok(transitions)
+    }
+}
+
+fn collect_button_transition(
+    name: &str,
+    button: &Value,
+    transitions: &mut Vec<(String, Transition)>,
+) -> Result<(), String> {
+    if button.get("action").is_some() {
+        return Err(format!("ui.button.{name}: Scene v52 has no action key"));
+    }
+    if let Some(value) = button.get("transition") {
+        let transition: Transition = serde_json::from_value(value.clone())
+            .map_err(|error| format!("ui.button.{name}: {error}"))?;
+        transition
+            .validate()
+            .map_err(|error| format!("ui.button.{name}: {error}"))?;
+        transitions.push((format!("ui.button.{name}"), transition));
+    }
+    Ok(())
+}
+
+fn shown_assets(entry: &Value) -> impl Iterator<Item = &Value> {
+    entry["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|event| event["type"] == "show")
+        .map(|event| &event["asset"])
+}
+
+fn collect_shown_transitions(
+    toggle: &Value,
+    depth: usize,
+    transitions: &mut Vec<(String, Transition)>,
+) -> Result<(), String> {
+    for asset in shown_assets(toggle) {
+        if depth == MAX_ASSET_DEPTH {
+            return Err("Invalid nested asset reference".into());
+        }
+        match asset["group"].as_str() {
+            Some("button") => {
+                let name = asset["name"].as_str().ok_or("Invalid nested asset name")?;
+                collect_button_transition(name, &asset["data"], transitions)?;
+            }
+            Some("toggle button") => {
+                collect_shown_transitions(&asset["data"], depth + 1, transitions)?
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
@@ -170,7 +224,7 @@ fn collect_dictionary_asset_paths<'a>(
     paths: &mut BTreeSet<&'a str>,
     depth: usize,
 ) -> Result<(), &'static str> {
-    if depth > 8 {
+    if depth > MAX_ASSET_DEPTH {
         return Err("Invalid nested asset reference");
     }
     insert_dictionary_asset_path(entry, paths);
@@ -186,10 +240,8 @@ fn collect_dictionary_asset_paths<'a>(
                 .filter_map(|texture| texture["plist"].as_str()),
         );
     }
-    if let Some(events) = entry["events"].as_array() {
-        for event in events.iter().filter(|event| event["type"] == "show") {
-            collect_dictionary_asset_paths(&event["asset"]["data"], paths, depth + 1)?;
-        }
+    for asset in shown_assets(entry) {
+        collect_dictionary_asset_paths(&asset["data"], paths, depth + 1)?;
     }
     Ok(())
 }

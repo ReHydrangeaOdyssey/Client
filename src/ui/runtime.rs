@@ -1,3 +1,4 @@
+use super::scene::{Scene, Transition};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +45,18 @@ impl Runtime {
             }
             "index" => Ok(json!(self.index.iter().collect::<Vec<_>>())),
             "setIndex" => self.set_index(&a[0]),
+            "transitionIssue" => {
+                let scene = serde_json::from_value(a[0].clone())
+                    .map_err(|_| "Invalid Scene routes input")?;
+                let conditions: BTreeSet<_> = a[1]
+                    .as_array()
+                    .ok_or("Invalid Scene condition registry")?
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                self.transition_issue(&scene, Some(&conditions))
+                    .map_err(|_| "Invalid Scene routes")
+            }
             "beginTransition" => self.begin_transition(a),
             "isPending" => Ok(json!(self.pending.as_ref() == Some(&a[0]))),
             "finishTransition" => {
@@ -101,6 +114,32 @@ impl Runtime {
             }
             _ => Err("Unknown Scene runtime operation"),
         }
+    }
+    pub fn transition_issue(
+        &self,
+        scene: &Scene,
+        conditions: Option<&BTreeSet<&str>>,
+    ) -> Result<Value, String> {
+        for (reference, transition) in scene.button_transitions()? {
+            let issue =
+                match transition {
+                    Transition::Normal { scene } => (!self.index.contains_key(&scene))
+                        .then(|| json!({"reference":reference,"scene":scene})),
+                    Transition::Conditional { routes } => routes.iter().find_map(|route| {
+                        let missing_scene = !self.index.contains_key(&route.scene);
+                        let missing_condition = conditions
+                            .is_some_and(|names| !names.contains(route.condition.as_str()));
+                        (missing_scene || missing_condition).then(|| json!({
+                        "reference":reference,"scene":route.scene,"condition":route.condition,
+                        "missingScene":missing_scene,"missingCondition":missing_condition,
+                    }))
+                    }),
+                };
+            if let Some(issue) = issue {
+                return Ok(issue);
+            }
+        }
+        Ok(Value::Null)
     }
     fn set_index(&mut self, index: &Value) -> Result<Value, &'static str> {
         if self.pending.is_some() {
