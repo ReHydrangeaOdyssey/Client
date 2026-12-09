@@ -454,6 +454,12 @@ async function start(networkOnly, allowSchemaOnly, signal) {
   startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
+  const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
+  if (!dictionaries.ok) return {...dictionaries,
+    startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
+    startupMessage: "タイトル画面で使用する素材辞書を読み込めませんでした。",
+    logContext: {stage:"prepare_title_dictionaries"},
+  };
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId);
   if (!entered.ok) return {...entered,
     startupCode: "TITLE_DISPLAY_FAILED",
