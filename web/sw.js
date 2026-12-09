@@ -9,6 +9,7 @@ const CONTROL_CACHE = "reorsg-active";
 const ACTIVE_POINTER = "./active";
 const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
 const BUILD_PROTOCOL = 1;
+let candidatePolicy;
 
 function manifestUrl() {
   return new URL("./" + MANIFEST, self.location);
@@ -82,7 +83,8 @@ self.addEventListener("message", event => {
     event.waitUntil(self.skipWaiting().then(() => event.ports[0]?.postMessage({ok:true})));
     return;
   }
-  if (["client-build-status", "client-build-begin", "client-build-confirm", "client-build-rollback"].includes(event.data?.type)) {
+  if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
+    "client-build-confirm", "client-build-rollback"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => event.ports[0]?.postMessage(result),
         error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
@@ -94,24 +96,31 @@ self.addEventListener("message", event => {
 });
 
 async function handleBuildMessage(event) {
-  const {type, candidate, expectedRevision, expectedBuildId, buildId} = event.data;
+  const {type, candidate, expectedRevision, expectedBuildId, buildId, dictionaryOperation, deadline} = event.data;
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
     const state = await self.reorsgClientBuildState();
     return {ok:true, active:state.active, pending:state.pending?.bootClient === clientId};
   }
-  if (type === "client-build-begin") {
-    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
-        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash)
-      return {ok:false, reason:"worker_build_mismatch"};
+  if (type === "client-build-release") {
+    await releaseBuildPeers(clientId);
+    return {ok:true};
+  }
+  if (type === "client-build-owner" || type === "client-build-begin") {
     const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
     const scope = self.registration.scope;
     const others = windows.filter(client => client.id !== clientId && client.url.startsWith(scope));
-    if (others.length) {
+    if (type === "client-build-owner") return freezeBuildPeers(clientId, others);
+    const readiness = await self.reorsgClientBuildState();
+    if (readiness.preparing?.owner !== clientId || others.some(client => !readiness.preparing.peers.includes(client.id))) {
       for (const client of others) client.postMessage({type:"client-build-close-window"});
       return {ok:false, reason:"other_client_open"};
     }
+    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+        !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+      return {ok:false, reason:"worker_build_mismatch"};
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
     if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
@@ -120,43 +129,118 @@ async function handleBuildMessage(event) {
     }
     const legacy = await activeCache();
     const state = await self.reorsgClientBuildState(current => {
-      if (current.pending || (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision)
+      const journal = current.dictionaryJournal;
+      if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
+          (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
+          (journal?.id ?? null) !== dictionaryOperation ||
+          (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash)))
         return;
-      return {active:candidate, pending:{previous:current.active, previousCache:legacy,
+      return {...current, active:candidate, pending:{previous:current.active, previousCache:legacy,
         previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
     });
     return state.pending?.owner === clientId && state.active?.id === candidate.id
       ? {ok:true} : {ok:false, reason:"active_build_changed"};
   }
+  let peers;
   const state = await self.reorsgClientBuildState(current => {
     const pending = current.pending;
     if (!pending || current.active?.id !== buildId) return;
-    if (type === "client-build-confirm" && pending.bootClient === clientId)
-      return {active:current.active, pending:null};
-    if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId))
-      return {active:pending.previous, pending:null};
+    if (type === "client-build-confirm" && pending.bootClient === clientId) {
+      peers = current.preparing?.peers;
+      return {...current, pending:null, dictionaryJournal:null, preparing:null,
+        retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
+    }
+    if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
+      peers = current.preparing?.peers;
+      return {...current, active:pending.previous, pending:null, preparing:null};
+    }
   });
+  if (peers) await notifyBuildPeers(peers, "client-build-reload");
   return {ok:!state.pending && (type !== "client-build-confirm" || state.active?.id === buildId)};
+}
+
+function pinRetiredClients(retired, peers, cache) {
+  return {...retired, ...Object.fromEntries((peers ?? []).map(id => [id, cache]))};
+}
+
+async function notifyBuildPeers(peers, type) {
+  for (const id of peers) {
+    const client = await self.clients.get(id);
+    client?.postMessage({type});
+  }
+}
+
+function freezeBuildPeer(client) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => finish(false), 3000);
+    function finish(stopped) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(stopped);
+    }
+    channel.port1.onmessage = event => finish(event.data?.stopped === true);
+    try { client.postMessage({type:"client-build-freeze"}, [channel.port2]); }
+    catch { channel.port2.close(); finish(false); }
+  });
+}
+
+async function freezeBuildPeers(owner, others) {
+  const peers = others.map(client => client.id);
+  const state = await self.reorsgClientBuildState(current => {
+    if (!current.pending && !current.preparing && !current.dictionaryJournal)
+      return {...current, preparing:{owner, peers}};
+  });
+  if (state.preparing?.owner !== owner) return {ok:false, reason:"another_update_active"};
+  const results = await Promise.all(others.map(freezeBuildPeer));
+  if (results.every(Boolean)) return {ok:true, clientId:owner};
+  await releaseBuildPeers(owner);
+  for (const [index, client] of others.entries())
+    if (!results[index]) client.postMessage({type:"client-build-close-window"});
+  return {ok:false, reason:"other_client_open"};
+}
+
+async function releaseBuildPeers(owner) {
+  let peers;
+  await self.reorsgClientBuildState(state => {
+    if (state.pending || state.preparing?.owner !== owner) return;
+    peers = state.preparing.peers;
+    return {...state, preparing:null};
+  });
+  if (peers) await notifyBuildPeers(peers, "client-build-reload");
 }
 
 async function cacheForClient(event) {
   if (typeof indexedDB === "undefined") return activeCache();
   let state = await self.reorsgClientBuildState();
+  if (event.request.mode === "navigate" && !state.pending && state.preparing) {
+    if (await self.clients.get(state.preparing.owner)) return false;
+    await releaseBuildPeers(state.preparing.owner);
+    state = await self.reorsgClientBuildState();
+  }
+  if (event.request.mode === "navigate" && !state.pending && state.dictionaryJournal &&
+      await self.clients.get(state.dictionaryJournal.owner))
+    return false;
   if (event.request.mode === "navigate" && event.resultingClientId && state.pending) {
     const observed = state.pending;
     if (observed.bootClient && observed.bootClient !== event.resultingClientId &&
         observed.bootClient !== event.replacesClientId && await self.clients.get(observed.bootClient))
-      return null;
+      return false;
+    let peers;
     state = await self.reorsgClientBuildState(current => {
       const pending = current.pending;
       if (!pending || pending.owner !== observed.owner || pending.bootClient !== observed.bootClient) return;
-      if (pending.bootClient && pending.bootClient !== event.resultingClientId)
-        return {active:pending.previous, pending:null};
+      if (pending.bootClient && pending.bootClient !== event.resultingClientId) {
+        peers = current.preparing?.peers;
+        return {...current, active:pending.previous, pending:null, preparing:null};
+      }
       return {...current, pending:{...pending, bootClient:event.resultingClientId}};
     });
+    if (peers) await notifyBuildPeers(peers, "client-build-reload");
   }
   if (state.pending && state.pending.bootClient !== (event.resultingClientId || event.clientId))
     return state.pending.previous?.cacheName ?? state.pending.previousCache;
+  if (event.request.mode !== "navigate" && state.retired?.[event.clientId]) return state.retired[event.clientId];
   return state.active?.cacheName ?? activeCache();
 }
 
@@ -197,8 +281,7 @@ async function fetchDistributionFile(request, event) {
   }
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
   const name = await cacheForClient(event);
-  if (name === null && typeof indexedDB !== "undefined" &&
-      (await self.reorsgClientBuildState()).pending)
+  if (name === false)
     return new Response("Clientを更新中です。更新が終わってから開き直してください。", {
       status:503, headers:{"Content-Type":"text/plain; charset=utf-8"},
     });
@@ -226,23 +309,43 @@ async function fetchDistributionFile(request, event) {
 async function allowedCandidateUrl(url, revision) {
   const name = UPDATE_PREFIX + revision;
   if (!await caches.has(name)) return false;
-  const cache = await caches.open(name);
-  const manifest = await cachedManifest(cache, revision);
-  if (!manifest) return false;
-  const matches = entry => typeof entry?.path === "string" && entry.path.startsWith("./") &&
-    new URL(entry.path, manifestUrl()).href === url;
-  if (manifest.files.some(matches)) return true;
-  const inventory = manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST);
-  if (!inventory) return false;
+  if (candidatePolicy?.revision !== revision) {
+    const cache = await caches.open(name);
+    const manifest = await cachedManifest(cache, revision);
+    if (!manifest) return false;
+    candidatePolicy = {revision, cache, urls:entryUrls(manifest.files), managed:null,
+      inventory:manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST)};
+  }
+  const policy = candidatePolicy;
+  if (policy.urls.has(url)) return true;
+  if (!policy.managed) policy.managed = await managedCandidateUrls(policy.cache, policy.inventory);
+  return policy.managed?.has(url) === true;
+}
+
+function entryUrls(files, prefix = "./") {
+  const base = manifestUrl();
+  const urls = new Set();
+  for (const entry of files) {
+    if (typeof entry?.path !== "string" || !entry.path.startsWith(prefix) ||
+        entry.path.slice(2).split("/").some(part => !part || part === "." || part === "..") ||
+        /[\\%?#:\u0000-\u001f]/.test(entry.path)) continue;
+    const url = new URL(entry.path, base);
+    if (url.origin === base.origin) urls.add(url.href);
+  }
+  return urls;
+}
+
+async function managedCandidateUrls(cache, inventory) {
+  if (!inventory) return null;
   const response = await cache.match(new URL("./" + GAME_ASSETS_MANIFEST, manifestUrl()));
-  if (!response) return false;
+  if (!response) return null;
   const bytes = await response.arrayBuffer();
-  if (bytes.byteLength !== inventory.size_bytes || await sha256(bytes) !== inventory.sha256) return false;
+  if (bytes.byteLength !== inventory.size_bytes || await sha256(bytes) !== inventory.sha256) return null;
   try {
     const files = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes)).files;
-    return Array.isArray(files) && files.some(entry => entry?.path?.startsWith("./assets/") && matches(entry));
+    return Array.isArray(files) ? entryUrls(files, "./assets/") : null;
   } catch {
-    return false;
+    return null;
   }
 }
 

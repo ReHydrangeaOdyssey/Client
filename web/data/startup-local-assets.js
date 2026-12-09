@@ -3,8 +3,9 @@ import {boundary, ok} from "../shared/io.js";
 import {writerStopMessage} from "./asset-import-errors.js";
 import {recoverAssetOperations} from "./asset-operation-recovery.js";
 
-export async function prepareStartupLocalAssets(onRepair) {
+export async function prepareStartupLocalAssets(onRepair, {readOnly = false} = {}) {
   const assets = new SceneAssets();
+  if (readOnly) return ok(assets);
   const recovery = await boundary(() => recoverAssetOperations(assets));
   const needsRepair = ["committed_missing", "committed_hash_mismatch"].includes(recovery.reason);
   if (needsRepair) onRepair(assets);

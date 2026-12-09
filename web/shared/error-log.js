@@ -57,6 +57,7 @@ export function reportError(code, {
       notify();
     }
   });
+  return pending;
 }
 
 export function startErrorLog() {

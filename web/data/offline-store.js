@@ -1,5 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {boundary} from "../shared/io.js";
+import "../build-state.js";
 
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
 
@@ -15,11 +16,22 @@ const IMPORT_ITEMS = "asset_import_items";
 const IMPORT_BATCHES = "asset_import_batches";
 const ASSET_REPAIR_OPERATIONS = "asset_repair_operations";
 const ASSET_VERIFICATION = "asset_verification";
+const OFFLINE_DATABASE_VERSION = 9;
 
-function openDatabase() {
+async function requireBuildWritesAllowed() {
+  if (typeof indexedDB === "undefined" || !globalThis.navigator?.serviceWorker?.controller) return;
+  if ((await reorsgClientBuildState()).pending)
+    throw Object.assign(new Error("Clientの更新を確認するまで保存できません。"), {supportCode:"CLIENT_BUILD_UPDATE_PENDING"});
+}
+
+function openDatabase({existingOnly = false} = {}) {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open("reorsg-offline",9);
+    const request=existingOnly ? indexedDB.open("reorsg-offline") : indexedDB.open("reorsg-offline",OFFLINE_DATABASE_VERSION);
     request.onupgradeneeded=event=>{
+      if (existingOnly) {
+        request.transaction.abort();
+        return;
+      }
       const db=request.result;
       if (event.oldVersion === 0) db.createObjectStore("quest");
       if (event.oldVersion < 2) {
@@ -47,11 +59,21 @@ function openDatabase() {
     };
     request.onerror=()=>reject(request.error);
     request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
-    request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db);};
+    request.onsuccess=()=>{
+      const db=request.result;
+      if (existingOnly && db.version !== OFFLINE_DATABASE_VERSION) {
+        db.close();
+        reject(new Error("保存データのデータベースVersionを確認できません。"));
+        return;
+      }
+      db.onversionchange=()=>db.close();
+      resolve(db);
+    };
   });
 }
 // IDB callbacks must schedule all reads and writes without awaiting OPFS.
 export async function assetImportTransaction(work, write = false, verificationOnly = false) {
+  if (write) await requireBuildWritesAllowed();
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const stores = verificationOnly ? [ASSET_VERIFICATION]
@@ -143,8 +165,10 @@ export async function allocateLocalId(kind) {
   });
 }
 // The callback is synchronous: state, deletion generation and journal share one IDB transaction.
-export async function offlineTransaction(change,write=false) {
-  const db=await openDatabase();
+export async function offlineTransaction(change,write=false,{existingOnly = false} = {}) {
+  if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
+  if (write) await requireBuildWritesAllowed();
+  const db=await openDatabase({existingOnly});
   return new Promise((resolve,reject)=>{
     const tx=db.transaction("quest",write?"readwrite":"readonly"),store=tx.objectStore("quest");
     const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
@@ -185,6 +209,7 @@ export async function withLocks(names,work,{wait=false}={}) {
 }
 export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {
   const result=await boundary(()=>withLocks(names,async()=>{
+    await requireBuildWritesAllowed();
     await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
     return work();
   }));

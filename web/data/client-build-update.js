@@ -1,26 +1,75 @@
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {reportError} from "../shared/error-log.js";
 import {boundary} from "../shared/io.js";
+import {stageClientBuild} from "./client-build-candidate.js";
+import {applyClientBuild} from "./client-build-apply.js";
+import {requestBuildWorker} from "./distribution-worker.js";
 
-export function installClientBuildUpdate() {
+export function installClientBuildUpdate(canApply, stopRuntime) {
   if (!window.isSecureContext || !navigator.serviceWorker || !navigator.locks) return () => {};
   const buttons = [...document.querySelectorAll("[data-client-build-check]")];
   const status = [...document.querySelectorAll("[data-client-build-status]")];
+  const apply = [...document.querySelectorAll("[data-client-build-apply]")];
+  const defer = [...document.querySelectorAll("[data-client-build-defer]")];
   let activeBuild = null;
   let checking = false;
+  let applying = false;
+  let prepared = null;
+  let postponed = null;
+  let peerStopped = false;
 
   function show(message) {
     for (const element of status) element.textContent = message;
   }
 
+  function showActions() {
+    for (const element of [...apply, ...defer]) element.hidden = !prepared;
+  }
+
   function logFailure(failure, stage, expected, candidate) {
     reportError("CLIENT_BUILD_UPDATE_FAILED", {
       component:"distribution", operation:"check_client_build", exception:failure.exception,
-      detail:{stage, path:"static_manifest.json", diagnostic:failure.diagnostic,
+      detail:{stage, path:failure.path ?? "static_manifest.json", diagnostic:failure.diagnostic,
         expected_build_id:expected?.id, actual_build_id:candidate?.id ?? failure.actual_build_id,
         expected_sha256:expected?.manifestHash, actual_sha256:candidate?.manifestHash ?? failure.actual_sha256,
         http_status:failure.httpStatus, sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
     });
+  }
+
+  async function prepareCandidate(candidate, expected, manual) {
+    if (!manual && candidate.manifestHash === postponed) return;
+    const worker = await requestBuildWorker("distribution-build");
+    if (worker?.protocol !== 1) {
+      show("更新準備を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
+      return;
+    }
+    const scope = (await navigator.serviceWorker.getRegistration())?.scope;
+    if (!scope) return;
+    while (true) {
+      show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
+      const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) =>
+        show(`${task} ${complete}/${total}（Build ${candidate.id}）`)));
+      const stage = result.ok ? result.value : result;
+      if (stage.nextCandidate) {
+        candidate = stage.nextCandidate;
+        continue;
+      }
+      if (!stage.ok) {
+        const published = await boundary(() => checkPublishedClientBuild(candidate));
+        if (published.ok && published.value.ok && published.value.value.changed) {
+          candidate = published.value.value;
+          continue;
+        }
+        show(`更新候補を準備できませんでした。現在のBuild ${expected.id} を保持しました。`);
+        logFailure(stage, "stage_candidate", expected, candidate);
+        return;
+      }
+      if (activeBuild !== expected) return;
+      prepared = {candidate, staged:stage.value, active:expected, scope};
+      show(`取得と検証が完了しました。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+      showActions();
+      return;
+    }
   }
 
   async function inspect(manual) {
@@ -45,15 +94,22 @@ export function installClientBuildUpdate() {
     const candidate = result.value;
     const worker = await workerCheck;
     if (!worker.ok) logFailure(worker, "check_service_worker", expected, candidate);
-    if (expected && candidate.changed)
-      show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
+    if (expected && candidate.changed) {
+      if (prepared?.candidate.manifestHash === candidate.manifestHash) {
+        show(`取得済み。現在のBuild ${expected.id}、候補Build ${candidate.id}。`);
+        return;
+      }
+      prepared = null;
+      showActions();
+      await prepareCandidate(candidate, expected, manual);
+    }
     else if (!expected) show(`公開Build ${candidate.id}。保存済みBuildの確認が必要です。`);
     else if (manual) show(`更新はありません。現在のBuild ${expected.id}。`);
     else show("");
   }
 
   async function check(manual = false) {
-    if (checking || (!manual && !activeBuild)) return;
+    if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
     checking = true;
     for (const button of buttons) button.disabled = true;
     if (manual) show("Clientの更新を確認中…");
@@ -70,6 +126,53 @@ export function installClientBuildUpdate() {
     }
   }
 
+  async function applyPrepared() {
+    if (!prepared || checking || applying || peerStopped) return;
+    applying = true;
+    const previousInert = document.body.inert;
+    document.body.inert = true;
+    let reloading = false;
+    try {
+      show("Clientの更新を適用しています…");
+      const result = await applyClientBuild({...prepared, canApply});
+      if (!result.ok) {
+        show(result.error);
+        if (result.kind !== "deferred") logFailure(result, "apply_candidate", prepared.active, prepared.candidate);
+        return;
+      }
+      reloading = true;
+      try { stopRuntime(); } finally { location.reload(); }
+    } finally {
+      if (!reloading) document.body.inert = previousInert;
+      applying = false;
+    }
+  }
+
+  for (const button of apply) button.addEventListener("click", () => void applyPrepared());
+  for (const button of defer) button.addEventListener("click", () => {
+    if (!prepared || applying) return;
+    postponed = prepared.candidate.manifestHash;
+    prepared = null;
+    showActions();
+    show("Clientの更新を延期しました。");
+  });
+  navigator.serviceWorker.addEventListener("message", event => {
+    if (event.data?.type === "client-build-close-window")
+      show("別の画面でClientを更新しようとしています。このタブまたはウィンドウを閉じてください。");
+    if (event.data?.type === "client-build-freeze") {
+      if (!checking && !applying && canApply()) {
+        peerStopped = true;
+        document.body.inert = true;
+        try { stopRuntime(); }
+        catch {
+          event.ports[0]?.postMessage({stopped:false});
+          return;
+        }
+      }
+      event.ports[0]?.postMessage({stopped:peerStopped});
+    }
+    if (event.data?.type === "client-build-reload" && peerStopped) location.reload();
+  });
   for (const button of buttons) {
     button.disabled = false;
     button.addEventListener("click", () => void check(true));
@@ -78,5 +181,9 @@ export function installClientBuildUpdate() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void check();
   });
-  return build => { activeBuild = build; void check(); };
+  return build => {
+    if (activeBuild?.manifestHash === build.manifestHash) return;
+    activeBuild = build;
+    void check();
+  };
 }

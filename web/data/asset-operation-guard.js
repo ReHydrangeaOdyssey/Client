@@ -2,6 +2,7 @@ import {pendingImportBatches} from "./asset-import-batches.js";
 import {operationRoot, readOperationJournal} from "./asset-operation-journal.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {activeCacheName, staticUpdateJournalKey} from "./distribution-cache-names.js";
+import "../build-state.js";
 
 export function recoveryRequired(error) {
   return Object.assign(error, {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED"});
@@ -36,6 +37,11 @@ export async function requireSettledDictionaryReplacement(path) {
 
 // The caller holds the shared or exclusive data writer lock.
 export async function requireSettledAssetOperations(path = null) {
+  if (path === null && typeof indexedDB !== "undefined" && globalThis.navigator?.serviceWorker?.controller) {
+    const build = await reorsgClientBuildState();
+    if (build.pending || build.dictionaryJournal)
+      throw recoveryRequired(new Error("Client更新の復旧が必要です。"));
+  }
   await verifyAssetWriterStopped(path);
   await requireSettledImportBatches(path);
   await requireSettledDictionaryReplacement(path);

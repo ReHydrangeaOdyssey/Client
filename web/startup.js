@@ -2,9 +2,13 @@ import {reportError, startErrorLog} from "./shared/error-log.js";
 
 startErrorLog();
 
-import("./app.js").catch(error => {
+import("./app.js").catch(async error => {
   const code = "STARTUP_MODULE_LOAD_FAILED";
   reportError(code, {component:"startup", operation:"import_app", exception:error, occurrence:error});
+  const restored = await import("./data/client-build-startup.js")
+    .then(module => module.rollbackStartupBuild({exception:error}))
+    .catch(() => false);
+  if (restored) return;
   console.error(code, error);
   document.querySelector("#message").textContent =
     `ゲームの起動に必要なファイルを読み込めませんでした。ページを再読み込みしてください。\nエラーコード：${code}`;
