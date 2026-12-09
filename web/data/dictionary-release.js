@@ -1,4 +1,5 @@
-import {assetPolicy, digest, fail, fetchBytes, ok, opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
+import {assetPolicy, digest, fail, fetchBytes, ok, opfsDirectory, readDirectoryFile, readOpfsFileIfPresent,
+  writeFile} from "../shared/io.js";
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
@@ -79,9 +80,10 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   const selected = selectedClientBuild();
   const readActive = async () => {
     if (selected) {
-      const {active, pending, dictionaryJournal} = await reorsgClientBuildState();
-      if (selectedClientBuild() !== selected || pending || dictionaryJournal ||
-          active?.manifestHash !== selected.manifestHash ||
+      const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+      if (selectedClientBuild() !== selected || pending || preparing || dictionaryJournal ||
+          active?.id !== selected.id || active?.manifestHash !== selected.manifestHash ||
+          active?.active_revision !== selected.active_revision ||
           active?.dictionary?.generation_id !== selected.dictionary?.generation_id ||
           active?.dictionary?.manifest_sha256 !== selected.dictionary?.manifest_sha256)
         throw Object.assign(new Error("使用中の素材辞書が変更されました。"),
@@ -123,11 +125,18 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
     for (const entry of release.manifest.files) {
       const [extension, name] = entry.path.split("/");
       signal?.throwIfAborted();
-      const directory = await opfsDirectory([...parts, extension], true);
+      const location = [...parts, extension];
+      const existing = await readOpfsFileIfPresent([...location, name]);
+      if (existing && (await verifiedBytes(existing, entry, "dictionary")).ok) continue;
+      const directory = await opfsDirectory(location, true);
       await writeFile(directory, name, acquired.value.get(entry.path));
       const checked = await verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
       if (!checked.ok) return checked;
     }
+    signal?.throwIfAborted();
+    const existingManifest = await readOpfsFileIfPresent([...parts, manifestName]);
+    if (existingManifest?.size === release.bytes.byteLength && await digest(await existingManifest.arrayBuffer()) === hash)
+      return ok(null);
     const root = await opfsDirectory(parts);
     await writeFile(root, manifestName, release.bytes);
     return await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) === hash ? ok(null)

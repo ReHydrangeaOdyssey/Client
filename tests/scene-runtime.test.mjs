@@ -1014,6 +1014,8 @@ test("fixed dictionary repair follows the IndexedDB Active generation and reject
   assert.equal(corrupt.candidateDiagnostic,"hash_mismatch");
   assert.equal(corrupt.candidatePath,"dictionaries/8/css/assets_dict.json");
   const requests = requestPaths.length;
+  state = {active:build, preparing:{}};
+  await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
   state = {active:{...build,dictionary:{...dictionary,generation_id:13}}};
   await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
   assert.equal(requestPaths.length,requests);
