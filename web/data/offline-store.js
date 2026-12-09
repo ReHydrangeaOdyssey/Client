@@ -107,6 +107,7 @@ export async function assetImportTransaction(work, write = false, verificationOn
   });
 }
 export async function assetWriterTransaction(change, write = false) {
+  if (write) requireNormalClientStorage();
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([ASSET_WRITER_STORE, "quest"], write ? "readwrite" : "readonly");
@@ -141,6 +142,7 @@ export function canReserveLocalIds(previous, count) {
 }
 
 export async function allocateLocalId(kind) {
+  requireNormalClientStorage();
   if (!["import_id", "operation_id", "generation_id"].includes(kind))
     throw new Error("Invalid local ID kind");
   const db = await openDatabase();

@@ -7,7 +7,7 @@ import {SceneAssets} from "./scene-assets.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 
-export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView}) {
+export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView, createAssets = options => new SceneAssets(options)}) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED") => {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail, {component:"scene", operation:"display"});
@@ -38,7 +38,7 @@ export async function prepareSceneRuntime(wasm, distribution, {onAudio, onView})
   const audio = new AudioSystem((detail, code) =>
     showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   onAudio(audio);
-  const sceneAssets = new SceneAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
+  const sceneAssets = createAssets({audioDecoder:(data,assets)=>audio.prepare(data,assets)});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
     setLoading: value => { document.querySelector("#loading").hidden = !value; },

@@ -4,10 +4,12 @@ import {requestBuildWorker} from "./distribution-worker.js";
 import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "./distribution-files.js";
 import {offlineTransaction} from "./offline-store.js";
 import {prepareSceneRuntime} from "../scene/scene-startup.js";
-import {openBuildFile, selectClientBuild} from "./client-build-storage.js";
+import {openBuildFile} from "./client-build-storage.js";
 import {validateSceneIndex} from "../scene/scene-runtime.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
+import {openTrialAssets} from "./trial-asset-channel.js";
+import {TrialSceneAssets} from "../scene/trial-scene-assets.js";
 
 function requireSuccess(result) {
   if (!result.ok) throw Object.assign(new Error(result.error), {diagnostic:result.diagnostic, path:result.path});
@@ -32,7 +34,6 @@ async function inspectTrial(trial) {
   const wasm = await import("../pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
-  selectClientBuild(trial.active);
   const deletion = await offlineTransaction((_state, control) => ({answer:control}), false, {existingOnly:true});
   if (deletion.pending) throw new Error("保存データの削除を完了してから更新してください。");
 
@@ -48,17 +49,23 @@ async function inspectTrial(trial) {
   requireSuccess(await validateSceneIndex(wasm, index));
   let view;
   let audio;
+  const channel = await openTrialAssets(trial.active.dictionary);
   try {
     const {runtime, sceneAssets} = requireSuccess(await prepareSceneRuntime(wasm, {
       version:manifestHash,
       readScene:name => readVerifiedScene(cache, files, scope, name),
-    }, {onView: value => { view = value; }, onAudio: value => { audio = value; }}));
+    }, {
+      onView:value => { view = value; },
+      onAudio:value => { audio = value; },
+      createAssets:options => new TrialSceneAssets(options, channel.request, trial.active.dictionary.generation_id),
+    }));
     await sceneAssets.prepareDictionaries();
     requireSuccess(await runtime.setIndex(index));
     requireSuccess(await runtime.transition("title", manifestHash, sceneAssets.dictionaryGenerationId));
   } finally {
     view?.destroy();
     audio?.destroy();
+    channel.close();
   }
 }
 

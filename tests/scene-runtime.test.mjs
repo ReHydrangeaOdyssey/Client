@@ -11,6 +11,36 @@ import {SceneInput} from "../web/scene/scene-input.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
+import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
+import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
+
+test("trial rendering can request verified asset bytes but has no write operation", async () => {
+  const {port1, port2} = new MessageChannel();
+  const client = connectTrialAssets(port2);
+  const stop = serveTrialAssets(port1, {
+    paths:async () => new Set(["ui/test.png"]),
+    bytes:async path => {
+      assert.equal(path, "./assets/ui/test.png");
+      return {bytes:new Uint8Array([9, 8, 7]).buffer, hash:"verified", extension:"png"};
+    },
+  });
+  try {
+    assert.deepEqual(await client.request("paths", "png"), ["ui/test.png"]);
+    const resource = await client.request("bytes", "./assets/ui/test.png");
+    assert.deepEqual([...new Uint8Array(resource.bytes)], [9, 8, 7]);
+    assert.equal(resource.hash, "verified");
+    await assert.rejects(client.request("writeFile", "./assets/ui/test.png"), /Unsupported trial asset request/);
+  } finally { client.close(); stop(); }
+  await assert.rejects(client.request("paths", "png"), /channel closed/);
+});
+
+test("trial mode rejects writer tickets and ID allocation before opening IndexedDB", async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+  t.after(() => original ? Object.defineProperty(globalThis, "location", original) : delete globalThis.location);
+  Object.defineProperty(globalThis, "location", {configurable:true, value:new URL("https://client.test/?client_trial=1")});
+  await assert.rejects(allocateLocalId("operation_id"), /試験起動中/);
+  await assert.rejects(assetWriterTransaction(() => assert.fail("writer callback"), true), /試験起動中/);
+});
 
 test("title preflight checks only critical source files without a renderer", async () => {
   const scene = {
