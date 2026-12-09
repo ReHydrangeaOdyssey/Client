@@ -348,7 +348,7 @@ async function start(networkOnly, signal) {
   }
   runtime.gameAssets = gameAssets;
   view.checkEntry = async name => {
-    if (runtime.active?.scene !== "title" || name !== "home") return ok(null);
+    if (name === "title") return ok(null);
     return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
       if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
       await requireSettledAssetOperations();
