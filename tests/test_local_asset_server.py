@@ -6,6 +6,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
@@ -96,6 +97,39 @@ class AssetRouting(unittest.TestCase):
             fixed_entry.write_text('<meta name="client-build-id" content="8">', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Client Build ID"):
                 server.required_distribution_manifest(root)
+
+    def test_https_build_uses_the_pinned_dictionary_and_fixed_publication_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            temporary = pathlib.Path(temporary).resolve()
+            client = temporary / "client"
+            client.mkdir()
+            root = temporary / "publication"
+            args = Namespace(client_version="test-v1", dictionary_version=9, managed_assets_root=None,
+                             character_fallback=None, scenes=None, api_config=None,
+                             game_assets_config=None, game_assets_manifest=None, dictionary_digests=None)
+            with patch.object(server, "CLIENT_ROOT", client):
+                server.verify_build_destination(args, root)
+                with self.assertRaisesRegex(ValueError, "dist"):
+                    server.verify_build_destination(args, client / "dist")
+                with patch.object(server.subprocess, "check_output", return_value="a" * 40 + "\n") as git:
+                    with patch.object(server.subprocess, "run") as run:
+                        server.prepare_build(args, root)
+                root.mkdir()
+                (root / "unrelated.txt").write_text("user data", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "空のフォルダー"):
+                    server.verify_build_destination(args, root)
+            git.assert_called_once_with(
+                ["git", "-C", str(client), "rev-parse", "HEAD:assets"], text=True,
+            )
+            dictionary, build_call = (call.args[0] for call in run.call_args_list)
+            self.assertEqual(dictionary[2:], [
+                "--output", str(root), "--game-assets", str(client / "assets"),
+                "--commit", "a" * 40, "--dictionary-version", "9",
+            ])
+            self.assertEqual(build_call[2:], [
+                "--client-version", "test-v1", "--publication-root", str(root),
+            ])
+            self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40

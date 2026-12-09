@@ -1,4 +1,4 @@
-"""Serve Client over HTTPS; --build refreshes dist from the configured Scene inputs first."""
+"""Serve Client over HTTPS and optionally prepare the local or fixed publication first."""
 import argparse
 import functools
 import http.server
@@ -185,11 +185,49 @@ def report_startup_error(code, message, error):
     print(f"エラーコード：{code}", file=sys.stderr)
     print("詳細：" + ", ".join(details), file=sys.stderr)
 
+
+def prepare_build(args, root):
+    command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
+    for name in ("client_version", "character_fallback", "scenes", "api_config", "game_assets_config",
+                 "game_assets_manifest", "managed_assets_root", "dictionary_digests"):
+        value = getattr(args, name)
+        if value is not None:
+            command.extend(["--" + name.replace("_", "-"), str(value)])
+    if args.dictionary_version is not None:
+        repository = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
+        commit = subprocess.check_output(
+            ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
+        ).strip()
+        subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
+                        "--output", str(root), "--game-assets", str(repository), "--commit", commit,
+                        "--dictionary-version", str(args.dictionary_version)], check=True)
+        command.extend(["--publication-root", str(root)])
+    subprocess.run(command, check=True)
+
+
+def verify_build_destination(args, root):
+    dist = (CLIENT_ROOT / "dist").resolve()
+    if root == dist:
+        if args.dictionary_version is not None:
+            raise ValueError("固定世代を作成する場合は dist と別の --directory を指定してください。")
+        return
+    if args.client_version is None or not 1 <= (args.dictionary_version or 0) < 1 << 53:
+        raise ValueError("公開用の --build には --client-version と正の --dictionary-version が必要です。")
+    asset_root = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
+    for source in (dist, (CLIENT_ROOT / "assets").resolve(), asset_root):
+        if root == source or source in root.parents or root in source.parents:
+            raise ValueError("公開用の --directory は素材入力と dist から分離してください。")
+    if root.exists() and (not root.is_dir() or (
+            any(root.iterdir()) and not (root / DICTIONARY_MANIFEST).is_file())):
+        raise ValueError("空のフォルダーか既存の固定世代の公開フォルダーを指定してください。")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples (replace 192.168.0.10 with this PC's LAN IPv4 address):
   python tools/serve_https.py --build --mode local
+  python tools/serve_https.py --build --directory ../test-publication --client-version test-1 --dictionary-version 1
   python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:/certs/server.crt --key C:/certs/server.key
 
 Other devices open https://192.168.0.10:8443/.
@@ -202,13 +240,14 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
     parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--build", action="store_true", help="Build dist before serving; stop on build failure")
+    parser.add_argument("--build", action="store_true", help="Build local dist or a fixed publication before serving")
     parser.add_argument("--no-build", action="store_false", dest="build",
                         help="Serve existing dist without rebuilding (overrides launcher default)")
     parser.set_defaults(build=False)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
+    parser.add_argument("--dictionary-version", type=int, help="Dictionary version for --build with a publication root")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable character PNG forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")
@@ -235,23 +274,23 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     except ValueError as error:
         parser.error(f"[HTTPS_BINDING_INVALID] {error}")
     root = args.directory.resolve()
+    if root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
+        parser.error("[HTTPS_DIRECTORY_INVALID] Clientや親フォルダーを配信先に指定できません。")
+    if args.dictionary_version is not None and not args.build:
+        parser.error("[HTTPS_DICTIONARY_VERSION_UNUSED] --dictionary-version は --build と併用してください。")
     if args.build:
-        if root != (CLIENT_ROOT / "dist").resolve():
-            parser.error("[HTTPS_BUILD_DIRECTORY_CONFLICT] --build を使う場合は、--directory を省略してください。")
-        command = [sys.executable, str(CLIENT_ROOT / "tools" / "build.py")]
-        for name in ("client_version", "character_fallback", "scenes", "api_config", "game_assets_config",
-                     "game_assets_manifest", "managed_assets_root", "dictionary_digests"):
-            value = getattr(args, name)
-            if value is not None:
-                command.extend(["--" + name.replace("_", "-"), str(value)])
+        try:
+            verify_build_destination(args, root)
+        except ValueError as error:
+            parser.error(f"[HTTPS_BUILD_DIRECTORY_CONFLICT] {error}")
         print("Building Client before HTTPS startup...", file=sys.stderr)
         try:
-            subprocess.run(command, check=True)
+            prepare_build(args, root)
         except (OSError, subprocess.CalledProcessError):
             print("テスト用ファイルを作成できなかったため、配信を開始できませんでした。\n"
                   "エラーコード：HTTPS_BUILD_FAILED", file=sys.stderr)
             return 1
-    if not root.is_dir() or root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
+    if not root.is_dir():
         parser.error("[HTTPS_DIRECTORY_INVALID] 指定したフォルダーは配信できません。ビルド済みの出力フォルダーを指定してください。")
     try:
         manifest = required_distribution_manifest(root)
