@@ -201,6 +201,8 @@ fn record_unavailable_source(
                 .insert(reason.into());
             return Ok(());
         }
+        // Fixed Build Runtime checks installed Scene bytes in the Scene loader.
+        "scene_json" if !invalid_utf8 => return Ok(()),
         _ if invalid_utf8 => return Err(format!("{}: invalid_utf8", entry.path)),
         _ => return Err("missing_file".into()),
     };

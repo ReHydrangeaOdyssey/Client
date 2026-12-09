@@ -1625,8 +1625,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     return response;
   };
   try {
-    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(manifest).digest("hex")};
-    env.files.set("game/versions/7/game_assets_manifest.json", manifest);
+    const fixedManifest = manifestFor([...entries, ["./assets/scene/gacha.json", "scene_json", "{}"]]);
+    const fixedBuild = {id:7, gameAssetsHash:createHash("sha256").update(fixedManifest).digest("hex")};
+    env.files.set("game/versions/7/game_assets_manifest.json", fixedManifest);
     for (const [path, body] of bodies) {
       if (available.has(path)) env.files.set("assets/.versions/7/" + path.slice("./assets/".length), body);
     }

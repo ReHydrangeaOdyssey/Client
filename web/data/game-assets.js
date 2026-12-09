@@ -502,7 +502,9 @@ export class GameAssets {
       if (!raw.ok) return raw;
       const parsed = parseGameAssetsManifest(this.#wasm, raw.value);
       if (!parsed.ok) return parsed;
-      const {text, files:entries} = parsed.value;
+      const {text} = parsed.value;
+      // Fixed Build Scene files are verified and repaired through the Scene loader.
+      const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
       const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress);
       if (!saved.ok) return saved;
       const {files, failures} = saved.value;
