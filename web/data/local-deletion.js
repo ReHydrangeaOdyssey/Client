@@ -74,8 +74,9 @@ export class LocalDeletion {
     const {state,control}=await snapshot();
     return deletionPolicy("prepare",state,control,this.#selection(selection,state),files,allowed);
   });}
-  async execute(confirmed){const result=await withLocks(LOCKS,async()=>{
+  async execute(confirmed, verifySelection){const result=await withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
+    await verifySelection?.();
     const {allowed, files} = await this.#inspectSelection(confirmed.selection);
     await offlineTransaction((state,control)=>{
       const current=deletionPolicy("prepare",state??null,control,this.#selection(confirmed.selection,state),files,allowed);

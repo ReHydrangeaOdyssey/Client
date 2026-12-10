@@ -1306,6 +1306,13 @@ async function checkCommittedImportRepair(t, provideFile) {
   const {plan, execute} = await previewWaitingAssetDiscard(waitingJob, deletion);
   assert.equal(plan.files.length, 1);
   assert.equal(plan.files[0].size, png.length);
+  const storedJobs = env.imports.get("asset_import_jobs");
+  const originalJob = storedJobs.get(job.job_id);
+  storedJobs.set(job.job_id, {...originalJob, attempt_id:originalJob.attempt_id + 1});
+  await assert.rejects(execute(), /現在の状態から配置できません/);
+  assert.equal(env.files.has(payload), true);
+  assert.equal(store.get(first.import_id).state, "ready");
+  storedJobs.set(job.job_id, originalJob);
   env.failures.add(payload);
   assert.equal((await execute()).complete, false);
   assert.equal(store.get(first.import_id).state, "ready");

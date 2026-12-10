@@ -49,5 +49,10 @@ export async function previewWaitingAssetDiscard(job, deletion = new LocalDeleti
   if (plan.files.length !== assetPaths.length ||
       plan.files.some(({category}) => category !== "queued_imports"))
     throw new Error("破棄対象の配置待ち素材が更新されました。");
-  return {plan, execute:() => deletion.execute(plan)};
+  const expected = new Set(saved.items.map(item => item.import_id));
+  return {plan, execute:() => deletion.execute(plan, async () => {
+    const current = await readReadyPlacement(job.id, job.attemptId);
+    if (current.items.length !== expected.size || current.items.some(item => !expected.has(item.import_id)))
+      throw new Error("破棄対象の配置待ち素材が更新されました。");
+  })};
 }
