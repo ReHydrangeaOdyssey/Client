@@ -5,6 +5,10 @@ import {SceneAssets} from "./scene-assets.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 
+const PREVIEW_RENDER_FAILURES = new Set([
+  "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",
+]);
+
 export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, onError, signal}) {
   const sceneName = "scene_downloading";
   let audio, renderer, view;
@@ -27,6 +31,13 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
     try { dispose(); }
     catch (error) { onError(error.message, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"); }
   };
+  const reportPreviewError = (detail, code) => {
+    try { onError(detail, code); }
+    finally {
+      // Finish the current draw before cancelling any frame it scheduled.
+      if (displaying && PREVIEW_RENDER_FAILURES.has(code)) queueMicrotask(stopPreview);
+    }
+  };
   try {
     const attempted = await boundary(async () => {
       signal?.throwIfAborted();
@@ -39,8 +50,8 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       const assets = dictionary ? await source.forDictionaryGeneration(dictionary) : await source.forLockedDictionary();
       signal?.throwIfAborted();
       canvas.hidden = false;
-      renderer = new WebGLRenderer(canvas, onError);
-      view = new SceneView(renderer, assets, {audio, onError, requireVisibleAssets:true});
+      renderer = new WebGLRenderer(canvas, reportPreviewError);
+      view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
       const runtime = new SceneRuntime(wasm, view, name =>
         name === sceneName ? ok(sceneBytes) : fail("初回準備用Sceneだけを読み込めます。"));
       const indexed = runtime.setIndex(sceneIndex);
