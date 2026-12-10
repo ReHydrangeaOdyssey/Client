@@ -204,6 +204,8 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
         if (!permission.ok || !permission.value.enabled)
           return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
       }
+      if (!canApply())
+        return defer("現在の画面から更新を適用できません。", "game_operation_active");
       const result = await requestBuildWorker("client-build-begin", {
         candidate:{id:candidate.id, manifestHash:candidate.manifestHash, cacheName:staged.cacheName,
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},
