@@ -1851,6 +1851,9 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   const node = {ref:"ui.button.resize",interactive:true,matrix:[2,0,0,0.5,0,0],
     geometry:{width:20,height:20}};
   renderer.nodes = [node];
+  const activations = [];
+  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
+    activate(reference){activations.push(reference);}});
   assert.equal(renderer.hit(node,60,50),true);
   assert.equal(renderer.hitViewport(60,50),true);
   const layout = renderer.layout;
@@ -1859,6 +1862,9 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   let drawError = 1282;
   renderer.gl = {NO_ERROR:0, viewport(){}, disable(){}, clearColor(){}, clear(){},
     useProgram(){}, bindVertexArray(){}, activeTexture(){}, getError:() => drawError};
+  const held = {pointerId:1,button:0,clientX:60,clientY:50};
+  input.press(held);
+  assert.equal(input.pointer?.ref, node.ref);
   const beforeFailure = renderer.pointerLayoutRevision;
   assert.throws(() => renderer.draw(true), /WebGL draw failed/);
   assert.equal(renderer.hit(node,60,50),false);
@@ -1867,6 +1873,8 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   renderer.draw(true);
   assert.notEqual(renderer.pointerLayoutRevision, beforeFailure);
   assert.equal(renderer.hit(node,60,50),true);
+  input.release(held);
+  assert.deepEqual(activations, []);
   renderer.layout = layout;
   currentRect.width = 60;
   currentRect.height = 100;
@@ -1877,9 +1885,6 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
     renderer.rect = {...currentRect};
     renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
   };
-  const activations = [];
-  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
-    activate(reference){activations.push(reference);}});
   try {
     const tap = {pointerId:1,button:0,clientX:58,clientY:70};
     input.press(tap);
