@@ -4,6 +4,32 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 #[test]
+fn title_removes_gameplay_buttons_and_their_scene_references() {
+    let mut scene = json!({"version":2,"scene":"title","assets":{
+        "bgm":{},"se":{},"background":{},"animation":{},
+        "ui":{"image":{},"window":{},"toggle button":{},"button":{
+            "draw":{"transition":{"mode":"normal","scene":"gacha"}},
+            "sign_in":{"transition":{"mode":"normal","scene":"login"}}
+        }}
+    },"asset_order":["ui.button.draw","ui.button.sign_in"],
+      "critical":["ui.button.draw"],"prefetch":["ui.button.draw"],
+      "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.sign_in"]}}});
+    let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
+    assert!(!parsed.assets.ui.button.contains_key("draw"));
+    assert!(parsed.assets.ui.button.contains_key("sign_in"));
+    assert_eq!(parsed.asset_order, ["ui.button.sign_in"]);
+    assert!(parsed.critical.is_empty());
+    assert!(parsed.prefetch.is_empty());
+    assert_eq!(
+        parsed.scroll_groups["menu"]["members"],
+        json!(["ui.button.sign_in"])
+    );
+    scene["scene"] = json!("home");
+    let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
+    assert!(parsed.assets.ui.button.contains_key("draw"));
+}
+
+#[test]
 fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
     let mut scene = json!({"version":2,"scene":"title",
         "assets":{"bgm":{"one":{"file":"./assets/audio/one.hca"}},"se":{},"background":{},"animation":{},
