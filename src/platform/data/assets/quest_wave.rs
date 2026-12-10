@@ -85,6 +85,9 @@ impl QuestWaveCore {
     pub fn presentation_roster(&self) -> String {
         self.wave.presentation_roster().to_string()
     }
+    pub fn display_resource_ids(&self) -> String {
+        self.wave.display_resource_ids().to_string()
+    }
 
     pub fn take_turn_heals(&mut self) -> String {
         self.wave.take_turn_heals().to_string()

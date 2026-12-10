@@ -3,8 +3,11 @@ import {QuestPresentation} from "./quest-presentation.js";
 import {QuestFieldVisuals} from "./quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest-normal-motion.js";
 import {startNormalEffect} from "./quest-effect.js";
+import {prepareQuestDisplayModels} from "./quest-display-preparation.js";
 
 export function installQuestFieldController(runtime, view) {
+  runtime.prepareQuestDisplayModels = (wave, allyOrientation, current) =>
+    prepareQuestDisplayModels(wave, {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current});
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;

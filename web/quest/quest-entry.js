@@ -1,7 +1,17 @@
 import {boundary, fail, ok} from "../shared/io.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
-export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, display, fieldReadiness}) {
+export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, prepareResources, display, fieldReadiness}) {
+  const stageAdmissionField = async (wave, target, active, admission) => {
+    if (admission && prepareResources) {
+      admission.setStage("全 Wave のキャラクター表示素材を検証中");
+      const checked = await prepareResources(wave, active);
+      if (!checked.ok) return checked;
+    }
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    admission?.setStage("現在の Wave の表示を準備中");
+    return stageField(wave, target, active);
+  };
   async function prepareField(wave) {
     const target = currentScene();
     if (target?.scene !== scene) return fail("クエストの画面が更新されました。");
@@ -19,8 +29,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       const acquired = typeof session === "function" ? await session(active) : ok(session);
       if (!acquired.ok) return acquired;
       if (!active()) return fail("クエストの開始操作が更新されました。");
-      admission?.setStage("戦闘の表示素材を準備中");
-      return stageField(acquired.value.wave, target, active);
+      return stageAdmissionField(acquired.value.wave, target, active, admission);
     });
     if (admission) stage = waitForQuestAdmissionStage(stage, admission);
     const entered = stage
@@ -39,8 +48,8 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     return ok({
       ...display,
       replacesWaveField: Boolean(stageField),
-      stageRetry: stageField && ((next, isCurrent) => (target, current) =>
-        stageField(next, target, () => current() && isCurrent())),
+      stageRetry: stageField && ((next, isCurrent, admission) => (target, current) =>
+        stageAdmissionField(next, target, () => current() && isCurrent(), admission)),
       readiness() {
         const readiness = display.readiness();
         const field = fieldReadiness();

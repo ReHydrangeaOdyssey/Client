@@ -8,6 +8,27 @@ use serde_json::{Value, json};
 
 impl RestoredWave {
     #[cfg(target_arch = "wasm32")]
+    pub(crate) fn display_resource_ids(&self) -> Value {
+        use std::collections::BTreeSet;
+
+        let characters: BTreeSet<_> = self
+            .roster
+            .allies
+            .iter()
+            .map(|unit| unit.battle.actor.id)
+            .collect();
+        // Plans already contain the placement draws for all Waves. Reading identities
+        // here leaves future enemy evaluation and the battle RNG untouched.
+        let enemies: BTreeSet<_> = self
+            .plans
+            .iter()
+            .flat_map(|plan| plan.enemies.iter())
+            .map(|enemy| enemy.identity.enemy_id)
+            .collect();
+        json!({"characters":characters,"enemies":enemies})
+    }
+
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn quest_id(&self) -> u32 {
         self.quest_id
     }

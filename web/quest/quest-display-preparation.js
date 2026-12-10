@@ -1,0 +1,55 @@
+import {describeDisplayModel} from "../graphics/animation-assets.js";
+import {reportError} from "../shared/error-log.js";
+import {boundary, fail, ok} from "../shared/io.js";
+import {readCharacterDisplaySettings} from "./character-display-settings.js";
+import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
+
+export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current,
+  describe = describeDisplayModel, readCharacters = readCharacterDisplaySettings,
+  readEnemies = readEnemyDisplaySettings}) {
+  const {characters, enemies} = JSON.parse(wave.display_resource_ids());
+  const questId = wave.quest_id();
+  const obsolete = () => fail("クエストの表示素材準備が失効しました。");
+  const [characterSettings, enemySettings] = await Promise.all([
+    boundary(readCharacters), boundary(readEnemies),
+  ]);
+  const selectors = [
+    [characters, "character", characterSettings, (saved, id) => gameAssets.characterMovementModel(saved, id, allyOrientation)],
+    [enemies, "enemy", enemySettings, (saved, id) => gameAssets.enemyMovementModel(saved, questId, id, "left")],
+  ];
+  const inspected = new Map();
+  for (const [ids, masterKind, settings, select] of selectors) {
+    const saved = settings.ok ? JSON.stringify(settings.value) : null;
+    for (const id of ids) {
+      if (!current()) return obsolete();
+      const selection = saved === null ? settings : select(saved, id);
+      if (selection.ok && !selection.value) continue;
+      const model = selection.ok ? selection.value : null;
+      let checked = selection;
+      if (model) {
+        if (!inspected.has(model.file)) inspected.set(model.file, await boundary(() => describe(model.file, assets)));
+        if (!current()) return obsolete();
+        checked = inspected.get(model.file);
+        if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||
+            checked.value.structureSha256 !== model.structureSha256 ||
+            !checked.value.armatures.includes(model.armatureName))) {
+          checked = fail("登録時から表示モデルの構成が変わりました。");
+        }
+      }
+      if (!checked.ok) {
+        reportError("QUEST_DISPLAY_MODEL_FAILED", {
+          component:"quest", operation:"prepare_all_wave_display_models", exception:checked.exception,
+          occurrence:checked.exception ?? checked,
+          detail:{quest_id:questId, master_kind:masterKind, id, path:model?.file, diagnostic:checked.error},
+        });
+        if (model) gameAssets.invalidateDisplayModel(model.structureRef, model);
+      }
+    }
+  }
+  // Even a verified model may lack an individual movement and use the fallback.
+  if (!current()) return obsolete();
+  const fallback = await gameAssets.readCharacterFallbackImage();
+  if (!fallback.ok) return fallback;
+  fallback.value.close();
+  return current() ? ok(null) : obsolete();
+}

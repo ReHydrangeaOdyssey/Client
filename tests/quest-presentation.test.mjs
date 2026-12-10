@@ -15,6 +15,7 @@ import {QuestPartyView} from "../web/quest/quest-party-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
+import {prepareQuestDisplayModels} from "../web/quest/quest-display-preparation.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/quest-admission-loading.js";
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
@@ -26,6 +27,39 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
+
+test("Quest admission verifies selected models for future Waves and shares inspection of the same file", async () => {
+  const calls = [];
+  const model = {file:"./assets/shared.ExportJson", fingerprint:"hash", structureSha256:"structure",
+    armatureName:"model", structureRef:7};
+  const result = await prepareQuestDisplayModels({
+    quest_id:() => 18,
+    display_resource_ids:() => JSON.stringify({characters:[11], enemies:[30, 42]}),
+  }, {
+    assets:{}, allyOrientation:"right", current:() => true,
+    readCharacters:async () => ({selections:[]}), readEnemies:async () => ({selections:[]}),
+    describe:async file => {
+      calls.push(file);
+      return {...model, armatures:["model"]};
+    },
+    gameAssets:{
+      characterMovementModel(_saved, id, side) {
+        calls.push([id, side]);
+        return {ok:true, value:model};
+      },
+      enemyMovementModel(_saved, questId, id, side) {
+        calls.push([questId, id, side]);
+        return {ok:true, value:id === 30 ? null : model};
+      },
+      async readCharacterFallbackImage() {
+        return {ok:true, value:{close:() => calls.push("fallback decoded and released")}};
+      },
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [[11, "right"], model.file, [18, 30, "left"], [18, 42, "left"],
+    "fallback decoded and released"]);
+});
 
 test("Quest admission waits for the loading Scene and invalidates late prepared resources", async () => {
   for (const late of [false, true]) {
