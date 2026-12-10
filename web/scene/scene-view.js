@@ -258,17 +258,18 @@ export class SceneView {
     const selected = this.selectBgm(state.scene, name);
     if (!selected.ok) return selected;
     const request = state.bgmRequest = Symbol();
+    const isCurrent = () => this.#isCurrentBgmRequest(state, request) && !signal?.aborted;
     const resource = await prepareSceneAudio(state, selected.value);
-    if (!this.#isCurrentBgmRequest(state, request) || signal?.aborted)
+    if (!isCurrent())
       return fail("Scene BGM request is stale");
     if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
     try {
       const prepared = await this.audio?.prepareBgmPlayback?.(resource);
-      if (!this.#isCurrentBgmRequest(state, request) || signal?.aborted) {
+      if (!isCurrent()) {
         prepared?.dispose();
         return fail("Scene BGM request is stale");
       }
-      return await this.audio?.play(resource, "bgm", prepared) ?? ok(null);
+      return await this.audio?.play(resource, "bgm", prepared, isCurrent) ?? ok(null);
     } catch (error) {
       return fail(error.message ?? error);
     }

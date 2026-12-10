@@ -27,10 +27,10 @@ export class AudioSystem {
     if(!this.context)this.context=new AudioContext();
     return this.context.resume().then(() => {
       if (this.context.state !== "running" || !this.pendingBgm) return;
-      const {resource, prepared} = this.pendingBgm;
+      const {resource, prepared, isCurrent} = this.pendingBgm;
       this.pendingBgm = null;
       this.#policy("clearPending");
-      return this.play(resource, "bgm", prepared);
+      return this.play(resource, "bgm", prepared, isCurrent);
     });
   }
   setForeground(value) {
@@ -94,12 +94,17 @@ export class AudioSystem {
       return {ok:false,error:"stale_audio"};
     }
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
-    if(decision.duplicate){prepared?.dispose();return {ok:true};}
+    if (decision.duplicate) {
+      if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash)
+        this.pendingBgm.isCurrent = isCurrent;
+      prepared?.dispose();
+      return {ok:true};
+    }
     if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
     if (kind === "bgm") {
       this.bgm = null;
       this.#discardPendingBgm();
-      if (decision.pending) this.pendingBgm = {resource, prepared};
+      if (decision.pending) this.pendingBgm = {resource, prepared, isCurrent};
     }
     if (decision.permission_pending) {
       if (!decision.pending) prepared?.dispose();

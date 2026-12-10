@@ -105,9 +105,13 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     calls.length = 0;
     const prepared = await audio.prepareBgmPlayback(resource);
     assert.deepEqual(calls, ["open","pull"]);
-    assert.equal((await audio.play(resource, "bgm", prepared)).error, "permission_pending");
+    const previousScene = new AbortController();
+    assert.equal((await audio.play(resource, "bgm", prepared, () => !previousScene.signal.aborted)).error,
+      "permission_pending");
     audio.transition(resource.hash);
+    previousScene.abort();
     assert.equal(await audio.prepareBgmPlayback(resource), null);
+    assert.equal((await audio.play(resource, "bgm")).ok, true);
     assert.deepEqual(calls, ["open","pull"]);
     assert.equal((await audio.unlock()).ok, true);
     assert.deepEqual(calls, ["open","pull","start"]);
@@ -118,6 +122,14 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     audio.transition(null);
     await audio.unlock();
     assert.deepEqual(calls, ["open","pull","start","close","open","pull","close"]);
+    calls.length = 0;
+    audio.context.state = "suspended";
+    const cancelled = new AbortController();
+    const waiting = await audio.prepareBgmPlayback(resource);
+    await audio.play(resource, "bgm", waiting, () => !cancelled.signal.aborted);
+    cancelled.abort();
+    assert.equal((await audio.unlock()).error, "stale_audio");
+    assert.deepEqual(calls, ["open","pull","close"]);
   } finally {
     audio.destroy();
   }
