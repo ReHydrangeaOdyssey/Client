@@ -13,6 +13,7 @@ import sys
 import urllib.parse
 
 from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE
+from managed_assets import validate_dictionary_size
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
@@ -75,6 +76,7 @@ def verify_dictionary_files(root, directory, dictionary):
         path = f"{directory}/{relative}"
         if not isinstance(entry, dict) or entry.get("path") != relative:
             raise ValueError(f"{path} の目録項目が不正です。")
+        validate_dictionary_size(path, entry.get("size_bytes"))
         verify_manifest_file(root, path, entry, "固定辞書")
 
 
@@ -117,7 +119,9 @@ def verify_fixed_distribution(root, latest, raw):
         verify_manifest_file(root, path, entries[path], "固定 Build")
     for path in BOOTSTRAP_FILES:
         required_file(root, path)
-    dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
+    dictionary_file = required_file(root, DICTIONARY_MANIFEST)
+    validate_dictionary_size(DICTIONARY_MANIFEST, dictionary_file.stat().st_size)
+    dictionary_bytes = dictionary_file.read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
     if dictionary.get("schema_version") != 1 or type(version) is not int or not 1 <= version < 1 << 53:

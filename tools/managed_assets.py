@@ -6,9 +6,15 @@ import re
 import subprocess
 
 MAX_SAFE = 9007199254740991
+# Matches the Rust Client's JSON parser ceiling.
+DICTIONARY_JSON_MAX_BYTES = 8_000_000
 DICTIONARY_PATHS = {f"{ext}/assets_dict.json" for ext in
                     ("png", "jpg", "hca", "usm", "plist", "exportjson")}
 CHARACTER_FALLBACK = "./assets/fallback_assets/character.png"
+
+def validate_dictionary_size(path, size):
+    if type(size) is not int or not 1 <= size <= DICTIONARY_JSON_MAX_BYTES:
+        raise ValueError(f"{path} の辞書サイズは 1〜{DICTIONARY_JSON_MAX_BYTES:,} バイトである必要があります。")
 
 def local_collection_path(path):
     path = path.lower()

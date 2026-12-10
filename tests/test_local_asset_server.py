@@ -24,6 +24,12 @@ import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_dictionary_size_matches_client_parser_limit(self):
+        path = "png/assets_dict.json"
+        managed.validate_dictionary_size(path, 8_000_000)
+        with self.assertRaisesRegex(ValueError, "8,000,000"):
+            publish_dictionary.validate_dictionary_file(b" " * 8_000_001, path)
+
     def test_fixed_build_requires_its_independent_dictionary_manifest(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)

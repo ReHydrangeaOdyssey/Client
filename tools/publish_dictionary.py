@@ -8,8 +8,7 @@ import subprocess
 import tempfile
 
 from build import ROOT, unique_object, validate_publication_manifest
-from managed_assets import dictionary_paths, validate_dictionary_names
-from publish_build import check_artifact_size
+from managed_assets import dictionary_paths, validate_dictionary_names, validate_dictionary_size
 
 EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 MANIFEST = "asset_dictionary_manifest.json"
@@ -17,6 +16,7 @@ MAX_SAFE_INTEGER = (1 << 53) - 1
 
 
 def validate_dictionary_file(raw, path):
+    validate_dictionary_size(path, len(raw))
     records = validate_dictionary_names(raw, path, unique_object)
     dictionary_paths(records)
     if any(set(entry) != {"path", "paths"} for entry in records.values()):
@@ -64,7 +64,9 @@ def publish_dictionary(output, repository, commit, version, previous_manifest=No
 
 
 def reuse_dictionary(output, source, version, previous_manifest=None):
-    data = (source / MANIFEST).read_bytes()
+    marker = source / MANIFEST
+    validate_dictionary_size(MANIFEST, marker.stat().st_size)
+    data = marker.read_bytes()
     check_previous_manifest(data, version, data)
     manifest = json.loads(data, object_pairs_hook=unique_object)
     commit = manifest.get("source_commit_sha")
@@ -79,9 +81,9 @@ def reuse_dictionary(output, source, version, previous_manifest=None):
     files = []
     for item, path in zip(entries, expected):
         if (not isinstance(item, dict) or set(item) != {"path", "size_bytes", "sha256"}
-                or item["path"] != path or type(item["size_bytes"]) is not int
-                or not 1 <= item["size_bytes"] <= MAX_SAFE_INTEGER):
+                or item["path"] != path):
             raise ValueError("Invalid fixed dictionary manifest entry: " + path)
+        validate_dictionary_size(path, item["size_bytes"])
         target = source / path
         if target.stat().st_size != item["size_bytes"]:
             raise ValueError("Fixed dictionary file size disagrees with its manifest: " + path)
@@ -94,9 +96,7 @@ def reuse_dictionary(output, source, version, previous_manifest=None):
 
 
 def publish_files(output, version, data, files, previous_manifest):
-    check_artifact_size(MANIFEST, len(data))
-    for path, raw in files:
-        check_artifact_size(path, len(raw))
+    validate_dictionary_size(MANIFEST, len(data))
     generations = output / "dictionaries"
     generations.mkdir(parents=True, exist_ok=True)
     latest = output / MANIFEST
