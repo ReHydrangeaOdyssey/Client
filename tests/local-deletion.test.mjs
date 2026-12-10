@@ -2547,9 +2547,11 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
   const pngHash = createHash("sha256").update(png).digest("hex");
   const decodedImages = [];
+  let imageDecodeFailure = null;
   Object.defineProperty(globalThis,"createImageBitmap",{configurable:true,value:async blob => {
     assert.equal(blob.type,"image/png");
     assert.deepEqual(Buffer.from(await blob.arrayBuffer()),png);
+    if (imageDecodeFailure) throw imageDecodeFailure;
     const image = { closed:false, close(){this.closed = true;} };
     decodedImages.push(image);
     return image;
@@ -2663,6 +2665,13 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(missingFallback.path, fallbackEntry.path);
     assert.equal(missingFallback.diagnostic, "fallback_file_missing");
     env.files.set(fixedFallbackPath, savedFallback);
+    imageDecodeFailure = new DOMException("Invalid image", "InvalidStateError");
+    const invalidFallback = await installed.prepareCharacterFallback(fallbackEntry);
+    assert.equal(invalidFallback.kind, "invalid_published_data");
+    assert.equal(invalidFallback.diagnostic, "fallback_decode_failed");
+    assert.equal(invalidFallback.exception, imageDecodeFailure);
+    imageDecodeFailure = null;
+    assert.equal((await installed.prepareCharacterFallback(fallbackEntry)).ok, true);
     const prepared = await installed.prepare();
     assert.equal(installed.hasPublishedCandidate, true, JSON.stringify(prepared));
     assert.equal(installed.gachaReady("normal", 0).ok, true);

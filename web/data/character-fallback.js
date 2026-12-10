@@ -107,7 +107,8 @@ export class CharacterFallback {
         return Object.assign(image, {path:CHARACTER_FALLBACK, diagnostic:"fallback_read_failed"});
       return missingData("game_assets", CHARACTER_FALLBACK, "fallback_file_missing");
     }
-    return verifiedBytes(image.value, entry, "game_assets");
+    const verified = await verifiedBytes(image.value, entry, "game_assets");
+    return verified.ok ? ok(new Uint8Array(verified.value)) : verified;
   }
 
   async #readVerifiedImage(entry) {
