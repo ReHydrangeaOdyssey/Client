@@ -4,6 +4,7 @@ import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../data/
 import {WebGLRenderer} from "../graphics/webgl-renderer.js";
 import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
+import {onlineFormationEntryMessages} from "./gameplay-entry.js";
 import {SceneAssets} from "./scene-assets.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
@@ -28,8 +29,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     SCENE_ACTION_FAILED: "画面の操作を完了できませんでした。",
     SCENE_ASSET_LOAD_FAILED: "画面の画像を読み込めませんでした。",
     CHARACTER_FALLBACK_LOAD_FAILED: "キャラクターの代替画像を確認できませんでした。設定から配布データを再取得してください。",
-    ONLINE_FORMATION_LOGIN_REQUIRED: "この編成を開くにはログインが必要です。",
-    ONLINE_FORMATION_CONNECTION_REQUIRED: "この編成を開くにはサーバーに接続できる状態が必要です。",
+    ...onlineFormationEntryMessages,
     STORAGE_LOCK_UNAVAILABLE: "このブラウザーでは素材データを安全に確認できません。",
     STORAGE_BUSY: "素材データを更新しています。処理が終わってから、もう一度お試しください。",
     SCENE_ENTRY_STORAGE_FAILED: "保存済みの素材データを確認できませんでした。",

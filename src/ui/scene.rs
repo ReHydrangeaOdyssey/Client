@@ -17,6 +17,20 @@ pub fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
+pub fn online_formation_entry_block(
+    name: &str,
+    connected: bool,
+    online: bool,
+) -> Option<&'static str> {
+    if !matches!(name, "edit_arena_formation" | "edit_guild_formation") {
+        return None;
+    }
+    if !connected {
+        return Some("ONLINE_FORMATION_LOGIN_REQUIRED");
+    }
+    (!online).then_some("ONLINE_FORMATION_CONNECTION_REQUIRED")
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {

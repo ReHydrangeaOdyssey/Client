@@ -1,14 +1,17 @@
 import {boundary, fail, ok} from "../shared/io.js";
+import {rustCore} from "../shared/rust-core.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 
+export const onlineFormationEntryMessages = {
+  ONLINE_FORMATION_LOGIN_REQUIRED: "この編成を開くにはログインが必要です。",
+  ONLINE_FORMATION_CONNECTION_REQUIRED: "この編成を開くにはサーバーに接続できる状態が必要です。",
+};
+
 export function checkOnlineFormationEntry(name, session) {
-  if (name === "edit_arena_formation" || name === "edit_guild_formation") {
-    if (!session?.connected) return {...fail("この編成を開くにはログインが必要です。"),
-      code:"ONLINE_FORMATION_LOGIN_REQUIRED"};
-    if (navigator.onLine === false) return {...fail("この編成を開くにはサーバーに接続できる状態が必要です。"),
-      code:"ONLINE_FORMATION_CONNECTION_REQUIRED"};
-  }
-  return ok(null);
+  if (typeof name !== "string") return ok(null);
+  const code = rustCore().online_formation_entry_block(name, Boolean(session?.connected),
+    globalThis.navigator?.onLine !== false);
+  return code ? {...fail(onlineFormationEntryMessages[code]), code} : ok(null);
 }
 
 export async function checkGameplayEntry(name, sceneAssets, gameAssets, session, signal) {

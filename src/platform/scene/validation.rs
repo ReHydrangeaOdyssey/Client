@@ -4,6 +4,11 @@ use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn online_formation_entry_block(name: &str, connected: bool, online: bool) -> Option<String> {
+    crate::ui::scene::online_formation_entry_block(name, connected, online).map(str::to_owned)
+}
+
+#[wasm_bindgen]
 pub fn select_scene_bgm(registry: &str, requested: Option<String>) -> String {
     response(
         serde_json::from_str(registry)
