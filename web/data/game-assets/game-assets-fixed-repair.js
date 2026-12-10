@@ -3,7 +3,7 @@ import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js
 import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
-import {decodeFile, FEATURE_FILES} from "./game-assets-files.js";
+import {catalogFeatureKinds, decodeFile, isCatalogFeatureKind} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
@@ -22,12 +22,12 @@ function validateFeature(wasm, manifest, files, entry) {
 
 // Caller holds the game data and asset storage writer locks.
 export async function repairFixedFeatureFiles(wasm, build, {
-  manifest, entries, failures, files, onProgress, signal, repairKinds = FEATURE_FILES,
+  manifest, entries, failures, files, onProgress, signal, repairKinds = catalogFeatureKinds(),
 }) {
   const allowed = new Set(repairKinds);
   await requireSettledAssetOperations();
   if (!await isActiveBuildWritable(build)) throw new Error("使用中のBuildが変更されました。");
-  const indexed = new Map(entries.filter(entry => FEATURE_FILES.has(entry.kind) && allowed.has(entry.kind))
+  const indexed = new Map(entries.filter(entry => isCatalogFeatureKind(entry.kind) && allowed.has(entry.kind))
     .map(entry => [entry.path, entry]));
   const remaining = [];
   const cache = await caches.open(build.cacheName);

@@ -42,6 +42,7 @@ pub fn hash(value: &Value) -> bool {
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "catalogFeatureKinds" => Ok(json!(catalog_staging::FEATURE_KINDS)),
         "validCatalogUnavailableEntries" => Ok(Value::Bool(
             catalog_staging::valid_unavailable_entries(&a[0], &a[1]),
         )),

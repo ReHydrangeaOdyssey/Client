@@ -2,7 +2,7 @@ import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "
 import {rustCore} from "../../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
-import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
+import {decodeFile, isCatalogFeatureKind, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
@@ -212,7 +212,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     const saved = await collect(index);
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
-      if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
+      if (!allowUnavailableFeatures || (!scene && !isCatalogFeatureKind(entry.kind)) ||
           !["missing", "network"].includes(saved.kind)) return saved;
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);

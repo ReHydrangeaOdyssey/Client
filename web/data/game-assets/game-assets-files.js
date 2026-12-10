@@ -8,10 +8,23 @@ export const DECODER = new TextDecoder("utf-8", {fatal: true});
 // Preserve BOM bytes so each CSV parser decides its own header contract.
 const CSV_DECODER = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true});
 export {MANIFEST};
-export const FEATURE_FILES = new Set(["quest_json", "quest_metadata_json", "gacha_json"]);
+let featureKinds;
+
+export function catalogFeatureKinds() {
+  if (!featureKinds) {
+    const kinds = assetPolicy("catalogFeatureKinds");
+    if (!kinds.ok) throw new Error(kinds.error);
+    featureKinds = Object.freeze(kinds.value);
+  }
+  return featureKinds;
+}
+
+export function isCatalogFeatureKind(kind) {
+  return catalogFeatureKinds().includes(kind);
+}
 
 export function isRequiredEntryFailure(entry, failure) {
-  return !FEATURE_FILES.has(entry.kind) || failure.kind === "invalid_published_data";
+  return !isCatalogFeatureKind(entry.kind) || failure.kind === "invalid_published_data";
 }
 
 const SCENE_INDEX = "./assets/scene/scene_index.json";
@@ -168,7 +181,7 @@ export async function readVerifiedEntry(wasm, entry, files, openFile, checkLocal
     const checked = await checkedBytes(entry, await fileBytes(file));
     if (!checked.ok) return checked;
     const decoded = await decodeFile(wasm, entry, checked.value, files, checkLocalScene);
-    if (decoded.diagnostic === "invalid_utf8" && FEATURE_FILES.has(entry.kind)) {
+    if (decoded.diagnostic === "invalid_utf8" && isCatalogFeatureKind(entry.kind)) {
       files[entry.path] = null;
       return ok(null);
     }

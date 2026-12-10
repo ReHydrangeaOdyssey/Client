@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const INVALID_PUBLISHED_DATA: &str = "invalid_published_data";
+pub(super) const FEATURE_KINDS: [&str; 3] = ["quest_json", "quest_metadata_json", "gacha_json"];
 
 pub(super) fn valid_unavailable_entries(entries: &Value, unavailable: &Value) -> bool {
     let Some(unavailable) = unavailable.as_array() else {
@@ -16,10 +17,9 @@ pub(super) fn valid_unavailable_entries(entries: &Value, unavailable: &Value) ->
     let allowed: BTreeSet<_> = entries
         .iter()
         .filter(|entry| {
-            matches!(
-                entry[1].as_str(),
-                Some("quest_json" | "quest_metadata_json" | "gacha_json")
-            )
+            entry[1]
+                .as_str()
+                .is_some_and(|kind| FEATURE_KINDS.contains(&kind))
         })
         .filter_map(|entry| entry[0].as_str())
         .collect();
