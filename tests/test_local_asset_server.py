@@ -24,6 +24,22 @@ import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_fixed_build_requires_its_independent_dictionary_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            with self.assertRaisesRegex(ValueError, "独立辞書の目録"):
+                build.published_dictionary_root(root)
+            marker = "asset_dictionary_manifest.json"
+            content = '{"dictionary_version":7}'
+            fixed = root / "dictionaries" / "7"
+            fixed.mkdir(parents=True)
+            (root / marker).write_text(content, encoding="utf-8")
+            (fixed / marker).write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "manifests differ"):
+                build.published_dictionary_root(root)
+            (fixed / marker).write_text(content, encoding="utf-8")
+            self.assertEqual(build.published_dictionary_root(root), fixed)
+
     def test_web_copy_omits_retired_import_modules_and_keeps_read_only_inspection(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

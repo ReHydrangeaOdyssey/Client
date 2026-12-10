@@ -279,10 +279,10 @@ def validate_publication_manifest(path, dictionary=None):
                     "--", "--build-manifest", *arguments], cwd=ROOT, check=True)
 
 
-def published_dictionary_root(root, fallback):
+def published_dictionary_root(root):
     latest = root / "asset_dictionary_manifest.json"
     if not latest.is_file():
-        return fallback
+        raise ValueError("公開先に独立辞書の目録がありません。先に publish_dictionary.py で辞書世代を作成してください。")
     manifest = read_json(latest)
     version = manifest.get("dictionary_version") if isinstance(manifest, dict) else None
     if type(version) is not int or not 1 <= version < 1 << 53:
@@ -320,6 +320,7 @@ def main():
     verify_release = publication or args.client_version is not None
     scratch = ExitStack()
     try:
+        dictionary = published_dictionary_root(args.publication_root) if publication else None
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
@@ -383,7 +384,6 @@ def main():
                 raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
             generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
         if publication:
-            dictionary = published_dictionary_root(args.publication_root, output / "assets" / "dict")
             publish_build(args.publication_root, output, generation, validate_publication_manifest,
                           lambda path: validate_publication_manifest(path, dictionary),
                           lambda document: reserve_build_identity(history / "publications", version, document))
