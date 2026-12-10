@@ -1450,6 +1450,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   const assets = new SceneAssets();
   const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
     .map(extension => [extension, "{}"]));
+  documents.set("json", '{"options.json":{"path":"custom/options.json","paths":{}}}');
   const sha256 = text => createHash("sha256").update(text).digest("hex");
   const metadata = text => ({sha256:sha256(text),size_bytes:Buffer.byteLength(text)});
   const manifest = JSON.stringify({
@@ -1488,6 +1489,7 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   await assets.prepareDictionaries();
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+  assert.deepEqual([...assets.publishedDictionaryPaths()].map(([, path]) => path), ["custom/options.json"]);
 });
 
 test("Build activation rejects an empty runtime dictionary before checking Scene references", async t => {

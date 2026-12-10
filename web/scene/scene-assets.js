@@ -41,6 +41,7 @@ export class SceneAssets {
   #dictionaryEpoch = 0;
   #dictionaryGenerationId = null;
   #dictionaryPreparation = null;
+  #publishedDictionaryPaths = new Map();
   #activationCandidate = false;
   #readBuildAsset;
   #admissionAssets = new WeakMap();
@@ -58,6 +59,9 @@ export class SceneAssets {
   }
   get dictionaryGenerationId() {
     return this.#dictionaryGenerationId;
+  }
+  publishedDictionaryPaths() {
+    return this.#publishedDictionaryPaths.entries();
   }
   async readFile(parts) {
     if(this.localAssetSource) {
@@ -201,7 +205,8 @@ export class SceneAssets {
   async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
     const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());
-    if (active?.dictionary_version !== undefined) await this.#verifyPublishedDictionary(active);
+    const publishedPaths = active?.dictionary_version !== undefined
+      ? await this.#verifyPublishedDictionary(active) : new Map();
     const dictionaries = new Map();
     for (const extension of EXTENSIONS) {
       dictionaries.set(extension, await this.#readDictionary(extension, false, active));
@@ -209,10 +214,12 @@ export class SceneAssets {
     if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
+    this.#publishedDictionaryPaths = publishedPaths;
     this.#dictionaryGenerationId = active?.generation_id ?? 0;
   }
   async #verifyPublishedDictionary(active) {
     const root = ["assets", "dict", "generations", String(active.generation_id)];
+    const paths = new Map();
     let path = [...root, "asset_dictionary_manifest.json"];
     try {
       const text = await dictionaryText(await this.readFile(path), {sha256:active.manifest_sha256});
@@ -224,7 +231,13 @@ export class SceneAssets {
         const content = await dictionaryText(await this.readFile(path), file);
         const dictionary = assetPolicy("dictionaryReleaseText", content, parts[0]);
         if (!dictionary.ok) throw new Error(dictionary.error);
+        for (const destination of dictionary.value) {
+          const key = assetPolicy("assetPathKey", destination);
+          if (!key.ok || paths.has(key.value)) throw new Error("invalid_or_duplicate_dictionary_path");
+          paths.set(key.value, destination);
+        }
       }
+      return paths;
     } catch (error) {
       const code = error.name === "NotFoundError" ? "ASSET_DICTIONARY_MISSING" : "ASSET_DICTIONARY_INVALID";
       const assetPath = path.join("/");
@@ -238,6 +251,7 @@ export class SceneAssets {
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
+    this.#publishedDictionaryPaths.clear();
     this.#invalidateRuntimeAssets(previousGeneration, generation, reason);
   }
   invalidateRuntimeAssets(reason) {

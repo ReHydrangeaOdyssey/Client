@@ -9,12 +9,6 @@ import {isOptionalScene} from "./distribution-scenes.js";
 const extensions = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
 const decoder = new TextDecoder("utf-8", {fatal:true});
 
-function pathKey(path) {
-  const key = assetPolicy("assetPathKey", path);
-  if (!key.ok) throw new Error(key.error);
-  return key.value;
-}
-
 function incompatible(path, diagnostic) {
   return {...fail("素材辞書とClient Buildの素材参照が一致しません。"), kind:"deferred", path, diagnostic};
 }
@@ -71,10 +65,8 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     const key = assetPolicy("assetPathKey", path.slice(7));
     if (key.ok) managed.add(key.value);
   }
-  for (const extension of extensions) {
-    for (const path of await candidate.paths(extension)) {
-      if (managed.has(pathKey(path))) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
-    }
+  for (const [key, path] of candidate.publishedDictionaryPaths()) {
+    if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
   }
   for (const entry of inventory.files.values()) {
     if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
