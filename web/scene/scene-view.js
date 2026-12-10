@@ -3,7 +3,8 @@ import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
 import {fail, ok} from "../shared/io.js";
-import {disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio, switchSceneBgm} from "./scene-audio.js";
+import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio,
+  prepareSceneBgm, switchSceneBgm} from "./scene-audio.js";
 import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
@@ -147,24 +148,10 @@ export class SceneView {
         }
       }
       if (!criticalOnly && selected.value !== null) {
-        state.bgmReference = selected.value;
-        state.selectedBgm = await state.audio.get(selected.value);
-        signal?.throwIfAborted();
-        state.bgmError = state.audioErrors?.get(selected.value);
-        if (state.selectedBgm) {
-          try {
-            state.preparedBgm = await this.audio?.prepareBgmPlayback?.(state.selectedBgm, signal);
-          } catch (error) {
-            signal?.throwIfAborted();
-            if (required.has(selected.value)) {
-              await this.dispose(state);
-              return {...fail(selected.value + ": " + error.message), scene:scene.scene, reference:selected.value,
-                path:error.assetPath ?? scene.assets.bgm[selected.value.slice("bgm.".length)]?.file, exception:error,
-                code: error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
-            }
-            state.selectedBgm = null;
-            state.bgmError = error;
-          }
+        const prepared = await prepareSceneBgm(state, selected.value, required.has(selected.value), this.audio, signal);
+        if (!prepared.ok) {
+          await this.dispose(state);
+          return prepared;
         }
       }
       return ok(state);
@@ -228,18 +215,7 @@ export class SceneView {
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     if (old) old.bgmRequest = null;
-    this.audio?.transition(state.selectedBgm?.hash ?? null, Boolean(state.bgmError));
-    if (state.selectedBgm) {
-      const prepared = state.preparedBgm;
-      state.preparedBgm = null;
-      const isCurrent = () => this.current === state && !state.disposed;
-      this.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).catch(error => {
-        if (isCurrent()) this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
-      });
-    } else if (state.bgmError) {
-      this.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED");
-    }
-    for (const reference of pendingEffects) this.playAudio(state, reference, "se");
+    activateSceneAudio(this, state, pendingEffects);
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
     for (const model of state.models.values()) {
