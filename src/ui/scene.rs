@@ -61,6 +61,58 @@ pub struct Route {
 }
 
 impl Scene {
+    fn remove_title_gameplay_buttons(&mut self) {
+        if self.scene != "title" {
+            return;
+        }
+        let mut removed = BTreeSet::new();
+        self.assets.ui.button.retain(|name, button| {
+            let Some(transition) = button.get("transition") else {
+                return true;
+            };
+            let gameplay_destination = |scene: &Value| {
+                matches!(
+                    scene.as_str(),
+                    Some(
+                        "home"
+                            | "gacha"
+                            | "unit"
+                            | "unit_list"
+                            | "unit_enhancement"
+                            | "edit_quest_formation"
+                            | "quest_select"
+                            | "loading"
+                            | "quest_buttle"
+                            | "result_quest"
+                    )
+                )
+            };
+            let targets_gameplay = gameplay_destination(&transition["scene"])
+                || transition["routes"].as_array().is_some_and(|routes| {
+                    routes
+                        .iter()
+                        .any(|route| gameplay_destination(&route["scene"]))
+                });
+            if targets_gameplay {
+                removed.insert(format!("ui.button.{name}"));
+            }
+            !targets_gameplay
+        });
+        for references in [
+            &mut self.asset_order,
+            &mut self.critical,
+            &mut self.prefetch,
+        ] {
+            references.retain(|reference| !removed.contains(reference));
+        }
+        for group in self.scroll_groups.values_mut() {
+            if let Some(members) = group["members"].as_array_mut() {
+                members
+                    .retain(|member| !member.as_str().is_some_and(|name| removed.contains(name)));
+            }
+        }
+    }
+
     pub fn parse(text: &str, expected_name: &str) -> Result<Self, String> {
         Self::from_json_value(
             crate::serialization::json::parse_value(text)?,
@@ -69,7 +121,7 @@ impl Scene {
     }
 
     pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
-        let scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        let mut scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
         if scene.version != SCENE_VERSION
             || !valid_name(&scene.scene)
             || scene.scene != expected_name
@@ -77,6 +129,7 @@ impl Scene {
             return Err("scene version or name mismatch".into());
         }
         scene.validate_references()?;
+        scene.remove_title_gameplay_buttons();
         Ok(scene)
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
