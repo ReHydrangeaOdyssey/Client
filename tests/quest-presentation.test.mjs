@@ -1878,6 +1878,9 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
   const layout = {parent_matrix:[1,0,0,-1,0,720], origin:{x:0,y:0}, size, layer:1};
   const actors = roster.map(actor => ({...actor,state:0}));
   const image = {};
+  const localNodes = () => [{image, matrix:[1,0,0,1,0,0]}];
+  assert.equal(view.prepareFieldActors(actors).ok, true);
+  assert.deepEqual(view.preparedFieldNodes(layout, localNodes), view.fieldNodes(actors, layout, localNodes));
   const renderer = {setQuestField(active, layer, nodes) {
     assert.equal(active,scene);
     assert.equal(layer,1);
@@ -2614,7 +2617,7 @@ test("successive Quest fields borrow the admitted model without reopening its as
   for (const index of [1, 2]) {
     const presentation = new QuestPresentation();
     let frame;
-    presentation.renderField = (_view,_scene,_roster,_layout,nodes) => {
+    presentation.renderPreparedField = (_view,_scene,_layout,nodes) => {
       frame = nodes(actor.instance_id);
       return {ok:true};
     };
@@ -2648,10 +2651,8 @@ test("Quest fallback completes both missing damage and knockout movements", asyn
   const actors = [{instance_id:1,id:1,formation_slot:5,ally:true,
     conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}}];
   const wave = {wave_index:() => 1,presentation_roster:() => JSON.stringify(actors)};
-  presentation.renderField = (_view,_scene,roster,_layout,nodes) => {
-    const entries = JSON.parse(roster);
-    assert.deepEqual(entries, [{instance_id:1, ally:true, state:0}]);
-    for (const actor of entries) nodes(actor.instance_id);
+  presentation.renderPreparedField = (_view,_scene,_layout,nodes) => {
+    nodes(1);
     return {ok:true};
   };
   const gameAssets = {readCharacterFallbackImage:async () => ({ok:true,value:{close(){}}})};

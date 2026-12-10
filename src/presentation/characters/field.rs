@@ -12,7 +12,7 @@ struct FormationActor {
 }
 
 #[derive(serde::Deserialize)]
-struct FieldActor {
+pub(crate) struct FieldActor {
     instance_id: u32,
     ally: bool,
     boss_type: Option<u8>,
@@ -28,8 +28,18 @@ struct FieldLayout {
 
 impl Characters {
     pub fn field_models(&self, roster: &Value, layout: &Value, camera: &Value) -> Outcome {
+        let units: Vec<FieldActor> =
+            serde::Deserialize::deserialize(roster).map_err(|_| "Invalid Quest field layout")?;
+        self.draw_field(&units, layout, camera)
+    }
+
+    pub(crate) fn draw_field(
+        &self,
+        units: &[FieldActor],
+        layout: &Value,
+        camera: &Value,
+    ) -> Outcome {
         let error = "Invalid Quest field layout";
-        let units: Vec<FieldActor> = serde::Deserialize::deserialize(roster).map_err(|_| error)?;
         let layout: FieldLayout = serde::Deserialize::deserialize(layout).map_err(|_| error)?;
         let scale = number(&camera["scale"]).ok_or(error)?;
         let mut models = Vec::new();

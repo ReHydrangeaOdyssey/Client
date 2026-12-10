@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 mod attack;
 mod battle_feedback;
 mod field;
+pub(crate) use field::FieldActor;
 pub(crate) mod voice;
 
 const JUMP_SECONDS: f64 = 0.20;

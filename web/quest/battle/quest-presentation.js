@@ -67,6 +67,17 @@ export class QuestPresentation {
     const result = this.fieldModels(actors, layout);
     return result.ok ? ok(buildQuestFieldNodes(result.value, localNodes)) : result;
   }
+  prepareFieldActors(actors) {
+    return JSON.parse(this.#core.call("prepareFieldActors", JSON.stringify([actors])));
+  }
+  preparedFieldNodes(layout, localNodes) {
+    const result = JSON.parse(this.#core.call("preparedFieldModels", JSON.stringify([layout])));
+    return result.ok ? ok(buildQuestFieldNodes(result.value, localNodes)) : result;
+  }
+  renderPreparedField(view, scene, layout, localNodes) {
+    const result = this.preparedFieldNodes(layout, localNodes);
+    return result.ok ? view.setQuestField(scene, layout.layer, result.value) : result;
+  }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }
   beginAttack(...args) { return JSON.parse(this.#core.call("beginAttack", JSON.stringify(args))); }
   startNormalAttack(id, options) {

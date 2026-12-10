@@ -7,6 +7,7 @@ pub struct QuestPresentation {
     clock: ForegroundClock,
     elapsed_seconds: f64,
     characters: Characters,
+    field_actors: Option<Vec<super::characters::FieldActor>>,
     visible: bool,
     voice: super::quest_voice::QuestVoice,
 }
@@ -17,6 +18,7 @@ impl Default for QuestPresentation {
             clock: ForegroundClock::default(),
             elapsed_seconds: 0.0,
             characters: Characters::default(),
+            field_actors: None,
             visible: true,
             voice: super::quest_voice::QuestVoice::default(),
         }
@@ -86,6 +88,7 @@ impl QuestPresentation {
             "addCharacter" => self.characters.add(&a[0], &a[1], &a[2]),
             "initializeWave" => {
                 self.characters.initialize_wave(&a[0])?;
+                self.field_actors = None;
                 self.camera.reset();
                 Ok(Value::Null)
             }
@@ -106,6 +109,20 @@ impl QuestPresentation {
             "hitCharacter" => self.characters.hit(&a[0], &a[1]),
             "drawOrder" => self.characters.draw_order(&a[0], &a[1]),
             "fieldModels" => self.characters.field_models(&a[0], &a[1], &self.camera()),
+            "prepareFieldActors" => {
+                self.field_actors = Some(
+                    serde::Deserialize::deserialize(&a[0])
+                        .map_err(|_| "Invalid Quest field layout")?,
+                );
+                Ok(Value::Null)
+            }
+            "preparedFieldModels" => self.characters.draw_field(
+                self.field_actors
+                    .as_deref()
+                    .ok_or("Quest field is not prepared")?,
+                &a[0],
+                &self.camera(),
+            ),
             "beginRetirement" => self.characters.begin_retirement(&a[0]),
             "retirementPending" => Ok(json!(self.characters.retirement_pending())),
             "setHome" => self.characters.set_home(&a[0], &a[1]),
@@ -173,6 +190,7 @@ impl QuestPresentation {
             "clear" => {
                 self.camera.reset();
                 self.characters.clear();
+                self.field_actors = None;
                 self.voice = super::quest_voice::QuestVoice::default();
                 self.clock = ForegroundClock::default();
                 self.clock.set_foreground(self.visible);
