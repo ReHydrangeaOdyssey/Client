@@ -39,7 +39,7 @@ import {QuestDefeatView} from "./quest/results/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/admission/quest-selection-view.js";
 import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
 import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
-import {questAdmissionLoading} from "./quest/admission/quest-admission-loading.js";
+import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
 import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
 import {readQuestRecovery} from "./quest/storage/quest-storage.js";
@@ -320,30 +320,8 @@ async function start(networkOnly, signal, updateDeadline) {
   const {setStatus, showQuestRecovery} = questRecoveryUI;
   const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
   const sceneVersion = distribution.value.version;
-  const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
-    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);
-  const questLoadingStatus = document.querySelector("#quest-loading-status");
-  const runAdmission = questAdmissionLoading({
-    runtime, enterScene:enterQuestScene, authorization:questSceneTransition,
-    captureIdentity() {
-      const build = selectedClientBuild();
-      const dictionary = sceneAssets.dictionaryGenerationId;
-      const catalog = runtime.gameAssets.questCatalogRevision;
-      return () => selectedClientBuild() === build && sceneAssets.dictionaryGenerationId === dictionary &&
-        runtime.gameAssets.questCatalogRevision === catalog;
-    },
-    captureResources:signal => sceneAssets.trackAdmissionAssets(signal),
-    firstFrameTime:loading => view.current?.scene === loading ? view.current.firstDrawAt : undefined,
-    setStatus(message) {
-      questLoadingStatus.textContent = message;
-      questLoadingStatus.hidden = !message;
-    },
-    reportTimeout:failure => {
-      if (failure.timeoutDetail.stage === "loading_scene_preparation") view.setLoading(true, false);
-      reportError(failure.code, {component:"quest", operation:"admission", detail:failure.timeoutDetail});
-      showError(failure.timeoutDetail, failure.userMessage, failure.code);
-    },
-  });
+  const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
+    {sceneVersion, questSceneTransition, showError});
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
   runtime.returnForQuestRecovery = name => {
     if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
