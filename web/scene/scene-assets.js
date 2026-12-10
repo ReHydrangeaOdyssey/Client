@@ -5,6 +5,8 @@ import {requireSettledAssetOperations} from "../data/storage/asset-operation-gua
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
 import {dictionaryText, FILENAME, GENERATIONS_PATH} from "../data/dictionary/dictionary-generation-files.js";
+import {readRuntimeDictionaryPointer} from "../data/dictionary/dictionary-pointer.js";
+import {policy as dictionaryPolicy} from "../data/dictionary/dictionary-policy.js";
 import {verifyPublishedDictionary} from "../data/dictionary/published-dictionary.js";
 import {readRuntimeDictionary} from "../data/dictionary/runtime-dictionary.js";
 import {selectedClientBuild} from "../data/client-build/client-build-storage.js";
@@ -12,7 +14,6 @@ import {selectedClientBuild} from "../data/client-build/client-build-storage.js"
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
 function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
-const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
 // Increment the contract for a use when its accepted inputs or decoding rules change.
 const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_atlas:1, bgm:1, se:1, voice:1, usm:1});
 const canonicalPathIndexes = new WeakMap();
@@ -22,11 +23,6 @@ function pathKey(path) {
   return result.value;
 }
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
-function dictionaryMetadata(text) {
-  const result = assetPolicy("dictionaryGeneration", text);
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
-}
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
   if (!result.ok) throw new Error(result.error);
@@ -106,22 +102,8 @@ export class SceneAssets {
   }
   async #readActiveDictionary() {
     const build = !this.localAssetSource && selectedClientBuild();
-    if (build) return dictionaryMetadata(JSON.stringify(build.dictionary));
-    let file;
-    try {
-      file = await this.readFile(ACTIVE_DICTIONARY);
-    } catch (error) {
-      const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + ACTIVE_DICTIONARY.join("/") + "（" + error.message + "）", {cause: error});
-      failure.name = error.name;
-      failure.supportCode = error.name === "NotFoundError" ? "ASSET_DICTIONARY_MISSING" : "ASSET_DICTIONARY_READ_FAILED";
-      throw failure;
-    }
-    try {
-      return dictionaryMetadata(await dictionaryText(file));
-    } catch (error) {
-      throw Object.assign(new Error("素材辞書の保存情報が不正です: " + error.message, {cause: error}),
-        {supportCode: "ASSET_DICTIONARY_INVALID"});
-    }
+    if (build) return dictionaryPolicy("dictionaryGeneration", JSON.stringify(build.dictionary));
+    return readRuntimeDictionaryPointer(parts => this.readFile(parts));
   }
   async forDictionaryGeneration(record) {
     const candidate = new SceneAssets({
@@ -132,7 +114,7 @@ export class SceneAssets {
       readBuildAsset: this.#readBuildAsset,
     });
     candidate.#activationCandidate = true;
-    await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
+    await candidate.#prepareDictionarySnapshot(dictionaryPolicy("dictionaryGeneration", JSON.stringify(record)));
     return candidate;
   }
   // Import preview already holds the asset writer lock.

@@ -1,9 +1,29 @@
 import {digest, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
 import {selectedClientBuild} from "../client-build/client-build-storage.js";
+import {dictionaryText} from "./dictionary-generation-files.js";
 import {policy} from "./dictionary-policy.js";
 
 export const ACTIVE_RECORD_FILENAME = "active.json";
 export const ACTIVE_DICTIONARY_PATH = "./assets/dict/active.json";
+
+export async function readRuntimeDictionaryPointer(readFile) {
+  const path = ["assets", "dict", ACTIVE_RECORD_FILENAME];
+  let file;
+  try {
+    file = await readFile(path);
+  } catch (error) {
+    const failure = new Error("OPFS の素材辞書の有効世代を読み込めません: " + path.join("/") + "（" + error.message + "）", {cause: error});
+    failure.name = error.name;
+    failure.supportCode = error.name === "NotFoundError" ? "ASSET_DICTIONARY_MISSING" : "ASSET_DICTIONARY_READ_FAILED";
+    throw failure;
+  }
+  try {
+    return policy("dictionaryGeneration", await dictionaryText(file));
+  } catch (error) {
+    throw Object.assign(new Error("素材辞書の保存情報が不正です: " + error.message, {cause: error}),
+      {supportCode: "ASSET_DICTIONARY_INVALID"});
+  }
+}
 
 // The caller holds the asset writer locks and has verified the durable Active reference.
 export async function syncDictionaryPointer(record) {
