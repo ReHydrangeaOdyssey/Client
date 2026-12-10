@@ -85,9 +85,11 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   function logFailure(failure, stage, expected, candidate) {
     reportError("CLIENT_BUILD_UPDATE_FAILED", {
       component:"distribution", operation:"check_client_build", exception:failure.exception,
-      detail:{stage, path:failure.path ?? "static_manifest.json", diagnostic:failure.diagnostic,
+      detail:{...failure.logContext, stage:failure.logContext?.stage ?? stage,
+        path:failure.path ?? "static_manifest.json", diagnostic:failure.diagnostic,
         expected_build_id:expected?.id, actual_build_id:candidate?.id ?? failure.actual_build_id,
-        expected_sha256:expected?.manifestHash, actual_sha256:candidate?.manifestHash ?? failure.actual_sha256,
+        expected_sha256:failure.logContext?.expected_sha256 ?? failure.expected_sha256 ?? expected?.manifestHash,
+        actual_sha256:failure.logContext?.actual_sha256 ?? failure.actual_sha256 ?? candidate?.manifestHash,
         http_status:failure.httpStatus, sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
     });
   }

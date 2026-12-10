@@ -5,7 +5,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
-import {readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
+import {checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
@@ -192,16 +192,26 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.deepEqual(decode("game_assets_manifest.json").files,
     entries.filter(entry => ["character_csv", "fallback_asset", "scene_json"].includes(entry.kind)));
   let responseStatus = 200;
+  let fixedBytes = raw;
   t.mock.method(globalThis, "fetch", async (url, fetchOptions) => {
+    if (url === "./static_manifest.json") return new Response(raw);
     assert.equal(url, `./builds/${buildId}/static_manifest.json`);
     assert.equal(fetchOptions.headers["X-ReORSG-Update-Manifest"], "1");
-    return new Response(raw, {status:responseStatus});
+    return new Response(fixedBytes, {status:responseStatus});
   });
   const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
   assert.equal(repaired.value.generation.client_version, clientVersion);
   const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
   assert.equal(wrong.diagnostic, "raw_manifest_hash_mismatch");
   assert.equal(wrong.logContext.actual_sha256, hash);
+  fixedBytes = raw + "\n";
+  const mismatch = await checkPublishedClientBuild(null);
+  assert.equal(mismatch.diagnostic,"fixed_build_manifest_conflict");
+  assert.equal(mismatch.logContext.expected_sha256,hash);
+  assert.equal(mismatch.logContext.actual_sha256,createHash("sha256").update(fixedBytes).digest("hex"));
+  const logged = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED",{detail:{path:mismatch.path,...mismatch.logContext}});
+  assert.equal(logged.context.path,`builds/${buildId}/static_manifest.json`);
+  fixedBytes = raw;
   responseStatus = 410;
   assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "missing");
   responseStatus = 503;

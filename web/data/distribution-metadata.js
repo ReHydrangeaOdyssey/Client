@@ -44,8 +44,13 @@ export async function checkPublishedClientBuild(activeBuild, signal) {
     if (!fixed.ok) return fixed;
     const lookup = new Uint8Array(fixed.value);
     const latest = new Uint8Array(received.value);
-    if (lookup.length !== latest.length || lookup.some((byte, index) => byte !== latest[index]))
-      return {...corruptData("manifest", fixedPath, "fixed_build_manifest_conflict"), ...measured, actual_build_id:id};
+    if (lookup.length !== latest.length || lookup.some((byte, index) => byte !== latest[index])) {
+      const actual = await digest(fixed.value);
+      signal?.throwIfAborted();
+      return {...corruptData("manifest", fixedPath, "fixed_build_manifest_conflict"), actual_build_id:id,
+        logContext:{stage:"compare_published_and_fixed_manifest", expected_sha256:manifestHash,
+          actual_sha256:actual, expected_size:latest.length, actual_size:lookup.length}};
+    }
   }
   return ok({id, manifestHash, changed:activeBuild?.id !== id,
     bytes:received.value, files:parsed.value.files, generation:versioned ? identity.value : null});
