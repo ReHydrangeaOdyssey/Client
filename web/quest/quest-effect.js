@@ -1,4 +1,5 @@
 import {boundary, fail, ok} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 
 function missingMovement(error) {
   if (error?.supportCode?.startsWith("ASSET_DICTIONARY_")) return false;
@@ -6,19 +7,44 @@ function missingMovement(error) {
     || error?.cause?.name === "NotFoundError";
 }
 
+async function loadResolvedNormalEffect(name, load, current) {
+  const loaded = await boundary(() => load(name));
+  const effect = loaded.ok ? loaded.value : null;
+  if (!current()) {
+    effect?.dispose();
+    return fail("Questの演出先が更新されました。");
+  }
+  if (loaded.code === "QUEST_PREPARED_EFFECT_UNPLANNED" || loaded.code?.startsWith("ASSET_DICTIONARY_"))
+    return loaded;
+  const checked = effect ? await boundary(() => {
+    if (typeof effect.hitTiming !== "function") throw new Error("攻撃エフェクトのアーマチュアが必要です。");
+    return effect.hitTiming();
+  }) : loaded;
+  if (!checked.ok) {
+    effect?.dispose();
+    if (!missingMovement(checked.exception)) {
+      reportError("QUEST_ATTACK_EFFECT_FAILED", {
+        component:"quest", operation:"prepare_normal_effect", exception:checked.exception,
+        detail:{effect:name, diagnostic:checked.error},
+      });
+    }
+    return ok(null);
+  }
+  return ok(effect ? {effect, timing:checked.value} : null);
+}
+
 export async function startNormalEffect({selection, load, start, current}) {
   if (!selection.ok) return selection;
   if (selection.value.reuse) return fail("再利用する攻撃エフェクトが指定されていません。");
   for (const name of [selection.value.effect, selection.value.fallback]) {
     if (!current()) return fail("Questの演出先が更新されました。");
-    const prepared = await prepareQuestEffect(async () => ok(await load(name)), null);
-    const effect = prepared.value;
-    if (!effect) continue;
+    const prepared = await loadResolvedNormalEffect(name, load, current);
+    if (!prepared.ok) return prepared;
+    if (!prepared.value) continue;
+    const {effect, timing} = prepared.value;
     let started = false;
     try {
       if (!current()) return fail("Questの演出先が更新されました。");
-      if (typeof effect.hitTiming !== "function") return fail("攻撃エフェクトのアーマチュアが必要です。");
-      const timing = effect.hitTiming();
       const result = await start(effect, name, current);
       if (!result.ok) return result;
       started = true;
@@ -49,8 +75,9 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
   const effects = new Map();
   const stale = () => fail("クエストの攻撃エフェクト準備が失効しました。");
   const dispose = (release = () => {}) => {
-    for (const effect of effects.values()) {
-      if (!effect) continue;
+    for (const prepared of effects.values()) {
+      if (!prepared) continue;
+      const {effect} = prepared;
       for (const image of effect.images) release(image);
       effect.dispose();
     }
@@ -58,15 +85,10 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
   };
   const load = async name => {
     if (!current()) return stale();
-    const attempt = await boundary(() => prepareQuestEffect(async () => ok(await assets.attackEffect(name)), null));
-    const result = attempt.ok ? attempt.value : attempt;
+    const result = await loadResolvedNormalEffect(name, candidate => assets.attackEffect(candidate), current);
     if (!result.ok) return result;
-    const effect = result.value;
-    effects.set(name, effect);
+    effects.set(name, result.value);
     if (!current()) return stale();
-    if (effect && typeof effect.hitTiming !== "function")
-      return fail("攻撃エフェクトのアーマチュアが必要です: " + name);
-    if (effect) return boundary(() => effect.hitTiming());
     return ok(null);
   };
   let ready = false;
@@ -82,9 +104,10 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
     ready = true;
     return ok({
       borrow(name) {
-        if (!effects.has(name)) throw new Error("準備済みの攻撃エフェクトに含まれていません: " + name);
-        const effect = effects.get(name);
-        return effect ? {...effect, images:[], dispose() {}} : null;
+        if (!effects.has(name)) throw Object.assign(new Error("準備済みの攻撃エフェクトに含まれていません: " + name),
+          {supportCode:"QUEST_PREPARED_EFFECT_UNPLANNED"});
+        const prepared = effects.get(name);
+        return prepared ? {...prepared.effect, hitTiming:() => prepared.timing, images:[], dispose() {}} : null;
       },
       dispose,
     });

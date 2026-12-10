@@ -67,7 +67,8 @@ test("normal attack playback borrows the admitted effect and fallback without fu
     gameAssets:{questNormalEffects:() => ({ok:true,value:{primary:["normal", "boss"],fallback:"default"}})},
     assets:{async attackEffect(name) {
       events.push(name);
-      return name === "boss" ? null : {
+      if (name === "boss") throw new Error("Invalid ExportJson");
+      return {
         images:[name],
         hitTiming:() => ({start:1,span:2,spanFlip:3}),
         dispose:() => events.push("dispose " + name),
