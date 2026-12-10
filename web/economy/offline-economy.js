@@ -44,9 +44,8 @@ function observedTimeMilliseconds() {
   return Number.isFinite(origin) && Number.isFinite(elapsed) ? origin + elapsed : null;
 }
 
-function drawSnapshot(state, inventory = checkedInventory(state)) {
-  return {inventory, balances:state.balances,
-    history:economyOperation(state, "gachaReceiptHistory").answer};
+function drawSnapshot(state) {
+  return economyOperation(state, "economySnapshot").answer;
 }
 
 async function finishDrawSnapshot(snapshot, readCopy, {repair = true} = {}) {
@@ -133,11 +132,7 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const snapshot = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
-      const inventory = checkedInventory(state);
-      const receipt = economyOperation(state, "gachaReceipt", operationId).answer;
-      if (receipt === null) return {answer:includeSnapshot ? {receipt, ...drawSnapshot(state, inventory)} : null};
-      const economy = includeSnapshot ? drawSnapshot(state, inventory) : {inventory};
-      return {answer:{...economy, receipt}};
+      return {answer:economyOperation(state, "gachaReceiptSnapshot", operationId, Boolean(includeSnapshot)).answer};
     });
     if (!snapshot || snapshot.receipt === null) {
       const missing = {...fail("確定済みの抽選結果が見つかりません。"), kind:"receipt_missing"};

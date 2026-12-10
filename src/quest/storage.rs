@@ -195,6 +195,11 @@ fn allocatable_run_id(state: &Value) -> Option<u64> {
     count(&state["next_run_id"]).filter(|&id| id < MAX_SAFE)
 }
 
+fn economy_snapshot(state: &Value, inventory: &Value) -> Result<Value, &'static str> {
+    Ok(json!({"inventory":inventory, "balances":state["balances"],
+        "history":super::gacha_storage::history(state)?}))
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
@@ -202,6 +207,20 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
     results(&state)?;
     let answer = match operation {
         "economyInventory" => economy_inventory(&state)?.clone(),
+        "economySnapshot" => economy_snapshot(&state, economy_inventory(&state)?)?,
+        "gachaReceiptSnapshot" => {
+            let inventory = economy_inventory(&state)?;
+            let receipt = super::gacha_storage::receipt(&state, &a[0])?;
+            if a[1] == true {
+                let mut snapshot = economy_snapshot(&state, inventory)?;
+                snapshot["receipt"] = receipt;
+                snapshot
+            } else if receipt.is_null() {
+                Value::Null
+            } else {
+                json!({"inventory":inventory, "receipt":receipt})
+            }
+        }
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
         "gachaInventory" => {
             if pending(&state)? {

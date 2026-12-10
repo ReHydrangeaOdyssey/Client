@@ -270,6 +270,26 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     let inventory = apply(at_capacity.clone(), "economyInventory", &json!([])).unwrap();
     assert_eq!(inventory["answer"], at_capacity["owned_characters"]);
     assert_eq!(inventory["state"], at_capacity);
+    let snapshot = apply(at_capacity.clone(), "economySnapshot", &json!([])).unwrap();
+    assert_eq!(snapshot["answer"]["history"], history["answer"]);
+    assert_eq!(snapshot["answer"]["inventory"], inventory["answer"]);
+    assert_eq!(snapshot["answer"]["balances"], at_capacity["balances"]);
+    let combined = apply(
+        at_capacity.clone(),
+        "gachaReceiptSnapshot",
+        &json!([1, true]),
+    )
+    .unwrap();
+    assert_eq!(combined["answer"]["receipt"], receipt["answer"]);
+    assert_eq!(combined["answer"]["history"], history["answer"]);
+    assert_eq!(combined["state"], at_capacity);
+    let missing = apply(
+        at_capacity.clone(),
+        "gachaReceiptSnapshot",
+        &json!([2, false]),
+    )
+    .unwrap();
+    assert!(missing["answer"].is_null());
     assert_eq!(
         committed["state"]["owned_characters"][2],
         json!({"owned_instance_id":3,"character_id":1003})
