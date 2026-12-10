@@ -1,5 +1,5 @@
-import {boundary, fail} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
+import {boundary, fail} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 function draftIdentity({formation_id, members}) {
   return JSON.stringify([formation_id, members.map(member =>

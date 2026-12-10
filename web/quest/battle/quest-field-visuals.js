@@ -1,7 +1,7 @@
 import {boundary, fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {readCharacterMovementModel} from "../character-display-settings.js";
-import {readEnemyMovementModel} from "../enemy-display-settings.js";
+import {readCharacterMovementModel} from "../display-settings/character-display-settings.js";
+import {readEnemyMovementModel} from "../display-settings/enemy-display-settings.js";
 
 export class QuestFieldVisuals {
   #actors = [];

@@ -1,6 +1,6 @@
-import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../data/storage/offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../data/storage/settings-file.js";
-import {rustCore} from "../shared/rust-core.js";
+import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../../data/storage/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../../data/storage/settings-file.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 const FILE = "character_display_selections.json";
 const TEMPORARY = "character_display_selections.pending.json";

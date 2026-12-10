@@ -16,7 +16,7 @@ import {prepareStartupDictionaries} from "../web/data/dictionary/startup-diction
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
-import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
+import {QuestPartyStorage} from "../web/quest/party/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
@@ -207,9 +207,9 @@ import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../web/economy/offline-economy.js";
-import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
-import {installDisplayModelSettings} from "../web/quest/display-model-settings-ui.js";
-import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
+import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/display-settings/enemy-display-settings.js";
+import {installDisplayModelSettings} from "../web/quest/display-settings/display-model-settings-ui.js";
+import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/display-settings/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
   prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-staging.js";
 import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-generation.js";

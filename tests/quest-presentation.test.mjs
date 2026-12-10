@@ -12,7 +12,7 @@ import {QuestBattleController} from "../web/quest/battle/quest-battle-controller
 import {installQuestResults} from "../web/quest/results/quest-results.js";
 import {QuestDefeatView} from "../web/quest/results/quest-defeat-view.js";
 import {QuestRewardView} from "../web/quest/results/quest-reward-view.js";
-import {QuestPartyView} from "../web/quest/quest-party-view.js";
+import {QuestPartyView} from "../web/quest/party/quest-party-view.js";
 import {QuestSelectionView} from "../web/quest/admission/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/battle/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/battle/quest-field-visuals.js";

@@ -5,7 +5,7 @@ import {installQuestFieldController} from "./battle/quest-field-controller.js";
 import {installQuestBattleLifecycle} from "./battle/quest-battle-lifecycle.js";
 import {QuestVoiceController} from "./battle/quest-voice.js";
 import {installQuestForeground} from "./battle/quest-foreground.js";
-import {installDisplayModelSettings} from "./display-model-settings-ui.js";
+import {installDisplayModelSettings} from "./display-settings/display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene}) {
