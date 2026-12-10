@@ -14,7 +14,7 @@ mod release_manifests;
 mod settings;
 
 pub use dependency::resolve;
-pub use dictionary::{AudioDictionary, dictionary, voice_reference};
+pub use dictionary::{AudioDictionary, AudioReferenceKind, dictionary, voice_reference};
 use dictionary::{audio_reference, export_json_dictionary};
 use dictionary_digests::dictionary_digests;
 #[cfg(target_arch = "wasm32")]

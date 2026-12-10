@@ -1,10 +1,22 @@
 use super::{asset_path_key, dictionary_name_key, dictionary_paths, entry_paths};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct AudioDictionary {
     paths: Vec<String>,
     names: BTreeMap<String, Vec<usize>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AudioReferenceKind {
+    Voice,
+    Effect,
+}
+
+impl AudioReferenceKind {
+    pub fn from_voice(voice: bool) -> Self {
+        if voice { Self::Voice } else { Self::Effect }
+    }
 }
 
 impl AudioDictionary {
@@ -39,7 +51,12 @@ impl AudioDictionary {
         &self.paths
     }
 
-    pub fn resolve(&self, reference: &str, voice: bool) -> Result<Value, &'static str> {
+    pub fn resolve(
+        &self,
+        reference: &str,
+        kind: AudioReferenceKind,
+    ) -> Result<Vec<String>, &'static str> {
+        let voice = kind == AudioReferenceKind::Voice;
         let mut matches = BTreeSet::new();
         if !voice && let Some(path) = reference.strip_prefix("./assets/") {
             let key = asset_path_key(path);
@@ -72,11 +89,9 @@ impl AudioDictionary {
         if matches.is_empty() && voice {
             return Err("Voice reference is missing");
         }
-        Ok(json!(
-            matches
-                .into_iter()
-                .map(|index| format!("./assets/{}", self.paths[index]))
-                .collect::<Vec<_>>()
-        ))
+        Ok(matches
+            .into_iter()
+            .map(|index| format!("./assets/{}", self.paths[index]))
+            .collect())
     }
 }

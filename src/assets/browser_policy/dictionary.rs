@@ -1,5 +1,5 @@
 mod audio;
-pub use audio::AudioDictionary;
+pub use audio::{AudioDictionary, AudioReferenceKind};
 
 use super::{
     asset_path_key, hash, import_extension, safe_asset, valid_asset_basename, valid_sha256,
@@ -186,5 +186,7 @@ pub(super) fn audio_reference(
     data: &Value,
     voice: bool,
 ) -> Result<Value, &'static str> {
-    AudioDictionary::from_value(data)?.resolve(reference, voice)
+    let paths = AudioDictionary::from_value(data)?
+        .resolve(reference, AudioReferenceKind::from_voice(voice))?;
+    Ok(json!(paths))
 }

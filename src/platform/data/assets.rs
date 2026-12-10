@@ -1,32 +1,7 @@
 use wasm_bindgen::prelude::*;
 
+mod audio_dictionary;
 mod quest_wave;
-
-#[wasm_bindgen]
-pub struct AudioDictionaryIndex(crate::assets::browser_policy::AudioDictionary);
-
-#[wasm_bindgen]
-impl AudioDictionaryIndex {
-    #[wasm_bindgen(constructor)]
-    pub fn new(text: &str) -> Result<AudioDictionaryIndex, JsError> {
-        crate::assets::browser_policy::AudioDictionary::new(text)
-            .map(Self)
-            .map_err(JsError::new)
-    }
-
-    pub fn paths(&self) -> String {
-        serde_json::json!(self.0.paths()).to_string()
-    }
-
-    pub fn resolve(&self, reference: &JsValue, voice: bool) -> String {
-        crate::serialization::value::response(
-            reference
-                .as_string()
-                .ok_or("Invalid AssetDictionary lookup argument")
-                .and_then(|reference| self.0.resolve(&reference, voice)),
-        )
-    }
-}
 
 #[wasm_bindgen]
 pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
