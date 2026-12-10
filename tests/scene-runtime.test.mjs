@@ -2484,17 +2484,37 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
     bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
   const initialDraws = [];
   renderer.setNodes = nodes => initialDraws.push(nodes);
+  const animation = {ref:"animation.entry", pending:true, data:{se:"entry"},
+    animation:{evaluate:() => ({finished:true,nodes:[]})}};
+  const effects = [];
+  const presentation = view.presentation.bind(view);
+  const logic = view.logic.bind(view);
+  const playAudio = view.playAudio.bind(view);
+  view.presentation = state => {
+    const visible = presentation(state);
+    if (state.order.includes(animation)) visible.set(animation.ref, true);
+    return visible;
+  };
+  view.logic = (state, method, ...args) => method === "animationTime" && args[0] === animation.ref
+    ? {first:true,seconds:0} : logic(state, method, ...args);
+  view.playAudio = (_state, reference) => effects.push([reference, calls.at(-1)]);
   const expired = await view.prepare(scene, {});
+  expired.value.order.push(animation);
   assert.equal(view.commit(expired.value, null, () => false).ok, false);
   assert.equal(view.current, null);
   assert.equal(initialDraws.length, 2);
   assert.deepEqual(initialDraws.at(-1), []);
   assert.deepEqual(calls, []);
+  assert.deepEqual(effects, []);
   await view.dispose(expired.value);
   const implicit = await view.prepare(scene, {});
+  implicit.value.order.push(animation);
   assert.equal(implicit.ok, true, implicit.error);
   assert.equal(view.commit(implicit.value).ok, true);
   assert.deepEqual(calls, [["commit",null]]);
+  assert.deepEqual(effects, [["se.entry",["commit",null]]]);
+  implicit.value.order.pop();
+  Object.assign(view, {presentation, logic, playAudio});
   assert.deepEqual(reads, []);
   const older = view.switchBgm("old");
   assert.equal((await view.switchBgm("new")).ok, true);

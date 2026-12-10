@@ -190,7 +190,7 @@ export class SceneView {
     state.groupVisibility = new Map(value.groupVisibility);
     return new Map(value.visible);
   }
-  refresh() {
+  refresh(pendingEffects) {
     const state=this.current;if(!state||state.disposed)return;
     const visible=this.presentation(state),nodes=[];let running=false;
     const background=state.models.get("background.main");
@@ -199,7 +199,11 @@ export class SceneView {
       if (!model.pending) this.load(state, model);
       if(model.animation){
         const time=this.logic(state,"animationTime",model.ref,performance.now());
-        if(time.first&&model.data.se)this.playAudio(state,"se."+model.data.se,"se");
+        if (time.first && model.data.se) {
+          const reference = "se." + model.data.se;
+          if (pendingEffects) pendingEffects.push(reference);
+          else this.playAudio(state, reference, "se");
+        }
         const evaluated=model.animation.evaluate(time.seconds);
         running||=!evaluated.finished;
         for(const part of evaluated.nodes){const node={...part,ref:model.ref,matrix:multiply(model.matrix,part.matrix)};
@@ -226,9 +230,10 @@ export class SceneView {
   commit(state, _previous, drawCurrent) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
+    const pendingEffects = [];
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     try {
-      this.refresh();
+      this.refresh(pendingEffects);
       if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
     } catch (error) {
       this.current = old;
@@ -256,6 +261,7 @@ export class SceneView {
     } else if (state.bgmError) {
       this.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED");
     }
+    for (const reference of pendingEffects) this.playAudio(state, reference, "se");
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
     for(const model of state.models.values())if(model.error)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");
