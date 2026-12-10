@@ -37,15 +37,21 @@ CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/w
 | `web/data/client-build/` | 固定Buildの取得、試験起動、切替、起動確認 |
 | `web/data/distribution/` | 配布目録、ファイル検証、キャッシュの確定と復旧 |
 | `web/data/dictionary/`、`web/data/game-assets/` | 独立辞書とゲームデータそれぞれの取得、検証、修復 |
+| `web/data/managed-assets/`、`web/data/startup/` | 管理対象素材の公開・保存先解決、起動時の素材準備と復旧画面 |
 | `web/data/storage/`、`web/data/local-deletion/` | IndexedDB・OPFS、排他制御、復旧記録、利用者操作による削除 |
 | `web/data/legacy-import/` | 旧版の取込処理を扱う既存テスト用のモジュール。配布ビルドに含めない |
 | `web/economy/` | 常設ガチャ、所持一覧、確定結果照会の画面と保存の接続 |
 | `web/quest/admission/`、`battle/`、`results/` | Quest入場、戦闘表示・入力、結果・再開の各ブラウザー接続 |
 | `web/quest/party/`、`display-settings/` | 編成と表示モデル設定の編集・保存 |
+| `web/quest/navigation/`、`storage/` | オフラインのホーム画面と遷移、Questの排他・チェックポイント・報酬保存 |
+| `web/scene/`、`web/graphics/` | Sceneの準備・遷移、入力、描画ノードの組み立てとブラウザー描画 |
+| `src/assets/catalog/` | 検証済みGameAssetsからのQuest入力、表示モデル設定、ガチャ、経済データの提供 |
 | `src/assets/`、`src/quest/`、`src/presentation/`、`src/audio/` | 配布データ検証、ゲーム・経済状態、描画計算、音声ロジック |
 | `src/platform/` | RustロジックをWebAssemblyから呼び出す境界 |
 
-JavaScriptはDOM、Canvas、WebGL、Web Audio、Service Worker、IndexedDB・OPFSとWASMの接続を担当する。音量設定の読み取りは通常WASMで検証し、WASMを初期化できない起動復旧画面でも既存設定を表示できるよう、未初期化時のみブラウザー側で検証する。Quest描画の行列は、従来の数値結果を保つJSON形式でまとめてRustへ渡す。
+JavaScriptはDOM、Canvas、WebGL、Web Audio、Service Worker、IndexedDB・OPFSとWASMの接続を担当する。音量設定の読み取りは通常WASMで検証し、WASMを初期化できない起動復旧画面でも既存設定を表示できるよう、未初期化時のみブラウザー側で検証する。
+
+Sceneの素材選定、スプライト状態、座標変換はRustで計算する。Quest描画では固定の編成とレイアウトをWASMに保持し、フレームごとの行列は従来の数値結果を保つJSON形式、透過率は `Float64Array` で渡す。チェックポイントの中断記録はRustで生成・検証し、ブラウザー側がOPFSへの書き込みと読戻しを実行する。
 
 ## 配布ビルド
 
