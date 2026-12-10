@@ -197,6 +197,51 @@ fn index_dictionary_digests(entries: Vec<DictionaryDigestEntry>) -> Result<Value
     Ok(json!(digests))
 }
 
+pub(super) fn valid_relocation_target_snapshots(targets: &Value, snapshots: &Value) -> Value {
+    let valid = snapshots.as_object().is_some_and(|snapshots| {
+        snapshots.iter().all(|(path, snapshot)| {
+            targets
+                .as_array()
+                .is_some_and(|targets| targets.iter().any(|target| target == path))
+                && valid_relocation_target_snapshot(path, snapshot)
+        })
+    });
+    Value::Bool(valid)
+}
+
+fn valid_relocation_target_snapshot(path: &str, snapshot: &Value) -> bool {
+    use crate::serialization::value::{positive_safe_u64, safe_u64};
+
+    if positive_safe_u64(&snapshot["size_bytes"]).is_none()
+        || !relocation_hash_matches(&snapshot["sha256"])
+    {
+        return false;
+    }
+    snapshot.get("receipt").is_some_and(|receipt| {
+        receipt.is_null()
+            || (receipt["schema_version"] == 1
+                && receipt["path"] == path
+                && receipt["sha256"].is_string()
+                && receipt["sha256"] == snapshot["sha256"]
+                && receipt["size_bytes"] == snapshot["size_bytes"]
+                && positive_safe_u64(&receipt["import_id"]).is_some()
+                && positive_safe_u64(&receipt["dictionary_generation_id"]).is_some()
+                && safe_u64(&receipt["approved_at"]).is_some()
+                && receipt["original_filename"].is_string()
+                && receipt
+                    .get("candidate_group_sha256")
+                    .is_some_and(|group| group.is_null() || relocation_hash_matches(group)))
+    })
+}
+
+fn relocation_hash_matches(mut value: &Value) -> bool {
+    // Legacy recovery used RegExp.test, which stringifies single-element arrays.
+    while let Some([only]) = value.as_array().map(Vec::as_slice) {
+        value = only;
+    }
+    hash(value)
+}
+
 pub(super) fn dictionary_matches_manifest(
     active: &Value,
     manifest: &Value,

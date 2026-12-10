@@ -24,19 +24,6 @@ export async function planStaticDictionaryReplacement(generation, source, entrie
   return {previous, next, obsolete:[]};
 }
 
-function validRelocationTargetSnapshot(path, snapshot) {
-  if (!snapshot || !Number.isSafeInteger(snapshot.size_bytes) || snapshot.size_bytes <= 0 ||
-      !/^[a-f0-9]{64}$/.test(snapshot.sha256)) return false;
-  const {receipt} = snapshot;
-  return receipt === null || (receipt?.schema_version === 1 && receipt.path === path &&
-    receipt.sha256 === snapshot.sha256 && receipt.size_bytes === snapshot.size_bytes &&
-    Number.isSafeInteger(receipt.import_id) && receipt.import_id > 0 &&
-    Number.isSafeInteger(receipt.dictionary_generation_id) && receipt.dictionary_generation_id > 0 &&
-    Number.isSafeInteger(receipt.approved_at) && receipt.approved_at >= 0 &&
-    typeof receipt.original_filename === "string" &&
-    (receipt.candidate_group_sha256 === null || /^[a-f0-9]{64}$/.test(receipt.candidate_group_sha256)));
-}
-
 function relativeAssetPath(path) {
   return path.slice(ASSET_PATH_PREFIX.length);
 }
@@ -121,9 +108,7 @@ async function verifyRecordedRelocation(entry, {
       JSON.stringify(sources) !== JSON.stringify(evidence.source_paths.map(assetPath)) ||
       !Number.isSafeInteger(approved_at) || approved_at < 0)
     throw new Error("素材の再配置記録を確認できません。");
-  if (!existing || Array.isArray(existing) || typeof existing !== "object" ||
-      Object.entries(existing).some(([path, snapshot]) => !savedTargets.includes(path) ||
-        !validRelocationTargetSnapshot(path, snapshot)))
+  if (!policy("dictionaryRelocationTargetSnapshots", savedTargets, existing))
     throw new Error("素材の上書き記録が不正です。");
   const targetSet = new Set(savedTargets);
   for (const target of savedTargets) {
