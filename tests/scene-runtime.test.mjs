@@ -1327,6 +1327,20 @@ test("pointer release activates once and releases browser capture", async () => 
     assert.deepEqual(activations,[["button.a",1]]);
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
+    let finish;
+    view.activate = () => new Promise(resolve => { finish = resolve; });
+    input.press(event);
+    input.release(event);
+    view.current = {...state};
+    finish({ok:false,error:"Obsolete scene failure"});
+    await Promise.resolve();
+    assert.deepEqual(errors,[]);
+    state.models.get("button.a").data.se = "fixture";
+    view.playAudio = () => { throw new Error("Audio failed"); };
+    view.activate = () => { throw new Error("Current scene failure"); };
+    input.press(event);
+    input.release(event);
+    assert.deepEqual(errors,["Audio failed","Current scene failure"]);
   } finally {input.destroy();}
 });
 

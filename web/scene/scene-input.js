@@ -101,16 +101,26 @@ export class SceneInput {
       this.pressedState === view.current,this.stayedInside(event));
     if(!released)return;
     const {pointer,valid}=released;
+    const origin = this.pressedState;
     this.releaseCapture(pointer);
-    if(!valid)return;
-    const model = view.current.models.get(pointer.ref);
+    if(!valid || !origin || view.current !== origin)return;
+    const model = origin.models.get(pointer.ref);
     const activationId = ++view.sequence;
-    if (model?.data.se) view.playAudio(view.current, "se." + model.data.se, "se");
-    const action = view.activate?.(pointer.ref, activationId);
-    Promise.resolve(action)
-      .then(result => {
-        if (result && !result.ok) view.onError(result.error, result.code ?? "SCENE_ACTION_FAILED", result);
-      }, error => view.onError(error.message, "SCENE_ACTION_FAILED"));
+    const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
+      if (this.#core && view.current === origin) view.onError(error, code, detail);
+    };
+    if (model?.data.se) {
+      try { view.playAudio(origin, "se." + model.data.se, "se"); }
+      catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
+    }
+    try {
+      const action = view.activate?.(pointer.ref, activationId);
+      Promise.resolve(action).then(result => {
+        if (result && !result.ok) report(result.error, result.code, result);
+      }, error => report(error.message));
+    } catch (error) {
+      report(error.message);
+    }
   }
 
   wheel(event) {
