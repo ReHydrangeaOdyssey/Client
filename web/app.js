@@ -536,13 +536,19 @@ startupDownloadCancel.addEventListener("click", () => {
   message.textContent = "中止処理中…";
 });
 function showSettings() {
-  if (starting || assetSettings.open || activeRuntime?.loading ||
-      activeRuntime?.active?.scene !== "title") return;
+  const title = activeRuntime?.active?.scene === "title";
+  if (starting || assetSettings.open || activeRuntime?.loading || (!title && recovery.hidden)) return;
   activeView?.cancelPointer();
+  document.querySelector("#display-model-settings").hidden = !title;
+  document.querySelector("#audio-settings").hidden = !title;
+  document.querySelector("#settings-dictionary-update").hidden = !title;
+  document.querySelector("#settings-dictionary-repair").hidden = !title && !selectedClientBuild();
+  document.querySelector("#settings-distribution-repair").disabled = !title && (redownload.hidden || redownload.disabled);
   assetSettings.showModal();
   void assetSettingsUI.load();
 }
 openSettings.addEventListener("click", showSettings);
+document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 document.querySelector("#return-title").addEventListener("click", () => {
@@ -557,7 +563,7 @@ document.querySelector("#settings-distribution-repair").addEventListener("click"
 });
 async function repairCurrentDictionary() {
   if (starting || audioSettings?.busy || assetSettingsUI.busy || !assetSettings.open ||
-      activeRuntime?.active?.scene !== "title") return;
+      (activeRuntime?.active?.scene !== "title" && (recovery.hidden || !selectedClientBuild()))) return;
   const status = document.querySelector("#dictionary-repair-status");
   starting = true;
   assetSettings.inert = true;

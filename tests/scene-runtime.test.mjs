@@ -2691,6 +2691,16 @@ test("startup recovery stays available when storage initialization is unavailabl
     assert.equal(element("#recovery").hidden,false);
     assert.match(element("#message").textContent,/HTTPS/);
     assert.equal(element("#redownload").disabled,true);
+    const settings = element("#asset-settings");
+    settings.showModal = () => { settings.open = true; };
+    element("#recovery-open-settings").handlers.click();
+    assert.equal(settings.open,true);
+    assert.equal(element("#settings-distribution-repair").disabled,true);
+    const credits = element("#credits");
+    credits.showModal = () => { credits.open = true; };
+    element("#settings-credits").handlers.click();
+    assert.equal(credits.open,true);
+    await new Promise(resolve=>setImmediate(resolve));
     element("#reload").handlers.click();assert.equal(reloads,1);
   } finally {
     for(const [name,descriptor] of previous){
