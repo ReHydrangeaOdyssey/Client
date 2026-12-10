@@ -47,6 +47,7 @@ export class SceneAssets {
   #localChangeRevision = 0;
   #validation = new Map();
   #contentHashes = new Map();
+  assetEvents = new EventTarget();
   constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,readBuildAsset,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -243,14 +244,35 @@ export class SceneAssets {
         {cause:error}), {supportCode:code, assetPath});
     }
   }
-  invalidateDictionaries() {
-    this.#localChangeRevision++;
+  invalidateDictionaries({generation = this.dictionaryGenerationId, reason = "dictionary_invalidated"} = {}) {
+    const previousGeneration = this.dictionaryGenerationId;
+    const tracked = [...this.#contentHashes];
+    const revision = ++this.#localChangeRevision;
     this.#validation.clear();
     this.#contentHashes.clear();
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
+    for (const [path, {hash}] of tracked)
+      this.#notifyInvalidation(path, hash, hash, previousGeneration, generation, reason, revision);
+  }
+  #notifyInvalidation(path, oldHash, newHash, oldGeneration, newGeneration, reason, revision) {
+    const event = new Event("asset_invalidated");
+    event.detail = Object.freeze({path, old_hash:oldHash, new_hash:newHash,
+      old_generation:oldGeneration, new_generation:newGeneration, reason, local_change_revision:revision});
+    this.assetEvents.dispatchEvent(event);
+  }
+  #invalidateAssetContent(path, nextHash, reason) {
+    const previousHash = this.#contentHashes.get(path)?.hash;
+    if (previousHash === undefined || previousHash === nextHash) return;
+    for (const [key, entry] of this.#validation) {
+      if (entry.path === path) this.#validation.delete(key);
+    }
+    if (nextHash === null) this.#contentHashes.delete(path);
+    else this.#contentHashes.set(path, {hash:nextHash});
+    const generation = this.dictionaryGenerationId;
+    this.#notifyInvalidation(path, previousHash, nextHash, generation, generation, reason, ++this.#localChangeRevision);
   }
   trackAdmissionAssets(signal) {
     const files = new Map();
@@ -333,6 +355,8 @@ export class SceneAssets {
       }
       return {blob, hash, path};
     } catch (error) {
+      if (!signal?.aborted && (error?.name === "NotFoundError" || error?.cause?.name === "NotFoundError"))
+        this.#invalidateAssetContent("./assets/" + path, null, "content_missing");
       if (!signal?.aborted) this.onUnavailableAsset?.(pathKey(path));
       throw error;
     }
@@ -390,15 +414,11 @@ export class SceneAssets {
     const current = expected => !signal?.aborted && expected === this.#localChangeRevision;
     if (!current(revision)) throw signal?.reason ?? new Error("素材の検証要求が失効しました。");
     const path = "./assets/" + loaded.path;
-    const previousHash = this.#contentHashes.get(path);
-    if (previousHash !== undefined && previousHash !== loaded.hash) {
-      for (const [key, entry] of this.#validation) {
-        if (entry.path === path) this.#validation.delete(key);
-      }
-      this.#localChangeRevision++;
-    }
-    this.#contentHashes.set(path, loaded.hash);
+    this.#invalidateAssetContent(path, loaded.hash, "content_changed");
+    const content = this.#contentHashes.get(path) ?? {hash:loaded.hash};
+    this.#contentHashes.set(path, content);
     const startedAt = this.#localChangeRevision;
+    const generation = this.dictionaryGenerationId;
     const key = this.#useKey(path, loaded.hash, useKind);
     const pending = {path, state:"checking", local_change_revision:startedAt};
     this.#validation.set(key, pending);
@@ -407,7 +427,8 @@ export class SceneAssets {
         this.#validation.set(key, {...pending, state, ...(error && {error})});
     };
     try {
-      const resource = await decode(loaded);
+      const resource = await decode({...loaded, assetPath:path, isCurrentAsset:() =>
+        generation === this.dictionaryGenerationId && this.#contentHashes.get(path) === content});
       if (!current(startedAt)) {
         dispose(resource);
         throw signal?.reason ?? new Error("素材の検証要求が失効しました。");

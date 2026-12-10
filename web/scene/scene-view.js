@@ -34,6 +34,8 @@ export class SceneView {
     this.dynamic = new Map();
     this.questField = null;
     this.input = new SceneInput(this);
+    this.onAssetInvalidated = event => this.audio?.invalidateAsset?.(event.detail);
+    this.assets.assetEvents?.addEventListener("asset_invalidated", this.onAssetInvalidated);
   }
 
   setLoading(value, overlay = true) {
@@ -354,6 +356,7 @@ export class SceneView {
     catch(error){player.stop();this.videos.delete(player);throw error;}
   }
   destroy() {
+    this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
     cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;
     for (const video of [...this.videos]) video.stop();

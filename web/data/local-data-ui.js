@@ -10,10 +10,10 @@ export function installLocalDataUI(view, {stopVoice, itemBalances}) {
     if (!Number.isSafeInteger(generationId) || generationId < 1
         || generationId === view.assets.dictionaryGenerationId) return;
     stopVoice();
-    view.assets.invalidateDictionaries();
+    view.assets.invalidateDictionaries({generation:generationId, reason:"dictionary_generation_changed"});
   };
   const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
-    stopVoice();view.assets.invalidateDictionaries();
+    stopVoice();view.assets.invalidateDictionaries({reason:"local_data_deleted"});
     deletionChannel.postMessage({changed:true});
   },state=>{
     const balances=itemBalances(state);

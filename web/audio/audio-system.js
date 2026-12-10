@@ -20,9 +20,11 @@ export class AudioSystem {
   }
   async prepare(data,assets) {
     data.signal?.throwIfAborted();
-    return assets.decodeForUse(data.file, data.useKind, data.signal, ({bytes, hash}) =>
-      this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
-        {persistKey:data.persistKey, signal:data.signal}), resource => resource.dispose());
+    return assets.decodeForUse(data.file, data.useKind, data.signal, async ({bytes, hash, assetPath, isCurrentAsset}) => {
+      const decoded = await this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
+        {persistKey:data.persistKey, signal:data.signal});
+      return {...decoded, assetPath, isCurrentAsset};
+    }, resource => resource.dispose());
   }
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {
     return prepareDecodedAudio(bytes, hash, filename, codec, options);
@@ -100,6 +102,8 @@ export class AudioSystem {
     }
   }
   async play(resource,kind,prepared = null,isCurrent = () => true) {
+    const sceneCurrent = isCurrent;
+    isCurrent = () => sceneCurrent() && (resource.isCurrentAsset?.() ?? true);
     if (!isCurrent()) {
       prepared?.dispose();
       return {ok:false,error:"stale_audio"};
@@ -129,7 +133,7 @@ export class AudioSystem {
       if (!prepared?.gain) gain.connect(context.destination);
     }
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
-    const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
+    const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
@@ -153,6 +157,16 @@ export class AudioSystem {
       playback.stop();
       if (stale) return {ok:false,error:"stale_audio"};
       throw error;
+    }
+  }
+  invalidateAsset({path, old_hash}) {
+    if (!this.#core) return;
+    if (this.pendingBgm?.resource.assetPath === path && this.pendingBgm.resource.hash === old_hash) {
+      this.#discardPendingBgm();
+      this.#policy("clearPending");
+    }
+    for (const playback of this.playbacks) {
+      if (playback.assetPath === path && playback.hash === old_hash) playback.stop();
     }
   }
   #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {

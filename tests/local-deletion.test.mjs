@@ -364,9 +364,12 @@ test("one successful audio use does not validate another and invalidation discar
   const assets = new SceneAssets();
   const path = "./assets/audio/test.hca";
   const hash = "a".repeat(64);
+  const invalidations = [];
+  assets.assetEvents.addEventListener("asset_invalidated", event => invalidations.push(event.detail));
   assets.bytes = async () => ({path:"audio/test.hca", hash});
   const audio = {};
-  await assets.decodeForUse(path, "voice", undefined, () => audio, () => {});
+  const voice = await assets.decodeForUse(path, "voice", undefined, loaded => loaded, () => {});
+  assert.equal(voice.isCurrentAsset(), true);
   assert.equal(assets.useValidation(path, hash, "voice").state, "usable");
   assert.equal(assets.useValidation(path, hash, "bgm").state, "not_checked");
   await assert.rejects(assets.decodeForUse(path, "bgm", undefined, () => {
@@ -385,11 +388,15 @@ test("one successful audio use does not validate another and invalidation discar
   }, resource => disposed.push(resource));
   await started;
   assert.equal(assets.useValidation(path, hash, "se").state, "checking");
-  assets.invalidateDictionaries();
+  assets.invalidateDictionaries({generation:2, reason:"dictionary_generation_changed"});
   resolveDecode(audio);
   await assert.rejects(late, /失効/);
   assert.deepEqual(disposed, [audio]);
+  assert.deepEqual(invalidations, [{path, old_hash:hash, new_hash:hash, old_generation:null, new_generation:2,
+    reason:"dictionary_generation_changed", local_change_revision:1}]);
   assert.equal(assets.useValidation(path, hash, "se").state, "not_checked");
+  await assets.decodeForUse(path, "voice", undefined, () => audio, () => {});
+  assert.equal(voice.isCurrentAsset(), false);
 });
 
 test("cancelling a static distribution write preserves the previous committed file", async t => {
