@@ -371,3 +371,31 @@ impl RestoredWave {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rate_skill_consumes_the_minimum_damage_draw_at_the_binary32_boundary() {
+        let skill = AttackDamage {
+            value: 1.0,
+            modifier: AttackModifier::None,
+            fixed: false,
+            fixed_increase: 1.0,
+            double_probability: None,
+        };
+        // The first sample gives R = 1, and the next minimum-damage sample gives 250 + 30.
+        let mut random = Random::from_state(13_119_123_140_754_715_027);
+        let damage = skill
+            .amount(
+                Some((f32::from_bits(0x43d6_2aaa), 385.0)),
+                CharacterAttribute::Slash,
+                0,
+                &mut random,
+            )
+            .unwrap();
+        assert_eq!(damage.to_bits(), 0x4395_ffff);
+        assert_eq!(random.state(), 11_106_952_103_188_456_189);
+    }
+}
