@@ -164,15 +164,23 @@ export class SceneRuntime {
         elapsed_ms:Math.floor(performance.now() - acceptedAt), timeout_ms:SCENE_TRANSITION_TIMEOUT_MS}});
     const beforeDeadline = () => performance.now() < deadline;
     if (!beforeDeadline()) return timeout();
+    const visibility = globalThis.document;
+    const page = globalThis.window;
+    let expire;
     let timer;
     try {
       const expired = new Promise(resolve => {
-        timer = setTimeout(() => {
+        expire = () => {
+          if (controller.signal.aborted || beforeDeadline()) return;
           this.#drainingTransition = controller;
           controller.abort();
           resolve(timeout());
-        }, Math.max(0, deadline - performance.now()));
+        };
+        // Remaining delay = deadline minus current monotonic time, rounded up for the timer.
+        timer = setTimeout(expire, Math.max(0, Math.ceil(deadline - performance.now())));
       });
+      visibility?.addEventListener?.("visibilitychange", expire);
+      page?.addEventListener?.("pageshow", expire);
       const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline)
         .then(result => {
           if (result.ok || beforeDeadline()) return result;
@@ -184,6 +192,8 @@ export class SceneRuntime {
       return await Promise.race([expired, prepared]);
     } finally {
       clearTimeout(timer);
+      visibility?.removeEventListener?.("visibilitychange", expire);
+      page?.removeEventListener?.("pageshow", expire);
     }
   }
   #drainFailure() {

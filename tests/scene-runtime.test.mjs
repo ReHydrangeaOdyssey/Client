@@ -2084,17 +2084,24 @@ test("Rust Scene state releases failed transitions and validates binding identit
     } finally {
       Object.defineProperty(globalThis,"performance",clock);
     }
-    const schedule = globalThis.setTimeout;
-    let expire;
-    let stalled;
+    const page = new EventTarget();
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {configurable:true,value:page});
+    now = 0;
+    Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
     try {
-      globalThis.setTimeout = callback => { expire = callback; };
-      stalled = runtime.transition("title","version",1);
+      const stalled = runtime.transition("title","version",1);
+      now = 59_999;
+      page.dispatchEvent(new Event("pageshow"));
+      assert.equal(runtime.loading, true);
+      now = 60_000;
+      page.dispatchEvent(new Event("pageshow"));
+      assert.equal((await stalled).code,"SCENE_TRANSITION_TIMEOUT");
     } finally {
-      globalThis.setTimeout = schedule;
+      Object.defineProperty(globalThis, "performance", clock);
+      if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+      else delete globalThis.window;
     }
-    expire();
-    assert.equal((await stalled).code,"SCENE_TRANSITION_TIMEOUT");
     assert.equal((await runtime.transition("title","version",1)).code,"SCENE_TRANSITION_DRAINING");
     ready({ok:true});
     await new Promise(resolve => setImmediate(resolve));
