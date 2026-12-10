@@ -1,9 +1,8 @@
 import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} from "../shared/io.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
-import {rustCore} from "../shared/rust-core.js";
-import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
+import {corruptData, missingData} from "./data-validation.js";
 import {buildCandidatePrefix, staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
-import {manifestHashHeader, manifestPlacementInput, verifiedBytes} from "./distribution-files.js";
+import {manifestHashHeader, manifestPlacementInput} from "./distribution-files.js";
 
 export function readStagedDistributionMetadata(staged) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -100,7 +99,7 @@ function clientBuildUpdateRequired(path, currentId, publishedId) {
     logContext:{expected_build_id:currentId, actual_build_id:publishedId}};
 }
 
-export async function checkDistributionRevision(currentGameData, activeBuild) {
+export async function checkDistributionRevision(activeBuild) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -108,53 +107,12 @@ export async function checkDistributionRevision(currentGameData, activeBuild) {
   if (!received.ok) return received;
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
   if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
-  const document = await boundary(() => JSON.parse(decoded.value));
-  if (!document.ok) return corruptData("manifest", path, "invalid_json");
-  if (document.value?.schema_version === 3) {
-    const identity = assetPolicy("staticManifestV3", decoded.value);
-    if (!identity.ok) return corruptData("manifest", path, identity.error);
-    if (activeBuild?.id !== identity.value.client_build_id)
-      return clientBuildUpdateRequired(path, activeBuild?.id, identity.value.client_build_id);
-    return await digest(received.value) === activeBuild.manifestHash ? ok({changed:false})
-      : corruptData("manifest", path, "client_build_manifest_conflict");
-  }
-  const identity = assetPolicy("staticManifestV2", decoded.value, currentGameData);
+  const identity = assetPolicy("staticManifestV3", decoded.value);
   if (!identity.ok) return corruptData("manifest", path, identity.error);
-  const staticRevision = await digest(received.value);
-  if (activeBuild && identity.value.client_build_id !== activeBuild.id)
-    return clientBuildUpdateRequired(path, activeBuild.id, identity.value.client_build_id);
-  if (activeBuild && staticRevision !== activeBuild.manifestHash)
-    return corruptData("manifest", path, "client_build_manifest_conflict");
-  if (!identity.value.game_data_changed) return ok({changed:false});
-  const metadata = identity.value.game_data;
-  for (const required of [GAME_ASSETS_SOURCE_PATH, GAME_ASSETS_MANIFEST_PATH]) {
-    if (!metadata.some(entry => entry.path === required))
-      return missingData("game_assets", required, "missing_manifest_entry");
-  }
-  const files = new Map();
-  for (const entry of metadata) {
-    const verified = await verifyRevisionMetadata(entry, limit.value);
-    if (!verified.ok) return verified;
-    files.set(entry.path, verified.value);
-  }
-  return ok({changed:true, staticRevision, source:files.get(GAME_ASSETS_SOURCE_PATH).metadata,
-    manifest:files.get(GAME_ASSETS_MANIFEST_PATH).bytes});
-}
-
-async function verifyRevisionMetadata(entry, jsonLimit) {
-  const {path, size_bytes: size} = entry;
-  const received = await fetchBytes(path, {networkOnly:true, limit:Math.min(size, jsonLimit)});
-  if (received.diagnostic === "size_mismatch") return corruptData("game_assets", path, "size_mismatch");
-  if (!received.ok) return received;
-  const verified = await verifiedBytes(received.value, entry, "game_assets");
-  if (!verified.ok) return corruptData("game_assets", path, verified.diagnostic);
-  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(verified.value));
-  if (!decoded.ok) return invalidPublishedData("game_assets", path, "invalid_utf8");
-  const validated = path === GAME_ASSETS_MANIFEST_PATH
-    ? JSON.parse(rustCore().validate_game_assets_manifest(decoded.value))
-    : assetPolicy(path === GAME_ASSETS_SOURCE_PATH ? "sourceText" : "dictionaryDigests", decoded.value);
-  return validated.ok ? ok({metadata:validated.value, bytes:verified.value})
-    : invalidPublishedData("game_assets", path, validated.error);
+  if (activeBuild?.id !== identity.value.client_build_id)
+    return clientBuildUpdateRequired(path, activeBuild?.id, identity.value.client_build_id);
+  return await digest(received.value) === activeBuild.manifestHash ? ok({changed:false})
+    : corruptData("manifest", path, "client_build_manifest_conflict");
 }
 
 export async function readDistributionManifest({

@@ -17,7 +17,7 @@ import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
 import {checkGameplayEntry, checkOnlineFormationEntry, prepareStartupGameData} from "./data/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup-recovery-ui.js";
-import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
+import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/startup-dictionaries.js";
@@ -328,11 +328,7 @@ async function start(networkOnly, signal, updateDeadline) {
     getBattleEntry: () => prepareQuestBattle,
   });
   const {setStatus, showQuestRecovery} = questRecoveryUI;
-  const checkGameDataRevision = () => checkAndActivateGameDataRevision({
-    gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
-    activeBuild,
-    current: isCurrentRuntime, validateDistributionSources, wasm, sceneAssets,
-  });
+  const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
   const sceneVersion = distribution.value.version;
   const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
     : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);

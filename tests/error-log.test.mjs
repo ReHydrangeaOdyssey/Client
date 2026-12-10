@@ -5,7 +5,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
-import {checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
+import {checkDistributionRevision, checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
@@ -204,6 +204,12 @@ test("a fixed Build is read from its verified Active cache and projects only man
   publishedBytes = JSON.stringify({schema_version:2, client_build_id:buildId, files:entries});
   assert.equal((await checkPublishedClientBuild(null)).ok, false);
   publishedBytes = raw;
+  assert.deepEqual((await checkDistributionRevision({id:buildId, manifestHash:hash})).value, {changed:false});
+  const revision = await checkDistributionRevision({id:buildId - 1, manifestHash:hash});
+  assert.equal(revision.code, "CLIENT_BUILD_UPDATE_REQUIRED");
+  assert.deepEqual(revision.logContext, {expected_build_id:buildId - 1, actual_build_id:buildId});
+  assert.equal((await checkDistributionRevision({id:buildId, manifestHash:"c".repeat(64)})).diagnostic,
+    "client_build_manifest_conflict");
   const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
   assert.equal(repaired.value.generation.client_version, clientVersion);
   const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
