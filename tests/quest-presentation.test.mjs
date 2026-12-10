@@ -83,6 +83,32 @@ test("expired Quest admission does not start another all-Wave resource scan", as
   }
 });
 
+test("normal attack borrows the backup when an admitted primary cannot start", async () => {
+  const events = [];
+  const prepared = await prepareQuestNormalEffects({}, {
+    current:() => true,
+    gameAssets:{questNormalEffects:() => ({ok:true, value:{primary:["primary"], fallback:"backup"}})},
+    assets:{attackEffect(name) {
+      events.push("load " + name);
+      return {images:[], hitTiming:() => ({start:1, span:2, spanFlip:3}), dispose() {}};
+    }},
+  });
+  assert.equal(prepared.ok, true);
+  try {
+    const result = await startNormalEffect({
+      selection:{ok:true, value:{effect:"primary", fallback:"backup"}},
+      load:name => prepared.value.borrow(name),
+      current:() => true,
+      start(_effect, name) {
+        events.push("start " + name);
+        return name === "primary" ? {ok:false, kind:"missing", error:"Movement unavailable"} : {ok:true};
+      },
+    });
+    assert.equal(result.value.attackEffect.effect, "backup");
+    assert.deepEqual(events, ["load primary", "load backup", "start primary", "start backup"]);
+  } finally { prepared.value.dispose(); }
+});
+
 test("normal attack playback borrows the admitted effect and fallback without further reads", async () => {
   const events = [];
   const loaded = await prepareQuestNormalEffects({}, {

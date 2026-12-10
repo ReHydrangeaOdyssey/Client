@@ -36,7 +36,7 @@ async function loadResolvedNormalEffect(name, load, current) {
 export async function startNormalEffect({selection, load, start, current}) {
   if (!selection.ok) return selection;
   if (selection.value.reuse) return fail("再利用する攻撃エフェクトが指定されていません。");
-  for (const name of [selection.value.effect, selection.value.fallback]) {
+  for (const name of new Set([selection.value.effect, selection.value.fallback])) {
     if (!current()) return fail("Questの演出先が更新されました。");
     const prepared = await loadResolvedNormalEffect(name, load, current);
     if (!prepared.ok) return prepared;
@@ -45,8 +45,12 @@ export async function startNormalEffect({selection, load, start, current}) {
     let started = false;
     try {
       if (!current()) return fail("Questの演出先が更新されました。");
-      const result = await start(effect, name, current);
-      if (!result.ok) return result;
+      const attempt = await boundary(() => start(effect, name, current));
+      const result = attempt.ok ? attempt.value : attempt;
+      if (!result.ok) {
+        if (result.kind === "missing" || missingMovement(result.exception ?? result)) continue;
+        return result;
+      }
       started = true;
       return ok({attackEffect:{effect:name,timing}});
     } finally {
@@ -98,7 +102,7 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
       const loaded = await load(name);
       if (!loaded.ok) return loaded;
     }
-    if ([...effects.values()].some(effect => !effect) && !effects.has(fallback)) {
+    if (primary.length && !effects.has(fallback)) {
       const loaded = await load(fallback);
       if (!loaded.ok) return loaded;
     }
