@@ -3613,6 +3613,17 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.equal(env.records.get("deletion-control").pending.completed.length,1);
     assert.equal((await guardedWrite(epoch,()=>{throw new Error("must not run");})).ok,false);
     env.failures.clear();
+    const oldBuildState = globalThis.reorsgClientBuildState;
+    try {
+      globalThis.reorsgClientBuildState = async () => ({pending:{}});
+      navigator.serviceWorker = {controller:{}};
+      await assert.rejects(new LocalDeletion().resume(), {supportCode:"CLIENT_BUILD_UPDATE_PENDING"});
+      assert.equal(env.files.get("settings/quest_party.json"),"party");
+      assert.equal(env.records.get("deletion-control").pending.completed.length,1);
+    } finally {
+      delete navigator.serviceWorker;
+      globalThis.reorsgClientBuildState = oldBuildState;
+    }
     assert.equal((await new LocalDeletion().resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
     for (const path of recoveryFiles) assert.equal(env.files.get(path),"preserved recovery data");

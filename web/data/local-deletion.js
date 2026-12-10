@@ -1,4 +1,4 @@
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,requireBuildWritesAllowed,withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {QUEST_CHECKPOINT_WRITE_PATH} from "../quest/quest-storage.js";
 import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
@@ -61,6 +61,7 @@ export class LocalDeletion {
   async #resume(){
     const {state,control}=await snapshot();
     if(!control.pending)return {complete:true,results:[]};
+    await requireBuildWritesAllowed();
     requireSupportedCategories(control.pending.categories);
     const journal=deletionPolicy("resume",control,[]);
     const results=[];
