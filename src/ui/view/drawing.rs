@@ -42,6 +42,19 @@ impl View {
         Ok(json!({"sprite": sprite, "node": node}))
     }
 
+    pub(super) fn sprite_nodes(&self, entries: &Value, pressed: &Value) -> Outcome {
+        entries
+            .as_array()
+            .ok_or("Invalid Scene sprite nodes")?
+            .iter()
+            .map(|entry| {
+                let reference = entry[0].as_str().ok_or("Unknown Scene model")?;
+                self.sprite_node(reference, pressed, &entry[1])
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array)
+    }
+
     pub(super) fn scroll_nodes(&self, reference: &str, nodes: &Value) -> Outcome {
         nodes
             .as_array()

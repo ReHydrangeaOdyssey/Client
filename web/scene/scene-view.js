@@ -198,11 +198,13 @@ export class SceneView {
     const visible=this.presentation(state),nodes=[];let running=false;
     const pointer = this.pointer;
     const pressedReference = pointer?.ref;
+    const sprites = [];
     const background=state.models.get("background.main");
     for(const model of [background,...state.order].filter(Boolean)) {
       if (!visible.get(model.ref)) continue;
       if (!model.pending) this.load(state, model);
       if(model.animation){
+        this.appendSpriteNodes(state, sprites, pressedReference, nodes);
         const time=this.logic(state,"animationTime",model.ref,performance.now());
         if (time.first && model.data.se) {
           const reference = "se." + model.data.se;
@@ -221,20 +223,28 @@ export class SceneView {
         }
         continue;
       }
-      if (!model.states.size) continue;
-      const {sprite:display, node:geometry} = this.logic(state, "spriteNode", model.ref, pressedReference, model.matrix);
-      const sprite=model.states.get(display.key);if(!sprite)continue;
-      const node={...sprite,...geometry,ref:model.ref,
-        button:model.kind === "button" || model.kind === "toggle button",
-        interactive:display.interactive && state.ready.has(model.ref)};
-      nodes.push(node);
+      if (model.states.size) sprites.push(model);
     }
+    this.appendSpriteNodes(state, sprites, pressedReference, nodes);
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     this.renderer.setNodes(nodes);
     if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if (pointer && pressedReference !== "start_game" &&
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
+  }
+  appendSpriteNodes(state, models, pressedReference, nodes) {
+    if (!models.length) return;
+    const displays = this.logic(state, "spriteNodes", models.map(model => [model.ref, model.matrix]), pressedReference);
+    for (const [index, model] of models.entries()) {
+      const {sprite:display, node:geometry} = displays[index];
+      const sprite = model.states.get(display.key);
+      if (!sprite) continue;
+      nodes.push({...sprite, ...geometry, ref:model.ref,
+        button:model.kind === "button" || model.kind === "toggle button",
+        interactive:display.interactive && state.ready.has(model.ref)});
+    }
+    models.length = 0;
   }
   commit(state, _previous, drawCurrent) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
