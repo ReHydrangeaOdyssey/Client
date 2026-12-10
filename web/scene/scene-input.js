@@ -146,7 +146,12 @@ export class SceneInput {
   releaseCapture(pointer) {
     this.pressedState = null;
     if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
-      this.canvas.releasePointerCapture(pointer.id);
+      try {
+        this.canvas.releasePointerCapture(pointer.id);
+      } catch (error) {
+        // The browser can retire the pointer before explicit capture release.
+        if (error.name !== "NotFoundError") throw error;
+      }
     }
     if (pointer && this.view.current) this.view.refresh();
   }

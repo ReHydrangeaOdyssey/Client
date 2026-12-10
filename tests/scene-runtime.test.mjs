@@ -1357,6 +1357,17 @@ test("pointer release activates once and releases browser capture", async () => 
     input.press(event);
     input.release(event);
     assert.deepEqual(errors,["Audio failed","Current scene failure"]);
+    delete state.models.get("button.a").data.se;
+    view.activate = ref => activations.push([ref,view.sequence]);
+    canvas.releasePointerCapture = id => {
+      captures.delete(id);
+      throw new DOMException("Pointer ended before capture release", "NotFoundError");
+    };
+    input.press(event);
+    input.release(event);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.equal(captures.size,0);
   } finally {input.destroy();}
 });
 
