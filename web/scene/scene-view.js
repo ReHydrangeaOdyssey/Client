@@ -3,8 +3,8 @@ import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {playSceneVideo} from "./scene-video.js";
 import {fail, ok} from "../shared/io.js";
-import {playSceneAudio, switchSceneBgm} from "./scene-audio.js";
-import {disposeSceneResources, invalidateSceneAudio, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
+import {disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio, switchSceneBgm} from "./scene-audio.js";
+import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
@@ -252,7 +252,8 @@ export class SceneView {
     if(state.disposed)return;
     state.disposed=true;state.core.free();
     state.preparedBgm?.dispose();
-    disposeSceneResources(state, this.renderer);
+    disposeSceneVisuals(state, this.renderer);
+    disposeSceneAudio(state);
   }
   applyEvents(events) {
     const state=this.current;if(!state)return fail("No active Scene");
