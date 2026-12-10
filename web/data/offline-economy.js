@@ -1,6 +1,6 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "./offline-store.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -28,6 +28,7 @@ function checkedInventory(state) {
 async function synchronizeInventory(inventory, copy) {
   const text = JSON.stringify(inventory);
   if (copy && await (await copy.getFile()).text() === text) return false;
+  await requireBuildWritesAllowed();
   const directory = await opfsDirectory(INVENTORY_PATH, true);
   await writeFile(directory, INVENTORY_FILE, text);
   const saved = await (await directory.getFileHandle(INVENTORY_FILE)).getFile();

@@ -1875,6 +1875,17 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal((await readOfflineDrawReceipt(1)).kind, "receipt_missing");
     assert.equal(env.records.get("state").balances[1], 0);
     env.failures.delete(copy);
+    const oldBuildState = globalThis.reorsgClientBuildState;
+    try {
+      globalThis.reorsgClientBuildState = async () => ({pending:{}});
+      navigator.serviceWorker = {controller:{}};
+      const blocked = await readOfflineDrawReceipt(draw.operationId);
+      assert.equal(blocked.kind,"recovery_required");
+      assert.equal(blocked.code,"CLIENT_BUILD_UPDATE_PENDING");
+    } finally {
+      delete navigator.serviceWorker;
+      globalThis.reorsgClientBuildState = oldBuildState;
+    }
     const afterRestart = await prepareOfflineEconomy(null);
     assert.deepEqual(afterRestart.recoveredDraw,env.records.get("state").gacha_receipts["2"]);
     const alreadySynced = await prepareOfflineEconomy(noReinitialization);

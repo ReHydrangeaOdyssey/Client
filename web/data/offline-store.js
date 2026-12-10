@@ -34,7 +34,7 @@ const ASSET_REPAIR_OPERATIONS = "asset_repair_operations";
 const ASSET_VERIFICATION = "asset_verification";
 const OFFLINE_DATABASE_VERSION = 9;
 
-async function requireBuildWritesAllowed() {
+export async function requireBuildWritesAllowed() {
   requireNormalClientStorage();
   if (typeof indexedDB === "undefined" || !globalThis.navigator?.serviceWorker?.controller) return;
   if ((await reorsgClientBuildState()).pending)
