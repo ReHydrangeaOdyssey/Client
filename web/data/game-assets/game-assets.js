@@ -5,7 +5,7 @@ import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
-import {QUEST_DATA_CHANGED, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
+import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
 import {retrySavedQuest, saveQuestRetry} from "../../quest/storage/quest-retry.js";
 import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
 import {advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
@@ -184,21 +184,8 @@ export class GameAssets {
       waves:this.#questWaves,
     }, questId, readStartInputs, options);
   }
-  async #saveQuestWave(wave, storage, input, current = () => true) {
-    const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));
-    return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
-      if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      if (!current()) return fail("クエストの開始操作が更新されました。");
-      if (input.verify) {
-        const verifiedParty = await input.verify();
-        if (!verifiedParty.ok) return verifiedParty;
-      }
-      const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
-      if (!verified.ok) return verified;
-      this.#questWaves.delete(verified.value);
-      verified.value.free();
-      return ok(null);
-    }, current);
+  #saveQuestWave(wave, storage, input, current = () => true) {
+    return saveCatalogQuestWave(this.#wasm, this.#questCheckpointContext(), wave, storage, input, current);
   }
   prepareQuestNormalTargets(wave, origin) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
@@ -263,7 +250,7 @@ export class GameAssets {
     try {
       const identity = JSON.parse(wave.retry_identity());
       if (!identity.ok) return identity;
-      const restored = await saveQuestRetry(this.#questRetryContext(), storage, identity.value, input.marker, current, beforeAllocation);
+      const restored = await saveQuestRetry(this.#questCheckpointContext(), storage, identity.value, input.marker, current, beforeAllocation);
       if (restored.ok) {
         this.detachQuestClock(wave);
         this.#questWaves.delete(wave);
@@ -273,7 +260,7 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
-  #questRetryContext() {
+  #questCheckpointContext() {
     return {
       readMarker:() => this.#published,
       questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
@@ -282,7 +269,7 @@ export class GameAssets {
     };
   }
   retrySavedQuest(expectedDigest, current, beforeAllocation) {
-    return retrySavedQuest(this.#questRetryContext(), expectedDigest, current, beforeAllocation);
+    return retrySavedQuest(this.#questCheckpointContext(), expectedDigest, current, beforeAllocation);
   }
   async abandonDefeatedQuest(wave, storage) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
