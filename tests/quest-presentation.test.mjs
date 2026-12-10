@@ -218,7 +218,7 @@ test("Quest Skill schedules confirmed hits after its effect is prepared", async 
 test("Quest selection disables unavailable entries and starts only the selected ready Quest", async () => {
   const controls = new Map();
   const panel = {querySelector(selector) {
-    const control = {ownerDocument:{createElement:() => ({})}, replaceChildren(...children) {
+    const control = {dataset:{}, ownerDocument:{createElement:() => ({})}, replaceChildren(...children) {
       this.children = children;
       this.selectedIndex = children.length ? 0 : -1;
     }};
@@ -314,6 +314,14 @@ test("Quest selection disables unavailable entries and starts only the selected 
   await start.onclick();
   assert.deepEqual(started,[9,9,9]);
   assert.equal(panel.hidden,true);
+  view.show([{quest_id:7,readiness:{ok:false,kind:"missing"}},
+    {quest_id:9,readiness:{ok:false,kind:"invalid_published_data"}}],true,"third");
+  const alternative = controls.get("#offline-quest-repair-alternative");
+  assert.equal(revision.textContent,"再ダウンロード");
+  assert.equal(alternative.hidden,false);
+  assert.equal(alternative.textContent,"修正版を確認");
+  await alternative.onclick();
+  assert.equal(checks,2);
 });
 
 test("Quest party editor loads a saved Formation and preserves the second Ability slot", async () => {

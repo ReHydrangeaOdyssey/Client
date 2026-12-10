@@ -1,5 +1,11 @@
 import {boundary, fail} from "../shared/io.js";
 
+function repairOperation({kind}) {
+  if (kind === "invalid_published_data") return "revision";
+  if (["missing", "unavailable", "corrupt"].includes(kind)) return "download";
+  return null;
+}
+
 export class QuestSelectionView {
   #visit = null;
 
@@ -10,15 +16,18 @@ export class QuestSelectionView {
     this.start = panel.querySelector("#offline-quest-start");
     this.back = panel.querySelector("#offline-quest-selection-back");
     this.revision = panel.querySelector("#offline-quest-check-revision");
+    this.alternative = panel.querySelector("#offline-quest-repair-alternative");
     this.list.onchange = () => this.#renderSelection();
     this.start.onclick = () => this.startSelected(start);
     this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
-    this.revision.onclick = () => {
-      if (this.revision.hidden) return;
-      return this.#repairIssue()?.kind === "invalid_published_data"
+    const repair = button => {
+      if (button.hidden) return;
+      return button.dataset.operation === "revision"
         ? this.#run(checkRevision, "修正版を確認できませんでした。", false)
         : this.#run(retryDownload, "クエストデータを再ダウンロードできませんでした。", false);
     };
+    this.revision.onclick = () => repair(this.revision);
+    this.alternative.onclick = () => repair(this.alternative);
   }
 
   show(entries, canStart, revision) {
@@ -55,10 +64,22 @@ export class QuestSelectionView {
 
   #selected() { return this.#visit?.entries[this.list.selectedIndex - 1]; }
 
-  #repairIssue() {
-    return this.#visit?.entries.find(candidate =>
-      ["invalid_published_data", "missing", "unavailable", "corrupt"].includes(candidate.readiness.kind)
-    )?.readiness;
+  #repairIssue(excluded = null) {
+    return this.#visit?.entries.find(({readiness}) => {
+      const action = repairOperation(readiness);
+      return action && action !== excluded;
+    })?.readiness;
+  }
+
+  #renderRepairs(visit, issue) {
+    const primary = issue && repairOperation(issue);
+    const alternate = primary && this.#repairIssue(primary);
+    for (const [button, action] of [[this.revision, primary], [this.alternative, alternate && repairOperation(alternate)]]) {
+      button.hidden = !action;
+      button.disabled = visit.busy;
+      button.dataset.operation = action ?? "";
+      button.textContent = action === "revision" ? "修正版を確認" : "再ダウンロード";
+    }
   }
 
   startSelected(start) {
@@ -76,10 +97,7 @@ export class QuestSelectionView {
     this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
     const issue = this.#repairIssue();
-    const kind = issue?.kind;
-    this.revision.hidden = !issue;
-    this.revision.textContent = kind === "invalid_published_data" ? "修正版を確認" : "再ダウンロード";
-    this.revision.disabled = visit.busy;
+    this.#renderRepairs(visit, issue);
     this.status.textContent = !available ? "利用できるクエストデータがありません。"
       : !entry ? issue?.error ?? "クエストを選択してください。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
