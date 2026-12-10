@@ -1,5 +1,5 @@
 import {boundary, fail, ok} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
+import {QUEST_IDLE_ASSET_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {readSettingText} from "./settings-file.js";
 import {describeDisplayModel} from "../graphics/animation-assets.js";
 
@@ -27,7 +27,7 @@ export class DisplayModelSessions {
       const {fingerprint, structureSha256, armatures} = inspected.value;
       if (expectedHash !== undefined && expectedHash !== structureSha256)
         return fail("選択した表示設定と構造モデルのFingerprintが一致しません。");
-      const result = await boundary(() => withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
+      const result = await boundary(() => withLocks(QUEST_IDLE_ASSET_WRITE_LOCKS, async () => {
         const [characters, enemies] = await Promise.all([
           readSettingText("character_display_selections.json"),
           readSettingText("enemy_display_selections.json"),

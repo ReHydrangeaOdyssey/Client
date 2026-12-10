@@ -1,4 +1,4 @@
-import {guardedWrite} from "../data/offline-store.js";
+import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../data/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../data/settings-file.js";
 import {rustCore} from "../shared/rust-core.js";
 
@@ -37,5 +37,5 @@ function update(gameAssets, selection, generation, remove, stillCurrent = () => 
     const text = JSON.stringify(result.value);
     await writeValidatedSetting(FILE, TEMPORARY, text, checked);
     return result;
-  });
+  }, QUEST_IDLE_ASSET_WRITE_LOCKS);
 }

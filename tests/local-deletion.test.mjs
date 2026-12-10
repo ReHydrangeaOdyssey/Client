@@ -2125,12 +2125,19 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       animation_data:[{name:names[0],mov_data:[{name:"wait",dr:1}]}],
     }));
     const modelAssets = {bytes:async () => ({bytes:modelBytes,hash:modelDigest}),paths:async () => []};
+    env.held.add("reorsg-quest-run");
+    assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,false);
+    env.held.delete("reorsg-quest-run");
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets)).ok,true);
     const structureHash = createHash("sha256").update(core.structure_model_preimage(
       "client.exportjson.v1",["exportjson"],[modelBytes])).digest("hex");
     const selection = {character_id:1001,orientation:"right",structure_ref:17,armature_name:"FixtureArmature",
       structure_sha256:structureHash};
     const epoch = await generation();
+    env.held.add("reorsg-quest-run");
+    assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,false);
+    assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
+    env.held.delete("reorsg-quest-run");
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.deepEqual((await readCharacterMovementModel(resumed,1001,"right")).value,
@@ -2165,6 +2172,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.deepEqual((await resolveCharacterDisplay(restarted,1001,"right")).value,selection);
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    env.held.add("reorsg-quest-run");
+    assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch)).ok,false);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    env.held.delete("reorsg-quest-run");
     assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:100}});
