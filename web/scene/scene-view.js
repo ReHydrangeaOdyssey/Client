@@ -1,10 +1,9 @@
 import {rustCore} from "../shared/rust-core.js";
 import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
-import {UsmPlayer} from "../video/usm-player.js";
+import {playSceneVideo} from "./scene-video.js";
 import {fail, ok} from "../shared/io.js";
 import {playSceneAudio, switchSceneBgm} from "./scene-audio.js";
-import {transform, imageGeometry} from "../graphics/scene-geometry.js";
 import {disposeSceneResources, invalidateSceneAudio, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
@@ -324,31 +323,8 @@ export class SceneView {
     return playSceneAudio(this, state, reference, kind);
   }
 
-  async playVideo(file,placement,layer,options={}) {
-    if(!this.current||!this.audio||!Number.isInteger(layer)||layer<0)throw new Error("Video placement is required");
-    const state=this.current,matrix=transform(placement),ref="video."+(++this.sequence);
-    let surface=null;
-    const player=new UsmPlayer(this.audio,{onError:detail=>this.onError(detail,"VIDEO_PLAYBACK_FAILED"),onStatus:options.onStatus,
-      onFrame:frame=>{
-        if(this.current!==state||state.disposed)return;
-        if(!surface||surface.width!==frame.displayWidth||surface.height!==frame.displayHeight){if(surface)this.renderer.release(surface);surface=new OffscreenCanvas(frame.displayWidth,frame.displayHeight);}
-        surface.getContext("2d").drawImage(frame,0,0);
-        this.renderer.release(surface);
-        this.dynamic.set(ref,{layer,node:{image:surface,geometry:imageGeometry(surface,{}),matrix,interactive:false}});this.refresh();
-      }});
-    const stop=player.stop.bind(player);
-    player.stop=()=>{stop();if(surface)this.renderer.release(surface);surface=null;this.dynamic.delete(ref);this.videos.delete(player);if(this.current===state&&!state.disposed)this.refresh();};
-    const reads = state.assets.trackAssetReads(state.signal);
-    player.assetReads = reads;
-    try {
-      await state.assets.decodeVideo(file, reads.signal, blob => player.prepare(blob, options), () => player.stop());
-      if (this.current !== state || state.disposed) throw new Error("Stale video request");
-      this.videos.add(player);
-      await player.play();
-      return player;
-    }
-    catch(error){player.stop();this.videos.delete(player);throw error;}
-    finally { reads.finish(); }
+  playVideo(file, placement, layer, options = {}) {
+    return playSceneVideo(this, file, placement, layer, options);
   }
   destroy() {
     if (this.#destroyed) return;
