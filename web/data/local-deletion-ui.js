@@ -2,6 +2,8 @@ import {boundary} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {deletionPolicy} from "./offline-store.js";
 
+const RETIRED_CATEGORIES = new Set(["assets", "queued_imports"]);
+
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 export class LocalDeletionUI {
   constructor(service,{onComplete=()=>{},onOpen=()=>{}}={}) {
@@ -44,47 +46,15 @@ export class LocalDeletionUI {
     this.page("削除するデータを選択");
     const fields=element("fieldset"),checks=[];this.dialog.append(fields);
     for(const option of await this.service.options()){
+      if (RETIRED_CATEGORIES.has(option.id)) continue;
       this.labels.set(option.id,option.label);
       const label=element("label"),input=element("input");input.type="checkbox";input.value=option.id;
       label.append(input,document.createTextNode(option.label));fields.append(label,element("br"));checks.push(input);
     }
-    const assets=element("fieldset");assets.append(element("legend","取込素材（個別選択）"));this.dialog.append(assets);
-    const queued = element("fieldset");
-    const showQueued = async checked => {
-      const choices = await this.service.queueChoices();
-      queued.replaceChildren(element("legend", "配置待ちの取り込み（個別選択）"));
-      for (const {path, name, size} of choices) {
-        const label = element("label");
-        const input = element("input");
-        input.type = "checkbox";
-        input.value = path;
-        input.checked = checked;
-        label.append(input, document.createTextNode(`${name}（${size.toLocaleString("ja-JP")} バイト）`));
-        queued.append(label, element("br"));
-      }
-    };
-    queued.append(element("legend", "配置待ちの取り込み（個別選択）"));
-    this.dialog.append(queued);
-    this.action("配置待ちの一覧を取得", () => showQueued(false));
-    let paths=[];
-    this.action("素材の一覧を取得",async()=>{
-      paths=await this.service.choices();assets.replaceChildren(element("legend","取込素材（個別選択）"));
-      for(const path of paths){const label=element("label"),input=element("input");input.type="checkbox";input.value=path;label.append(input,document.createTextNode(path));assets.append(label,element("br"));}
-      this.status.textContent=`${paths.length}件。素材区分と対象Pathを選択してください。`;
-    });
-    this.action("全区分・全素材を選択",async()=>{
-      const all=await this.service.choices();paths=all;
-      assets.replaceChildren(element("legend","取込素材（個別選択）"));
-      for(const path of paths){const label=element("label"),input=element("input");input.type="checkbox";input.value=path;input.checked=true;label.append(input,document.createTextNode(path));assets.append(label,element("br"));}
-      await showQueued(true);
-      checks.forEach(input=>input.checked=true);
-    });
-    this.action("確認へ",async()=>{
-      const categories=checks.filter(input=>input.checked).map(input=>input.value);
-      const assetPaths=categories.includes("assets")?[...assets.querySelectorAll("input:checked")].map(input=>input.value):[];
-      if (categories.includes("queued_imports")) assetPaths.push(
-        ...[...queued.querySelectorAll("input:checked")].map(input => input.value));
-      this.confirm(await this.service.preview({categories,assetPaths}));
+    this.action("全区分を選択", () => checks.forEach(input => { input.checked = true; }));
+    this.action("確認へ", async () => {
+      const categories = checks.filter(input => input.checked).map(input => input.value);
+      this.confirm(await this.service.preview({categories, assetPaths:[]}));
     });
     this.action("取消",()=>this.dialog.close());
   }
@@ -99,11 +69,6 @@ export class LocalDeletionUI {
       list.append(element("li",`${item.label} (${item.category}): ${item.count}件 — ${item.after}${targets?" / "+targets:""}`));
     }
     for(const file of plan.files)list.append(element("li",`${file.path} (${file.size} bytes)`));
-    const queued = plan.files.filter(file => file.category === "queued_imports");
-    if (queued.length) {
-      const size = queued.reduce((bytes, file) => bytes + BigInt(file.size), 0n);
-      list.append(element("li", `配置待ち ${queued.length} 件・${size.toLocaleString("ja-JP")} バイト。再取込には元データの選択が必要です。`));
-    }
     this.dialog.append(list);
     this.action("確認したデータを削除",async()=>{
       try{this.result(await this.service.execute(plan));}
@@ -113,6 +78,11 @@ export class LocalDeletionUI {
   }
   recovery(journal) {
     this.page("未完了の削除があります");
+    if (journal.categories.some(category => RETIRED_CATEGORIES.has(category))) {
+      this.status.textContent = "旧バージョンの素材削除記録が残っています。";
+      this.action("閉じる", () => this.dialog.close());
+      return;
+    }
     this.dialog.append(element("p",`${journal.categories.map(category=>this.labels.get(category)??"アイテム残高").join("、")}のうち、未完了の項目だけを再試行します。`));
     this.action("未完了分を再試行",async()=>this.result(await this.service.resume()));
     this.action("閉じる",()=>this.dialog.close());
