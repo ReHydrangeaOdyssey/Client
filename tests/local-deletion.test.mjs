@@ -2034,7 +2034,7 @@ test("enemy display selection saves preserve the previous settings on a failed s
   } finally { env.restore(); }
 });
 
-test("Display model settings require an explicit model file, actor and Armature selection", async t => {
+test("Display model settings list available Armatures and allow removal of stale selections", async t => {
   const env = browser();
   t.after(() => env.restore());
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -2055,32 +2055,25 @@ test("Display model settings require an explicit model file, actor and Armature 
     activeDisplayModels:() => ({3:{structure_sha256:"a".repeat(64),armatures:["actor"]}}),
   };
   const assets = new SceneAssets();
-  assets.paths = async () => new Set(["model.ExportJson", "missing.ExportJson", "empty.ExportJson"]);
-  env.files.set("assets/model.ExportJson","{}");
-  env.files.set("assets/empty.ExportJson","");
+  assets.paths = async () => assert.fail("Model selection must not enumerate source files");
   env.files.set("settings/character_display_selections.json",JSON.stringify({schema_version:2,selections:[{
     character_id:1002,orientation:"left",structure_ref:3,armature_name:"actor",structure_sha256:"a".repeat(64),
   }]}));
   const dispose = installDisplayModelSettings(panel, {gameAssets:() => source, assets,current:() => true});
   t.after(dispose);
   await panel.ontoggle();
-  assert.equal(controls.get("[data-model-load]").disabled,true);
+  assert.equal(controls.has("[data-model-load]"),false);
+  assert.equal(controls.has("[data-model-file]"),false);
   assert.equal(controls.get("[data-model-save]").disabled,true);
-  const file = controls.get("[data-model-file]");
-  assert.deepEqual(file.options.map(option => option.value),["","model.ExportJson"]);
-  file.value = "model.ExportJson";
-  file.onchange();
-  assert.equal(controls.get("[data-model-load]").disabled,false);
   const target = controls.get("[data-model-target]");
   target.value = "[1001]";
   target.onchange();
   assert.equal(controls.get("[data-model-save]").disabled,true);
   const armature = controls.get("[data-model-armature]");
+  assert.deepEqual(armature.options.map(option => option.value),["",'["3","actor"]']);
   armature.value = '["3","actor"]';
   armature.onchange();
   assert.equal(controls.get("[data-model-save]").disabled,false);
-  const registration = controls.get("[data-model-registration]");
-  assert.deepEqual(registration.options.map(option => option.value),["new"]);
   target.value = "[1002]";
   controls.get("[data-model-orientation]").value = "left";
   target.onchange();

@@ -127,19 +127,6 @@ export class SceneAssets {
     }
     return this.dictionaries.get(extension).paths;
   }
-  async installedModelPaths(current) {
-    const installed = [];
-    for (const path of await this.paths("exportjson")) {
-      if (!current()) break;
-      try {
-        const file = await this.readFile(["assets", ...path.split("/")]);
-        if (file.size) installed.push(path);
-      } catch (error) {
-        if (error.name !== "NotFoundError") throw error;
-      }
-    }
-    return installed;
-  }
   prepareDictionaries() {
     if (this.#dictionaryPreparation) return this.#dictionaryPreparation;
     const preparation = this.#prepareDictionarySnapshot().finally(() => {
