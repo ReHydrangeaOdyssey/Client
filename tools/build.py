@@ -312,6 +312,16 @@ def main():
         paths = copy_web_files(ROOT / "web", output)
         entries = scenes(scene_source, destination=output)
         write_json(SCENE_INDEX, {"scenes": entries}, output)
+        managed_paths = {item["path"] for item in inventory["files"]}
+        if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
+            raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
+        managed_assets.write(managed, output)
+        managed_assets.verify_publication(inventory, output)
+        for name, document in (("game_assets_source.json", source), ("game_assets_manifest.json", inventory),
+                               ("asset_dictionary_sha256.json", digests)):
+            write_json(name, document, output)
+        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                        "--", str(output)], cwd=ROOT, check=True)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "--lib",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
@@ -319,27 +329,17 @@ def main():
                         "--out-dir", str(output / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
-        managed_assets.write(managed, output)
-        managed_assets.verify_publication(inventory, output)
         write_json("runtime_config.json", configuration, output)
         paths += ["LICENSE", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm",
                   SCENE_INDEX, "runtime_config.json"]
         paths += ["assets/scene/" + item["scene_name"] + ".json" for item in entries]
-        for name, document in (("game_assets_source.json", source), ("game_assets_manifest.json", inventory),
-                               ("asset_dictionary_sha256.json", digests)):
-            write_json(name, document, output)
-            paths.append(name)
-        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
-                        "--", str(output)], cwd=ROOT, check=True)
+        paths += ["game_assets_source.json", "game_assets_manifest.json", "asset_dictionary_sha256.json"]
         files = static_file_entries(output, paths)
         version = args.client_version
         if version is None:
             version = publication_version(source["commit_sha"], files, inventory)
         identifier = embed_build_identity(version, files, output)
         history = ROOT / ".build-history"
-        managed_paths = {item["path"] for item in inventory["files"]}
-        if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
-            raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
         generation = build_manifest(version, identifier, source["commit_sha"], files, inventory)
         publish_build(args.publication_root, output, generation, validate_publication_manifest,
                       lambda path: validate_publication_manifest(path, dictionary),
