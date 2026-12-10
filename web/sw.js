@@ -190,7 +190,7 @@ self.addEventListener("message", event => {
     };
     event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal).then(
       result => port?.postMessage(result),
-      error => port?.postMessage({ok:false, reason:error.name})).finally(() => port?.close?.()));
+      error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:error.name})).finally(() => port?.close?.()));
     return;
   }
   if (event.data?.type === "bootstrap-state") {
@@ -307,12 +307,21 @@ async function fixedBootstrapRelease(signal) {
   const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
   if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1 ||
       !Array.isArray(manifest.files)) throw new Error("Unsupported bootstrap manifest");
-  const base = bootstrapUrl(`builds/${manifest.client_build_id}/`);
+  const directory = `builds/${manifest.client_build_id}/`;
+  const base = bootstrapUrl(directory);
   const pinned = await fetch(new URL(MANIFEST, base), options);
   const hash = await sha256(raw);
-  const fixed = await readBootstrapBytes(pinned, raw.byteLength);
-  if (await sha256(fixed) !== hash)
-    throw new Error("Bootstrap fixed manifest hash mismatch");
+  const fixed = await readBootstrapBytes(pinned, BOOTSTRAP_MANIFEST_LIMIT);
+  const actual = await sha256(fixed);
+  if (actual !== hash) {
+    const error = new Error("Bootstrap fixed manifest hash mismatch");
+    error.bootstrapFailure = {ok:false, reason:"fixed_build_manifest_conflict",
+      path:directory + MANIFEST, httpStatus:pinned.status, logContext:{
+        stage:"compare_published_and_fixed_manifest", actual_build_id:manifest.client_build_id,
+        expected_sha256:hash, actual_sha256:actual, expected_size:raw.byteLength, actual_size:fixed.byteLength,
+      }};
+    throw error;
+  }
   return {base, manifest, hash, raw};
 }
 
@@ -377,7 +386,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   const replacing = release.reason === "fixed_build_unavailable";
   if (replacing) {
     try { release = await fixedBootstrapRelease(); }
-    catch { return {ok:false, reason:"replacement_build_unavailable"}; }
+    catch (error) { return error.bootstrapFailure ?? {ok:false, reason:"replacement_build_unavailable"}; }
     if (release.manifest.client_build_id === state.active.id)
       return {ok:false, reason:release.hash === state.active.manifestHash
         ? "fixed_build_unavailable" : "fixed_build_manifest_conflict"};

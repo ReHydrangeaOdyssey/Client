@@ -246,7 +246,7 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
     const messages = {
       fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
       replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
-      fixed_build_manifest_conflict:"固定世代の目録が保存済みの SHA-256 と一致しません。",
+      fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
       fixed_build_manifest_request_failed:"使用中の Build の配布目録を取得できませんでした。時間をおいて再試行してください。",
       invalid_initial_stage:"中断した初回取得の記録が不正です。",
     };

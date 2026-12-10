@@ -1177,8 +1177,12 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json","static_manifest.json","builds/8/static_manifest.json"]);
   assert.equal(cached[0][2],latest);
   assert.deepEqual(state,{active});
-  latestFixed = latest.replace("8","9");
-  assert.equal((await prepare()).reason,"replacement_build_unavailable");
+  latestFixed = latest + "\n";
+  const inconsistent = await prepare();
+  assert.equal(inconsistent.reason,"fixed_build_manifest_conflict");
+  assert.equal(inconsistent.path,"builds/8/static_manifest.json");
+  assert.equal(inconsistent.logContext.expected_sha256,sha256(latest));
+  assert.equal(inconsistent.logContext.actual_sha256,sha256(latestFixed));
   requests.length = 0;
   oldStatus = 200;
   oldBody = old + " ";
