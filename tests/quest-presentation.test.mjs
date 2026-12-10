@@ -1328,6 +1328,23 @@ test("cutin completion is independent of Voice and cancelled asynchronous loads 
   await next;
   assert.deepEqual(effects,[["registered-effect","se"]]);
   withEffects.destroy();
+  let finishPlayback;
+  let markPlaybackStarted;
+  const playbackStarted = new Promise(resolve => { markPlaybackStarted = resolve; });
+  const crossingWave = new QuestVoiceController(p,{play() {
+    markPlaybackStarted();
+    return new Promise(resolve => { finishPlayback = resolve; });
+  }},{voice:async () => ({hash:"starts before Wave retirement"})});
+  crossingWave.direct("verified_voice");
+  await playbackStarted;
+  let stoppedWhenStarting = false;
+  const playback = {started:true,stop:() => { stoppedWhenStarting = true; }};
+  crossingWave.retireWave();
+  finishPlayback({ok:true,playback});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(stoppedWhenStarting,false);
+  crossingWave.destroy();
+  assert.equal(stoppedWhenStarting,true);
 });
 
 test("normal attack Voice uses pre-hit combo before tray type", () => {

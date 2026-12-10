@@ -114,7 +114,7 @@ export class AudioSystem {
     const context=this.context;let gain;
     try{gain=prepared?.gain ?? context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
-    const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,worker:null,timer:null,clock:null,
+    const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
@@ -128,6 +128,7 @@ export class AudioSystem {
       if (prepared) {
         const node = prepared.node ?? pcmNode(context, prepared.first, resource.sampleRate);
         schedulePcm(context, gain, playback, node, resource.sampleRate);
+        playback.started = true;
       }
       await this.#pumpPlayback(context, gain, playback, resource, kind, isCurrent);
       if (playback.stopped && !isCurrent()) return {ok:false,error:"stale_audio"};
@@ -136,10 +137,9 @@ export class AudioSystem {
   }
   #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {
     let eof = false;
-    let started = playback.nodes.size > 0;
     const pump = async () => {
       if (playback.stopped) return;
-      if (!started && !isCurrent()) { playback.stop(); return; }
+      if (!playback.started && !isCurrent()) { playback.stop(); return; }
       try {
         if (context.state !== "running") {
           playback.timer = setTimeout(pump, IDLE_POLL_MS);
@@ -154,12 +154,12 @@ export class AudioSystem {
         if (playback.clock.refill(context.currentTime)) {
           const part = await playback.worker.request("pull");
           if (playback.stopped) return;
-          if (!started && !isCurrent()) { playback.stop(); return; }
+          if (!playback.started && !isCurrent()) { playback.stop(); return; }
           validatePcm(part.pcm, resource.sampleRate);
           if (part.pcm.length) {
             const node = pcmNode(context, part.pcm, resource.sampleRate);
             schedulePcm(context, gain, playback, node, resource.sampleRate);
-            started = true;
+            playback.started = true;
           }
           if (part.eof) {
             if (kind === "bgm") await playback.worker.request("reset");
