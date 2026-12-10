@@ -59,8 +59,12 @@ async function cachedManifest(cache, revision) {
   if (!marker) return null;
   const bytes = await marker.arrayBuffer();
   if (await sha256(bytes) !== revision) return null;
+  return decodeStoredManifest(bytes);
+}
+
+function decodeStoredManifest(bytes) {
   try {
-    const manifest = JSON.parse(new TextDecoder().decode(bytes));
+    const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
     return [2, 3].includes(manifest?.schema_version) && Array.isArray(manifest.files) ? manifest : null;
   } catch {
     return null;
@@ -113,7 +117,7 @@ async function restoreFixedManifest(cache, active, persist = true) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
-  const manifest = JSON.parse(new TextDecoder().decode(bytes));
+  const manifest = decodeStoredManifest(bytes);
   if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
     return null;
   if (persist) await cache.put(manifestUrl().href, new Response(bytes, {headers:{

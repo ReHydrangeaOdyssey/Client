@@ -694,6 +694,17 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
   assert.equal(await (await runInContext('serveBootstrapInstallFile("owner", hash, request)', context)).text(), bytes);
   assert.equal(await cached.get(root + "static_manifest.json").text(), raw);
   assert.equal(await cached.get(root + path).text(), bytes);
+  const invalid = Buffer.concat([Buffer.from('{"schema_version":3,"client_build_id":42,"files":[],"text":"'),
+    Buffer.from([0xff]), Buffer.from('"}')]);
+  stored.set("game/versions/42/static_manifest.json", invalid);
+  context.invalidHash = digest(invalid);
+  const invalidFromOpfs = await runInContext(
+    "restoreFixedManifest(null, {id:42, manifestHash:invalidHash}, false)", context);
+  assert.equal(invalidFromOpfs, null);
+  cached.set(root + "static_manifest.json", new Response(invalid));
+  const invalidFromCache = await runInContext(
+    "caches.open('reorsg-build-candidate-' + hash).then(cache => cachedManifest(cache, invalidHash))", context);
+  assert.equal(invalidFromCache, null);
 });
 
 test("Bootstrap exposes Quest recovery only from the verified saved Build without falling back to the network", async () => {
