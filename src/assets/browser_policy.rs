@@ -47,6 +47,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             release_manifests::valid_initial_dictionary_reference(&a[0])
         )),
         "runtimeDictionaryDigests" => release_manifests::runtime_dictionary_digests(&a[0]),
+        "stagedDictionaryMatchesManifest" => {
+            dictionary_revision::staged_dictionary_matches_manifest(&a[0], &a[1])
+        }
         "dictionaryTransferSize" => release_manifests::dictionary_transfer_size(&a[0]),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
         "exportJsonDictionaryText" => {

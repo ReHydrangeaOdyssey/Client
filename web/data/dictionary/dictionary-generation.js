@@ -142,7 +142,7 @@ export async function prepareDictionaryFromRevision(marker) {
       .map(entry => [entry.path.slice(2), entry]));
     const markerName = "staged-dictionary.json";
     const existing = await managedAssetMarker(inventory.directory, markerName);
-    if (existing && await dictionaryRevisionIntact(existing, entries)) return existing;
+    if (existing && await dictionaryRevisionIntact(existing, inventory.entries)) return existing;
     const digestListText = JSON.stringify({files:[...entries.values()].map(entry => ({
       path:entry.path.slice("./assets/dict/".length), sha256:entry.sha256,
     }))});
@@ -161,16 +161,12 @@ export async function prepareDictionaryFromRevision(marker) {
 }
 
 async function dictionaryRevisionIntact(generation, entries) {
-  if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1 ||
-      generation.validationLevel !== "digest_verified") return false;
+  if (!policy("stagedDictionaryMatchesManifest", generation, entries)) return false;
   try {
     const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
     for (const extension of EXTENSIONS) {
       const key = extension.toLowerCase();
-      const entry = entries.get(`assets/dict/${key}/${FILENAME}`);
-      const file = generation.files?.[key];
-      if (!entry || file?.sha256 !== entry.sha256 || file?.sizeBytes !== entry.size_bytes) return false;
-      await readVerifiedDictionary(directory, key, file);
+      await readVerifiedDictionary(directory, key, generation.files[key]);
     }
     return true;
   } catch (error) {

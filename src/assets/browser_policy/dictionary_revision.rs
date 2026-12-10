@@ -108,19 +108,39 @@ pub(super) fn dictionary_matches_manifest(
     active: &Value,
     manifest: &Value,
 ) -> Result<Value, &'static str> {
+    dictionary_files_match(&active["files"], manifest, "size_bytes").map(Value::Bool)
+}
+
+pub(super) fn staged_dictionary_matches_manifest(
+    staged: &Value,
+    manifest: &Value,
+) -> Result<Value, &'static str> {
+    use crate::serialization::value::positive_safe_u64;
+    if positive_safe_u64(&staged["generationId"]).is_none()
+        || staged["validationLevel"] != "digest_verified"
+    {
+        return Ok(Value::Bool(false));
+    }
+    dictionary_files_match(&staged["files"], manifest, "sizeBytes").map(Value::Bool)
+}
+
+fn dictionary_files_match(
+    files: &Value,
+    manifest: &Value,
+    size_key: &str,
+) -> Result<bool, &'static str> {
     let entries = manifest
         .as_array()
         .ok_or("Invalid GameAssets manifest entries")?;
-    let matches = DICTIONARY_EXTENSIONS.iter().all(|extension| {
+    Ok(DICTIONARY_EXTENSIONS.iter().all(|extension| {
         let path = format!("./assets/dict/{extension}/assets_dict.json");
         entries.iter().any(|entry| {
             entry["kind"] == "asset_dictionary"
                 && entry["path"] == path
-                && entry["sha256"] == active["files"][*extension]["sha256"]
-                && entry["size_bytes"] == active["files"][*extension]["size_bytes"]
+                && entry["sha256"] == files[*extension]["sha256"]
+                && entry["size_bytes"] == files[*extension][size_key]
         })
-    });
-    Ok(json!(matches))
+    }))
 }
 
 struct DictionaryDestination<'a> {
