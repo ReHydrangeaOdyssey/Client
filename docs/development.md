@@ -23,7 +23,7 @@ cargo build --offline --locked --target wasm32-unknown-unknown --features contra
 wasm-bindgen --target nodejs --no-typescript --out-dir target/contract-wasm target/wasm32-unknown-unknown/debug/reorsg_client.wasm
 node --input-type=commonjs -e "require('node:fs').writeFileSync('target/contract-wasm/package.json', JSON.stringify({type:'commonjs'}))"
 node tests/core-wasm.cjs target/contract-wasm/reorsg_client.js
-node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs tests/scene-runtime.test.mjs tests/audio.test.mjs tests/local-deletion.test.mjs
+node --test tests/server-controller.test.mjs tests/quest-presentation.test.mjs tests/protobuf-stream.test.mjs tests/video.test.mjs tests/animation.test.mjs tests/api-policy.test.mjs tests/scene-runtime.test.mjs tests/audio.test.mjs tests/local-deletion.test.mjs tests/error-log.test.mjs
 ```
 
 JavaScriptの接続層テストも生成済みWASMを使用するため、上記のWASM生成後に実行する。認証状態の代替JavaScript実装は使用しない。
@@ -100,6 +100,8 @@ $env:REORSG_LAN_NETWORK = "192.168.0.0/24"
 ### 素材辞書が見つからない場合
 
 ローカルテストは既定でブラウザーの OPFS を使用する。`python tools/serve_https.py --build` で起動し、復旧画面の「ファイルを追加」から素材を取り込める。辞書が未取得の場合、素材は保留に保存できる。利用には検証済み辞書が必要。Scene は従来どおりビルド時に取り込む。
+
+スマートフォンで起動エラーを調査するときは、復旧画面の「エラーログをダウンロード」でログを準備する。「端末に保存・共有」が表示されたら保存先を選ぶ。「error.log を保存」から直接保存することもできる。
 
 テストプレイでも、利用者が取り込んだ素材をブラウザー内保存領域（OPFS）から読み込む。GameAssets は Scene JSON や辞書などの配布データを供給する。
 
