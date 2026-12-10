@@ -174,6 +174,7 @@ export async function saveOfflineDraw({
     if (proposal.character_ids?.length !== draws) throw new Error("抽選結果の件数が一致しません。");
     const committed = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
+      verifyTable?.();
       economyOperation(state, "gachaPreflight", currency, draws, quote, admitted.id);
       const result = economyOperation(state, "commitGacha", {
         ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,

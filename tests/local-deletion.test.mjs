@@ -1228,6 +1228,17 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       verifyTable() { throw new Error("table changed"); },
     }), /table changed/);
     assert.deepEqual(env.records.get("state"), initial);
+    let tableCurrent = true;
+    await assert.rejects(saveOfflineDraw({
+      currency:"HolyStone", draws:1, quote,
+      verifyTable() { if (!tableCurrent) throw new Error("table changed during draw"); },
+      async prepareDraw() {
+        tableCurrent = false;
+        return {character_ids:[1001]};
+      },
+    }), /table changed during draw/);
+    assert.deepEqual(env.records.get("state"), {...initial, next_gacha_operation_id:2});
+    env.records.set("state", initial);
     env.held.add("reorsg-quest-run");
     await assert.rejects(saveOfflineDraw({currency:"HolyStone",draws:1,prepareDraw:noReinitialization}));
     env.held.delete("reorsg-quest-run");
