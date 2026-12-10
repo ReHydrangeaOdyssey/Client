@@ -54,6 +54,9 @@ async function sha256(bytes) {
   for (const byte of digest) hex += digits[byte >>> 4] + digits[byte & 0xf];
   return hex;
 }
+async function matchesDistributionBytes(bytes, entry) {
+  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256;
+}
 function cacheRevision(name) {
   const revision = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : "";
   return VERSION.test(revision) ? revision : null;
@@ -140,7 +143,7 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const path = entry.path.slice(2);
   const bytes = await readFixedStorage(id, path, entry.size_bytes);
-  if (!bytes || bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return null;
+  if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
   const url = new URL(entry.path, self.registration.scope);
   const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript",
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
@@ -150,9 +153,13 @@ async function restoreFixedEntry(cache, id, entry, persist = true) {
   return response;
 }
 
+function missingFixedEntry(manifest, required) {
+  return required.find(([path, kind]) =>
+    !manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+}
+
 function hasFixedBuildShell(manifest) {
-  return FIXED_BUILD_SHELL.every(([path, kind]) =>
-    manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+  return missingFixedEntry(manifest, FIXED_BUILD_SHELL) === undefined;
 }
 
 async function fixedBuildShellReady(cache, manifest) {
@@ -395,7 +402,7 @@ async function downloadBootstrap(cache) {
     try {
       const response = await fetch(new URL(relative, base), options);
       const bytes = await readBootstrapBytes(response, entry.size_bytes);
-      if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256)
+      if (!await matchesDistributionBytes(bytes, entry))
         throw new Error("Bootstrap file integrity check failed");
       files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
     } catch (cause) {
@@ -559,7 +566,7 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
-  if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return Response.error();
+  if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
   const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
   await cache.put(bootstrapUrl(relative), response.clone());
   return response;
@@ -640,8 +647,7 @@ async function handleBuildMessage(event) {
     if (manifest?.client_build_id !== candidate.id ||
         manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
       return {ok:false, reason:"invalid_candidate_cache"};
-    const missingScene = FIXED_BUILD_STARTUP_SCENES.find(([path, kind]) =>
-      !manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+    const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
     if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
       logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
     if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
@@ -1204,7 +1210,7 @@ async function managedCandidateUrls(cache, inventory) {
   const response = await cache.match(new URL("./" + GAME_ASSETS_MANIFEST, manifestUrl()));
   if (!response) return null;
   const bytes = await response.arrayBuffer();
-  if (bytes.byteLength !== inventory.size_bytes || await sha256(bytes) !== inventory.sha256) return null;
+  if (!await matchesDistributionBytes(bytes, inventory)) return null;
   try {
     const files = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes)).files;
     return Array.isArray(files) ? entryUrls(files, "./assets/") : null;
