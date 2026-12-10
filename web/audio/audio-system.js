@@ -19,10 +19,11 @@ export class AudioSystem {
     this.context=null;this.onError=onError;this.playbacks=new Set();this.bgm=null;this.pendingBgm=null;
   }
   async prepare(data,assets) {
-    const loaded=await assets.bytes(data.file);return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1));
+    const loaded=await assets.bytes(data.file);
+    return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1), "hca", {persistKey:data.persistKey});
   }
-  async prepareBytes(bytes, hash, filename, codec = "hca") {
-    return prepareDecodedAudio(bytes, hash, filename, codec);
+  async prepareBytes(bytes, hash, filename, codec = "hca", options) {
+    return prepareDecodedAudio(bytes, hash, filename, codec, options);
   }
   unlock() {
     if (!this.#foreground) return Promise.resolve();

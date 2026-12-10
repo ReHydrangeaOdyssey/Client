@@ -35,7 +35,7 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
   if (saved && !saved.ok) throw new Error(saved.error);
 }
 
-export async function prepareDecodedAudio(bytes, hash, filename, codec) {
+export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true} = {}) {
   const epoch = await generation();
   const id = cachePolicy("id", filename, hash);
   const cache = await keyCache();
@@ -46,8 +46,8 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec) {
     const info = await worker.request("open", {bytes: copy, cachedKey: cached, codec}, [copy]);
     const first = await worker.request("pull");
     validatePcm(first.pcm, info.sampleRate);
-    if (info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
-    else if (cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (persistKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
+    else if (persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     return {
       hash, sampleRate: info.sampleRate, channels: info.channels,
       dispose() { /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
@@ -64,7 +64,7 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec) {
       },
     };
   } catch (error) {
-    if (cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     throw error;
   } finally {
     worker.close();
