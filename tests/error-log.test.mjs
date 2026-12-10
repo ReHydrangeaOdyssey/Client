@@ -430,6 +430,17 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
   stores.get("reorsg-bootstrap").set(`${root}__bootstrap_cache/${install.hash}/index.html`, new Response("wrong content"));
   assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
+  const oldManifest = JSON.stringify({schema_version:2, client_build_id:125, files:[{path:"./index.html"}]});
+  const oldHash = createHash("sha256").update(oldManifest).digest("hex");
+  active = {id:125, manifestHash:oldHash, cacheName:"reorsg-static-" + oldHash};
+  const oldCache = cache(active.cacheName);
+  await oldCache.put(root + "static_manifest.json", new Response(oldManifest));
+  await oldCache.put(root + "index.html", new Response(oldHtml));
+  const legacyState = await runInContext("readBootstrapState()", context);
+  assert.equal(legacyState.ready, false);
+  assert.equal(legacyState.hasActive, true);
+  assert.equal(legacyState.reason, "legacy_build_requires_recovery");
+  assert.equal(await (await oldCache.match(root + "static_manifest.json")).text(), oldManifest);
 });
 
 test("a dictionary-only commit preserves the active Build and rejects stale revisions", async () => {

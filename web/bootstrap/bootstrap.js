@@ -117,10 +117,12 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       return;
     }
     if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
-    if (!state.ready || forceRecovery) {
+    if (!state.ready || !state.fixedBuildId || forceRecovery) {
       if (state.hasActive) {
         const questRequested = forceRecovery && requestedRecovery === "quest";
-        status.textContent = questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
+        status.textContent = state.reason === "legacy_build_requires_recovery" || (state.ready && !state.fixedBuildId)
+          ? "旧形式の配布データが保存されています。復旧から現行の固定Buildを確認してください。"
+          : questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
           : "使用中の配布データを固定世代から修復できます。";
         questRecovery.textContent = "クエストの保存データを確認";
         if (questRequested && state.ready) retry.textContent = "タイトルへ戻る";
@@ -140,7 +142,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       startInitialAcquisition();
       return;
     }
-    const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
+    const entry = `./builds/${state.fixedBuildId}/index.html`;
     const target = new URL(entry, parent);
     if (firstAcquisition) target.hash = "initial-preparation";
     location.replace(target.href);

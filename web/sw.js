@@ -251,16 +251,11 @@ async function readBootstrapState() {
     initialInterrupted:!active && Boolean(state.initialStage)};
   const cache = await caches.open(active.cacheName);
   const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
-  let ready = false;
-  if (manifest?.client_build_id === active.id) {
-    if (manifest.schema_version === 3) ready = await fixedBuildShellReady(cache, manifest);
-    else {
-      const page = manifest.files.find(file => file.path === "./index.html");
-      ready = Boolean(page && await bootEntryVerified(cache, page));
-    }
-  }
-  return {ok:true, ready:Boolean(ready), hasActive:true, pending:Boolean(pending),
-    fixedBuildId:ready && manifest.schema_version === 3 ? active.id : null};
+  const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
+  const ready = manifest?.schema_version === 3 && manifest.client_build_id === active.id &&
+    await fixedBuildShellReady(cache, manifest);
+  return {ok:true, ready, hasActive:true, pending:Boolean(pending),
+    fixedBuildId:ready ? active.id : null, ...(legacy ? {reason:"legacy_build_requires_recovery"} : {})};
 }
 
 function bootstrapUrl(path) {
