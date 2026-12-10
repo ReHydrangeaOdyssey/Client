@@ -318,6 +318,11 @@ async function parseBootstrapManifest(raw, path, status) {
   } catch {
     throw bootstrapManifestFailure("invalid_json", path, status, context);
   }
+  await validateBootstrapManifestIdentity(manifest, path, status, context);
+  return manifest;
+}
+
+async function validateBootstrapManifestIdentity(manifest, path, status, context) {
   if (manifest?.schema_version !== 3 || !validBootstrapBuildId(manifest.client_build_id) ||
       typeof manifest.client_version !== "string" || !manifest.client_version || !Array.isArray(manifest.files))
     throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
@@ -328,7 +333,6 @@ async function parseBootstrapManifest(raw, path, status) {
     throw bootstrapManifestFailure("client_build_id_mismatch", path, status, {
       ...context, expected_build_id:id, actual_build_id:manifest.client_build_id,
     });
-  return manifest;
 }
 
 async function fixedBootstrapRelease(signal) {
@@ -468,6 +472,10 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
     if (!fixed.raw) return fixed;
     signal?.throwIfAborted();
     await cacheInitialManifest(stage, fixed.raw);
+  } else {
+    await validateBootstrapManifestIdentity(manifest, `builds/${id}/${MANIFEST}`, undefined, {
+      stage:"validate_manifest_schema", source:"cache", expected_sha256:hash,
+    });
   }
   signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);

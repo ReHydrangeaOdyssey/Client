@@ -792,13 +792,15 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
   const path = "data/bootstrap-install.js";
   const bytes = "export {};";
   const digest = value => createHash("sha256").update(value).digest("hex");
-  const raw = JSON.stringify({schema_version:3, client_build_id:42,
+  const version = "bootstrap-opfs-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const raw = JSON.stringify({schema_version:3, client_version:version, client_build_id:id,
     files:[{path:"./" + path, sha256:digest(bytes), size_bytes:Buffer.byteLength(bytes)}]});
   const hash = digest(raw);
-  const initialStage = {phase:"staged", id:42, manifestHash:hash};
+  const initialStage = {phase:"staged", id, manifestHash:hash};
   const stored = new Map([
-    ["game/versions/42/static_manifest.json", raw],
-    ["game/versions/42/" + path, bytes],
+    [`game/versions/${id}/static_manifest.json`, raw],
+    [`game/versions/${id}/` + path, bytes],
   ]);
   function directory(parts = []) {
     return {
@@ -812,16 +814,16 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
   }
   const cached = new Map();
   const context = createContext({
-    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    URL, Response, TextDecoder, TextEncoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener() {},
       navigator:{storage:{getDirectory:async () => directory()}},
       reorsgClientBuildState:async () => ({initialStage})},
     caches:{has:async () => true, open:async name => {
-      assert.equal(name, "reorsg-build-candidate-" + hash);
+      assert.equal(name, "reorsg-build-candidate-" + initialStage.manifestHash);
       return {match:async url => cached.get(url)?.clone(), put:async (url, response) => cached.set(url,response)};
     }},
     fetch:async () => assert.fail("Verified OPFS data is available without the network"),
-    hash, request:{url:`${root}__bootstrap_install/${hash}/${path}`},
+    hash, id, request:{url:`${root}__bootstrap_install/${hash}/${path}`},
   });
   runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal((await runInContext('prepareInitialBootstrapInstall("owner")', context)).hash, hash);
@@ -830,10 +832,10 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
   assert.equal(await cached.get(root + path).text(), bytes);
   const invalid = Buffer.concat([Buffer.from('{"schema_version":3,"client_build_id":42,"files":[],"text":"'),
     Buffer.from([0xff]), Buffer.from('"}')]);
-  stored.set("game/versions/42/static_manifest.json", invalid);
+  stored.set(`game/versions/${id}/static_manifest.json`, invalid);
   context.invalidHash = digest(invalid);
   const invalidFromOpfs = await runInContext(
-    "restoreFixedManifest(null, {id:42, manifestHash:invalidHash}, false)", context);
+    "restoreFixedManifest(null, {id, manifestHash:invalidHash}, false)", context);
   assert.equal(invalidFromOpfs, null);
   cached.set(root + "static_manifest.json", new Response(invalid));
   const invalidFromCache = await runInContext(
@@ -843,6 +845,11 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
     size:8_000_001, arrayBuffer:() => assert.fail("Oversized cached manifests must not be materialized"),
   })})};
   assert.equal(await runInContext("cachedManifest(oversizedCache, hash)", context), null);
+  const mismatched = JSON.stringify({...JSON.parse(raw), client_version:version + "-different"});
+  initialStage.manifestHash = digest(mismatched);
+  cached.set(root + "static_manifest.json", new Response(mismatched));
+  await assert.rejects(runInContext('prepareInitialBootstrapInstall("owner")', context),
+    {message:"client_build_id_mismatch"});
 });
 
 test("Bootstrap exposes Quest recovery only from the verified saved Build without falling back to the network", async () => {
