@@ -310,7 +310,7 @@ function validBootstrapBuildId(id) {
   return Number.isSafeInteger(id) && id > 0 && id < 2 ** 48;
 }
 
-function parseBootstrapManifest(raw, path, status) {
+async function parseBootstrapManifest(raw, path, status) {
   const context = {stage:"validate_manifest_schema", actual_size:raw.byteLength};
   let manifest;
   try {
@@ -319,8 +319,15 @@ function parseBootstrapManifest(raw, path, status) {
     throw bootstrapManifestFailure("invalid_json", path, status, context);
   }
   if (manifest?.schema_version !== 3 || !validBootstrapBuildId(manifest.client_build_id) ||
-      !Array.isArray(manifest.files))
+      typeof manifest.client_version !== "string" || !manifest.client_version || !Array.isArray(manifest.files))
     throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
+  // Build ID = unsigned big-endian integer of the first six SHA-256 bytes of the UTF-8 Version.
+  const versionHash = await sha256(new TextEncoder().encode(manifest.client_version));
+  const id = Number.parseInt(versionHash.slice(0, 12), 16);
+  if (id !== manifest.client_build_id)
+    throw bootstrapManifestFailure("client_build_id_mismatch", path, status, {
+      ...context, expected_build_id:id, actual_build_id:manifest.client_build_id,
+    });
   return manifest;
 }
 
@@ -331,7 +338,7 @@ async function fixedBootstrapRelease(signal) {
     throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
       {stage:"fetch_published_manifest"});
   const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
-  const manifest = parseBootstrapManifest(raw, MANIFEST, latest.status);
+  const manifest = await parseBootstrapManifest(raw, MANIFEST, latest.status);
   const directory = `builds/${manifest.client_build_id}/`;
   const base = bootstrapUrl(directory);
   const pinned = await fetch(new URL(MANIFEST, base), options);
@@ -492,7 +499,7 @@ async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
   if (actual !== hash) return failure("fixed_build_manifest_conflict", {
     stage:"verify_fixed_manifest", actual_sha256:actual, actual_size:raw.byteLength,
   });
-  const manifest = parseBootstrapManifest(raw, path, response.status);
+  const manifest = await parseBootstrapManifest(raw, path, response.status);
   if (manifest.client_build_id !== id)
     return failure("client_build_id_mismatch", {
       stage:"validate_manifest_schema", actual_build_id:manifest.client_build_id,

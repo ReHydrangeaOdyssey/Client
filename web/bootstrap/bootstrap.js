@@ -251,7 +251,7 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
       fixed_build_manifest_request_failed:"固定世代の配布目録を取得できませんでした。時間をおいて再試行してください。",
       invalid_json:"配布目録をJSONとして読み込めませんでした。",
       invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
-      client_build_id_mismatch:"固定世代の配布目録のBuild IDが保存済みのBuild IDと一致しません。",
+      client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
       invalid_initial_stage:"中断した初回取得の記録が不正です。",
     };
     return {ok:false, path:prepared?.path ?? "static_manifest.json",

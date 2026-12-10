@@ -772,7 +772,9 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
-  const makeManifest = startup => JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
+  const version = "bootstrap-adoption-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[1],
     files:[...startup, [titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
       path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
@@ -791,7 +793,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     self:{location:new URL("sw.js", scope), registration:{scope},
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       addEventListener:(type, handler) => handlers.set(type, handler)},
-    URL, Response, TextDecoder, Uint8Array, AbortController, crypto:webcrypto,
+    URL, Response, TextDecoder, TextEncoder, Uint8Array, AbortController, crypto:webcrypto,
     caches:{open:async () => cache},
     fetch:async (_url, {signal}) => {
       if (!abortFetch) return new Response(manifest);
@@ -828,7 +830,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   assert.equal(state.initialStage.phase,"selecting");
   let prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
-  const candidate = {id:7,
+  const candidate = {id,
     dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:1, generation_id:1},
     active_revision:1, gameAssetsHash:"c".repeat(64)};
   const adopt = () => message({type:"client-build-adopt-fixed", candidate:{...candidate,
@@ -854,7 +856,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
     generation_id:candidate.dictionary.generation_id};
   assert.equal((await adopt()).ok,true);
-  assert.equal(state.active.id,7);
+  assert.equal(state.active.id,id);
   assert.equal(state.initialStage,null);
 });
 
@@ -1135,11 +1137,15 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.invalid/play/";
-  const old = JSON.stringify({schema_version:3,client_build_id:7,files:[]});
-  const latest = JSON.stringify({schema_version:3,client_build_id:8,files:[]});
+  const oldVersion = "bootstrap-old";
+  const oldId = createHash("sha256").update(oldVersion).digest().readUIntBE(0, 6);
+  const old = JSON.stringify({schema_version:3,client_version:oldVersion,client_build_id:oldId,files:[]});
+  const latestVersion = "bootstrap-latest";
+  const latestId = createHash("sha256").update(latestVersion).digest().readUIntBE(0, 6);
+  const latest = JSON.stringify({schema_version:3,client_version:latestVersion,client_build_id:latestId,files:[]});
   let published = latest;
   const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
-  const active = {id:7,manifestHash:sha256(old)};
+  const active = {id:oldId,manifestHash:sha256(old)};
   const requests = [];
   const cached = [];
   let state = {active};
@@ -1152,14 +1158,14 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
     self:{location:new URL("sw.js",scope),registration:{scope},
       reorsgClientBuildState:async () => state,
       addEventListener:(type,handler) => handlers.set(type,handler)},
-    URL,Response,TextDecoder,Uint8Array,crypto:webcrypto,
+    URL,Response,TextDecoder,TextEncoder,Uint8Array,crypto:webcrypto,
     caches:{open:async name => ({async put(url,response) { cached.push([name,url,await response.text()]); }})},
     fetch:async url => {
       const path = String(url).slice(scope.length);
       requests.push(path);
-      if (path === "builds/7/static_manifest.json") return new Response(oldBody,{status:oldStatus});
+      if (path === `builds/${oldId}/static_manifest.json`) return new Response(oldBody,{status:oldStatus});
       if (path === "static_manifest.json") return new Response(published);
-      if (path === "builds/8/static_manifest.json") return new Response(latestFixed,{status:latestFixedStatus});
+      if (path === `builds/${latestId}/static_manifest.json`) return new Response(latestFixed,{status:latestFixedStatus});
       assert.fail(path);
     },
   });
@@ -1173,21 +1179,21 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
     await completion;
     return {...reply};
   };
-  assert.deepEqual(await prepare(),{ok:true,id:8,hash:sha256(latest),replacing:true,
-    previousId:7,previousHash:sha256(old)});
-  assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json","static_manifest.json","builds/8/static_manifest.json"]);
+  assert.deepEqual(await prepare(),{ok:true,id:latestId,hash:sha256(latest),replacing:true,
+    previousId:oldId,previousHash:sha256(old)});
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`,"static_manifest.json",`builds/${latestId}/static_manifest.json`]);
   assert.equal(cached[0][2],latest);
   assert.deepEqual(state,{active});
   latestFixed = latest + "\n";
   const inconsistent = await prepare();
   assert.equal(inconsistent.reason,"fixed_build_manifest_conflict");
-  assert.equal(inconsistent.path,"builds/8/static_manifest.json");
+  assert.equal(inconsistent.path,`builds/${latestId}/static_manifest.json`);
   assert.equal(inconsistent.logContext.expected_sha256,sha256(latest));
   assert.equal(inconsistent.logContext.actual_sha256,sha256(latestFixed));
   latestFixedStatus = 503;
   const fixedRequest = await prepare();
   assert.equal(fixedRequest.reason,"fixed_build_manifest_request_failed");
-  assert.equal(fixedRequest.path,"builds/8/static_manifest.json");
+  assert.equal(fixedRequest.path,`builds/${latestId}/static_manifest.json`);
   assert.equal(fixedRequest.httpStatus,503);
   latestFixedStatus = 200;
   published = "{";
@@ -1200,29 +1206,34 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"invalid_static_manifest_identity");
   published = JSON.stringify({schema_version:3,client_build_id:2 ** 48,files:[]});
   assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"invalid_static_manifest_identity");
-  assert.deepEqual(requests,Array(3).fill("static_manifest.json"));
+  published = JSON.stringify({...JSON.parse(latest),client_build_id:oldId});
+  const wrongVersion = await prepare("bootstrap-replacement-prepare");
+  assert.equal(wrongVersion.reason,"client_build_id_mismatch");
+  assert.equal(wrongVersion.logContext.expected_build_id,latestId);
+  assert.equal(wrongVersion.logContext.actual_build_id,oldId);
+  assert.deepEqual(requests,Array(4).fill("static_manifest.json"));
   published = latest;
   requests.length = 0;
   oldStatus = 200;
   oldBody = old + " ";
   const conflicted = await prepare();
   assert.equal(conflicted.reason,"fixed_build_manifest_conflict");
-  assert.equal(conflicted.path,"builds/7/static_manifest.json");
+  assert.equal(conflicted.path,`builds/${oldId}/static_manifest.json`);
   assert.equal(conflicted.logContext.expected_sha256,sha256(old));
   assert.equal(conflicted.logContext.actual_sha256,sha256(oldBody));
-  assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json"]);
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`]);
   oldStatus = 503;
   const unavailable = await prepare();
   assert.equal(unavailable.reason,"fixed_build_manifest_request_failed");
   assert.equal(unavailable.httpStatus,503);
-  assert.deepEqual(requests.splice(0),["builds/7/static_manifest.json"]);
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`]);
   oldStatus = 200;
   oldBody = old;
-  assert.deepEqual(await prepare(),{ok:true,id:7,hash:sha256(old)});
+  assert.deepEqual(await prepare(),{ok:true,id:oldId,hash:sha256(old)});
   requests.length = 0;
   latestFixed = latest;
   assert.equal((await prepare("bootstrap-replacement-prepare")).replacing,true);
-  assert.deepEqual(requests,["static_manifest.json","builds/8/static_manifest.json"]);
+  assert.deepEqual(requests,["static_manifest.json",`builds/${latestId}/static_manifest.json`]);
   published = old;
   assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"fixed_build_unavailable");
   published = oldBody = old + " ";

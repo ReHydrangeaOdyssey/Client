@@ -303,7 +303,9 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     ...["error-log", "error-log-event", "error-log-export", "error-log-storage"].map(name =>
       [`shared/${name}.js`, `// ${name} fixture`]),
   ]);
-  const manifest = JSON.stringify({schema_version:3, client_build_id:123,
+  const version = "bootstrap-shell-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const manifest = JSON.stringify({schema_version:3, client_version:version, client_build_id:id,
     files:[...files].map(([path, bytes]) => ({
       path:`./${path}`, size_bytes:Buffer.byteLength(bytes), sha256:createHash("sha256").update(bytes).digest("hex"),
     }))});
@@ -319,7 +321,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   let active = null;
   let initialState = {};
   const context = createContext({
-    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    URL, Response, TextDecoder, TextEncoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
       reorsgClientBuildState:async change => {
         const current = {...initialState, active, pending:null};
@@ -332,7 +334,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
       assert.equal(online, true);
       const path = new URL(url).pathname;
       requestedPaths.push(path);
-      const body = path.endsWith("/static_manifest.json") ? networkManifest : files.get(path.replace("/builds/123/", ""));
+      const body = path.endsWith("/static_manifest.json") ? networkManifest : files.get(path.replace(`/builds/${id}/`, ""));
       assert.notEqual(body, undefined);
       return new Response(body);
     },
@@ -340,14 +342,14 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
   await runInContext("rememberBootstrap()", context);
   const install = await runInContext('prepareBootstrapInstall("owner")', context);
-  assert.equal(install.id, 123);
+  assert.equal(install.id, id);
   const incomplete = JSON.parse(manifest);
   incomplete.files = incomplete.files.filter(entry => entry.path !== "./bootstrap/bootstrap.css");
   networkManifest = JSON.stringify(incomplete);
   requestedPaths.length = 0;
   await assert.rejects(runInContext('caches.open("reorsg-bootstrap").then(downloadBootstrap)', context),
     {path:"./bootstrap/bootstrap.css"});
-  assert.deepEqual(requestedPaths, ["/static_manifest.json", "/builds/123/static_manifest.json"]);
+  assert.deepEqual(requestedPaths, ["/static_manifest.json", `/builds/${id}/static_manifest.json`]);
   assert.equal(await (await cache("reorsg-bootstrap").match(root + "static_manifest.json")).text(), manifest);
   const oldHtml = files.get("bootstrap/index.html");
   const nextHtml = "<title>Replacement recovery</title>";
@@ -744,15 +746,17 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
 
 test("Bootstrap repair prepares only the persisted fixed Build with its recorded manifest hash", async () => {
   const root = "https://client.test/";
-  const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[]});
+  const version = "bootstrap-repair-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const raw = JSON.stringify({schema_version:3, client_version:version, client_build_id:id, files:[]});
   const hash = createHash("sha256").update(raw).digest("hex");
-  let active = {id:42, manifestHash:hash};
+  let active = {id, manifestHash:hash};
   const legacy = JSON.stringify({schema_version:2,client_build_id:41,files:[]});
   let published = raw;
   const requested = [];
   const stored = [];
   const context = createContext({
-    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    URL, Response, TextDecoder, TextEncoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
       reorsgClientBuildState:async () => ({active})},
     fetch:async url => {
@@ -772,7 +776,7 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.equal(stored.length, 0);
   published = raw;
   assert.equal((await prepare()).hash, hash);
-  assert.deepEqual(requested, Array(2).fill(root + "builds/42/static_manifest.json"));
+  assert.deepEqual(requested, Array(2).fill(root + `builds/${id}/static_manifest.json`));
   assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
   active = {id:41, manifestHash:createHash("sha256").update(legacy).digest("hex"), cacheName:"legacy"};
   requested.length = 0;
@@ -780,7 +784,7 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.equal(replacement.replacing,true);
   assert.equal(replacement.previousId,41);
   assert.equal(replacement.hash,hash);
-  assert.deepEqual(requested.map(String), [root+"static_manifest.json", root+"builds/42/static_manifest.json"]);
+  assert.deepEqual(requested.map(String), [root+"static_manifest.json", root+`builds/${id}/static_manifest.json`]);
 });
 
 test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache loss", async () => {
