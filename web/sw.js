@@ -22,6 +22,11 @@ const FIXED_BUILD_SHELL = [
   ["./pkg/reorsg_client.js", "javascript"],
   ["./pkg/reorsg_client_bg.wasm", "wasm"],
 ];
+const FIXED_BUILD_STARTUP_SCENES = [
+  ["./assets/scene/title.json", "scene_json"],
+  ["./assets/scene/scene_downloading.json", "scene_json"],
+  ["./assets/scene/scene_index.json", "scene_index"],
+];
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
@@ -635,6 +640,9 @@ async function handleBuildMessage(event) {
     if (manifest?.client_build_id !== candidate.id ||
         manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
       return {ok:false, reason:"invalid_candidate_cache"};
+    if (!FIXED_BUILD_STARTUP_SCENES.every(([path, kind]) =>
+      manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0)))
+      return {ok:false, reason:"invalid_candidate_cache"};
     if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
         candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
         candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
@@ -642,7 +650,7 @@ async function handleBuildMessage(event) {
     for (const entry of manifest.files) {
       const optionalScene = entry.kind === "scene_json" &&
           /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
-          !["./assets/scene/title.json", "./assets/scene/scene_index.json"].includes(entry.path);
+          !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
       const gacha = entry.kind === "gacha_json" &&
         /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
       const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||

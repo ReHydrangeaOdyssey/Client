@@ -768,6 +768,8 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const scope = "https://client.test/game/";
   const titlePath = "./assets/scene/title.json";
   const homePath = "./assets/scene/home.json";
+  const progressPath = "./assets/scene/scene_downloading.json";
+  const indexPath = "./assets/scene/scene_index.json";
   const title = '{"scene":"title"}';
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
     ["./data/bootstrap-quest-recovery.js","javascript"],
@@ -775,7 +777,8 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const version = "bootstrap-adoption-fixture";
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
   const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[1],
-    files:[...startup, [titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
+    files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [indexPath,"scene_index"],
+      [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
       path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
     }))});
@@ -855,6 +858,10 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   assert.equal((await adopt()).ok,false);
   state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
     generation_id:candidate.dictionary.generation_id};
+  await cache.put(new URL(indexPath, scope), new Response(title));
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  assert.equal(state.active,undefined);
+  await cache.put(new URL(progressPath, scope), new Response(title));
   assert.equal((await adopt()).ok,true);
   assert.equal(state.active.id,id);
   assert.equal(state.initialStage,null);
