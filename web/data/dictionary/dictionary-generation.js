@@ -1,40 +1,19 @@
 import {writeAssetBlob} from "../storage/asset-blob.js";
-import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
+import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {managedAssetInventory, managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
-import {selectedClientBuild} from "../client-build/client-build-storage.js";
+
+import {policy} from "./dictionary-policy.js";
+import {ACTIVE_RECORD_FILENAME, readActiveRecord} from "./dictionary-pointer.js";
+
+export {policy} from "./dictionary-policy.js";
+export {ACTIVE_DICTIONARY_PATH, readActiveRecord, syncDictionaryPointer} from "./dictionary-pointer.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
-const ACTIVE_RECORD_FILENAME = "active.json";
 const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
 export const GENERATIONS_PATH = ["assets", "dict", "generations"];
-export const ACTIVE_DICTIONARY_PATH = "./assets/dict/active.json";
-
-export function policy(method, ...args) {
-  const result = assetPolicy(method, ...args);
-  if (!result.ok) throw new Error(result.error);
-  return result.value;
-}
-
-// The caller holds the asset writer locks and has verified the durable Active reference.
-export async function syncDictionaryPointer(record) {
-  const checked = policy("dictionaryGeneration", JSON.stringify(record));
-  const directory = ["assets", "dict"];
-  const path = [...directory, ACTIVE_RECORD_FILENAME];
-  const bytes = new TextEncoder().encode(JSON.stringify(checked));
-  const expected = await digest(bytes);
-  const matches = async () => {
-    const file = await readOpfsFileIfPresent(path);
-    return file?.size === bytes.byteLength && await digest(await file.arrayBuffer()) === expected;
-  };
-  if (await matches()) return;
-  await writeFile(await opfsDirectory(directory), ACTIVE_RECORD_FILENAME, bytes);
-  if (!await matches())
-    throw Object.assign(new Error("使用中の素材辞書の参照情報を保存後に確認できませんでした。"),
-      {supportCode:"DICTIONARY_POINTER_SYNC_FAILED", assetPath:ACTIVE_DICTIONARY_PATH});
-}
 
 async function downloadDictionary(path, limit, signal) {
   if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
@@ -201,21 +180,6 @@ async function dictionaryRevisionIntact(generation, entries) {
     if (error.name === "NotFoundError" || error.name === "DictionaryIntegrityError") return false;
     throw error;
   }
-}
-
-export async function readActiveRecord(directory) {
-  const build = selectedClientBuild();
-  if (build) return policy("dictionaryGeneration", JSON.stringify(build.dictionary));
-  let handle;
-  try {
-    handle = await directory.getFileHandle(ACTIVE_RECORD_FILENAME);
-  } catch (error) {
-    if (error.name === "NotFoundError") return null;
-    throw error;
-  }
-  const file = await handle.getFile();
-  if (file.size > policy("jsonByteLimit")) throw new Error("Dictionary active record exceeds the size limit");
-  return policy("dictionaryGeneration", new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()));
 }
 
 export async function activeDictionaryMatchesManifest(entries) {

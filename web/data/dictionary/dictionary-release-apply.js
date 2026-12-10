@@ -1,5 +1,5 @@
 import {assetPolicy, fail, ok} from "../../shared/io.js";
-import {syncDictionaryPointer} from "./dictionary-generation.js";
+import {syncDictionaryPointer} from "./dictionary-pointer.js";
 import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
