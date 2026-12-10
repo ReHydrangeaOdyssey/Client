@@ -7,6 +7,13 @@ const FRAGMENT=`#version 300 es
 precision highp float; uniform sampler2D image; uniform vec4 patchUV;
 uniform vec4 tint; uniform bool tiled; in vec2 texcoord; out vec4 color;
 void main(){vec2 uv=tiled?mix(patchUV.xy,patchUV.zw,fract(texcoord)):texcoord;color=texture(image,uv)*tint;}`;
+
+function safeInsets(canvas) {
+  const style = getComputedStyle(canvas);
+  return Object.fromEntries(["left", "right", "top", "bottom"].map(side =>
+    [side, parseFloat(style.getPropertyValue("--safe-" + side)) || 0]));
+}
+
 export class WebGLRenderer {
   constructor(canvas, onError=()=>{}) {
     this.canvas=canvas; this.onError=onError; this.nodes=[]; this.textures=new Map();
@@ -59,8 +66,8 @@ export class WebGLRenderer {
   release(image) {const texture=this.textures.get(image);if(texture)this.gl.deleteTexture(texture);this.textures.delete(image);}
   setNodes(nodes) {this.nodes=nodes;this.draw(true);}
   layout() {
-    const rect=this.canvas.getBoundingClientRect(), style=getComputedStyle(this.canvas);
-    const inset={};for(const side of ["left","right","top","bottom"])inset[side]=parseFloat(style.getPropertyValue("--safe-"+side))||0;
+    const rect=this.canvas.getBoundingClientRect();
+    const inset = safeInsets(this.canvas);
     const view = viewport(rect.width, rect.height, inset);
     // The bottom margin is canvas height minus the visible game's lower edge.
     const gameBottom = view ? rect.height - (view.top + view.height) : 0;
@@ -70,7 +77,7 @@ export class WebGLRenderer {
       overlay?.setProperty("--game-bottom", `${gameBottom}px`);
       this.gameBottom = gameBottom;
     }
-    this.view=view;this.rect=rect;
+    this.view=view;this.rect=rect;this.insets=inset;
     const dpr=window.devicePixelRatio||1;
     const {width,height}=renderGeometry("size",rect.width,rect.height,dpr);
     if(this.canvas.width!==width)this.canvas.width=width;if(this.canvas.height!==height)this.canvas.height=height;
@@ -121,7 +128,9 @@ export class WebGLRenderer {
     return {left:rect.left, top:rect.top};
   }
   preparePointerDown() {
-    if (!this.pointerOrigin()) this.draw(true);
+    const changedInsets = this.insets && Object.entries(safeInsets(this.canvas))
+      .some(([side, value]) => value !== this.insets[side]);
+    if (!this.pointerOrigin() || changedInsets) this.draw(true);
     return this.pointerOrigin() !== null;
   }
   destroy() {

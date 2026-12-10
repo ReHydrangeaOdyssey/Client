@@ -1370,7 +1370,7 @@ test("HTML game overlays use the visible Scene margins after rotation", t => {
   assert.equal(stored.get("--game-bottom"), "0px");
 });
 
-test("the first tap after a canvas resize uses the redrawn button bounds", () => {
+test("the first tap after a canvas resize or safe-area change uses the redrawn button bounds", t => {
   const renderer = Object.create(WebGLRenderer.prototype);
   const drawnRect = {left:10,top:20,width:100,height:60};
   const currentRect = {...drawnRect};
@@ -1401,6 +1401,20 @@ test("the first tap after a canvas resize uses the redrawn button bounds", () =>
     assert.deepEqual(activations, [node.ref]);
     assert.equal(renderer.hit(node,58,76),false);
     assert.equal(renderer.hitViewport(40,70),true);
+    const previous = Object.getOwnPropertyDescriptor(globalThis,"getComputedStyle");
+    t.after(() => previous ? Object.defineProperty(globalThis,"getComputedStyle",previous) : delete globalThis.getComputedStyle);
+    Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({
+      getPropertyValue: key => key === "--safe-bottom" ? "20px" : "0px",
+    })});
+    renderer.insets = {left:0,right:0,top:0,bottom:0};
+    renderer.draw = () => {
+      renderer.insets.bottom = 20;
+      renderer.view = {...renderer.view,height:80,cy:40};
+    };
+    const afterInsetChange = {...tap,clientY:60};
+    input.press(afterInsetChange);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref]);
   } finally { input.destroy(); }
 });
 
