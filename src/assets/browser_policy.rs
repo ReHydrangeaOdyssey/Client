@@ -39,34 +39,6 @@ pub fn hash(value: &Value) -> bool {
     value.as_str().is_some_and(valid_sha256)
 }
 
-fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value, &'static str> {
-    // SHA-256 of the empty placeholder created by opening a new OPFS destination.
-    const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-    let record: Value =
-        crate::serialization::json::parse(text).map_err(|_| "invalid_checkpoint_write_record")?;
-    let previous = record
-        .get("previous_sha256")
-        .filter(|value| value.is_null() || hash(value))
-        .ok_or("invalid_checkpoint_write_record")?;
-    let next = &record["next_sha256"];
-    if record.as_object().is_none_or(|record| record.len() != 3)
-        || record["schema_version"].as_u64() != Some(1)
-        || !hash(next)
-        || (!current.is_null() && !hash(current))
-    {
-        return Err("invalid_checkpoint_write_record");
-    }
-    let action = if current == previous || current == next {
-        "finish"
-    } else if previous.is_null() && current.as_str() == Some(EMPTY_SHA256) {
-        "discard_empty"
-    } else if current.is_null() {
-        "restore"
-    } else {
-        "preserve"
-    };
-    Ok(json!({"action":action, "previous_sha256":previous}))
-}
 pub fn safe_asset(path: &str) -> bool {
     let root = path.split('/').next().unwrap_or_default();
     local_path(path)
@@ -193,7 +165,10 @@ fn operator_dictionary_settings(text: &Value) -> Result<Value, &'static str> {
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
-        "questCheckpointWriteRecovery" => quest_checkpoint_write_recovery(
+        "createQuestCheckpointWrite" => {
+            crate::quest::checkpoint::write_journal::create(&a[0], &a[1])
+        }
+        "questCheckpointWriteRecovery" => crate::quest::checkpoint::write_journal::recover(
             a[0].as_str().ok_or("invalid_checkpoint_write_record")?,
             &a[1],
         ),

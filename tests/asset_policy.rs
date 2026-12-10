@@ -60,6 +60,20 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
 }
 
 #[test]
+fn quest_checkpoint_write_record_remains_compatible_with_recovery() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let next = "a".repeat(64);
+    let record = dispatch("createQuestCheckpointWrite", &json!([null, next])).unwrap();
+    assert_eq!(
+        record.as_str().unwrap(),
+        format!(r#"{{"schema_version":1,"previous_sha256":null,"next_sha256":"{next}"}}"#)
+    );
+    let recovery = dispatch("questCheckpointWriteRecovery", &json!([record, next])).unwrap();
+    assert_eq!(recovery, json!({"action":"finish","previous_sha256":null}));
+    assert!(dispatch("createQuestCheckpointWrite", &json!([null, "bad"])).is_err());
+}
+
+#[test]
 fn initial_progress_discovers_only_visible_and_required_assets() {
     use reorsg_client::assets::browser_policy::dispatch;
     let mut scene = json!({

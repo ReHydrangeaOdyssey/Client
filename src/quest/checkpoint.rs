@@ -44,6 +44,7 @@ mod turn_update;
 mod view;
 mod wave_actions;
 mod wave_end;
+pub(crate) mod write_journal;
 pub use combatant_state::{
     RestoredCombatant, SavedNextAttack, SavedTemporarySkill, restore_combatant,
     validate_combatant_states,

@@ -87,10 +87,10 @@ export async function writeCheckpoint(directory, text, validate, previousBytes, 
     if (!await checkpointBytesMatch(directory, checkpointBackup, previousBytes))
       return fail("更新前の再開データを退避できませんでした");
   }
-  const journal = new TextEncoder().encode(JSON.stringify({
-    schema_version:1, previous_sha256:previousBytes === null ? null : await digest(previousBytes),
-    next_sha256:await digest(expected),
-  }));
+  const record = assetPolicy("createQuestCheckpointWrite",
+    previousBytes === null ? null : await digest(previousBytes), await digest(expected));
+  if (!record.ok) return record;
+  const journal = new TextEncoder().encode(record.value);
   await writeFile(directory, checkpointWriteJournal, journal);
   if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
     return fail("再開データの中断記録を検証できませんでした");
