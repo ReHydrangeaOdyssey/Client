@@ -1446,7 +1446,7 @@ test("local test assets resolve through the submodule endpoint and retain dictio
   } finally { globalThis.fetch=previous; }
 });
 
-test("published dictionaries verify all ten files before exposing the runtime snapshot", async () => {
+test("published dictionaries verify all ten files before exposing the runtime snapshot", async t => {
   const assets = new SceneAssets();
   const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
     .map(extension => [extension, "{}"]));
@@ -1490,6 +1490,33 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
   assert.deepEqual([...assets.publishedDictionaryPaths()].map(([, path]) => path), ["custom/options.json"]);
+  t.mock.method(SceneAssets.prototype, "forDictionaryGeneration", async () => assets);
+  t.mock.method(assets, "paths", async extension => new Set([`runtime.${extension}`]));
+  const version = "collision-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const files = [
+    ["LICENSE","license"], ["assets/custom/options.json","repository_data"],
+    ["assets/fallback_assets/character.png","fallback_asset"],
+    ["assets/scene/scene_downloading.json","scene_json"], ["assets/scene/scene_index.json","scene_index"],
+    ["assets/scene/title.json","scene_json"], ["bootstrap/bootstrap.js","javascript"],
+    ["bootstrap/index.html","html"], ["build-state.js","javascript"], ["data/bootstrap-install.js","javascript"],
+    ["data/bootstrap-quest-recovery.js","javascript"], ["index.html","html"],
+    ["manifest.webmanifest","web_app_manifest"], ["pkg/reorsg_client.js","javascript"],
+    ["pkg/reorsg_client_bg.wasm","wasm"], ["sw.js","service_worker"],
+  ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
+  const buildManifest = JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
+    game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
+  const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => originalCaches ? Object.defineProperty(globalThis,"caches",originalCaches) : delete globalThis.caches);
+  Object.defineProperty(globalThis,"caches",{configurable:true,value:{
+    open:async () => ({match:async () => new Response(buildManifest)}),
+  }});
+  const collision = await verifyBuildDictionaryCompatibility({
+    id, manifestHash:sha256(buildManifest), generation:{supported_dictionary_schema_versions:[1]},
+  }, "https://client.test/", record);
+  assert.equal(collision.kind, "deferred");
+  assert.equal(collision.path, "./assets/custom/options.json");
+  assert.equal(collision.diagnostic, "dictionary_managed_path_conflict");
 });
 
 test("Build activation rejects an empty runtime dictionary before checking Scene references", async t => {
