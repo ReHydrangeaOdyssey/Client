@@ -172,6 +172,8 @@ const setActiveClientBuild = installClientBuildUpdate(
   });
 
 async function start(networkOnly, signal, updateDeadline) {
+  // Returning from settings must stop the old Scene before storage or network reads yield.
+  stopActiveRuntime();
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -271,11 +273,6 @@ async function start(networkOnly, signal, updateDeadline) {
   });
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
-  activeRuntime?.server.destroy();
-  activeRuntime?.disposeLocalControllers();
-  activeRuntime = null;
-  activeView?.destroy();
-  activeAudio?.destroy();
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
     onAudio: audio => { activeAudio = audio; },
     onView: view => { activeView = view; },
