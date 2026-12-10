@@ -216,11 +216,12 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
             const {receipt: selected, repaired, ...snapshot} = receipt.value;
             return ok({...snapshot, latestDraw:selected, recoveredDraw:repaired ? selected : null, inventory:ok(null)});
           }
-          const previous = runtime.offlineEconomy?.value;
-          const missing = receipt.kind === "receipt_missing";
-          const ids = previous?.receiptIds ?? [];
-          return ok({receiptIds:missing ? ids.filter(id => id !== receiptId) : ids,
-            balances:missing ? previous?.balances : null, owned:missing ? previous?.owned : null,
+          if (receipt.kind === "receipt_missing") {
+            return ok({...receipt.snapshot, latestDraw:null, recoveredDraw:null,
+              inventory:receipt.snapshot?.inventory ?? ok(null), lookupFailure:receipt});
+          }
+          return ok({receiptIds:runtime.offlineEconomy?.value?.receiptIds ?? [],
+            balances:null, owned:null,
             latestDraw:null, recoveredDraw:null,
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
             lookupFailure:receipt.kind !== "recovery_required" ? receipt : null});

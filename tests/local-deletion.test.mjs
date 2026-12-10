@@ -1309,6 +1309,10 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal(history.owned.length, 1000);
     assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001});
     assert.equal((await readOfflineDrawReceipt(1)).kind,"receipt_missing");
+    const missingWithSnapshot = await readOfflineDrawReceipt(1, {includeSnapshot:true});
+    assert.equal(missingWithSnapshot.kind,"receipt_missing");
+    assert.deepEqual(missingWithSnapshot.snapshot.receiptIds, [2]);
+    assert.equal(missingWithSnapshot.snapshot.balances["3"], 100);
     await assert.rejects(readOfflineDrawReceipt(3),/not issued/);
     assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);

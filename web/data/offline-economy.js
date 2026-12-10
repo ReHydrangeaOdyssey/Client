@@ -131,11 +131,15 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
       deletionPolicy("guard", control, null);
       const inventory = checkedInventory(state);
       const receipt = economyOperation(state, "gachaReceipt", operationId).answer;
-      if (receipt === null) return {answer:null};
+      if (receipt === null) return {answer:includeSnapshot ? {receipt, ...drawSnapshot(state, inventory)} : null};
       const economy = includeSnapshot ? drawSnapshot(state, inventory) : {inventory};
       return {answer:{...economy, receipt}};
     });
-    if (!snapshot) return {...fail("確定済みの抽選結果が見つかりません。"),kind:"receipt_missing"};
+    if (!snapshot || snapshot.receipt === null) {
+      const missing = {...fail("確定済みの抽選結果が見つかりません。"), kind:"receipt_missing"};
+      if (!snapshot) return missing;
+      return {...missing, snapshot:await finishDrawSnapshot(snapshot, await inventoryCopy())};
+    }
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
     if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
     return ok(includeSnapshot ? {receipt:snapshot.receipt, receiptIds:snapshot.history.ids,
