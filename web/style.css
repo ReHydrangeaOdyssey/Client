@@ -67,9 +67,12 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
 #offline-quest-selection {
   position: absolute;
   z-index: 1;
-  inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  inset: auto
+    calc(12px + var(--game-right, env(safe-area-inset-right)))
+    calc(12px + var(--game-bottom, env(safe-area-inset-bottom)))
+    calc(12px + var(--game-left, env(safe-area-inset-left)));
   max-width: 32rem;
-  max-height: calc(100% - 24px);
+  max-height: calc(100% - var(--game-top, env(safe-area-inset-top)) - var(--game-bottom, env(safe-area-inset-bottom)) - 24px);
   overflow: auto;
   padding: 16px;
   border: 1px solid #8099bd;
@@ -77,17 +80,17 @@ button { font: inherit; color: inherit; background: #30486b; border: 1px solid #
   background: #151b28;
 }
 #offline-quest-selection h2 { margin-top: 0; }
-#offline-quest-selection select { font: inherit; }
+#offline-quest-selection select { font: inherit; max-inline-size: 100%; }
 #offline-quest-selection button { margin-block: 4px; }
 #offline-quest-party fieldset { min-inline-size: 0; margin-block: 8px; }
 #offline-quest-party label { display: block; margin-block: 4px; }
 #offline-quest-party select { max-inline-size: 100%; }
 #quest-battle-hud {
   position: absolute;
-  inset-inline-start: max(12px, env(safe-area-inset-left));
-  inset-block-end: max(12px, env(safe-area-inset-bottom));
-  max-inline-size: calc(100% - 32px);
-  max-block-size: 45%;
+  inset-inline-start: calc(12px + var(--game-left, env(safe-area-inset-left)));
+  inset-block-end: calc(12px + var(--game-bottom, env(safe-area-inset-bottom)));
+  max-inline-size: calc(100% - var(--game-left, env(safe-area-inset-left)) - var(--game-right, env(safe-area-inset-right)) - 24px);
+  max-block-size: calc((100% - var(--game-top, env(safe-area-inset-top)) - var(--game-bottom, env(safe-area-inset-bottom))) * .45);
   overflow: auto;
   display: flex;
   flex-wrap: wrap;
