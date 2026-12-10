@@ -75,12 +75,15 @@ async function bootCacheVerified(cache, name) {
   return true;
 }
 async function bootEntryVerified(cache, entry) {
+  return Boolean(await verifiedBootEntry(cache, entry));
+}
+async function verifiedBootEntry(cache, entry) {
   const url = new URL(entry.path, self.location);
-  if (url.origin !== self.location.origin) return false;
+  if (url.origin !== self.location.origin) return null;
   const response = await cache.match(url.href);
-  if (!response) return false;
-  const bytes = await response.arrayBuffer();
-  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256;
+  if (!response) return null;
+  const bytes = await response.clone().arrayBuffer();
+  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256 ? response : null;
 }
 
 async function readFixedStorage(id, path, limit) {
@@ -370,7 +373,8 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     (install ? null : await restoreFixedManifest(cache, recovery, false));
   const entry = manifest?.files.find(file => file.path === "./" + relative);
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
-  if (await bootEntryVerified(cache, entry)) return await cache.match(bootstrapUrl(relative)) ?? Response.error();
+  const verified = await verifiedBootEntry(cache, entry);
+  if (verified) return verified;
   if (!install) return manifest.schema_version === 3
     ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);

@@ -562,6 +562,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   const hash = digest(raw);
   let recoverySource = bytes;
   let manifestCached = true;
+  let replaceAfterRead = false;
   let active = {id:42, manifestHash:hash, cacheName:"saved"};
   let storedSource = bytes;
   function directory() {
@@ -576,8 +577,12 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
       navigator:{storage:{getDirectory:async () => directory()}},
       reorsgClientBuildState:async () => ({active})},
     caches:{has:async name => name === "saved", open:async () => ({
-      match:async url => url === root + "static_manifest.json"
-        ? (manifestCached ? new Response(raw) : undefined) : new Response(recoverySource),
+      match:async url => {
+        if (url === root + "static_manifest.json") return manifestCached ? new Response(raw) : undefined;
+        const response = new Response(recoverySource);
+        if (replaceAfterRead) recoverySource = "Different cached contents";
+        return response;
+      },
       put:async () => assert.fail("Quest recovery must not need a writable executable cache"),
     })},
     fetch:async () => assert.fail("Recovery must not read a different Build from the network"),
@@ -586,7 +591,9 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
+  replaceAfterRead = true;
   assert.equal(await (await getModule()).text(), bytes);
+  replaceAfterRead = false;
   manifestCached = false;
   recoverySource += " ";
   assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
