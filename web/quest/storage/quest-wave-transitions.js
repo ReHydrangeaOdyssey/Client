@@ -57,3 +57,22 @@ export async function finalizeQuestDefeat(context, wave, storage) {
   if (saved.ok) context.detachClock(wave);
   return saved;
 }
+
+export async function abandonDefeatedQuest(context, wave, storage) {
+  if (!context.readWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+  if (context.savingWaves.has(wave)) return fail("Questの保存処理を実行中です。");
+  const identity = JSON.parse(wave.retry_identity());
+  if (!identity.ok) return identity;
+  context.savingWaves.add(wave);
+  try {
+    const removed = await storage.deleteCheckpoint(identity.value.quest_run_id, true, identity.value);
+    if (removed.ok) {
+      context.forgetWave(wave);
+      context.detachClock(wave);
+      await storage.release();
+    }
+    return removed;
+  } finally {
+    context.savingWaves.delete(wave);
+  }
+}

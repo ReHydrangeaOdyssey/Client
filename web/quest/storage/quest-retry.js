@@ -23,7 +23,7 @@ export async function retrySavedQuest(context, expectedDigest, current = () => t
   const released = await boundary(() => storage.release());
   return released.ok ? retried : {...retried, questCleanupError:released.error};
 }
-export async function saveQuestRetry(context, storage, identity, marker, current = () => true, beforeAllocation) {
+async function saveQuestRetry(context, storage, identity, marker, current = () => true, beforeAllocation) {
   let prepared = null;
   let adopted = false;
   const active = () => current() && marker === context.readMarker();
@@ -60,5 +60,24 @@ export async function saveQuestRetry(context, storage, identity, marker, current
       context.forgetWave(prepared.wave);
       prepared.wave.free();
     }
+  }
+}
+
+export async function retryQuestWave(context, wave, storage, current, beforeAllocation) {
+  const input = context.readWaveInput(wave);
+  if (!input) return fail(QUEST_DATA_CHANGED);
+  if (context.savingWaves.has(wave)) return fail("Questの保存処理を実行中です。");
+  context.savingWaves.add(wave);
+  try {
+    const identity = JSON.parse(wave.retry_identity());
+    if (!identity.ok) return identity;
+    const restored = await saveQuestRetry(context, storage, identity.value, input.marker, current, beforeAllocation);
+    if (restored.ok) {
+      context.detachClock(wave);
+      context.forgetWave(wave);
+    }
+    return restored;
+  } finally {
+    context.savingWaves.delete(wave);
   }
 }

@@ -6,9 +6,9 @@ import {corruptData, invalidPublishedData} from "../distribution/distribution-er
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
-import {retrySavedQuest, saveQuestRetry} from "../../quest/storage/quest-retry.js";
+import {retryQuestWave, retrySavedQuest} from "../../quest/storage/quest-retry.js";
 import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
-import {advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
+import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
@@ -185,7 +185,7 @@ export class GameAssets {
     }, questId, readStartInputs, options);
   }
   #saveQuestWave(wave, storage, input, current = () => true) {
-    return saveCatalogQuestWave(this.#wasm, this.#questCheckpointContext(), wave, storage, input, current);
+    return saveCatalogQuestWave(this.#wasm, this.#questStorageContext(), wave, storage, input, current);
   }
   prepareQuestNormalTargets(wave, origin) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
@@ -223,7 +223,7 @@ export class GameAssets {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.begin_quest_step(wave));
   }
-  #questWaveTransitionContext() {
+  #questStorageContext() {
     return {
       readWaveInput:wave => this.#currentWaveInput(wave),
       readCatalog:() => ({core:this.#core, marker:this.#published}),
@@ -231,63 +231,29 @@ export class GameAssets {
       retirements:this.#pendingQuestRetirements,
       saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
       detachClock:wave => this.detachQuestClock(wave),
-    };
-  }
-  advanceQuestWave(wave, storage, onRetired, current) {
-    return advanceQuestWave(this.#questWaveTransitionContext(), wave, storage, onRetired, current);
-  }
-  finalizeQuest(wave, storage, onRetired) {
-    return finalizeQuest(this.#questWaveTransitionContext(), wave, storage, onRetired);
-  }
-  finalizeQuestDefeat(wave, storage) {
-    return finalizeQuestDefeat(this.#questWaveTransitionContext(), wave, storage);
-  }
-  async retryQuestWave(wave, storage, current, beforeAllocation) {
-    const input = this.#currentWaveInput(wave);
-    if (!input) return fail(QUEST_DATA_CHANGED);
-    if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
-    this.#advancingQuestWaves.add(wave);
-    try {
-      const identity = JSON.parse(wave.retry_identity());
-      if (!identity.ok) return identity;
-      const restored = await saveQuestRetry(this.#questCheckpointContext(), storage, identity.value, input.marker, current, beforeAllocation);
-      if (restored.ok) {
-        this.detachQuestClock(wave);
-        this.#questWaves.delete(wave);
-      }
-      return restored;
-    } finally {
-      this.#advancingQuestWaves.delete(wave);
-    }
-  }
-  #questCheckpointContext() {
-    return {
       readMarker:() => this.#published,
       questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
       verifyQuestCheckpoint:(checkpoint, options) => this.verifyQuestCheckpoint(checkpoint, options),
       forgetWave:wave => this.#questWaves.delete(wave),
     };
   }
-  retrySavedQuest(expectedDigest, current, beforeAllocation) {
-    return retrySavedQuest(this.#questCheckpointContext(), expectedDigest, current, beforeAllocation);
+  advanceQuestWave(wave, storage, onRetired, current) {
+    return advanceQuestWave(this.#questStorageContext(), wave, storage, onRetired, current);
   }
-  async abandonDefeatedQuest(wave, storage) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
-    const identity = JSON.parse(wave.retry_identity());
-    if (!identity.ok) return identity;
-    this.#advancingQuestWaves.add(wave);
-    try {
-      const removed = await storage.deleteCheckpoint(identity.value.quest_run_id, true, identity.value);
-      if (removed.ok) {
-        this.#questWaves.delete(wave);
-        this.detachQuestClock(wave);
-        await storage.release();
-      }
-      return removed;
-    } finally {
-      this.#advancingQuestWaves.delete(wave);
-    }
+  finalizeQuest(wave, storage, onRetired) {
+    return finalizeQuest(this.#questStorageContext(), wave, storage, onRetired);
+  }
+  finalizeQuestDefeat(wave, storage) {
+    return finalizeQuestDefeat(this.#questStorageContext(), wave, storage);
+  }
+  retryQuestWave(wave, storage, current, beforeAllocation) {
+    return retryQuestWave(this.#questStorageContext(), wave, storage, current, beforeAllocation);
+  }
+  retrySavedQuest(expectedDigest, current, beforeAllocation) {
+    return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation);
+  }
+  abandonDefeatedQuest(wave, storage) {
+    return abandonDefeatedQuest(this.#questStorageContext(), wave, storage);
   }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
