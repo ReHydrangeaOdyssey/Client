@@ -1,0 +1,96 @@
+use super::Catalog;
+use crate::assets::{character_source, offline_item_source};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+impl Catalog {
+    pub fn initial_economy_state(&self) -> Result<Value, String> {
+        let sources = self
+            .candidate
+            .as_ref()
+            .ok_or("Validated masters are unavailable")?;
+        crate::quest::storage::initial_state(sources).map_err(str::to_owned)
+    }
+    pub fn item_balances(&self, state: &Value) -> Result<Value, String> {
+        use crate::quest::data::MAX_OFFLINE_AMOUNT;
+        use std::collections::BTreeSet;
+
+        crate::quest::storage::economy_inventory(state)?;
+        let master = self.candidate.as_ref().map(|sources| &sources.items);
+        let balances = state["balances"]
+            .as_object()
+            .ok_or("不正なItem残高です。")?;
+        let ids = balances
+            .keys()
+            .chain(master.into_iter().flat_map(|items| items.keys()))
+            .map(|key| crate::serialization::json::canonical_u32(key))
+            .chain((1..=4).map(Ok))
+            .collect::<Result<BTreeSet<_>, _>>()?;
+        let mut display = Vec::new();
+        for id in ids {
+            if id == 0 {
+                return Err("不正なItem IDです。".into());
+            }
+            let key = id.to_string();
+            let amount = balances
+                .get(&key)
+                .map_or(Some(0), |amount| amount.as_u64())
+                .filter(|amount| *amount <= MAX_OFFLINE_AMOUNT)
+                .ok_or("不正なItem残高です。")?;
+            display.push(json!({"item_id":id,"name":self.offline_item_label(id),"amount":amount}));
+        }
+        Ok(json!(display))
+    }
+    pub fn home_progress(&self, state: &Value, collections: &Value) -> Result<Value, String> {
+        let ids = self
+            .candidate
+            .iter()
+            .flat_map(|sources| sources.characters.keys().copied());
+        let mut progress = crate::quest::storage::home_progress(state, ids, |id| {
+            character_source::collection_name(id, collections)
+        })?;
+        progress["balances"] = self.item_balances(state)?;
+        let mut labels = BTreeMap::new();
+        for result in progress["history"].as_array().into_iter().flatten() {
+            if result["outcome"] == "defeat" {
+                continue;
+            }
+            let items = [
+                &result["fixed_rewards"],
+                &result["drops"],
+                &result["recovery_reductions"]["items"],
+            ];
+            for entry in items
+                .into_iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                .chain(std::iter::once(&result["gold_reward"]))
+            {
+                if let Some(id) = entry["item_id"]
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                {
+                    labels
+                        .entry(id)
+                        .or_insert_with(|| self.offline_item_label(id));
+                }
+            }
+        }
+        progress["itemLabels"] = json!(labels);
+        Ok(progress)
+    }
+    pub fn offline_item_label(&self, id: u32) -> String {
+        if let Some(item) = self
+            .candidate
+            .as_ref()
+            .and_then(|sources| sources.items.get(&id.to_string()))
+        {
+            if item.name.trim().is_empty() {
+                return format!("Item #{id}");
+            }
+            return item.name.clone();
+        }
+        offline_item_source::known_name(id)
+            .map_or_else(|| format!("Item #{id}（Master未収録）"), str::to_owned)
+    }
+}
