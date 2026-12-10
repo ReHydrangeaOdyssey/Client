@@ -302,6 +302,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   };
   let online = true;
   let networkManifest = manifest;
+  const requestedPaths = [];
   let active = null;
   let initialState = {};
   const context = createContext({
@@ -317,6 +318,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     fetch:async url => {
       assert.equal(online, true);
       const path = new URL(url).pathname;
+      requestedPaths.push(path);
       const body = path.endsWith("/static_manifest.json") ? networkManifest : files.get(path.replace("/builds/123/", ""));
       assert.notEqual(body, undefined);
       return new Response(body);
@@ -329,8 +331,10 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const incomplete = JSON.parse(manifest);
   incomplete.files = incomplete.files.filter(entry => entry.path !== "./bootstrap/bootstrap.css");
   networkManifest = JSON.stringify(incomplete);
+  requestedPaths.length = 0;
   await assert.rejects(runInContext('caches.open("reorsg-bootstrap").then(downloadBootstrap)', context),
-    /Bootstrap file is absent/);
+    {path:"./bootstrap/bootstrap.css"});
+  assert.deepEqual(requestedPaths, ["/static_manifest.json", "/builds/123/static_manifest.json"]);
   assert.equal(await (await cache("reorsg-bootstrap").match(root + "static_manifest.json")).text(), manifest);
   const oldHtml = files.get("bootstrap/index.html");
   const nextHtml = "<title>Replacement recovery</title>";

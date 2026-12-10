@@ -200,7 +200,7 @@ self.addEventListener("message", event => {
     }
     event.waitUntil(readBootstrapState().then(result => {
       event.ports[0]?.postMessage(result);
-      return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name));
+      return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name, error.path));
     }, error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
     return;
   }
@@ -324,15 +324,27 @@ async function fixedBootstrapRelease(signal) {
 async function downloadBootstrap(cache) {
   const {base, manifest, hash, raw} = await fixedBootstrapRelease();
   const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
+  const entries = new Map(manifest.files.map(entry => [entry?.path, entry]));
+  if (entries.size !== manifest.files.length)
+    throw Object.assign(new Error("Duplicate Bootstrap manifest paths"), {path:MANIFEST});
+  for (const relative of BOOTSTRAP_FILES.values()) {
+    const entry = entries.get(relative);
+    if (!entry || !Number.isSafeInteger(entry.size_bytes) ||
+        entry.size_bytes < 1 || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT || !VERSION.test(entry.sha256))
+      throw Object.assign(new Error("Bootstrap file is absent or its metadata is invalid"), {path:relative});
+  }
   const files = new Map();
   for (const [path, relative] of BOOTSTRAP_FILES) {
-    const entry = manifest.files.find(file => file.path === relative);
-    if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) throw new Error("Bootstrap file is absent or exceeds the size limit");
-    const response = await fetch(new URL(relative, base), options);
-    const bytes = await readBootstrapBytes(response, entry.size_bytes);
-    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256)
-      throw new Error("Bootstrap file integrity check failed");
-    files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
+    const entry = entries.get(relative);
+    try {
+      const response = await fetch(new URL(relative, base), options);
+      const bytes = await readBootstrapBytes(response, entry.size_bytes);
+      if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256)
+        throw new Error("Bootstrap file integrity check failed");
+      files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
+    } catch (cause) {
+      throw Object.assign(new Error("Bootstrap file could not be verified", {cause}), {path:relative});
+    }
   }
   const marker = await cache.match(manifestUrl().href);
   const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
