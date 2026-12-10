@@ -1320,23 +1320,35 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
     else delete globalThis.document;
   });
   let repair;
+  let rejectDictionaries;
+  let activations = 0;
   const view = {current:{},onCommit() {}};
+  const sceneAssets = {dictionaryGenerationId:null,
+    prepareDictionaries:() => new Promise((_resolve, reject) => { rejectDictionaries = reject; })};
   const runRepairableAction = installSceneRetry(view,{
     runtime:{
-      async activate() { return {ok:false,retryScene:"quest_buttle"}; },
+      async activate() { activations++; return {ok:false,retryScene:"quest_buttle"}; },
       transition() { assert.fail("Repair must not enter the battle without its Controller"); },
     },
     distribution:{
       files:[{required_for:"scene",path:"assets/scene/quest_buttle.json"}],
       repairScene:() => new Promise(resolve => { repair = resolve; }),
     },
-    sceneAssets:{dictionaryGenerationId:1},
+    sceneAssets,
     current:() => true,
     showError:() => assert.fail("Unexpected repair failure"),
   });
   const retry = element("#scene-retry");
   const status = element("#scene-repair-status");
-  await view.activate("ui.button.begin",1);
+  const obsolete = view.activate("ui.button.begin",1);
+  view.current = {};
+  view.onCommit("home");
+  rejectDictionaries(new Error("obsolete dictionary failure"));
+  assert.equal((await obsolete).ok,true);
+  assert.equal(activations,0);
+  assert.equal(retry.hidden,true);
+  sceneAssets.dictionaryGenerationId = 1;
+  await view.activate("ui.button.begin",2);
   assert.equal(retry.hidden,false);
   const pending = retry.onclick();
   view.current = {};
