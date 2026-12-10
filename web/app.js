@@ -24,7 +24,7 @@ import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release
 import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
-import {offlineTransaction} from "./data/offline-store.js";
+import {offlineTransaction} from "./data/storage/offline-store.js";
 import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion/local-deletion-ui.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";

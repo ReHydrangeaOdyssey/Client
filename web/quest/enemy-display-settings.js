@@ -1,5 +1,5 @@
-import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../data/offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../data/settings-file.js";
+import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../data/storage/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../data/storage/settings-file.js";
 import {rustCore} from "../shared/rust-core.js";
 
 const FILE = "enemy_display_selections.json";

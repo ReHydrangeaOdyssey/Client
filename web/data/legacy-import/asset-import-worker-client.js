@@ -1,4 +1,4 @@
-import {assetHash} from "../asset-blob.js";
+import {assetHash} from "../storage/asset-blob.js";
 import {discardZipEntry, readZipEntries, withZipEntry} from "./asset-import-zip.js";
 import {reportError} from "../../shared/error-log.js";
 

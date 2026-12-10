@@ -1,9 +1,9 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
 import {digest, assetPolicy, fail, ok, opfsDirectory} from "../shared/io.js";
-import {requireSettledAssetOperations} from "../data/asset-operation-guard.js";
-import {assetHash} from "../data/asset-blob.js";
-import {verifyStoredAsset} from "../data/asset-verification.js";
+import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
+import {assetHash} from "../data/storage/asset-blob.js";
+import {verifyStoredAsset} from "../data/storage/asset-verification.js";
 import {selectedClientBuild} from "../data/client-build/client-build-storage.js";
 
 import {rustCore} from "../shared/rust-core.js";

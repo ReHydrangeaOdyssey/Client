@@ -1,7 +1,7 @@
 import {assetPolicy} from "../../shared/io.js";
-import {assetImportTransaction} from "../offline-store.js";
-import {checkedBatch} from "../legacy-import-journal.js";
-export {pendingImportBatches} from "../legacy-import-journal.js";
+import {assetImportTransaction} from "../storage/offline-store.js";
+import {checkedBatch} from "../storage/legacy-import-journal.js";
+export {pendingImportBatches} from "../storage/legacy-import-journal.js";
 
 function readPlacementItems(items, planned, handle, loaded) {
   let remaining = planned.length;

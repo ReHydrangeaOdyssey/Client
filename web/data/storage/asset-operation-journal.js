@@ -1,4 +1,4 @@
-import {assetPolicy, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
+import {assetPolicy, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
 import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
 import {forgetAssetVerification, recordAssetVerification} from "./asset-verification.js";
 

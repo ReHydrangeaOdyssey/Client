@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, fail, fetchBytes, ok} from "../../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "../offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../settings-file.js";
+import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "../storage/offline-store.js";
+import {readSettingText, writeValidatedSetting} from "../storage/settings-file.js";
 
 const overrideName = "config_cfg_override.yaml";
 const operatorName = "operator_config.yaml";

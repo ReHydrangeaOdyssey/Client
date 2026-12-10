@@ -1,4 +1,4 @@
-import {assetPolicy} from "../shared/io.js";
+import {assetPolicy} from "../../shared/io.js";
 import {allocateLocalId, assetWriterTransaction} from "./offline-store.js";
 
 function unconfirmed(cause) {

@@ -1,4 +1,4 @@
-import {allocateLocalId} from "../offline-store.js";
+import {allocateLocalId} from "../storage/offline-store.js";
 import {opfsDirectory} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 

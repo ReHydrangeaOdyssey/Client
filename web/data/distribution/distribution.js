@@ -1,6 +1,6 @@
 import {corruptData} from "../data-validation.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {boundary, fail, assetPolicy, ok} from "../../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
 import {checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild, readStagedDistributionMetadata} from "./distribution-metadata.js";

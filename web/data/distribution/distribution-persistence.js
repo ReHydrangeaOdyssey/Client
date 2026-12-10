@@ -4,7 +4,7 @@ import {boundary, ok, readOpfsFile} from "../../shared/io.js";
 import {corruptData} from "../data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
   writeStaticJournalStage} from "./distribution-files.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../asset-writer-state.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 
 const separatelyVerifiedFallbackPath = CHARACTER_FALLBACK.slice(2);
 

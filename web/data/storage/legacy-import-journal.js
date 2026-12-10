@@ -1,4 +1,4 @@
-import {assetPolicy} from "../shared/io.js";
+import {assetPolicy} from "../../shared/io.js";
 import {assetImportTransaction} from "./offline-store.js";
 
 export function checkedBatch(batch) {

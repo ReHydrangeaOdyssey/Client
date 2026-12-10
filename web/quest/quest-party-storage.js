@@ -2,7 +2,7 @@ import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io
 
 import {rustCore} from "../shared/rust-core.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, generation,guardedWrite} from "../data/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, generation,guardedWrite} from "../data/storage/offline-store.js";
 
 const FILE = "quest_party.json";
 

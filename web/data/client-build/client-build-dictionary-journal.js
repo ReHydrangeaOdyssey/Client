@@ -1,7 +1,7 @@
 import "../../build-state.js";
-import {allocateLocalId, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../offline-store.js";
+import {allocateLocalId, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {applyDictionaryObsoleteFiles, dictionaryObsoletePaths} from "../dictionary/dictionary-staging.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../asset-writer-state.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 
 async function clearJournal(id) {
   await reorsgClientBuildState(state => {

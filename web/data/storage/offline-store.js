@@ -1,7 +1,7 @@
-import {rustCore} from "../shared/rust-core.js";
-import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../shared/io.js";
-import {reportError} from "../shared/error-log.js";
-import "../build-state.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
+import "../../build-state.js";
 
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
 export const QUEST_IDLE_ASSET_WRITE_LOCKS = Object.freeze(["reorsg-quest-run", ...ASSET_STORAGE_WRITE_LOCKS]);

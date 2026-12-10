@@ -72,14 +72,17 @@ class AssetRouting(unittest.TestCase):
             root = pathlib.Path(temporary)
             web, output = root / "web", root / "output"
             (web / "data").mkdir(parents=True)
-            for name in ("asset-import-worker", "asset-direct-placement", "asset-operation-recovery",
-                         "asset-operation-guard", "legacy-import-journal"):
+            for name in ("asset-import-worker", "asset-direct-placement", "asset-operation-recovery"):
                 (web / "data" / (name + ".js")).write_text("// fixture", encoding="utf-8")
+            storage = web / "data/storage"
+            storage.mkdir()
+            for name in ("asset-operation-guard", "legacy-import-journal"):
+                (storage / (name + ".js")).write_text("// fixture", encoding="utf-8")
             retired = web / "data/legacy-import"
             retired.mkdir()
             (retired / "asset-import-worker.js").write_text("// fixture", encoding="utf-8")
             published = build.copy_web_files(web, output)
-            self.assertEqual(published, ["data/asset-operation-guard.js", "data/legacy-import-journal.js"])
+            self.assertEqual(published, ["data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
             self.assertFalse((output / "data/asset-import-worker.js").exists())
             self.assertFalse((output / "data/legacy-import").exists())
 

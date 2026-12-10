@@ -1,6 +1,6 @@
 import {opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
-import {allocateLocalId} from "../offline-store.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../asset-writer-state.js";
+import {allocateLocalId} from "../storage/offline-store.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
   switchStaticDictionary} from "../dictionary/dictionary-staging.js";
 import {cacheFile, readActiveCacheName, staticInventory, storeCachedStaticFile,

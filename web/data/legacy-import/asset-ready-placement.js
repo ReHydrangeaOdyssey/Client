@@ -1,6 +1,6 @@
 import {placeReadyImports} from "./asset-import-controller.js";
 import {withAssetImportJob} from "./asset-operation-recovery.js";
-import {generation as deletionGeneration} from "../offline-store.js";
+import {generation as deletionGeneration} from "../storage/offline-store.js";
 import {readRetryablePayloads, requeueVerifiedPayloads} from "./asset-import-records.js";
 import {verifiedPayloadHandle} from "./asset-import-payloads.js";
 

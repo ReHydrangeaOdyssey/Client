@@ -1,16 +1,16 @@
 import {corruptData, invalidPublishedData} from "../data-validation.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {cacheDistributionManifest, cacheFile, cacheStaticFile, readActiveCacheName, readVerifiedScene, staticInventory,
   storeCachedStaticFile, writeStaticJournalStage} from "./distribution-files.js";
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
-import {trackDestinationWrites} from "../asset-writer-state.js";
+import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
-import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {fetchDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "../dictionary/dictionary-staging.js";

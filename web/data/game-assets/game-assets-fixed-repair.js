@@ -1,6 +1,6 @@
-import {allocateLocalId} from "../offline-store.js";
-import {requireSettledAssetOperations} from "../asset-operation-guard.js";
-import {trackDestinationWrites} from "../asset-writer-state.js";
+import {allocateLocalId} from "../storage/offline-store.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
+import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {decodeFile, FEATURE_FILES} from "./game-assets-files.js";

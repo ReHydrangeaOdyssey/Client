@@ -15,7 +15,7 @@ import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/quest-start-settings.js";
-import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
+import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets/game-assets.js";
@@ -218,11 +218,11 @@ import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/leg
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/legacy-import/asset-import-controller.js";
 import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placement.js";
 import {stageImportPayloads} from "../web/data/legacy-import/asset-import-payloads.js";
-import {readAssetVerification, recordAssetVerification} from "../web/data/asset-verification.js";
+import {readAssetVerification, recordAssetVerification} from "../web/data/storage/asset-verification.js";
 import {streamZipEntry} from "../web/data/legacy-import/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
+import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/storage/asset-writer-state.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/storage/offline-store.js";
 
 test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
   const env = browser();

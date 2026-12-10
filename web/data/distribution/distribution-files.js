@@ -1,5 +1,5 @@
 import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
-import {writeAssetBlob} from "../asset-blob.js";
+import {writeAssetBlob} from "../storage/asset-blob.js";
 import {corruptData, missingData} from "../data-validation.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
 

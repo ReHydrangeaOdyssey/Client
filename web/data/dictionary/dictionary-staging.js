@@ -1,6 +1,6 @@
 import {opfsDirectory} from "../../shared/io.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "../managed-asset-paths.js";
-import {readAssetVerification} from "../asset-verification.js";
+import {readAssetVerification} from "../storage/asset-verification.js";
 
 import {GENERATIONS_PATH, checkedDictionaryReplacement, policy, readActiveRecord, readVerifiedDictionary} from "./dictionary-generation.js";
 

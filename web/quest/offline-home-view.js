@@ -1,5 +1,5 @@
 import {boundary} from "../shared/io.js";
-import {OFFLINE_SAVE_CHANNEL} from "../data/offline-store.js";
+import {OFFLINE_SAVE_CHANNEL} from "../data/storage/offline-store.js";
 
 function renderList(root, title, values, describe) {
   const section = document.createElement("section");

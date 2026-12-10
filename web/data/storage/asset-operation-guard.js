@@ -1,9 +1,9 @@
 import {pendingImportBatches} from "./legacy-import-journal.js";
-import {distributionBaseUrl} from "../shared/distribution-url.js";
+import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {operationRoot, readOperationJournal} from "./asset-operation-journal.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {activeCacheName, staticUpdateJournalKey} from "./distribution/distribution-cache-names.js";
-import "../build-state.js";
+import {activeCacheName, staticUpdateJournalKey} from "../distribution/distribution-cache-names.js";
+import "../../build-state.js";
 
 export function recoveryRequired(error) {
   return Object.assign(error, {supportCode: "ASSET_IMPORT_RECOVERY_REQUIRED"});

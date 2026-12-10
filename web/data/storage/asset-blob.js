@@ -1,4 +1,4 @@
-import {rustCore} from "../shared/rust-core.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 const CHUNK_BYTES = 1 << 20;
 

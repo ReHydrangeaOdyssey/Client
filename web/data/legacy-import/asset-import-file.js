@@ -1,13 +1,13 @@
 import {assetPolicy, opfsDirectory} from "../../shared/io.js";
-import {allocateLocalId} from "../offline-store.js";
+import {allocateLocalId} from "../storage/offline-store.js";
 import {confirmedImport, importReceipt, replacesExistingAsset, requireUserAssetDestinations} from "./asset-import-confirmation.js";
 import {dictionaryGenerationChanged, dictionaryPlan} from "./asset-import-dictionaries.js";
 import {validateImportFormat} from "./asset-import-format.js";
-import {assetHash as contentHash, writeAssetBlob} from "../asset-blob.js";
+import {assetHash as contentHash, writeAssetBlob} from "../storage/asset-blob.js";
 import {managedAssetPathKeys} from "../managed-asset-paths.js";
 import {replaceImportedAsset} from "./asset-operation-replacement.js";
 import {assetPreferences} from "./asset-preferences.js";
-import {recordAssetVerification, verificationMetadata} from "../asset-verification.js";
+import {recordAssetVerification, verificationMetadata} from "../storage/asset-verification.js";
 import {savePendingAsset} from "./pending-asset-storage.js";
 
 export async function importUnderWriterLock({sceneAssets, file, extension, selection = null, pending = null,

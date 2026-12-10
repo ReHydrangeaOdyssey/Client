@@ -1,6 +1,6 @@
 import {userError} from "../../shared/user-error.js";
 import {resolvePendingAsset} from "./asset-operation-recovery.js";
-import {generation as deletionGeneration} from "../offline-store.js";
+import {generation as deletionGeneration} from "../storage/offline-store.js";
 
 export async function reconcilePendingAsset(sceneAssets, id, name, {chooseImportGroup, importResult}) {
   try {

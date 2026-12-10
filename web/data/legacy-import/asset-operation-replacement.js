@@ -1,10 +1,10 @@
 import {assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
-import {assetHash as contentHash, writeAssetBlob} from "../asset-blob.js";
-import {recoveryRequired} from "../asset-operation-guard.js";
+import {assetHash as contentHash, writeAssetBlob} from "../storage/asset-blob.js";
+import {recoveryRequired} from "../storage/asset-operation-guard.js";
 import {JOURNAL, OPERATION_ROOT, applyCommittedVerification, readFile,
-  recoverOperation, verifyDestinations} from "../asset-operation-journal.js";
-import {trackDestinationWrites} from "../asset-writer-state.js";
-import {allocateLocalId} from "../offline-store.js";
+  recoverOperation, verifyDestinations} from "../storage/asset-operation-journal.js";
+import {trackDestinationWrites} from "../storage/asset-writer-state.js";
+import {allocateLocalId} from "../storage/offline-store.js";
 
 async function prepareEntries(paths, operationId, file, approvedHashes, signal) {
   const sha256 = await contentHash(file, signal);

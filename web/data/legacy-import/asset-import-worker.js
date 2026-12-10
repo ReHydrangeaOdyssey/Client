@@ -1,5 +1,5 @@
 import initialize, * as wasm from "../../pkg/reorsg_client.js";
-import {assetHash} from "../asset-blob.js";
+import {assetHash} from "../storage/asset-blob.js";
 import {readZipEntries, stageZipEntry} from "./asset-import-zip.js";
 import {setRustCore} from "../../shared/rust-core.js";
 

@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, writeFile} from 
 
 import {rustCore} from "../shared/rust-core.js";
 
-import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction,deletionPolicy,generation,guardedWrite} from "../data/storage/offline-store.js";
 
 const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 const checkpointName = "quest.json";

@@ -1,7 +1,7 @@
 import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
 import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
-import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../offline-store.js";
-import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";
 import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
 import {managedAssetPathKeys} from "../managed-asset-paths.js";
@@ -28,9 +28,9 @@ async function probeSaveReader(scope, active, candidate, staged) {
   const previous = await staticInventory(cache, active.manifestHash, scope);
   const stagedCache = await caches.open(staged.cacheName);
   const inventory = await staticInventory(stagedCache, candidate.manifestHash, scope);
-  const storage = "data/offline-store.js";
-  const currentStore = await cacheFile(cache, previous.files.get(storage), scope);
-  const candidateStore = await cacheFile(stagedCache, inventory.files.get(storage), scope);
+  const storageEntry = files => files.get("data/storage/offline-store.js") ?? files.get("data/offline-store.js");
+  const currentStore = await cacheFile(cache, storageEntry(previous.files), scope);
+  const candidateStore = await cacheFile(stagedCache, storageEntry(inventory.files), scope);
   const decoder = new TextDecoder("utf-8", {fatal:true});
   const existing = decoder.decode(currentStore);
   const declared = /^const OFFLINE_DATABASE_VERSION = ([1-9][0-9]*);\r?$/m;

@@ -3,7 +3,7 @@ import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../data-validation.js";
-import {allocateLocalId,guardedWrite,generation,withLocks} from "../offline-store.js";
+import {allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/quest-storage.js";
 import {presentQuestRetirement} from "../../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../../economy/offline-economy.js";
@@ -12,7 +12,7 @@ import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, r
 import {managedAssetMarker} from "../managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
-import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";

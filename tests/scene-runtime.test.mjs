@@ -30,7 +30,7 @@ import {collectDistributionFiles} from "../web/data/distribution/distribution-do
 import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../web/data/legacy-import/asset-import-plan.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
-import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
+import {allocateLocalId, assetWriterTransaction} from "../web/data/storage/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";

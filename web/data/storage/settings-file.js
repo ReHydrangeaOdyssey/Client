@@ -1,4 +1,4 @@
-import {opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
+import {opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
 
 export async function readSettingText(name) {
   try {

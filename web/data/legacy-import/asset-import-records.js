@@ -1,5 +1,5 @@
 import {checkImportCandidate} from "./asset-import-directory.js";
-import {assetImportTransaction, canReserveLocalIds} from "../offline-store.js";
+import {assetImportTransaction, canReserveLocalIds} from "../storage/offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
 const ACTIVE = ["scanning", "planning", "importing"];

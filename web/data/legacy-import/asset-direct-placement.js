@@ -1,11 +1,11 @@
 import {opfsDirectory} from "../../shared/io.js";
-import {allocateLocalId} from "../offline-store.js";
-import {assetHash, assetMatches, writeAssetSource} from "../asset-blob.js";
+import {allocateLocalId} from "../storage/offline-store.js";
+import {assetHash, assetMatches, writeAssetSource} from "../storage/asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems,
   transitionPlannedImportBatch} from "./asset-import-batches.js";
-import {trackDestinationWrites, verifyBatchWriterStopped} from "../asset-writer-state.js";
+import {trackDestinationWrites, verifyBatchWriterStopped} from "../storage/asset-writer-state.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "../managed-asset-paths.js";
 import {importPayloadPath, readImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
 import {backupPrevious, cleanPlacement, ensureMovePayload, exists, moveReadyPayload, readDestination, revertPath,
