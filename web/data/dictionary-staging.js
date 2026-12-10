@@ -73,7 +73,7 @@ export async function dictionaryObsoletePaths(replacement, id, requireAbsent = f
     [extension, {sha256:file.sha256, sizeBytes:file.size_bytes}]));
   const checked = await checkedDictionaryReplacement({
     generationId:next.generation_id, validationLevel:next.validation_level, files,
-  }, {commitSha:next.commit_sha, releaseTag:next.release_tag}, previous);
+  }, {commitSha:next.commit_sha, releaseTag:next.release_tag}, previous, {legacyRecovery:true});
   const targets = obsolete.flatMap(entry => entry.relocation?.targets ?? []);
   const retired = obsolete.filter(entry => !entry.relocation?.retain_source);
   const paths = policy("assetOperationDestinations", [...retired.map(entry => entry.path), ...targets]);

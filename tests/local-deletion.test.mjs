@@ -2119,11 +2119,9 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
     for (const key of keys) env.files.set(`assets/dict/generations/2/${key}/assets_dict.json`,
       key === "png" ? newPngDictionary : body);
     await assert.rejects(activateDictionaryGeneration({generationId:2,validationLevel:"schema_only",files:replacementFiles},
-      {...release,baseActiveRevision:1,prepareActivation:async (_record,transitions) => {
-        assert.deepEqual(transitions.png,{retained:[],recheck:[],removed:[],added:["portrait/new.png"],
-          relocated:{},relocation_destinations:{}});
-        assert.deepEqual(transitions.hca,{retained:[],recheck:[],removed:[],added:[],
-          relocated:{},relocation_destinations:{}});
+      {...release,baseActiveRevision:1,prepareActivation:async record => {
+        assert.equal(record.generation_id, 2);
+        assert.equal(record.files.png.sha256, replacementFiles.png.sha256);
         throw new Error("candidate Scene refused");
       }}), /candidate Scene refused/);
     assert.deepEqual(JSON.parse(env.files.get(path)),first);
