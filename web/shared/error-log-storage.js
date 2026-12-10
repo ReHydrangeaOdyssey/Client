@@ -40,7 +40,12 @@ export async function appendLogLine(line) {
 }
 
 function hasIncompleteRecord(bytes) {
-  const text = new TextDecoder().decode(bytes);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
+  } catch {
+    return true;
+  }
   for (let start = 0; start < text.length;) {
     const end = text.indexOf("\n", start);
     if (end < 0) return true;

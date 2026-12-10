@@ -1133,6 +1133,10 @@ test("OPFS log preserves committed bytes, serializes appends and exports a stabl
   }});
   await initializeLogFile();
   assert.equal(await (await snapshotLog()).blob.text(), "");
+  stored = Buffer.concat([Buffer.from('{"level":"ERROR","error_code":"'), Buffer.from([0xff]), Buffer.from('"}\n')]);
+  const invalidEncoding = await snapshotLog();
+  assert.equal(invalidEncoding.incomplete, true);
+  assert.deepEqual(Buffer.from(await invalidEncoding.blob.arrayBuffer()), stored);
   stored = '{"level":"ERROR"';
   const first = '{"level":"ERROR","error_code":"FIRST"}\n';
   const second = '{"level":"ERROR","error_code":"SECOND"}\n';
