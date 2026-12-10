@@ -326,10 +326,11 @@ export class QuestBattleController {
       };
       if (this.#outcome === "next_wave") {
         if (!this.#nextWaveSaved) {
-          const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire);
+          const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire, () => !this.signal.aborted);
           if (!saved.ok) return saved;
           this.#nextWaveSaved = true;
           this.#savedWaveIndex = this.#wave.wave_index?.();
+          this.signal.throwIfAborted();
           this.#results?.retiredWave?.();
         }
         this.signal.throwIfAborted();

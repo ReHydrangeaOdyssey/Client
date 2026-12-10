@@ -325,7 +325,7 @@ export class GameAssets {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.begin_quest_step(wave));
   }
-  async advanceQuestWave(wave, storage, onRetired) {
+  async advanceQuestWave(wave, storage, onRetired, current = () => true) {
     const input = this.#currentWaveInput(wave);
     if (!input) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
@@ -336,9 +336,11 @@ export class GameAssets {
           const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, false, onRetired);
           if (!retired.ok) return retired;
           if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
+          if (!current()) return fail("クエストの進行操作が更新されました。");
           this.#core.prepare_next_quest_wave(wave);
         }
-        return this.#saveQuestWave(wave, storage, input);
+        if (!current()) return fail("クエストの進行操作が更新されました。");
+        return this.#saveQuestWave(wave, storage, input, current);
       });
       return advanced.ok ? advanced.value : advanced;
     } finally {

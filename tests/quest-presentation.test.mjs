@@ -481,6 +481,47 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     "restart","resume","resume","wave ready"]);
 });
 
+test("Stopping Quest presentation during a Wave save prevents stale display updates", async () => {
+  let enterSave;
+  let finishSave;
+  const saving = new Promise(resolve => { enterSave = resolve; });
+  const saved = new Promise(resolve => { finishSave = resolve; });
+  let waveIndex = 1;
+  let freed = false;
+  let retired = false;
+  const wave = {
+    evaluate_wave_end: () => JSON.stringify({ok:true,value:"next_wave"}),
+    wave_index: () => waveIndex,
+    free: () => { freed = true; },
+  };
+  const assets = {
+    questForeground:true,
+    detachQuestClock() {},
+    advanceQuestWave(_wave, _storage, _retire, current) {
+      enterSave(current);
+      return saved;
+    },
+  };
+  const display = {readiness:() => ({}), clear() {}, async waitForForeground() {}};
+  const battle = new QuestBattleController(assets,{wave,storage:{}},display,{
+    retiredWave: () => { retired = true; },
+  });
+  const transition = battle.update();
+  const current = await Promise.race([saving, transition.then(() => null)]);
+  assert.equal(typeof current,"function");
+  assert.equal(current(),true);
+  battle.stopPresentation();
+  assert.equal(current(),false);
+  assert.equal(freed,false);
+  // A write that already crossed the commit boundary still reports its durable Wave index.
+  waveIndex = 2;
+  finishSave({ok:true,value:null});
+  assert.equal((await transition).ok,false);
+  assert.equal(battle.savedWaveIndex,2);
+  assert.equal(retired,false);
+  assert.equal(freed,true);
+});
+
 test("Quest can finish Wave preparation without a display notification handler", async () => {
   const decisions = ["begin_preparation", "wait", "resume_battle"];
   let stopped = 0;
