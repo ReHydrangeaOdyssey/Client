@@ -1,0 +1,49 @@
+use super::GameAssetsCore;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+impl GameAssetsCore {
+    pub fn gacha_ready(&self, kind: &str, id: u32) -> String {
+        self.0.gacha_ready(kind, id).to_string()
+    }
+    pub fn gacha_button_draw(&self, code: &str) -> String {
+        use crate::assets::gacha_source::Currency;
+        let result = crate::assets::gacha_source::button_draw(code)
+            .ok_or_else(|| "Invalid Gacha button code".to_owned())
+            .and_then(|(kind, draws)| {
+                let (item_id, cost) = if kind == "rare" {Currency::HolyStone} else {Currency::KnightPoint}.cost(draws)?;
+                Ok(serde_json::json!({"kind":kind,"id":0,"draws":draws,"item_id":item_id,"cost":cost}))
+            });
+        crate::platform::response(result)
+    }
+    pub fn gacha_draw_input(&self, kind: &str, id: u32, awards: &str) -> String {
+        let result = crate::serialization::json::parse::<Option<Vec<u32>>>(awards)
+            .and_then(|awards| self.0.gacha_draw_input(kind, id, awards.as_deref()));
+        crate::platform::response(result)
+    }
+    pub fn gacha_draw(&self, kind: &str, id: u32, count: u32, seed: &str) -> String {
+        let result = serde_json::from_value::<crate::quest::data::U64Decimal>(
+            serde_json::Value::String(seed.into()),
+        )
+        .map_err(|error| error.to_string())
+        .and_then(|seed| self.0.gacha_draw(kind, id, count, seed.0));
+        crate::platform::response(result)
+    }
+    pub fn initial_economy_state(&self) -> String {
+        crate::platform::response(self.0.initial_economy_state())
+    }
+    pub fn item_balances(&self, state: &str) -> String {
+        let result =
+            crate::serialization::json::parse(state).and_then(|state| self.0.item_balances(&state));
+        crate::platform::response(result)
+    }
+    pub fn home_progress(&self, state: &str, collections: Vec<String>) -> String {
+        crate::platform::response(crate::serialization::json::parse(state).and_then(|state| {
+            self.0
+                .home_progress(&state, &Self::name_collections(collections))
+        }))
+    }
+    pub fn offline_item_label(&self, id: u32) -> String {
+        self.0.offline_item_label(id)
+    }
+}
