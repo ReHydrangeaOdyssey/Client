@@ -38,21 +38,25 @@
 <button id="recovery-pending-list" type="button" disabled>配置待ち・中断した取り込み</button>
 </div>
 <p id="recovery-import-source" hidden></p>
-<canvas id="recovery-progress-scene" aria-hidden="true" inert hidden></canvas>
 <div id="recovery-import-start-actions" class="recovery-actions" hidden>
 <button id="recovery-import-start" type="button">コピーを開始</button>
 <button id="recovery-import-stage" type="button">先に取り込む（あとで配置）</button>
 <button id="recovery-import-move" type="button" hidden>移動を開始</button>
 <button id="recovery-import-selection-cancel" type="button">選択を取り消す</button>
 </div>
+<div id="recovery-progress-stage">
+<canvas id="recovery-progress-scene" aria-hidden="true" inert hidden></canvas>
+<div id="recovery-progress-readout">
 <div id="recovery-import-progress" hidden>
 <label>端末への読込み済み <progress id="recovery-import-read"></progress> <span id="recovery-import-read-count"></span></label>
 <label>配置処理済み <progress id="recovery-import-placed"></progress> <span id="recovery-import-placed-count"></span></label>
 </div>
+<pre id="recovery-import-result" aria-live="polite" hidden></pre>
+</div>
+</div>
 <button id="recovery-import-cancel" type="button" hidden>一時停止（データを保持）</button>
 <p id="recovery-import-overwrite-policy" hidden></p>
 <button id="recovery-import-overwrite-reset" type="button" hidden>以降は個別に確認</button>
-<pre id="recovery-import-result" aria-live="polite" hidden></pre>
 <details id="recovery-import-details" hidden>
 <summary>取り込み結果の詳細</summary>
 <label>結果の絞り込み

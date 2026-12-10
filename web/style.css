@@ -2,7 +2,16 @@
 html, body, main { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 body { background: #151b28; color: #f1f2f4; font: 16px system-ui, sans-serif; }
 canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-#recovery-progress-scene { width: min(100%, 48rem); height: auto; aspect-ratio: 16 / 9; }
+#recovery-progress-stage { display: grid; width: min(100%, 48rem); margin-inline: auto; }
+#recovery-progress-scene { grid-area: 1 / 1; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+#recovery-progress-scene:not([hidden]) + #recovery-progress-readout {
+  grid-area: 1 / 1;
+  align-self: end;
+  z-index: 1;
+  padding: 0.5rem;
+  background: rgb(21 27 40 / 90%);
+}
+#recovery-progress-readout pre { margin-block: 0.5rem; }
 #recovery-import-progress label { display: block; }
 #startup {
   position: absolute;
