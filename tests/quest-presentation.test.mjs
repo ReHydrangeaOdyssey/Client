@@ -963,7 +963,8 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
     questRecoveryRetry:retry, questRecoveryDelete:{}, questResume:{}, questRecoveryStatus:{},
     repairResultScene:async () => { calls.push("repair"); return repaired; },
     showQuestRecovery:result => { runtime.questRecovery = result; },
-    restoreQuest:async () => { calls.push("restore"); },
+    restoreQuest:async () => { calls.push("restore"); return true; },
+    prepareGameData:async (...args) => { calls.push(args); },
   });
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore"]);
@@ -977,6 +978,10 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   visit = 0;
   await retry.onclick();
   assert.equal(calls.length, 3);
+  visit = 2;
+  runtime.questRecovery = {kind:"missing",path:"./assets/data/quest_metadata/7.json"};
+  await retry.onclick();
+  assert.deepEqual(calls.slice(-2), ["restore", [true,undefined,["quest_json","quest_metadata_json"]]]);
 });
 
 test("Quest Wave setup applies the saved side and primary cell once per individual", () => {

@@ -141,7 +141,13 @@ export function installQuestRecoveryActions(runtime, {
       if (revision.userMessage) questRecoveryStatus.textContent += "\n" + revision.userMessage;
       return;
     }
-    if (await restoreQuest()) await prepareGameData(recovery?.kind === "missing");
+    const visit = getHomeVisit();
+    if (!await restoreQuest() || !current() || getHomeVisit() !== visit) return;
+    const redownload = recovery?.kind === "missing";
+    const featurePath = /^(?:\.\/)?assets\/(?:quest|data\/quest_metadata)\/[0-9]+\.json$/;
+    const repairKinds = redownload && featurePath.test(recovery.path ?? "")
+      ? ["quest_json", "quest_metadata_json"] : undefined;
+    await prepareGameData(redownload, undefined, repairKinds);
   });
   questResume.onclick = () => runQuestRecovery(async () => {
     const visit = getHomeVisit();
