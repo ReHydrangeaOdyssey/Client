@@ -33,9 +33,7 @@ import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
 import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
-import {QuestRewardView} from "./quest/results/quest-reward-view.js";
-import {installQuestResults} from "./quest/results/quest-results.js";
-import {QuestDefeatView} from "./quest/results/quest-defeat-view.js";
+import {mountQuestResultViews} from "./quest/results/quest-results.js";
 import {QuestSelectionView} from "./quest/admission/quest-selection-view.js";
 import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
 import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
@@ -392,16 +390,9 @@ async function start(networkOnly, signal, updateDeadline) {
     refreshRewardItems: () => { rewardView.refreshItems(); void homeView.refresh(); },
     refreshOfflineEconomy, questPartyMessages, showError,
   });
-  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
-    id => runtime.gameAssets.offlineItemLabel(id), async () => {
-      if (!getHomeVisit()) return returnHome();
-      const restored = await restoreQuest();
-      if (restored && activeRuntime === runtime) await prepareGameData(false);
-      return ok(null);
-    }, () => runtime.gameAssets.characterChoices());
-  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
-  const isEnteringDefeatRetry = installQuestResults(runtime, {
-    enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
+  const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
+    current:isCurrentRuntime, getHomeVisit, returnHome, restoreQuest,
+    refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {

@@ -1,6 +1,26 @@
 import {fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
+import {QuestDefeatView} from "./quest-defeat-view.js";
+import {QuestRewardView} from "./quest-reward-view.js";
+
+export function mountQuestResultViews(runtime, {
+  current, getHomeVisit, returnHome, restoreQuest, refreshGameData,
+  enterQuestScene, questSceneTransition, runAdmission,
+}) {
+  const rewardView = new QuestRewardView(document.querySelector("#offline-quest-reward"),
+    id => runtime.gameAssets.offlineItemLabel(id), async () => {
+      if (!getHomeVisit()) return returnHome();
+      const restored = await restoreQuest();
+      if (restored && current()) await refreshGameData();
+      return ok(null);
+    }, () => runtime.gameAssets.characterChoices());
+  const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
+  const isEnteringDefeatRetry = installQuestResults(runtime, {
+    enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
+  });
+  return {rewardView, defeatView, isEnteringDefeatRetry};
+}
 
 export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {
   let enteringDefeatRetry = false;
