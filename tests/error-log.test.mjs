@@ -471,9 +471,18 @@ test("Build trials commit the Build and dictionary together only on a matching s
     previousRevision:old.manifestHash, baseActiveRevision:5, expiresAt:30_000};
   const journal = {id:9, plan:{next:candidate.dictionary}};
   let state = {active:old, pending, dictionaryJournal:journal};
+  const notifications = [];
+  const warnings = [];
   const context = createContext({
     performance:{timeOrigin:0, now:() => 1000},
-    self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state)},
+    console:{warn:code => warnings.push(code)},
+    self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state),
+      clients:{async get(id) {
+        return {postMessage(message) {
+          if (id === "closed") throw new Error("The tab closed while notifying it");
+          notifications.push([id,message.type]);
+        }};
+      }}},
     event:{source:{id:"candidate"}, data:{type:"client-build-confirm", trialId:pending.id, buildId:candidate.id,
       baseRevision:old.manifestHash, manifestHash:candidate.manifestHash,
       dictionaryGeneration:3, dictionaryHash:"d".repeat(64)}},
@@ -491,7 +500,7 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.interrupted.trialId, pending.id);
   assert.equal(state.interrupted.path, "assets/scene/title.json");
   assert.equal(state.interrupted.diagnostic, "missing_cached_file");
-  state = {active:old, pending, dictionaryJournal:journal};
+  state = {active:old, pending, dictionaryJournal:journal,preparing:{owner:"old",peers:["closed","open"]}};
   context.event.data.type = "client-build-confirm";
   context.event.data.dictionaryHash = candidate.dictionary.manifest_sha256;
   assert.equal((await handle()).ok, true);
@@ -499,6 +508,8 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.active.dictionary, candidate.dictionary);
   assert.equal(state.active.active_revision, 6);
   assert.equal(state.dictionaryJournal, null);
+  assert.deepEqual(notifications,[["open","client-build-reload"]]);
+  assert.deepEqual(warnings,["CLIENT_BUILD_PEER_NOTIFICATION_FAILED"]);
   assert.equal((await handle()).ok, false);
   context.event.data.type = "client-build-rollback";
   assert.equal((await handle()).ok, false);

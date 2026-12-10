@@ -735,8 +735,12 @@ function pinRetiredClients(retired, peers, cache) {
 
 async function notifyBuildPeers(peers, type) {
   for (const id of peers) {
-    const client = await self.clients.get(id);
-    client?.postMessage({type});
+    try {
+      const client = await self.clients.get(id);
+      client?.postMessage({type});
+    } catch (error) {
+      console.warn("CLIENT_BUILD_PEER_NOTIFICATION_FAILED", error.name);
+    }
   }
 }
 
@@ -765,8 +769,7 @@ async function freezeBuildPeers(owner, others) {
   const results = await Promise.all(others.map(freezeBuildPeer));
   if (results.every(Boolean)) return {ok:true, clientId:owner};
   await releaseBuildPeers(owner);
-  for (const [index, client] of others.entries())
-    if (!results[index]) client.postMessage({type:"client-build-close-window"});
+  await notifyBuildPeers(peers.filter((_id,index) => !results[index]), "client-build-close-window");
   return {ok:false, reason:"other_client_open"};
 }
 
