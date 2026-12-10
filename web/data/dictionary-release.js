@@ -214,11 +214,22 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
 }
 
 export async function stageDictionaryRelease(release, {
-  signal, onProgress = () => {}, locked = false, expectedActive = null, initialScope,
+  signal, onProgress = () => {}, locked = false, expectedActive = null, initialScope, initialGenerationId,
 } = {}) {
   const changed = () => ({...fail("使用中の配布世代が変更されました。"),
     kind:"deferred", diagnostic:"dictionary_generation_changed"});
   if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
+  const {manifest} = release;
+  const savedRelease = generation => ok({generation, version:manifest.dictionary_version,
+    schema:manifest.dictionary_schema_version, sourceCommit:manifest.source_commit_sha, hash:release.hash});
+  if (initialScope && Number.isSafeInteger(initialGenerationId) && initialGenerationId > 0) {
+    const read = () => readInitialDictionaryGeneration(initialGenerationId, release, signal);
+    const generation = locked ? await read() : await withLocks(ASSET_STORAGE_WRITE_LOCKS, read);
+    if (generation) {
+      onProgress("保存済みの素材辞書を検証済み", manifest.files.length, manifest.files.length);
+      return savedRelease(generation);
+    }
+  }
   const generationId = selectedClientBuild()?.dictionary?.generation_id;
   const localParts = Number.isSafeInteger(generationId) && generationId > 0
     ? [...GENERATIONS_PATH, String(generationId)] : null;
@@ -232,7 +243,6 @@ export async function stageDictionaryRelease(release, {
   const acquired = await acquireReleaseFiles(release, signal, onProgress, localParts, initialStage);
   if (!acquired.ok) return acquired;
   const files = acquired.value;
-  const {manifest} = release;
   const runtimeDigests = manifest.files.filter(({path}) => !extraExtensions.has(path.split("/")[0]))
     .map(({path, sha256}) => ({path, sha256}));
   const save = async () => {
@@ -259,8 +269,25 @@ export async function stageDictionaryRelease(release, {
     await writeFile(root, manifestName, release.bytes);
     if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== release.hash)
       return fail("保存した辞書目録の読戻しに失敗しました。");
-    return ok({generation, version:manifest.dictionary_version,
-      schema:manifest.dictionary_schema_version, sourceCommit:manifest.source_commit_sha, hash:release.hash});
+    return savedRelease(generation);
   };
   return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save);
+}
+
+async function readInitialDictionaryGeneration(generationId, release, signal) {
+  signal?.throwIfAborted();
+  const parts = [...GENERATIONS_PATH, String(generationId)];
+  const manifest = await readOpfsFileIfPresent([...parts, manifestName]);
+  if (!manifest || manifest.size !== release.bytes.byteLength || await digest(await manifest.arrayBuffer()) !== release.hash)
+    return null;
+  const files = {};
+  for (const entry of release.manifest.files) {
+    signal?.throwIfAborted();
+    const verified = await readMatchingDictionary(parts, entry);
+    const extension = entry.path.split("/")[0];
+    if (!verified || !assetPolicy("dictionaryReleaseText", decoder.decode(verified.value), extension).ok) return null;
+    if (!extraExtensions.has(extension)) files[extension] = {sha256:entry.sha256, sizeBytes:entry.size_bytes};
+  }
+  signal?.throwIfAborted();
+  return {generationId, validationLevel:"digest_verified", files};
 }

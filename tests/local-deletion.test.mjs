@@ -553,6 +553,12 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   const candidateRoot = `assets/dict/generations/${staged.value.generation.generationId}/`;
   assert.equal(await new Blob([env.files.get(candidateRoot + "css/assets_dict.json")]).text(), changed);
   const previousWrites = env.writes.length;
+  const resumed = await stageDictionaryRelease({
+    manifest:newer, prefix:"dictionaries/8/", hash:hash(candidate), bytes:new TextEncoder().encode(candidate),
+  }, {initialScope:"https://client.test/", initialGenerationId:staged.value.generation.generationId});
+  assert.deepEqual(resumed, staged);
+  assert.equal(env.writes.length, previousWrites);
+  assert.equal(requests.length, 2);
   globalThis.fetch = async () => {
     globalThis.reorsgClientBuildState = async () => ({active:{...active, active_revision:4}});
     return new Response(changed);

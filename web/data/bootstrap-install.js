@@ -43,9 +43,21 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         return fail("初回取得の辞書世代が変更されました。");
     }
     signal?.throwIfAborted();
-    const staged = await stageDictionaryRelease(release.value, {onProgress, signal, initialScope:scope});
-    signal?.throwIfAborted();
+    const staged = await stageDictionaryRelease(release.value, {onProgress, signal, initialScope:scope,
+      initialGenerationId:matchesStage(state.initialStage) ? state.initialStage.dictionary?.generation_id : undefined});
     if (!staged.ok) return staged;
+    if (matchesStage(state.initialStage)) {
+      const generationId = staged.value.generation.generationId;
+      const saved = await reorsgClientBuildState(current => {
+        const dictionary = current.initialStage?.dictionary;
+        if (!current.active && matchesStage(current.initialStage) && dictionary?.hash === staged.value.hash)
+          return {...current, initialStage:{...current.initialStage, dictionary:{...dictionary, generation_id:generationId}}};
+      });
+      if (saved.active || !matchesStage(saved.initialStage) ||
+          saved.initialStage.dictionary?.generation_id !== generationId)
+        return fail("初回取得の辞書世代が変更されました。");
+    }
+    signal?.throwIfAborted();
     return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       await requireSettledAssetOperations();
       signal?.throwIfAborted();

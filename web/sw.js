@@ -540,7 +540,9 @@ async function handleBuildMessage(event) {
     const state = await self.reorsgClientBuildState(current => {
       const stage = current.initialStage;
       const sameStage = !fixed || !stage || (stage.id === candidate.id && stage.manifestHash === candidate.manifestHash);
-      const sameDictionary = !fixed || !stage?.dictionary || stage.dictionary.hash === candidate.dictionary.manifest_sha256;
+      const sameDictionary = !fixed || !stage?.dictionary ||
+        (stage.dictionary.hash === candidate.dictionary.manifest_sha256 &&
+          (stage.dictionary.generation_id === undefined || stage.dictionary.generation_id === candidate.dictionary.generation_id));
       if (sameStage && sameDictionary && Date.now() < deadline && !current.active && !current.pending &&
           !current.preparing && !current.dictionaryJournal)
         return {...current, initialStage:null, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
