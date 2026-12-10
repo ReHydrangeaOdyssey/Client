@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} fr
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {rustCore} from "../shared/rust-core.js";
 import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
-import {staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
+import {buildCandidatePrefix, staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {manifestHashHeader, manifestPlacementInput, verifiedBytes} from "./distribution-files.js";
 
 export function readStagedDistributionMetadata(staged) {
@@ -51,14 +51,16 @@ export async function checkPublishedClientBuild(activeBuild, signal) {
     bytes:received.value, files:parsed.value.files, generation:versioned ? identity.value : null});
 }
 
-export async function readFixedClientBuild(activeBuild, signal) {
+export async function readFixedClientBuild(activeBuild, signal, initialScope) {
   const {id, manifestHash} = activeBuild;
   if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{64}$/.test(manifestHash))
     return corruptData("manifest", staticManifestPath, "invalid_active_reference");
   const path = `builds/${id}/${staticManifestPath}`;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  const received = initialScope
+    ? await readInitialCandidateManifest(manifestHash, initialScope, limit.value, signal)
+    : await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
   if (!received.ok) return received.httpStatus === 410 ? {...received, kind:"missing"} : received;
   const actual = await digest(received.value);
   if (actual !== manifestHash) return {...corruptData("manifest", path, "raw_manifest_hash_mismatch"),
@@ -69,6 +71,14 @@ export async function readFixedClientBuild(activeBuild, signal) {
   if (!parsed.ok) return corruptData("manifest", path, parsed.error);
   if (parsed.value.client_build_id !== id) return corruptData("manifest", path, "client_build_id_mismatch");
   return ok({id, manifestHash, bytes:received.value, files:parsed.value.files, generation:parsed.value});
+}
+
+async function readInitialCandidateManifest(hash, scope, limit, signal) {
+  const cache = await caches.open(buildCandidatePrefix + hash);
+  const response = await cache.match(new URL(staticManifestPath, scope));
+  if (!response) return missingData("manifest", staticManifestPath, "initial_candidate_manifest_missing");
+  signal?.throwIfAborted();
+  return boundary(() => readBoundedBody(response, limit, () => signal?.throwIfAborted()));
 }
 
 export async function checkDistributionRevision(currentGameData, activeBuild) {

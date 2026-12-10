@@ -22,11 +22,11 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const state = await reorsgClientBuildState();
     if (state.active || state.pending || state.preparing || state.dictionaryJournal)
       return fail("別の画面で配布データが変更されました。起動用データを再確認してください。");
-    const published = await readFixedClientBuild({id, manifestHash:hash}, signal);
-    signal?.throwIfAborted();
-    if (!published.ok) return published;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("初回取得の配信範囲を確認できません。");
+    const published = await readFixedClientBuild({id, manifestHash:hash}, signal, scope);
+    signal?.throwIfAborted();
+    if (!published.ok) return published;
     const release = await checkDictionaryRelease(signal);
     signal?.throwIfAborted();
     if (!release.ok) return release;

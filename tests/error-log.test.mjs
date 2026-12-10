@@ -225,10 +225,15 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   };
   let online = true;
   let active = null;
+  let initialState = {};
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
-      reorsgClientBuildState:async () => ({active, pending:null}),
+      reorsgClientBuildState:async change => {
+        const current = {...initialState, active, pending:null};
+        initialState = change?.(current) ?? current;
+        return initialState;
+      },
       navigator:{locks:{request:(_key, work) => work()}}},
     caches:{has:async name => stores.has(name), open:async name => cache(name)},
     fetch:async url => {
@@ -684,6 +689,31 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
   await runInContext("acquire(false)", context);
   assert.deepEqual(attempts, [hash]);
   assert.equal(requests, 1);
+});
+
+test("Bootstrap leaves interrupted initial acquisition waiting after a page restart", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const querySelector = name => {
+    if (!nodes.has(name)) nodes.set(name, {addEventListener() {}});
+    return nodes.get(name);
+  };
+  const scope = "https://client.test/play/";
+  const controller = {postMessage(message, [port]) {
+    assert.equal(message.type, "bootstrap-state");
+    port.postMessage({ok:true, ready:false, hasActive:false, initialInterrupted:true});
+    port.close();
+  }};
+  const context = createContext({
+    URL, MessageChannel, clearTimeout, setTimeout, document:{querySelector},
+    window:{isSecureContext:true}, location:{href:scope},
+    navigator:{serviceWorker:{controller, getRegistration:async () => ({scope, active:controller})}},
+  });
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  await runInContext("boot(false)", context);
+  assert.equal(querySelector("#boot-install").hidden,false);
+  assert.equal(querySelector("#boot-install").textContent,"初回データの取得を再開");
+  assert.equal(runInContext("initialAcquisitionPending", context),false);
 });
 
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {

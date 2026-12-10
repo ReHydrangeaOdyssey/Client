@@ -692,7 +692,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   let abortFetch = true;
   let enteredFetch;
   const fetching = new Promise(resolve => { enteredFetch = resolve; });
-  runInNewContext(source, {
+  const startWorker = () => runInNewContext(source, {
     self:{location:new URL("sw.js", scope), registration:{scope},
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       addEventListener:(type, handler) => handlers.set(type, handler)},
@@ -706,6 +706,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
         signal.addEventListener("abort", () => reject(signal.reason), {once:true}));
     },
   });
+  startWorker();
   const message = async data => {
     let reply, completion;
     handlers.get("message")({source:{id:"bootstrap"},data,
@@ -735,7 +736,13 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   for (const [path] of shell) await cache.put(new URL(path, scope), new Response(title));
   assert.equal((await adopt()).reason,"invalid_candidate_cache");
   assert.equal(state.active,undefined);
+  const savedHash = prepared.hash;
   manifest = makeManifest(shell);
+  startWorker();
+  prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.hash,savedHash);
+  // Use an independent initial install to verify adoption of the complete fixture.
+  state = {committed:{}};
   prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
   await cache.put(new URL(homePath, scope), new Response("corrupt"));
@@ -743,6 +750,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   files.delete(new URL(homePath, scope).href);
   assert.equal((await adopt()).ok,true);
   assert.equal(state.active.id,7);
+  assert.equal(state.initialStage,null);
 });
 
 test("a missing Gacha table in an active fixed Build does not fail static startup", async () => {

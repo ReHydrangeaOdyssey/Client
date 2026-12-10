@@ -105,7 +105,13 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
         retry.hidden = false;
         return;
       }
-      status.textContent = "この端末で初めて起動するには、配布データが必要です。";
+      if (state.initialInterrupted) {
+        initialAcquisitionPending = false;
+        install.textContent = "初回データの取得を再開";
+        status.textContent = "初回データの取得が途中です。再開すると取得済みデータを検証します。";
+      } else {
+        status.textContent = "この端末で初めて起動するには、配布データが必要です。";
+      }
       install.hidden = false;
       startInitialAcquisition();
       return;
@@ -209,6 +215,7 @@ async function acquirePrepared(prepared, repairing, signal) {
       fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
       replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
       fixed_build_manifest_conflict:"固定世代の目録が保存済みの SHA-256 と一致しません。",
+      invalid_initial_stage:"中断した初回取得の記録が不正です。",
     };
     return {ok:false, path:"static_manifest.json",
       diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
