@@ -1918,6 +1918,19 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(history.receiptIds, [2]);
     assert.equal(history.owned.length, 1000);
     assert.deepEqual(history.owned[1], {owned_instance_id:2,character_id:1001});
+    const getDirectory = navigator.storage.getDirectory;
+    const unavailable = new DOMException("Inventory storage cannot be opened", "NotReadableError");
+    try {
+      navigator.storage.getDirectory = async () => { throw unavailable; };
+      const blockedHistory = await readOfflineDrawHistory();
+      assert.deepEqual(blockedHistory.receiptIds, [draw.operationId]);
+      assert.equal(blockedHistory.inventory.exception, unavailable);
+      assert.equal(blockedHistory.latestDraw, null);
+      assert.equal(blockedHistory.owned, null);
+    } finally {
+      navigator.storage.getDirectory = getDirectory;
+    }
+    assert.deepEqual((await readOfflineDrawReceipt(draw.operationId)).value, replayed.value);
     assert.equal((await readOfflineDrawReceipt(1)).kind,"receipt_missing");
     const missingWithSnapshot = await readOfflineDrawReceipt(1, {includeSnapshot:true});
     assert.equal(missingWithSnapshot.kind,"receipt_missing");
