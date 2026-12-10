@@ -1,6 +1,7 @@
 import {QuestClock} from "../../quest/battle/quest-clock.js";
+import {readCharacterNameCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
@@ -78,41 +79,10 @@ export class GameAssets {
   get questCatalogRevision() { return this.#published?.revision ?? null; }
   validateQuestParty(text) { return JSON.parse(this.#core.party(text)); }
   async questPartyCharacterAbilities() {
-    return JSON.parse(this.#core.party_character_abilities(await this.#characterCollections()));
+    return JSON.parse(this.#core.party_character_abilities(await readCharacterNameCollections()));
   }
   async characterChoices() {
-    return JSON.parse(this.#core.character_choices(await this.#characterCollections()));
-  }
-  async #characterCollections() {
-    const names = ["CUT", "STICK", "HIT", "SHOOT"];
-    const unavailable = (exception, source) => {
-      if (exception?.name !== "NotFoundError") reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
-        component:"game_assets", operation:"read_character_names", exception,
-        detail:{source, diagnostic:"character_name_collection_unreadable"},
-      });
-      return "";
-    };
-    const read = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
-      let directory;
-      try {
-        directory = await opfsDirectory(["assets", "memorial", "json", "collection"]);
-      } catch (error) {
-        unavailable(error, "collection_directory");
-        return names.map(() => "");
-      }
-      const limit = assetPolicy("jsonByteLimit");
-      return Promise.all(names.map(async name => {
-        try {
-          const file = await readDirectoryFile(directory, name + ".json");
-          if (!limit.ok || file.size > limit.value) throw new Error("名称ファイルが大きすぎます。");
-          return DECODER.decode(await file.arrayBuffer());
-        }
-        catch (error) { return unavailable(error, name.toLowerCase()); }
-      }));
-    }));
-    if (read.ok) return read.value;
-    unavailable(read.exception, "collection_lock");
-    return names.map(() => "");
+    return JSON.parse(this.#core.character_choices(await readCharacterNameCollections()));
   }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {
@@ -136,7 +106,7 @@ export class GameAssets {
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
   async homeProgress() {
-    const collections = await this.#characterCollections();
+    const collections = await readCharacterNameCollections();
     return readOfflineHomeProgress(state => JSON.parse(this.#core.home_progress(JSON.stringify(state), collections)));
   }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }
