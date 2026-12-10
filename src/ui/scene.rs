@@ -67,37 +67,15 @@ impl Scene {
         }
         let mut removed = BTreeSet::new();
         self.assets.ui.button.retain(|name, button| {
-            let Some(transition) = button.get("transition") else {
-                return true;
-            };
-            let gameplay_destination = |scene: &Value| {
-                matches!(
-                    scene.as_str(),
-                    Some(
-                        "home"
-                            | "gacha"
-                            | "unit"
-                            | "unit_list"
-                            | "unit_enhancement"
-                            | "edit_quest_formation"
-                            | "quest_select"
-                            | "loading"
-                            | "quest_buttle"
-                            | "result_quest"
-                    )
-                )
-            };
-            let targets_gameplay = gameplay_destination(&transition["scene"])
-                || transition["routes"].as_array().is_some_and(|routes| {
-                    routes
-                        .iter()
-                        .any(|route| gameplay_destination(&route["scene"]))
-                });
+            let targets_gameplay = title_gameplay_button(button);
             if targets_gameplay {
                 removed.insert(format!("ui.button.{name}"));
             }
             !targets_gameplay
         });
+        for toggle in self.assets.ui.toggle.values_mut() {
+            remove_title_gameplay_events(toggle, &mut removed);
+        }
         for references in [
             &mut self.asset_order,
             &mut self.critical,
@@ -210,6 +188,60 @@ impl Scene {
         }
         Ok(transitions)
     }
+}
+
+fn title_gameplay_button(button: &Value) -> bool {
+    let gameplay_destination = |scene: &Value| {
+        matches!(
+            scene.as_str(),
+            Some(
+                "home"
+                    | "gacha"
+                    | "unit"
+                    | "unit_list"
+                    | "unit_enhancement"
+                    | "edit_quest_formation"
+                    | "edit_arena_formation"
+                    | "edit_guild_formation"
+                    | "quest_select"
+                    | "loading"
+                    | "quest_buttle"
+                    | "result_quest"
+            )
+        )
+    };
+    let transition = &button["transition"];
+    gameplay_destination(&transition["scene"])
+        || transition["routes"].as_array().is_some_and(|routes| {
+            routes
+                .iter()
+                .any(|route| gameplay_destination(&route["scene"]))
+        })
+}
+
+fn remove_title_gameplay_events(toggle: &mut Value, removed: &mut BTreeSet<String>) {
+    let Some(events) = toggle.get_mut("events").and_then(Value::as_array_mut) else {
+        return;
+    };
+    events.retain_mut(|event| match event["type"].as_str() {
+        Some("hide") => !event["target"]
+            .as_str()
+            .is_some_and(|target| removed.contains(target)),
+        Some("show")
+            if event["asset"]["group"] == "button"
+                && title_gameplay_button(&event["asset"]["data"]) =>
+        {
+            if let Some(name) = event["asset"]["name"].as_str() {
+                removed.insert(format!("ui.button.{name}"));
+            }
+            false
+        }
+        Some("show") if event["asset"]["group"] == "toggle button" => {
+            remove_title_gameplay_events(&mut event["asset"]["data"], removed);
+            true
+        }
+        _ => true,
+    });
 }
 
 fn collect_button_transition(

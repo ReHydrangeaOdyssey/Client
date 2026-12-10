@@ -31,6 +31,48 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
 }
 
 #[test]
+fn title_removes_event_created_gameplay_buttons_before_route_validation() {
+    let mut scene = json!({"version":2,"scene":"title","assets":{
+        "bgm":{},"se":{},"background":{},"animation":{},
+        "ui":{"image":{},"window":{},"button":{"shortcut":{
+            "transition":{"mode":"normal","scene":"gacha"}
+        }},"toggle button":{"menu":{"events":[
+            {"type":"hide","target":"ui.button.shortcut"},
+            {"type":"show","asset":{"group":"toggle button","name":"submenu","data":{"events":[
+                {"type":"show","asset":{"group":"button","name":"draw","data":{
+                    "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
+                }}},
+                {"type":"show","asset":{"group":"button","name":"login","data":{
+                    "transition":{"mode":"normal","scene":"login"}
+                }}}
+            ]}}}
+        ]}}}
+    },"asset_order":["ui.button.shortcut","ui.toggle button.menu"],"critical":[],"prefetch":[],
+        "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.login"]}}});
+    let parsed = Scene::parse(&scene.to_string(), "title").unwrap();
+    let events = parsed.assets.ui.toggle["menu"]["events"]
+        .as_array()
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    let children = events[0]["asset"]["data"]["events"].as_array().unwrap();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0]["asset"]["name"], "login");
+    assert_eq!(
+        parsed.scroll_groups["menu"]["members"],
+        json!(["ui.button.login"])
+    );
+    scene["scene"] = json!("home");
+    let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
+    assert_eq!(
+        parsed.assets.ui.toggle["menu"]["events"][1]["asset"]["data"]["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn scene_accepts_multiple_bgm_registrations_and_chooses_the_first_true_route() {
     let mut scene = json!({"version":2,"scene":"title",
         "assets":{"bgm":{"one":{"file":"./assets/audio/one.hca"}},"se":{},"background":{},"animation":{},
