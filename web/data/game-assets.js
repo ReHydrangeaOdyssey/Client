@@ -116,6 +116,7 @@ export class GameAssets {
     ));
   }
   questNormalEffects(wave) { return JSON.parse(this.#core.quest_normal_effects(wave)); }
+  questVoiceReferences(wave) { return JSON.parse(this.#core.quest_voice_references(wave)); }
   questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }

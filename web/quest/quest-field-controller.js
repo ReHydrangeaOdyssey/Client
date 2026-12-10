@@ -4,25 +4,33 @@ import {QuestFieldVisuals} from "./quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest-normal-motion.js";
 import {prepareQuestNormalEffects, startNormalEffect} from "./quest-effect.js";
 import {prepareQuestDisplayModels} from "./quest-display-preparation.js";
+import {prepareQuestVoices} from "./quest-voice-preparation.js";
 
 export function installQuestFieldController(runtime, view) {
   runtime.prepareQuestDisplayModels = async (wave, allyOrientation, current, prepareNormalEffects, setStage) => {
     const options = {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current};
     const models = await prepareQuestDisplayModels(wave, options);
-    if (!models.ok || !prepareNormalEffects) return models;
-    let effects;
+    if (!models.ok) return models;
+    let effects, voices;
+    let prepared = false;
     try {
-      setStage("全 Wave の通常攻撃エフェクトを準備中");
-      effects = await prepareQuestNormalEffects(wave, options);
-      if (!effects.ok) return effects;
-      return ok({...models.value, normalEffects:effects.value,
-        dispose(release) {
-          try { effects.value.dispose(release); }
-          finally { models.value.dispose(release); }
-        },
-      });
+      if (prepareNormalEffects) {
+        setStage("全 Wave の通常攻撃エフェクトを準備中");
+        effects = await prepareQuestNormalEffects(wave, options);
+        if (!effects.ok) return effects;
+      }
+      setStage("クエストのボイスを準備中");
+      voices = await prepareQuestVoices(wave, options);
+      if (!voices.ok) return voices;
+      prepared = true;
+      return ok({...models.value, normalEffects:effects?.value, voices:voices.value.voices, dispose});
     } finally {
-      if (!effects?.ok) models.value.dispose();
+      if (!prepared) dispose();
+    }
+    function dispose(release) {
+      voices?.value?.dispose();
+      try { effects?.value?.dispose(release); }
+      finally { models.value.dispose(release); }
     }
   };
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
@@ -164,6 +172,7 @@ export function installQuestFieldController(runtime, view) {
           if (resources) {
             displayResources?.dispose(releaseImage);
             displayResources = resources;
+            runtime.questVoice?.setPreparedVoices(resources.voices);
           }
           runtime.questPresentation.adopt(presentation);
           field.presentation = runtime.questPresentation;
@@ -179,6 +188,7 @@ export function installQuestFieldController(runtime, view) {
     dispose() {
       try { disposeQuestField(); }
       finally {
+        runtime.questVoice?.setPreparedVoices(null);
         displayResources?.dispose(releaseImage);
         displayResources = null;
       }

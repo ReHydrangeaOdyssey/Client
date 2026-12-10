@@ -82,6 +82,45 @@ impl Catalog {
             .filter(|voice| *voice > 0))
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn quest_voice_references(
+        &self,
+        wave: &crate::quest::checkpoint::RestoredWave,
+    ) -> Result<Value, String> {
+        use crate::presentation::characters::voice::{QUEST_VOICE_NUMBERS, reference};
+        use std::collections::BTreeSet;
+
+        let sources = self.verified_quest_sources()?;
+        let mut references = BTreeSet::new();
+        for ally in &wave.roster.allies {
+            let id = ally.battle.actor.id;
+            let character = sources
+                .characters
+                .get(&id)
+                .ok_or("Unknown Quest CharacterID")?;
+            let skill_voices = character
+                .loadout
+                .skill_ids()
+                .into_iter()
+                .filter_map(|skill| {
+                    sources
+                        .skill_voices
+                        .get(&skill)
+                        .copied()
+                        .flatten()
+                        .filter(|number| *number > 0)
+                        .map(i64::from)
+                });
+            references.extend(
+                QUEST_VOICE_NUMBERS
+                    .into_iter()
+                    .chain(skill_voices)
+                    .map(|number| reference(id, number, false)),
+            );
+        }
+        Ok(json!(references))
+    }
+
     pub fn quest_skill_timing(&self, skill_id: u32) -> Result<Value, String> {
         use crate::assets::skill_code::{AttackRange, MainEffect};
         let candidate = self.verified_quest_sources()?;

@@ -23,10 +23,42 @@ import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.j
 import {createQuestRecovery} from "../web/quest/quest-recovery.js";
 import {installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
+import {prepareQuestVoices} from "../web/quest/quest-voice-preparation.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
+
+test("admitted Quest Voice reuses prepared audio and preserves silence for missing audio", async () => {
+  const reads = [];
+  const played = [];
+  let released = 0;
+  const resource = {dispose() { released++; }};
+  const assets = {async voice(reference, options) {
+    reads.push([reference, options]);
+    if (reference === "missing") throw new DOMException("Missing Voice", "NotFoundError");
+    return resource;
+  }};
+  const prepared = await prepareQuestVoices({quest_id:() => 7}, {
+    assets, current:() => true,
+    gameAssets:{questVoiceReferences:() => ({ok:true,value:["normal", "missing"]})},
+  });
+  assert.equal(prepared.ok, true);
+  const voice = new QuestVoiceController({}, {async play(audio) {
+    played.push(audio);
+    return {ok:true};
+  }}, assets);
+  voice.setPreparedVoices(prepared.value.voices);
+  voice.request({reference:"normal"});
+  await new Promise(resolve => setImmediate(resolve));
+  voice.request({reference:"missing"});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(played, [resource]);
+  assert.deepEqual(reads, [["normal",{persistKey:false}], ["missing",{persistKey:false}]]);
+  voice.destroy();
+  prepared.value.dispose();
+  assert.equal(released, 1);
+});
 
 test("normal attack playback borrows the admitted effect and fallback without further reads", async () => {
   const events = [];

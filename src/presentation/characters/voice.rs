@@ -3,6 +3,27 @@ use crate::presentation::Outcome;
 use crate::serialization::value::safe_integer;
 use serde_json::{Value, json};
 
+const CONVERSATION_START: i64 = 13;
+const CONVERSATION_CLEAR: i64 = 14;
+const NORMAL_ATTACK: i64 = 15;
+const COMBO_ATTACK: i64 = 16;
+const SPECIAL_ATTACK: i64 = 17;
+pub(crate) const DEATH: i64 = 21;
+#[cfg(target_arch = "wasm32")]
+pub(crate) const QUEST_VOICE_NUMBERS: [i64; 6] = [
+    CONVERSATION_START,
+    CONVERSATION_CLEAR,
+    NORMAL_ATTACK,
+    COMBO_ATTACK,
+    SPECIAL_ATTACK,
+    DEATH,
+];
+
+pub(crate) fn reference(character_id: u32, voice: i64, prologue: bool) -> String {
+    let prefix = if prologue { "prologue_char" } else { "vo_char" };
+    format!("voice/{prefix}_{character_id:04}_{voice:03}_hca.hca")
+}
+
 impl Characters {
     pub fn reset_voices(&mut self) {
         for character in self.values.values_mut() {
@@ -21,11 +42,11 @@ impl Characters {
             .ok_or("invalid voice tray type")?;
         // Voice = 16 when pre-hit combo >= 2, otherwise 17 for tray >= 5, else 15.
         let voice = if combo >= 2 {
-            16
+            COMBO_ATTACK
         } else if tray >= 5 {
-            17
+            SPECIAL_ATTACK
         } else {
-            15
+            NORMAL_ATTACK
         };
         self.numbered_voice(id, request, input, voice)
     }
@@ -55,8 +76,7 @@ impl Characters {
             .filter(|v| *v < u64::from(u32::MAX))
             .ok_or("invalid voice character ID")?;
         let prologue = input["prologue"].as_bool().ok_or("invalid voice context")?;
-        let prefix = if prologue { "prologue_char" } else { "vo_char" };
-        let reference = format!("voice/{prefix}_{character_id:04}_{voice:03}_hca.hca");
+        let reference = reference(character_id as u32, voice, prologue);
         // Shared numbered state changes on request, even if decoding or playback later fails.
         character.previous_voice = voice;
         Ok(json!({"voiceNumber":voice,"reference":reference}))
@@ -78,6 +98,15 @@ impl Characters {
         if let Some(name) = input["explicitName"].as_str().filter(|s| !s.is_empty()) {
             return Ok(json!({"explicitName":name}));
         }
-        self.numbered_voice(id, request, input, if start { 13 } else { 14 })
+        self.numbered_voice(
+            id,
+            request,
+            input,
+            if start {
+                CONVERSATION_START
+            } else {
+                CONVERSATION_CLEAR
+            },
+        )
     }
 }

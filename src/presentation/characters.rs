@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 mod attack;
 mod battle_feedback;
 mod field;
-mod voice;
+pub(crate) mod voice;
 
 const JUMP_SECONDS: f64 = 0.20;
 const JUMP_HEIGHT: f64 = 120.0;

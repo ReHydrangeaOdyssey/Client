@@ -55,7 +55,9 @@ impl QuestVoice {
                 Ok(json!(true))
             }
             "numberedVoice" => characters.numbered_voice(&a[0], &a[1], &a[2], integer(&a[3])?),
-            "deathVoice" => characters.numbered_voice(&a[0], &a[1], &a[2], 21),
+            "deathVoice" => {
+                characters.numbered_voice(&a[0], &a[1], &a[2], super::characters::voice::DEATH)
+            }
             "conversationVoice" => characters.conversation_voice(
                 &a[0],
                 &a[1],

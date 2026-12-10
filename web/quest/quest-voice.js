@@ -1,5 +1,7 @@
 // Browser/renderer connection only. Selection, suppression and presentation timers live in Rust.
 export class QuestVoiceController {
+  #preparedVoices = null;
+  setPreparedVoices(voices) { this.#preparedVoices = voices; }
   constructor(presentation,audio,assets,onEvent=()=>{},onError=()=>{},soundEffects=new Map()) {
     this.presentation=presentation;this.audio=audio;this.assets=assets;this.onEvent=onEvent;this.onError=onError;
     this.epoch=0;this.serial=0;this.pending=0;this.voice=null;this.closed=false;
@@ -69,7 +71,12 @@ export class QuestVoiceController {
     const wave=this.waveGeneration;
     this.resume();
     this.voice?.stop();this.voice=null;this.pending=serial;
-    void this.assets.voice(voice.reference??voice.explicitName).then(async resource=>{
+    const reference = voice.reference ?? voice.explicitName;
+    const ready = this.#preparedVoices?.has(reference)
+      ? Promise.resolve(this.#preparedVoices.get(reference))
+      : this.assets.voice(reference);
+    void ready.then(async resource=>{
+      if (!resource) return;
       const sameRequest = () => !this.closed && epoch === this.epoch && serial === this.serial;
       const current = () => sameRequest() && wave === this.waveGeneration;
       await this.#waitForForeground(current);
