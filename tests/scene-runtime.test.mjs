@@ -2395,20 +2395,38 @@ test("late Button events cannot invoke a business Action after the originating S
     actions++;
     return {ok:true};
   }).ok,true);
-  const stale = runtime.activate("ui.button.start",{activationId:1,version:"version",generation:1});
+  const activate = (activationId, generation) => runtime.activate("ui.button.start",
+    {activationId,version:"version",generation});
+  const first = activate(1, 1);
+  const completeFirst = finishEvents;
+  const duplicate = activate(1, 1);
+  assert.equal(finishEvents,completeFirst);
+  completeFirst({ok:true});
+  const success = await first;
+  assert.equal(success.ok,true);
+  assert.equal(await duplicate,success);
+  assert.equal(await activate(1, 1),success);
+  assert.equal(actions,1);
+  const refused = activate(2, 1);
+  finishEvents({ok:false,error:"events failed"});
+  const failure = await refused;
+  assert.equal(failure.ok,false);
+  assert.equal(await activate(2, 1),failure);
+  const stale = activate(3, 1);
   generation = 2;
   finishEvents({ok:true});
   assert.equal((await stale).ok,false);
-  assert.equal(actions,0);
+  assert.equal(actions,1);
   entryAllowed = false;
   finishEvents = null;
-  const pending = runtime.activate("ui.button.start",{activationId:2,version:"version",generation:2});
+  const pending = activate(4, 2);
   assert.equal(typeof finishEvents,"function");
   assert.equal((await runtime.transition("home","version",2)).ok,true);
   finishEvents({ok:true});
   assert.equal((await pending).ok,false);
   assert.equal(runtime.active.scene, "home");
-  assert.equal(actions,0);
+  assert.equal((await activate(4, 2)).ok,false);
+  assert.equal(actions,1);
 });
 
 test("a guarded Scene transition prepares the field before committing once", async () => {

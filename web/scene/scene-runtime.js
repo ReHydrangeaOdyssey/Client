@@ -15,6 +15,7 @@ export class SceneRuntime {
   #adapters;
   #readScene;
   #active = null;
+  #activations = new Map();
   #bindings = new Map();
   #bindingActions = new Map();
   #bindingLoad = null;
@@ -39,6 +40,7 @@ export class SceneRuntime {
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
   release() {
+    this.#activations.clear();
     this.#core?.free();
     this.#core = null;
   }
@@ -280,6 +282,7 @@ export class SceneRuntime {
         if (!result.ok) return result;
         committed = true;
         this.#active = scene;
+        this.#activations.clear();
         staged?.publish();
         return ok(scene);
       };
@@ -292,13 +295,31 @@ export class SceneRuntime {
     }
   }
   async activate(reference, context) {
+    const {activationId, version, generation} = context;
+    const previous = this.#activations.get(activationId);
+    if (previous) {
+      const ticket = {name:this.#active.scene, version, generation};
+      const current = this.#adapters.isDistributionCurrent?.(ticket) ?? this.#adapters.isCurrent(ticket);
+      return previous.reference === reference && previous.version === version &&
+        previous.generation === generation && current
+        ? previous.result : fail("Sceneの操作が失効しました");
+    }
     if (this.#drainingTransition) return this.#drainFailure();
-    const started = this.#call("beginActivation", context.activationId);
+    if (!this.#core || !this.#activationCurrent(this.#active, context))
+      return fail("Scene入力を受け付けられません");
+    const started = this.#call("beginActivation", activationId);
     if (!started.ok) return started;
+    let resolve, reject;
+    const result = new Promise((done, failed) => { resolve = done; reject = failed; });
+    this.#activations.set(activationId, {reference, version, generation, result});
+    this.#runActivation(reference, context).then(resolve, reject);
+    return result;
+  }
+  async #runActivation(reference, context) {
     try {
       const result = await boundary(() => this.#activate(reference, context));
       return result.ok ? result.value : result;
-    } finally { this.#call("finishActivation"); }
+    } finally { if (this.#core) this.#call("finishActivation"); }
   }
   #activationCurrent(scene, {version, generation}) {
     if (scene === null || this.#active !== scene || this.loading) return false;
