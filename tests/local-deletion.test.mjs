@@ -2344,7 +2344,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(resumed.gachaReady("rare", 0).ok, true);
     online = false;
     const beforeSwitch = env.files.get(markerPath);
-    const newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
+    let newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
       {manifest:new TextEncoder().encode(replacingManifest)});
     env.files.set(".cache/quest.json","synthetic pending checkpoint");
     assert.equal((await newBuild.prepare()).kind,"deferred");
@@ -2545,10 +2545,28 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const syncedInventory = JSON.parse(env.files.get("settings/gacha/owned_characters.json"));
     assert.equal(ownedCount(syncedInventory),initialOwned + 22);
     assert.deepEqual(syncedInventory,env.records.get("state").owned_characters);
-    const losing = await startQuest();
+    const nextRun = await startQuest();
+    assert.equal(nextRun.ok,true,JSON.stringify(nextRun));
+    const durable = (await nextRun.value.storage.readCheckpoint()).value;
+    const snapshot = JSON.parse(durable);
+    assert.ok(snapshot.quest_run_id > receipt.quest_run_id);
+    const startView = JSON.parse(nextRun.value.wave.battle_view());
+    nextRun.value.wave.advance_wait(60);
+    assert.notDeepEqual(JSON.parse(nextRun.value.wave.battle_view()),startView);
+    newBuild.detachQuestClock(nextRun.value.wave);
+    nextRun.value.wave.free();
+    await nextRun.value.storage.release();
+    newBuild = new GameAssets(core, newerSource, "updated-client-build", () => null,
+      {manifest:new TextEncoder().encode(replacingManifest)});
+    assert.equal((await newBuild.prepare()).ok,true);
+    const continuation = await readQuestRecovery();
+    assert.equal(continuation.value.kind,"resume_confirmation");
+    assert.equal(continuation.value.checkpoint,durable);
+    const losing = await newBuild.resumeQuestWave(continuation.checkpointDigest);
     assert.equal(losing.ok,true,JSON.stringify(losing));
     const {storage} = losing.value;
-    const snapshot = JSON.parse((await storage.readCheckpoint()).value);
+    assert.equal(JSON.parse(losing.value.wave.matches_committed_checkpoint(durable)).ok,true);
+    assert.deepEqual(JSON.parse(losing.value.wave.battle_view()),startView);
     const beforeDefeat = structuredClone(env.records.get("state"));
     let wave = losing.value.wave;
     let defeatActions;
