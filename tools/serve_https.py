@@ -337,7 +337,11 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         host, allowed_network = resolve_binding(args.mode, args.host, args.lan_network)
     except ValueError as error:
         parser.error(f"[HTTPS_BINDING_INVALID] {error}")
-    root = args.directory.resolve()
+    try:
+        root = args.directory.resolve()
+    except OSError as error:
+        report_startup_error("HTTPS_DIRECTORY_INVALID", "配信フォルダーのパスを確認できませんでした。", error)
+        return 1
     if root == CLIENT_ROOT or root in CLIENT_ROOT.parents:
         parser.error("[HTTPS_DIRECTORY_INVALID] Clientや親フォルダーを配信先に指定できません。")
     if args.dictionary_version is not None and not args.build:
@@ -347,6 +351,10 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
             verify_build_destination(args, root)
         except ValueError as error:
             parser.error(f"[HTTPS_BUILD_DIRECTORY_CONFLICT] {error}")
+        except OSError as error:
+            report_startup_error("HTTPS_BUILD_DIRECTORY_CHECK_FAILED",
+                                 "配信先と素材入力のパスを安全に照合できませんでした。", error)
+            return 1
         print("Building Client before HTTPS startup...", file=sys.stderr)
         try:
             prepare_build(args, root)
