@@ -2219,6 +2219,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const outdatedSelection = {...selection,structure_sha256:"b".repeat(64)};
     assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch,undefined,outdatedSelection)).ok,false);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    let visibleChecks = 0;
+    const stillVisible = () => ++visibleChecks === 1;
+    assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch,stillVisible,selection)).ok,false);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.equal((await removeCharacterDisplaySelection(resumed,1001,"right",epoch,undefined,selection)).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);
     env.records.set("state", {...funded.value, balances:{...funded.value.balances,3:100}});

@@ -39,7 +39,7 @@ function update(gameAssets, selection, generation, remove, current = () => true)
     if (!current()) throw new Error("表示設定の画面が変わりました。");
     const result = gameAssets.updateCharacterDisplay(saved, selection, remove);
     if (!result.ok) throw new Error(result.error);
-    await writeValidatedSetting(FILE, TEMPORARY, JSON.stringify(result.value), checked);
+    await writeValidatedSetting(FILE, TEMPORARY, JSON.stringify(result.value), checked, current);
     return result;
   }, QUEST_IDLE_ASSET_WRITE_LOCKS);
 }

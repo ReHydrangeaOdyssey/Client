@@ -35,7 +35,7 @@ function update(gameAssets, selection, generation, remove, stillCurrent = () => 
     const result = remove ? gameAssets.removeEnemyDisplay(current, selection) : gameAssets.updateEnemyDisplay(current, selection);
     if (!result.ok) throw new Error(result.error);
     const text = JSON.stringify(result.value);
-    await writeValidatedSetting(FILE, TEMPORARY, text, checked);
+    await writeValidatedSetting(FILE, TEMPORARY, text, checked, stillCurrent);
     return result;
   }, QUEST_IDLE_ASSET_WRITE_LOCKS);
 }
