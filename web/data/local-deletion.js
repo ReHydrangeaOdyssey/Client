@@ -11,7 +11,7 @@ function requireSupportedCategories(categories) {
       {supportCode:"LOCAL_DELETION_CATEGORY_RETIRED"});
 }
 function deletionFailure(category,path,error) {
-  return {category,path,ok:false,error:error.message,code:error.supportCode,
+  return {category,path,ok:false,error:error.message,exception:error,code:error.supportCode,
     kind:error.name==="QuotaExceededError"?"storage_full":undefined};
 }
 async function snapshot() {

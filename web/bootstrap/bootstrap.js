@@ -401,7 +401,7 @@ async function showQuestRecovery(recovery) {
     const completed = await action(current);
     if (!current()) return;
     if (!completed.ok) {
-      status.textContent = completed.error;
+      showQuestActionFailure("apply_quest_recovery", completed);
       if (completed.kind === "read_only_recovery") {
         questAction.hidden = true;
         questAction.onclick = null;
@@ -409,6 +409,13 @@ async function showQuestRecovery(recovery) {
     } else await showQuestRecovery(recovery);
   });
   questAction.onclick = submit;
+}
+
+function showQuestActionFailure(operation, failure) {
+  if (failure.exception || failure.diagnostic || failure.code)
+    reportBootFailure(operation, {...failure, exception:failure.exception,
+      diagnostic:failure.diagnostic ?? failure.reason ?? failure.code});
+  status.textContent = failure.error;
 }
 
 function renderQuestRewards(result) {
@@ -450,7 +457,7 @@ async function recoverQuestReward(recovery, runId, received, current) {
 
 async function confirmCheckpointReset(recovery, digest) {
   const preview = await recovery.previewCheckpointReset(digest);
-  if (!preview.ok) { status.textContent = preview.error; return; }
+  if (!preview.ok) { showQuestActionFailure("preview_checkpoint_reset", preview); return; }
   const [checkpoint] = preview.value.files;
   if (!window.confirm([
     `対象: Quest再開データ（${checkpoint.size} バイト）`,
@@ -459,7 +466,7 @@ async function confirmCheckpointReset(recovery, digest) {
   ].join("\n"))) return;
   const result = await recovery.resetCheckpoint(preview.value);
   await showQuestRecovery(recovery);
-  if (!result.ok) status.textContent = result.error;
+  if (!result.ok) showQuestActionFailure("reset_checkpoint", result);
 }
 
 retry.addEventListener("click", () => void boot(false));

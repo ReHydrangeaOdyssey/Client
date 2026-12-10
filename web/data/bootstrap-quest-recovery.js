@@ -23,13 +23,11 @@ export async function openBootstrapQuestRecovery({id, hash}) {
     }),
     resetCheckpoint:plan => recover(async () => {
       if (!checkpointOnly(plan)) return fail("初期化する保存区分を確認できません。");
-      const outcome = await deletion.execute(plan);
-      return outcome.complete ? ok(null) : fail("再開データの初期化が未完了です。未完了分を再試行してください。");
+      return checkpointResetResult(await deletion.execute(plan));
     }),
     resumeCheckpointReset:() => recover(async control => {
       if (!control.pending) return fail("未完了の初期化はありません。");
-      const outcome = await deletion.resume();
-      return outcome.complete ? ok(null) : fail("再開データの初期化が未完了です。");
+      return checkpointResetResult(await deletion.resume());
     }, {allowCheckpointJournal:true}),
   };
 
@@ -52,6 +50,13 @@ export async function openBootstrapQuestRecovery({id, hash}) {
     }));
     return result.ok ? result.value : result;
   }
+}
+
+function checkpointResetResult(outcome) {
+  if (outcome.complete) return ok(null);
+  const failure = outcome.results.find(item => !item.ok);
+  return {...failure, ...fail("再開データの初期化が未完了です。未完了分を再試行してください。"),
+    diagnostic:failure.code ?? "quest_checkpoint_reset_incomplete"};
 }
 
 function checkpointOnly(plan) {
