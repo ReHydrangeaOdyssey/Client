@@ -154,8 +154,15 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       if (registration) await registration.update();
     });
     if (!manual && dictionary?.ok && dictionary.value.release) acceptDictionary(dictionary.value.release);
-    if (policy?.ok && policy.value.ok)
-      void boundary(() => saveOperatorPolicy(policy.value.value.text));
+    if (policy?.ok && policy.value.ok) {
+      const save = boundary(() => saveOperatorPolicy(policy.value.value.text));
+      void save.then(result => {
+        if (!result.ok) reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
+          component:"distribution", operation:"save_operator_policy", exception:result.exception,
+          detail:{path:"settings/operator_config.yaml", diagnostic:result.code},
+        });
+      });
+    }
     if (dictionaryStatus && dictionary) {
       dictionaryStatus.textContent = dictionary.ok
         ? dictionary.value.reason ?? `配布中の辞書世代 ${dictionary.value.version}`
