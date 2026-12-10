@@ -400,6 +400,9 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.equal((await reload.onclick()).ok,true);
   await controls.get("[data-party-save]").onclick();
   assert.equal(saved.value.revision,2);
+  assert.equal(panel.hidden,false);
+  assert.equal(controls.get("[data-party-discard]").hidden,true);
+  assert.equal(party.requestClose().ok,true);
   assert.equal(panel.hidden,true);
 });
 

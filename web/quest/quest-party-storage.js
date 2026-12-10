@@ -113,7 +113,10 @@ export class QuestPartyStorage {
       if (!current.value || await digest(await current.value.arrayBuffer()) !== replacement.hash)
         return conflict();
       const saved = await this.#validateAndCommit(null, edited, 0, current.value, currentEdit);
-      if (saved.ok && this.#replacement === replacement) this.#replacement = null;
+      if (saved.ok && this.#replacement === replacement) {
+        this.#replacement = null;
+        this.#edit = {token, epoch:replacement.epoch, revision:saved.value.revision, catalog:replacement.catalog};
+      }
       return saved;
     });
   }
@@ -135,7 +138,7 @@ export class QuestPartyStorage {
         previous = checked.value;
       }
       const saved = await this.#validateAndCommit(previous, edited, edit.revision, current.value, currentEdit);
-      if (saved.ok && this.#edit === edit) this.#edit = null;
+      if (saved.ok && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision};
       return saved;
     });
   }

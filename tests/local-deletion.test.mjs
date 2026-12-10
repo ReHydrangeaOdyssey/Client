@@ -2871,6 +2871,8 @@ test("unsupported Quest party re-edit checks the confirmed file before saving re
   assert.equal(saved.ok,true);
   assert.deepEqual(saved.value,{...edited,schema_version:3,revision:1});
   assert.equal((await editor.saveUnsupportedPartyEdit(edited, second.value)).ok,false);
+  const next = await editor.save(edited, second.value);
+  assert.deepEqual(next.value,{...edited,schema_version:3,revision:2});
 });
 
 test("changed confirmation and competing Quest lease do not delete anything",async()=>{

@@ -192,8 +192,14 @@ export class QuestPartyView {
     if (saved.ok) this.onSaved(saved);
     if (this.#edit !== edit) return saved;
     edit.saving = false;
-    if (saved.ok) this.close();
-    else {
+    if (saved.ok) {
+      edit.replace = false;
+      edit.original = draftIdentity(snapshot);
+      edit.dirty = false;
+      this.discard.hidden = true;
+      this.status.textContent = "編成を保存しました。";
+      this.save.disabled = this.formation.disabled = this.members.disabled = false;
+    } else {
       this.status.textContent = saved.error;
       this.save.disabled = this.formation.disabled = this.members.disabled = false;
       if (saved.code === "QUEST_PARTY_CONFLICT") this.#showConflict(saved);
