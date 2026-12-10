@@ -56,15 +56,25 @@ class AssetRouting(unittest.TestCase):
             index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Client Build ID"):
                 server.required_distribution_manifest(root)
-            raw = index.read_bytes()
-            version, manifest = build.finalize_static_manifest(
-                None, [{"path":"index.html", "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}], root)
+            dictionary = root / "assets/dict/png/assets_dict.json"
+            dictionary.parent.mkdir(parents=True)
+            dictionary.write_bytes(b"{}")
+            managed = build.static_file_entries(root, ["assets/dict/png/assets_dict.json"])
+            managed[0]["path"] = "./" + managed[0]["path"]
+            build.write_json(server.MANAGED_MANIFEST, {"schema_version":1,"files":managed}, root)
+            files = build.static_file_entries(root, ["index.html", server.MANAGED_MANIFEST])
+            version, manifest = build.finalize_static_manifest(None, files, root)
             self.assertEqual(manifest["client_build_id"], build.client_build_id(version))
-            self.assertEqual(manifest["files"][0]["sha256"], hashlib.sha256(index.read_bytes()).hexdigest())
+            index_entry = next(entry for entry in manifest["files"] if entry["path"] == "./index.html")
+            self.assertEqual(index_entry["sha256"], hashlib.sha256(index.read_bytes()).hexdigest())
             with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
                 server.required_distribution_manifest(root)
             build.write_json("static_manifest.json", manifest, root)
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            dictionary.write_bytes(b"[]")
+            with self.assertRaisesRegex(ValueError, r"assets_dict\.json の SHA-256"):
+                server.required_distribution_manifest(root)
+            dictionary.write_bytes(b"{}")
             index.write_bytes(index.read_bytes() + b"\n")
             with self.assertRaisesRegex(ValueError, r"index\.html のサイズ"):
                 server.required_distribution_manifest(root)

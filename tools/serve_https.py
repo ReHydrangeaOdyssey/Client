@@ -20,6 +20,7 @@ LOOPBACK_HOST = "127.0.0.1"
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 BUILD_MANIFEST = "static_manifest.json"
+MANAGED_MANIFEST = "game_assets_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
@@ -68,34 +69,26 @@ def verify_dictionary_files(root, directory, dictionary):
         verify_manifest_file(root, path, entry, "固定辞書")
 
 
-def verify_client_manifest_files(root, build, files, *, fixed=False):
+def verify_manifest_entries(root, directory, files, manifest, label):
     if not isinstance(files, list) or any(not isinstance(entry, dict) for entry in files):
-        raise ValueError(f"{BUILD_MANIFEST} のファイル一覧が不正です。")
-    paths = set()
-    fixed_copies = {"sw.js", "build-state.js"} if fixed else set()
+        raise ValueError(f"{manifest} のファイル一覧が不正です。")
+    entries = {}
+    names = set()
+    base = (root / directory).resolve()
     for entry in files:
         path = entry.get("path")
         if not isinstance(path, str) or not path.startswith("./"):
-            raise ValueError(f"{BUILD_MANIFEST} のファイルパスが不正です。")
+            raise ValueError(f"{manifest} のファイルパスが不正です。")
         relative = path[2:]
         if (not relative or any(not part or part.startswith(".") for part in relative.split("/"))
-                or "\\" in relative or ":" in relative or relative.lower() in paths
-                or not (root / build / relative).resolve().is_relative_to((root / build).resolve())):
-            raise ValueError(f"{BUILD_MANIFEST} のファイルパスが不正です。")
-        paths.add(relative.lower())
-        path = f"{build}/{relative}" if fixed else relative
-        label = "固定 Build" if fixed else "Client Build"
+                or "\\" in relative or ":" in relative or relative.lower() in names
+                or not (base / relative).resolve().is_relative_to(base)):
+            raise ValueError(f"{manifest} のファイルパスが不正です。")
+        names.add(relative.lower())
+        entries[relative] = entry
+        path = f"{directory}/{relative}" if directory else relative
         verify_manifest_file(root, path, entry, label, allow_empty=True)
-        if relative in fixed_copies:
-            verify_manifest_file(root, relative, entry, "固定 Build")
-    for path in sorted(fixed_copies | {"index.html"}):
-        if path not in paths:
-            raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
-    if fixed:
-        for path, artifact in BOOTSTRAP_FILES.items():
-            required_file(root, path)
-            if artifact not in paths:
-                raise ValueError(f"{build}/{artifact} が固定 Build の目録にありません。")
+    return entries
 
 
 def verify_fixed_distribution(root, latest, raw):
@@ -107,7 +100,14 @@ def verify_fixed_distribution(root, latest, raw):
         raise ValueError(f"{BUILD_MANIFEST} が固定 Build の目録と一致しません。")
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     required_file(root, "config.cfg")
-    verify_client_manifest_files(root, build, latest.get("files"), fixed=True)
+    entries = verify_manifest_entries(root, build, latest.get("files"), BUILD_MANIFEST, "固定 Build")
+    for path in ("index.html", "sw.js", "build-state.js", *BOOTSTRAP_FILES.values()):
+        if path not in entries:
+            raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
+    for path in ("sw.js", "build-state.js"):
+        verify_manifest_file(root, path, entries[path], "固定 Build")
+    for path in BOOTSTRAP_FILES:
+        required_file(root, path)
     dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
@@ -144,7 +144,14 @@ def required_distribution_manifest(root):
         if type(build_id) is not int or not 1 <= build_id < 1 << 48:
             raise ValueError(f"{BUILD_MANIFEST} の Client Build ID が不正です。")
         verify_build_entry(index, build_id)
-        verify_client_manifest_files(root, ".", manifest.get("files"))
+        entries = verify_manifest_entries(root, "", manifest.get("files"), BUILD_MANIFEST, "Client Build")
+        if "index.html" not in entries:
+            raise ValueError("index.html が Client Build の目録にありません。")
+        if MANAGED_MANIFEST in entries:
+            managed = read_manifest(required_file(root, MANAGED_MANIFEST).read_bytes(), MANAGED_MANIFEST)
+            if managed.get("schema_version") != 1:
+                raise ValueError(f"{MANAGED_MANIFEST} の Schema に対応していません。")
+            verify_manifest_entries(root, "", managed.get("files"), MANAGED_MANIFEST, "GameAssets")
     else:
         raise ValueError(f"{BUILD_MANIFEST} の Schema に対応していません。")
     return BUILD_MANIFEST
