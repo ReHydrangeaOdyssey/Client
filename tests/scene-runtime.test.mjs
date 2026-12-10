@@ -9,7 +9,7 @@ import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
-import {createImportProgress} from "../web/data/asset-import-results.js";
+import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/asset-import-results.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
@@ -836,6 +836,16 @@ test("material import progress displays separate read and placement counts", () 
   progress.setCompleted(2, 1);
   assert.equal(elements.get("#recovery-import-read-count").textContent, "2 / 3（66%）");
   assert.equal(elements.get("#recovery-import-placed-count").textContent, "1 / 3（33%）");
+});
+
+test("material import results distinguish queued payloads from successful placements", () => {
+  const source = {path:"fixture.png"};
+  const staged = describeStagedImport(source, {state:"ready"});
+  assert.match(importSummary([staged], 2, undefined, {previouslyProcessed:1, previouslyWaiting:1}),
+    /^取り込み済み・配置待ち\n.*配置待ち 2件.*未処理 0件/);
+  const placed = ["overwritten", "identical"].map(result => describeDirectImport(source, {result}));
+  assert.match(importSummary(placed, 2), /^配置完了\n.*上書き 1件.*同一内容 1件/);
+  assert.match(importSummary(placed, 2, undefined, {previousIssues:true}), /^確認が必要な項目があります/);
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {

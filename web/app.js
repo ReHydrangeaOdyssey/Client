@@ -655,6 +655,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let readCount = 0;
   let placedCount = 0;
   let previouslyProcessed = 0;
+  let previouslyWaiting = 0;
+  let previousIssues = false;
   let stopped;
   let blockedRecovery = false;
   let reader;
@@ -703,6 +705,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           onTotal(count, {ready, finished, read}) {
             total = count;
             previouslyProcessed = resume.placementMode === "stage_only" ? ready + finished : finished;
+            previouslyWaiting = ready;
             processed = previouslyProcessed;
             readCount = read;
             placedCount = finished;
@@ -710,6 +713,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             refreshProgress();
           },
         });
+        previousIssues = resumed.hasIssues;
         resumedPlacement = resume.placementMode !== "stage_only" && !resumed.hasIssues && !resumed.ready;
         if (move) moveResult = await movedSources.remove(reader);
         return;
@@ -826,7 +830,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     reader?.close();
     if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
     if (move && !moveResult) moveResult = movedSources.retainedMessage();
-    importResult.textContent = [importSummary(importEntries, total, stopped, previouslyProcessed), moveResult]
+    importResult.textContent = [importSummary(importEntries, total, stopped,
+      {previouslyProcessed, previouslyWaiting, previousIssues}), moveResult]
       .filter(Boolean).join("\n");
     assetImportScreen.showResults(importEntries, importDetails);
     importCancel.hidden = true;

@@ -21,12 +21,14 @@ export const importOutcomes = {
 };
 export function describeDirectImport(source, outcome) {
   if (outcome.result === "new_saved") return describeSavedImport(source, "dictionary_matched");
+  if (outcome.result === "overwritten") return describeSavedImport(source, "replaced");
+  if (outcome.result === "identical") return describeSavedImport(source, "unchanged");
   return {path: source.path, kind: "失敗", description: saveFailure(outcome)};
 }
 
 export function describeStagedImport(source, outcome) {
   const ready = outcome.state === "ready";
-  return {source, path: source.path, kind: ready ? "保留" : "失敗",
+  return {source, path: source.path, kind: ready ? "配置待ち" : "失敗",
     description: ready ? "配置待ちに保存しました。" : saveFailure(outcome)};
 }
 
@@ -55,18 +57,22 @@ export const excludedReasons = {
   invalid_name: "ファイル名に使用できない文字が含まれています。",
 };
 
-export function importSummary(results, total, stopped, previouslyProcessed = 0) {
+export function importSummary(results, total, stopped, {previouslyProcessed = 0, previouslyWaiting = 0,
+  previousIssues = false} = {}) {
   const counts = new Map();
   for (const result of results) counts.set(result.kind, (counts.get(result.kind) ?? 0) + 1);
   const excluded = counts.get("除外") ?? 0;
   const finished = previouslyProcessed + results.length - excluded;
+  const waiting = previouslyWaiting + (counts.get("配置待ち") ?? 0);
   const parts = ["新規", "上書き", "同一内容", "保留", "スキップ", "失敗", "除外"]
     .map(kind => `${kind} ${counts.get(kind) ?? 0}件`);
+  parts.push(`配置待ち ${waiting}件`);
   parts.push(total === null ? "未処理総数未確定" : `未処理 ${total - finished}件`);
   if (previouslyProcessed) parts.push(`再開前に処理済み ${previouslyProcessed}件`);
-  return [stopped ?? (total === 0 ? "取り込み対象のファイルがありません。"
-    : ["保留", "スキップ", "失敗", "除外"].some(kind => counts.has(kind))
-      ? "確認が必要な項目があります" : "取り込み完了"), parts.join(" ／ ")].join("\n");
+  const needsReview = previousIssues || ["保留", "スキップ", "失敗", "除外"].some(kind => counts.has(kind));
+  const outcome = needsReview ? "確認が必要な項目があります"
+    : waiting > 0 ? "取り込み済み・配置待ち" : "配置完了";
+  return [stopped ?? (total === 0 ? "取り込み対象のファイルがありません。" : outcome), parts.join(" ／ ")].join("\n");
 }
 const PROGRESS_MESSAGE_INTERVAL_MS = 100;
 

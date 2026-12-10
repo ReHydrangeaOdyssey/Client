@@ -22,7 +22,8 @@ export async function placeReadyAssets(source, job, selectedIds, {signal, choose
       approveOverwrite,
       onProgress,
     });
-    importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
+    const outcome = result.complete ? "配置完了" : "確認が必要な項目があります";
+    importResult.textContent = `${outcome}\n配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
     return result;
   } catch (error) {
     importResult.textContent = signal.aborted ? "配置を中止しました。"
