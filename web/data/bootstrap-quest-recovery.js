@@ -2,7 +2,7 @@ import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {boundary, fail, ok} from "../shared/io.js";
 import {deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
-import {LocalDeletion} from "./local-deletion.js";
+import {LocalDeletion} from "./local-deletion/local-deletion.js";
 import {discardUnavailableCheckpoint, readQuestRecovery, updateQuestReward} from "../quest/quest-storage.js";
 
 export async function openBootstrapQuestRecovery({id, hash}) {

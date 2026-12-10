@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
-import {LocalDeletion} from "../web/data/local-deletion.js";
+import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";

@@ -25,8 +25,8 @@ import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-app
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {offlineTransaction} from "./data/offline-store.js";
-import {LocalDeletion} from "./data/local-deletion.js";
-import {LocalDeletionUI} from "./data/local-deletion-ui.js";
+import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
+import {LocalDeletionUI} from "./data/local-deletion/local-deletion-ui.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
