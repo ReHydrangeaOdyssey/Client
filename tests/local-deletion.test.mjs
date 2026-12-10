@@ -3490,6 +3490,12 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   env.files.set(".cache/quest.json","pending checkpoint");
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).kind,"deferred");
   env.files.delete(".cache/quest.json");
+  for (const lock of ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party"]) {
+    env.held.add(lock);
+    assert.equal((await activateStagedDistribution(next.version,8,candidate)).code, "STORAGE_BUSY");
+    assert.equal(await control.get(activeUrl).clone().text(), oldName);
+    env.held.delete(lock);
+  }
   env.files.set(relocatedPath,existingBytes);
   await recordAssetVerification({
     import_id:2, original_filename:"existing.png", dictionary_generation_id:1, candidate_group_sha256:null, approved_at:2,

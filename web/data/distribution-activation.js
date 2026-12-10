@@ -18,7 +18,8 @@ import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern
 
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
-  const result = await boundary(() => withLocks([...ASSET_STORAGE_WRITE_LOCKS, "reorsg-quest-run"], async () => {
+  const locks = ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
+  const result = await boundary(() => withLocks(locks, async () => {
     if (await questBlocksDataSwitch()) return {...fail("クエストの再開データや未確認の報酬があるため、配布データの切り替えを保留しています。"), kind:"deferred"};
     return publishStagedDistribution(version, clientBuildId, dictionaryCandidate);
   }));
