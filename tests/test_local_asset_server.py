@@ -88,14 +88,22 @@ class AssetRouting(unittest.TestCase):
             write("static_manifest.json", build_manifest)
             write("builds/7/static_manifest.json", build_manifest)
             fixed_entry = write("builds/7/index.html", '<meta name="client-build-id" content="7">')
+            dictionary_entries = [{"path":f"{extension}/assets_dict.json", "size_bytes":2,
+                                   "sha256":hashlib.sha256(b"{}").hexdigest()}
+                                  for extension in server.DICTIONARY_EXTENSIONS]
             dictionary = json.dumps({"schema_version": 1, "dictionary_version": 9,
-                                     "dictionary_schema_version": 1})
+                                     "dictionary_schema_version": 1, "files":dictionary_entries})
             write("asset_dictionary_manifest.json", dictionary)
             pinned = write("dictionaries/9/asset_dictionary_manifest.json", dictionary)
             for extension in server.DICTIONARY_EXTENSIONS:
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            dictionary_path = "dictionaries/9/png/assets_dict.json"
+            write(dictionary_path, "[]")
+            with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json の SHA-256"):
+                server.required_distribution_manifest(root)
+            write(dictionary_path, "{}")
             for path in ("shared/error-log.js", "builds/7/shared/error-log-storage.js"):
                 (root / path).unlink()
                 with self.assertRaisesRegex(ValueError, path):

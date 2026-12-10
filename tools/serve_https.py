@@ -41,6 +41,27 @@ def read_manifest(raw, path):
     return manifest
 
 
+def verify_dictionary_files(root, directory, dictionary):
+    expected = [f"{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS]
+    entries = dictionary.get("files")
+    if not isinstance(entries, list) or len(entries) != len(expected):
+        raise ValueError(f"{DICTIONARY_MANIFEST} のファイル一覧が不正です。")
+    for relative, entry in zip(expected, entries):
+        path = f"{directory}/{relative}"
+        if (not isinstance(entry, dict) or entry.get("path") != relative
+                or type(entry.get("size_bytes")) is not int or entry["size_bytes"] <= 0):
+            raise ValueError(f"{path} の目録項目が不正です。")
+        file = required_file(root, path)
+        if file.stat().st_size != entry["size_bytes"]:
+            raise ValueError(f"{path} のサイズが固定辞書の目録と一致しません。")
+        digest = hashlib.sha256()
+        with file.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != entry.get("sha256"):
+            raise ValueError(f"{path} の SHA-256 が固定辞書の目録と一致しません。")
+
+
 def verify_fixed_distribution(root, latest, raw):
     build_id = latest.get("client_build_id")
     if type(build_id) is not int or not 1 <= build_id < 1 << 48:
@@ -75,8 +96,7 @@ def verify_fixed_distribution(root, latest, raw):
     directory = f"dictionaries/{version}"
     if required_file(root, f"{directory}/{DICTIONARY_MANIFEST}").read_bytes() != dictionary_bytes:
         raise ValueError(f"{DICTIONARY_MANIFEST} が固定辞書世代の目録と一致しません。")
-    for extension in DICTIONARY_EXTENSIONS:
-        required_file(root, f"{directory}/{extension}/assets_dict.json")
+    verify_dictionary_files(root, directory, dictionary)
 
 
 def verify_build_entry(index, build_id=None):
