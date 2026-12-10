@@ -1018,12 +1018,12 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   const recover = controls.get("#quest-wave-recover");
   runtime.offerQuestEntryRecovery({savedWaveIndex:1, questCleanupError:"lease unconfirmed"});
   assert.equal(recover.hidden,true);
-  assert.equal(runtime.questEntryRecoveryReadOnly(),true);
+  assert.equal(runtime.questRecoveryReadOnly(),true);
   await recover.onclick();
   assert.deepEqual(events,[]);
   runtime.offerQuestEntryRecovery({code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
   assert.equal(recover.hidden,false);
-  assert.equal(runtime.questEntryRecoveryReadOnly(),false);
+  assert.equal(runtime.questRecoveryReadOnly(),false);
   assert.match((await attemptEntry()).userMessage, /復旧案内/);
   assert.match(controls.get("#quest-wave-status").textContent, /確定結果を確認できません/);
   await recover.onclick();
@@ -1058,9 +1058,11 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   await recover.onclick();
   assert.deepEqual(events, ["release failed", "error"]);
   assert.equal(recover.hidden, true);
+  assert.equal(runtime.questRecoveryReadOnly(),true);
   assert.match(controls.get("#quest-wave-status").textContent, /実行権の解放を確認できません/);
   runtime.attachQuestBattle({wave:{wave_index:() => 1, free() {}},
     storage:{async release() { events.push("release"); }}}, {});
+  assert.equal(runtime.questRecoveryReadOnly(),false);
   assert.equal(controls.get("#quest-wave-status").hidden,true);
   assert.equal(lifecycle.stopForPresentationFailure(),true);
   let markTransition;

@@ -4,6 +4,7 @@ import {readQuestRecovery} from "./quest-storage.js";
 
 export function installQuestBattleLifecycle(runtime, showError, {readRecovery = readQuestRecovery, repairResultScene} = {}) {
   let failedBattle = null;
+  let battleWithUnconfirmedRelease = null;
   let failedEntry = null;
   let returningHome = false;
   const questInputAvailable = () => runtime.gameAssets.questForeground &&
@@ -20,6 +21,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
     const battle = runtime.questBattle;
     runtime.questBattle = null;
     if (failedBattle === battle) failedBattle = null;
+    if (battleWithUnconfirmedRelease === battle) battleWithUnconfirmedRelease = null;
     if (battle) void battle.dispose().catch(error => console.error(error));
   };
   let updatingBattle = null;
@@ -29,7 +31,9 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
   const savedWaveStatus = battle => battle.savedWaveIndex === undefined ? "ホームで保存済みデータを確認してください。"
     : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
   runtime.questEntryRecoveryPending = () => failedEntry !== null && failedEntry.scene === runtime.active;
-  runtime.questEntryRecoveryReadOnly = () => runtime.questEntryRecoveryPending() && !failedEntry.canReturn;
+  runtime.questRecoveryReadOnly = () =>
+    (runtime.questEntryRecoveryPending() && !failedEntry.canReturn) ||
+    (battleWithUnconfirmedRelease !== null && runtime.questBattle === battleWithUnconfirmedRelease);
   runtime.offerQuestEntryRecovery = ({savedWaveIndex, questCleanupError}) => {
     failedEntry = {scene:runtime.active, canReturn:!questCleanupError};
     waveRetry.hidden = true;
@@ -139,6 +143,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       if (!result.ok) {
         if (!sameRecovery()) return;
         if (releaseUnconfirmed) {
+          battleWithUnconfirmedRelease = battle;
           waveRecover.hidden = waveRetry.hidden = true;
           waveStatus.textContent = `${savedWaveStatus(battle)} 実行権の解放を確認できませんでした。`;
         }
@@ -190,7 +195,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       failedEntry = null;
       runtime.offerQuestEntryRecovery = null;
       runtime.questEntryRecoveryPending = null;
-      runtime.questEntryRecoveryReadOnly = null;
+      runtime.questRecoveryReadOnly = null;
     },
   };
 }

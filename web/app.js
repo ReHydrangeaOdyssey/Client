@@ -456,7 +456,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision);
   const canLeaveScene = view.canTransition;
   view.canTransition = (name, authorization) => {
-    if (runtime.questEntryRecoveryReadOnly?.())
+    if (runtime.questRecoveryReadOnly?.())
       return fail("クエストの安全な停止を確認できないため、画面を切り替えられません。");
     const permitted = canLeaveScene(name, authorization);
     if (!permitted.ok) return permitted;
