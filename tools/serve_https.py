@@ -68,11 +68,11 @@ def verify_dictionary_files(root, directory, dictionary):
         verify_manifest_file(root, path, entry, "固定辞書")
 
 
-def verify_fixed_build_files(root, build, files):
+def verify_client_manifest_files(root, build, files, *, fixed=False):
     if not isinstance(files, list) or any(not isinstance(entry, dict) for entry in files):
         raise ValueError(f"{BUILD_MANIFEST} のファイル一覧が不正です。")
     paths = set()
-    fixed_copies = {"sw.js", "build-state.js"}
+    fixed_copies = {"sw.js", "build-state.js"} if fixed else set()
     for entry in files:
         path = entry.get("path")
         if not isinstance(path, str) or not path.startswith("./"):
@@ -83,16 +83,19 @@ def verify_fixed_build_files(root, build, files):
                 or not (root / build / relative).resolve().is_relative_to((root / build).resolve())):
             raise ValueError(f"{BUILD_MANIFEST} のファイルパスが不正です。")
         paths.add(relative.lower())
-        verify_manifest_file(root, f"{build}/{relative}", entry, "固定 Build", allow_empty=True)
+        path = f"{build}/{relative}" if fixed else relative
+        label = "固定 Build" if fixed else "Client Build"
+        verify_manifest_file(root, path, entry, label, allow_empty=True)
         if relative in fixed_copies:
             verify_manifest_file(root, relative, entry, "固定 Build")
     for path in sorted(fixed_copies | {"index.html"}):
         if path not in paths:
             raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
-    for path, artifact in BOOTSTRAP_FILES.items():
-        required_file(root, path)
-        if artifact not in paths:
-            raise ValueError(f"{build}/{artifact} が固定 Build の目録にありません。")
+    if fixed:
+        for path, artifact in BOOTSTRAP_FILES.items():
+            required_file(root, path)
+            if artifact not in paths:
+                raise ValueError(f"{build}/{artifact} が固定 Build の目録にありません。")
 
 
 def verify_fixed_distribution(root, latest, raw):
@@ -104,7 +107,7 @@ def verify_fixed_distribution(root, latest, raw):
         raise ValueError(f"{BUILD_MANIFEST} が固定 Build の目録と一致しません。")
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     required_file(root, "config.cfg")
-    verify_fixed_build_files(root, build, latest.get("files"))
+    verify_client_manifest_files(root, build, latest.get("files"), fixed=True)
     dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
@@ -141,6 +144,7 @@ def required_distribution_manifest(root):
         if type(build_id) is not int or not 1 <= build_id < 1 << 48:
             raise ValueError(f"{BUILD_MANIFEST} の Client Build ID が不正です。")
         verify_build_entry(index, build_id)
+        verify_client_manifest_files(root, ".", manifest.get("files"))
     else:
         raise ValueError(f"{BUILD_MANIFEST} の Schema に対応していません。")
     return BUILD_MANIFEST

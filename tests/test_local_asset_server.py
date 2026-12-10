@@ -65,6 +65,9 @@ class AssetRouting(unittest.TestCase):
                 server.required_distribution_manifest(root)
             build.write_json("static_manifest.json", manifest, root)
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            index.write_bytes(index.read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, r"index\.html のサイズ"):
+                server.required_distribution_manifest(root)
 
     def test_server_accepts_bootstrap_with_fixed_build_and_dictionary(self):
         with tempfile.TemporaryDirectory() as temporary:
