@@ -3,6 +3,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, read
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
+import {corruptData} from "./data-validation.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "./client-build-storage.js";
 
@@ -119,6 +120,10 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
         fileReceived = bytes;
         report();
       });
+      if (result.diagnostic === "size_mismatch")
+        return {...corruptData("dictionary", path, result.diagnostic), httpStatus:result.httpStatus,
+          logContext:{stage:"read_dictionary_release", expected_size:entry.size_bytes, actual_size:result.actualSize,
+            expected_sha256:entry.sha256}};
       if (!result.ok) return result;
       verified = await verifiedBytes(result.value, entry, "dictionary");
     }

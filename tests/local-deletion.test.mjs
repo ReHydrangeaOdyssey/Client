@@ -603,6 +603,17 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   const requests = [];
   globalThis.fetch = async url => {
     requests.push(String(url));
+    return new Response("{}\n");
+  };
+  const oversized = await repairSavedDictionaryRelease();
+  assert.equal(oversized.kind,"corrupt");
+  assert.equal(oversized.diagnostic,"size_mismatch");
+  assert.equal(oversized.logContext.actual_size,3);
+  assert.deepEqual(requests,["./dictionaries/7/png/assets_dict.json"]);
+  assert.deepEqual(env.writes,[]);
+  requests.length = 0;
+  globalThis.fetch = async url => {
+    requests.push(String(url));
     return new Response("{}");
   };
   const dictionaryProgress = [];
