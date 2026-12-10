@@ -2232,7 +2232,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(resumed.ok, true, JSON.stringify(resumed));
   try {
     assert.deepEqual(resumed.value.wave, JSON.parse(retried.value));
-    assert.equal((await acquireQuestLease()).ok, false);
+    assert.equal((await acquireQuestLease()).code, "STORAGE_BUSY");
     assert.equal((await resumed.value.storage.deleteCheckpoint(retriedIdentity.quest_run_id, true, retriedIdentity)).ok, true);
   } finally {
     await resumed.value.storage.release();
