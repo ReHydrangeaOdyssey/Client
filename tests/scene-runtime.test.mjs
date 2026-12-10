@@ -1540,7 +1540,7 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
     async prepareBgmPlayback(resource) {
       calls.push(["prepare", resource.hash]);
       if (failPreparation) throw new Error("initial PCM unavailable");
-      return {hash: resource.hash};
+      return {hash: resource.hash, dispose() {}};
     },
     async play(resource, kind, prepared) {
       assert.equal(prepared.hash, resource.hash);
@@ -1567,8 +1567,17 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
   assert.deepEqual(calls, [["commit",null],["prepare","new"],["bgm","new"],["prepare","old"]]);
   assert.equal(view.commit(explicit.value).ok, true);
   assert.deepEqual(calls.slice(-2), [["commit","old"],["bgm","old"]]);
-  failPreparation = true;
+  const replacement = await view.prepare(scene, {}, {bgm:"new"});
   const current = view.current;
+  const audioCount = calls.length;
+  const drawErrors = ["new render failed", "previous render failed"];
+  renderer.setNodes = () => { if (drawErrors.length) throw new Error(drawErrors.shift()); };
+  const failedCommit = view.commit(replacement.value);
+  assert.match(failedCommit.error, /new render failed\n.*previous render failed/);
+  assert.equal(view.current,current);
+  assert.equal(calls.length,audioCount);
+  await view.dispose(replacement.value);
+  failPreparation = true;
   const required = await view.prepare({...scene,critical:["bgm.new"]}, {}, {bgm:"new"});
   assert.equal(required.code,"SCENE_REQUIRED_ASSET_UNAVAILABLE");
   assert.equal(view.current,current);

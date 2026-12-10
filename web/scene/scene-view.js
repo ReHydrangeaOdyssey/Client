@@ -166,7 +166,20 @@ export class SceneView {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
-    try{this.refresh();}catch(error){this.current=old;this.dynamic=oldDynamic;this.questField=oldField;if(old)this.refresh();return fail(error.message);}
+    try {
+      this.refresh();
+    } catch (error) {
+      this.current = old;
+      this.dynamic = oldDynamic;
+      this.questField = oldField;
+      if (old) {
+        try { this.refresh(); }
+        catch (restoreError) {
+          return fail(`${error.message}\n旧画面の再描画にも失敗しました: ${restoreError.message}`);
+        }
+      }
+      return fail(error.message);
+    }
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     if (old) old.bgmRequest = null;
     this.audio?.transition(state.selectedBgm?.hash ?? null, Boolean(state.bgmError));
