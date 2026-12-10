@@ -239,6 +239,9 @@ mod tests {
         with_events["assets"]["ui"]["toggle button"]["details"]["events"][1]["asset"]["layer"] =
             json!(3);
         let invalid_layer = check_events(&with_events);
+        let mut wrong_scene: Value = serde_json::from_str(&scene).unwrap();
+        wrong_scene["scene"] = json!("gacha");
+        let wrong_scene_name = check_events(&wrong_scene);
         fs::write(&scene_path, &scene).unwrap();
         let feature_failure = |feature| {
             let mut feature_manifest = manifest.clone();
@@ -250,6 +253,9 @@ mod tests {
         };
         let gacha_missing = feature_failure("gacha_json");
         let quest_missing = feature_failure("quest_json");
+        let mut wrong_scene_kind = manifest.clone();
+        wrong_scene_kind["files"][1]["kind"] = json!("quest_json");
+        let wrong_scene_kind = verify(&root, &wrong_scene_kind, &root);
         let invalid = json!({"scenes":[{"scene_name":"title","scene_id":1}]}).to_string();
         let mut invalid_manifest = manifest.clone();
         invalid_manifest["files"][0] = index_entry(&invalid);
@@ -274,6 +280,16 @@ mod tests {
         assert!(valid_events.is_ok(), "{valid_events:?}");
         assert!(duplicate_layer.unwrap_err().contains("Invalid child layer"));
         assert!(invalid_layer.unwrap_err().contains("Invalid child layer"));
+        assert!(
+            wrong_scene_name
+                .unwrap_err()
+                .contains("scene version or name mismatch")
+        );
+        assert!(
+            wrong_scene_kind
+                .unwrap_err()
+                .contains("scene_index_manifest_mismatch")
+        );
         assert!(gacha_missing.contains("gacha.json"));
         assert!(quest_missing.contains("quest_buttle.json"));
         assert!(invalid_id.unwrap_err().contains("invalid SceneID"));
