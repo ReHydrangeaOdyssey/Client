@@ -209,14 +209,18 @@ fn receive_with_reductions(
     run: &Value,
     recovery: Option<RecoveryPlan>,
 ) -> Result<Value, &'static str> {
+    let requested_run = run;
     let run = count(run).ok_or("確定したQuest結果がありません")?;
     let key = run.to_string();
     let result = &state["results"][&key];
-    if result["result_finalized"] != true || result["outcome"] == "defeat" {
+    if result["quest_run_id"] != *requested_run
+        || result["result_finalized"] != true
+        || result["outcome"] == "defeat"
+    {
         return Err("確定したQuest結果がありません");
     }
     if result["reward_applied"] == true {
-        return Ok(result.clone());
+        return read_applied_reward(state, requested_run, false);
     }
     if applied(state, run)? {
         return Err("Quest Run reward was already applied");
@@ -333,8 +337,10 @@ pub(super) fn acknowledge(state: &mut Value, run: &Value) -> Result<Value, &'sta
     if state["results"][&key]["reward_applied"] != true {
         return Err(error);
     }
-    state["results"][&key]["reward_receipt_acknowledged"] = json!(true);
-    Ok(state["results"][&key].clone())
+    let mut result = read_applied_reward(state, run, false)?;
+    result["reward_receipt_acknowledged"] = json!(true);
+    state["results"][&key] = result.clone();
+    Ok(result)
 }
 
 pub(super) fn read_applied_reward(

@@ -455,6 +455,10 @@ fn rewards_commit_once_and_acknowledgment_gates_next_run() {
     let first = apply(state, "receive", &json!([1])).unwrap();
     let again = apply(first["state"].clone(), "receive", &json!([1])).unwrap();
     assert_eq!(first, again);
+    let mut unverified = first["state"].clone();
+    unverified["applied_runs"] = json!([]);
+    assert!(apply(unverified.clone(), "receive", &json!([1])).is_err());
+    assert!(apply(unverified, "acknowledge", &json!([1])).is_err());
     assert_eq!(again["state"]["balances"]["4"], 5);
     assert_eq!(again["state"]["balances"]["2"], 325);
     assert_eq!(again["state"]["balances"]["5"], 4294967296u64);
