@@ -1561,6 +1561,11 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const staleDigest = createHash("sha256").update(next).digest("hex");
   assert.equal((await resumeQuestCheckpoint(staleDigest, () => assert.fail("Obsolete Wave must not restore"))).ok, false);
   const {checkpointDigest} = awaitingResume;
+  let checks = 0;
+  const cancelled = await resumeQuestCheckpoint(checkpointDigest,
+    () => assert.fail("Expired Wave must not restore"), () => ++checks < 3);
+  assert.equal(cancelled.ok, false);
+  assert.equal(env.held.size, 0);
   assert.equal((await resumeQuestCheckpoint(checkpointDigest, () => ({ok:false, error:"Unavailable"}))).ok, false);
   const resumed = await resumeQuestCheckpoint(checkpointDigest, checkpoint => ({ok:true, value:JSON.parse(checkpoint)}));
   assert.equal(resumed.ok, true, JSON.stringify(resumed));

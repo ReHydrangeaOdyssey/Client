@@ -173,7 +173,7 @@ export class GameAssets {
   questRewardCapacity(id, partyText) {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }
-  async verifyQuestCheckpoint(checkpoint, {restore = false} = {}) {
+  async verifyQuestCheckpoint(checkpoint, {restore = false, current = () => true} = {}) {
     const marker = this.#published;
     if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
     const verified = await boundary(async () => {
@@ -182,11 +182,12 @@ export class GameAssets {
       const plan = JSON.parse(this.#core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
       if (plan.value.blocked) return {...plan.value.blocked, dataType:"game_assets"};
-      const input = await this.#readQuestInputs(marker, plan.value, {resume: true});
+      const input = await this.#readQuestInputs(marker, plan.value, {resume: true, current});
       if (!input.ok) return input;
       const {quest, metadata} = input.value;
       if (this.#published !== marker) return fail("照合中にゲームデータが更新されました。");
       if (restore) {
+        if (!current()) return fail("クエストの再開操作が更新されました。");
         const wave = this.#core.restore_quest_wave(checkpoint, quest, metadata);
         this.#questWaves.set(wave, {marker, quest});
         return ok(wave);
@@ -195,9 +196,10 @@ export class GameAssets {
     });
     return verified.ok ? verified.value : verified;
   }
-  async #readQuestInputs(marker, plan, {resume = false} = {}) {
+  async #readQuestInputs(marker, plan, {resume = false, current = () => true} = {}) {
     let quest, metadata;
     for (const entry of plan.entries) {
+      if (!current()) return fail("クエストの再開操作が更新されました。");
       if (marker.unavailable.includes(entry.path)) {
         return resume
           ? {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path}
@@ -239,9 +241,9 @@ export class GameAssets {
     return wave ? this.selectQuestAction(wave, manual) : ok(null);
   }
   changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
-  async resumeQuestWave(checkpointDigest) {
+  async resumeQuestWave(checkpointDigest, current = () => true) {
     return resumeQuestCheckpoint(checkpointDigest,
-      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true}));
+      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
   }
   async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty,
     // Unix epoch microseconds = browser wall-clock milliseconds × 1000.

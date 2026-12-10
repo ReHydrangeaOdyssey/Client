@@ -164,7 +164,7 @@ export function installQuestRecoveryActions(runtime, {
     const retry = candidate.kind === "defeat_verified";
     const resumed = await enterQuest(canEnter => retry
       ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter)
-      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit, runtime.active, undefined, retry);
+      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest, canEnter), visit, runtime.active, undefined, retry);
     if (!resumed.ok && current() && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
       showError(resumed.sceneRecoveryError || resumed.questCleanupError
         ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,
