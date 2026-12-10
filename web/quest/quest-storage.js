@@ -215,7 +215,7 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
     const recovery = await storage.recoveryState();
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
-      return fail("このQuest報酬は既に更新されました。");
+      return await storage.readAppliedReward(runId, acknowledge);
     if (acknowledge) return await storage.acknowledge(runId);
     if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
       const plan = await storage.rewardRecoveryPlan(runId);
@@ -300,6 +300,9 @@ class QuestStorage {
     });
   }
   receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
+  readAppliedReward(runId, acknowledge) {
+    return this.#exclusive(() => transaction(state => reduce(state, "readAppliedReward", runId, acknowledge), "readonly"));
+  }
   rewardRecoveryPlan(runId) {
     return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
   }

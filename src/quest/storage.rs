@@ -237,6 +237,7 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "receiveRecovered" => rewards::receive_recovered(&mut state, &a[0], &a[1])?,
         "acknowledge" => rewards::acknowledge(&mut state, &a[0])?,
         "pendingReward" => rewards::pending_reward(&state)?,
+        "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
         "recovery" => resume::recovery(&state, a)?,
         "canSave" => resume::can_save(&state, a)?,
         "canDelete" => {

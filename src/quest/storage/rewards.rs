@@ -337,6 +337,27 @@ pub(super) fn acknowledge(state: &mut Value, run: &Value) -> Result<Value, &'sta
     Ok(state["results"][&key].clone())
 }
 
+pub(super) fn read_applied_reward(
+    state: &Value,
+    run: &Value,
+    require_acknowledgment: bool,
+) -> Result<Value, &'static str> {
+    let error = "このQuest報酬は既に更新されました。";
+    let id = count(run).ok_or(error)?;
+    let result = results(state)?.get(&id.to_string()).ok_or(error)?;
+    if result["quest_run_id"] != *run
+        || result["result_finalized"] != true
+        || result["outcome"] == "defeat"
+        || result["reward_applied"] != true
+        || !applied(state, id)?
+        || (require_acknowledgment && result["reward_receipt_acknowledged"] != true)
+    {
+        return Err(error);
+    }
+    validate_history_reward(result)?;
+    Ok(result.clone())
+}
+
 pub(super) fn is_unacknowledged(result: &Value) -> bool {
     result["outcome"] != "defeat" && result["reward_receipt_acknowledged"] != true
 }

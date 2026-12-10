@@ -1551,6 +1551,13 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
     assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);
     assert.equal((await updateQuestReward(1,true)).value.reward_receipt_acknowledged,true);
+    const acknowledged = structuredClone(env.records.get("state"));
+    assert.deepEqual((await updateQuestReward(1,false)).value, acknowledged.results["1"]);
+    assert.deepEqual((await updateQuestReward(1,true)).value, acknowledged.results["1"]);
+    assert.deepEqual(env.records.get("state"), acknowledged);
+    env.records.set("state", {...acknowledged, applied_runs:[]});
+    assert.equal((await updateQuestReward(1,false)).ok,false);
+    env.records.set("state", acknowledged);
     const invalidUtf8 = Buffer.from('{"quest_run_id":1,"quest_id":9,"schema_version":4,"note":"\u00ff"}', "latin1");
     env.files.set(path,invalidUtf8);
     const invalidEncoding = await readQuestRecovery();
