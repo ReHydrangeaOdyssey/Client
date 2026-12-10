@@ -1,6 +1,7 @@
 import "../../build-state.js";
 import {allocateLocalId, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
-import {applyDictionaryObsoleteFiles, dictionaryObsoletePaths} from "../dictionary/dictionary-staging.js";
+import {applyDictionaryObsoleteFiles} from "../dictionary/dictionary-relocation-files.js";
+import {dictionaryObsoletePaths} from "../dictionary/dictionary-replacement-plan.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 
 async function clearJournal(id) {

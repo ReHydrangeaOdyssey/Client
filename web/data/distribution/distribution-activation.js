@@ -12,8 +12,10 @@ import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {fetchDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
-import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, dictionaryObsoletePaths,
-  planStaticDictionaryReplacement, switchStaticDictionary} from "../dictionary/dictionary-staging.js";
+import {switchStaticDictionary} from "../dictionary/dictionary-activation.js";
+import {activeDictionaryMatchesManifest} from "../dictionary/dictionary-generation.js";
+import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
+import {dictionaryObsoletePaths, planStaticDictionaryReplacement} from "../dictionary/dictionary-replacement-plan.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
   staticManifestPath} from "./distribution-cache-names.js";
 

@@ -9,13 +9,6 @@ import {readActiveRecord} from "./dictionary-pointer.js";
 
 import {dictionaryAssetFile, matchesObsoleteFile, obsoleteBackupPath, verifyRelocationTarget} from "./dictionary-relocation-files.js";
 
-export {applyDictionaryObsoleteFiles} from "./dictionary-relocation-files.js";
-export {ACTIVE_DICTIONARY_PATH} from "./dictionary-pointer.js";
-export {activateDictionaryGeneration, switchStaticDictionary} from "./dictionary-activation.js";
-export {activeDictionaryMatchesManifest,
-  prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration,
-  stageDictionaryGeneration} from "./dictionary-generation.js";
-
 const ASSET_PATH_PREFIX = "./assets/";
 
 export async function planStaticDictionaryReplacement(generation, source, entries, {

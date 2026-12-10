@@ -1,8 +1,10 @@
 import {opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
 import {allocateLocalId} from "../storage/offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
-import {ACTIVE_DICTIONARY_PATH, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
-  switchStaticDictionary} from "../dictionary/dictionary-staging.js";
+import {switchStaticDictionary} from "../dictionary/dictionary-activation.js";
+import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
+import {applyDictionaryObsoleteFiles} from "../dictionary/dictionary-relocation-files.js";
+import {dictionaryObsoletePaths} from "../dictionary/dictionary-replacement-plan.js";
 import {cacheFile, readActiveCacheName, staticInventory, storeCachedStaticFile,
   verifiedBytes, writeStaticJournalStage} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";

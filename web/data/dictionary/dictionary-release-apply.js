@@ -8,7 +8,7 @@ import {selectedClientBuild} from "../client-build/client-build-storage.js";
 import {staticInventory} from "../distribution/distribution-files.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
-import {planStaticDictionaryReplacement} from "./dictionary-staging.js";
+import {planStaticDictionaryReplacement} from "./dictionary-replacement-plan.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 

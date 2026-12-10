@@ -213,8 +213,10 @@ import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, 
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/display-settings/enemy-display-settings.js";
 import {installDisplayModelSettings} from "../web/quest/display-settings/display-model-settings-ui.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/display-settings/character-display-settings.js";
-import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
-  prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-staging.js";
+import {activateDictionaryGeneration} from "../web/data/dictionary/dictionary-activation.js";
+import {activeDictionaryMatchesManifest, prepareDictionaryFromRevision,
+  repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-generation.js";
+import {planStaticDictionaryReplacement} from "../web/data/dictionary/dictionary-replacement-plan.js";
 import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-pointer.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/legacy-import/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/legacy-import/asset-import-batches.js";
