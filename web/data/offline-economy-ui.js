@@ -147,6 +147,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   let pendingDrawReceipt = null;
   let displayedDrawResult = false;
   const operationInProgress = () => drawing || repairing || economyRefresh !== null;
+  const browsing = () => drawResult.open || inventory.open;
+  const renderMode = () => { controls.hidden = scene !== "gacha" || browsing(); };
   function renderControls(economy) {
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
@@ -182,7 +184,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     const wasOpen = drawResult.open;
     showOfflineDraw(drawResult, economy, renderReceipt);
     if (openReceipt) drawResult.open = true;
+    if (drawResult.open) inventory.open = false;
     if (!wasOpen && drawResult.open) displayedDrawResult = true;
+    renderMode();
     if (!inventory.open || (economy.ok && economy.value.owned === undefined &&
       economy.value.inventory.ok && economy.value.latestDraw)) return;
     const snapshot = economy.ok ? economy.value.owned : null;
@@ -250,11 +254,15 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   drawResult.ontoggle = () => {
     const displayed = displayedDrawResult;
     displayedDrawResult = false;
+    if (drawResult.open) inventory.open = false;
+    renderMode();
     if (displayed) return;
     if (scene === "gacha" && current() && drawResult.open && !economyRefresh)
       return refreshOfflineEconomy(null, true);
   };
   inventory.ontoggle = () => {
+    if (inventory.open) drawResult.open = false;
+    renderMode();
     if (scene === "gacha" && current() && inventory.open) return refreshOfflineEconomy(null, true);
     characters.clear(owned);
   };
@@ -274,7 +282,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     async drawFromScene(code) {
       const active = runtime.active;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
-      if (!stillDisplayed() || operationInProgress()) return fail("ガチャを実行できません。");
+      if (!stillDisplayed() || operationInProgress() || browsing()) return fail("ガチャを実行できません。");
       const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
@@ -301,13 +309,13 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     setScene(name, fixedDestinations = new Set()) {
       scene = name;
       repairStatus.textContent = "";
-      controls.hidden = scene !== "gacha";
       home.hidden = fixedDestinations.has("home");
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
       displayedDrawResult = false;
       inventory.hidden = scene !== "gacha";
       inventory.open = false;
+      renderMode();
       characters.clear(owned);
       characters.reset();
       if (scene === "gacha") {

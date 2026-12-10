@@ -60,7 +60,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const gameAssets = new core.GameAssetsCore();
   t.after(() => gameAssets.free());
   const repairRequests = [];
-  const ui = installOfflineEconomyUI(runtime, {current:() => true,
+  let current = true;
+  const ui = installOfflineEconomyUI(runtime, {current:() => current,
     repairGameData:async redownload => {
       repairRequests.push(redownload);
       return {ok:true};
@@ -74,6 +75,17 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(result.hidden, false);
   assert.equal(inventory.hidden, false);
   assert.equal(gachaControls.hidden, false);
+  current = false;
+  result.open = true;
+  result.ontoggle();
+  assert.equal(gachaControls.hidden, true);
+  inventory.open = true;
+  inventory.ontoggle();
+  assert.equal(result.open, false);
+  inventory.open = false;
+  inventory.ontoggle();
+  assert.equal(gachaControls.hidden, false);
+  current = true;
   assert.match(fallbackDraw.textContent, /聖王石で1連（5）/);
   assert.equal(fallbackDraw.disabled, true);
   assert.match(status.textContent, /確認しています/);
