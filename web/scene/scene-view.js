@@ -1,6 +1,6 @@
 import {rustCore} from "../shared/rust-core.js";
 import {SceneInput} from "./scene-input.js";
-import {multiply} from "../graphics/sprite-animation.js";
+import {multiplyBatch} from "../graphics/sprite-animation.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
@@ -211,8 +211,14 @@ export class SceneView {
         }
         const evaluated=model.animation.evaluate(time.seconds);
         running||=!evaluated.finished;
-        for(const part of evaluated.nodes){const node={...part,ref:model.ref,matrix:multiply(model.matrix,part.matrix)};
-          this.applyScroll(state,model,node);nodes.push(node);}
+        if (evaluated.nodes.length) {
+          const matrices = multiplyBatch(evaluated.nodes.map(part => [model.matrix, part.matrix]));
+          for (const [index, part] of evaluated.nodes.entries()) {
+            const node = {...part, ref:model.ref, matrix:matrices[index]};
+            this.applyScroll(state, model, node);
+            nodes.push(node);
+          }
+        }
         continue;
       }
       const display=this.logic(state,"sprite",model.ref,pressedReference);
