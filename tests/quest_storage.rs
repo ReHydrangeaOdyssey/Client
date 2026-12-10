@@ -248,6 +248,28 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         apply(last["state"].clone(), "commitGacha", &last_draw).unwrap(),
         last
     );
+    let mut at_capacity = last["state"].clone();
+    at_capacity["gacha_receipts"]["1"] = committed["answer"].clone();
+    for (index, slot) in at_capacity["owned_characters"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        if slot.is_null() {
+            *slot = json!({"owned_instance_id":index + 1,"character_id":1003});
+        }
+    }
+    let history = apply(at_capacity.clone(), "gachaReceiptHistory", &json!([])).unwrap();
+    assert_eq!(history["answer"]["ids"], json!([LAST_ID, 1]));
+    assert_eq!(history["answer"]["latest"], last["answer"]);
+    assert_eq!(history["state"], at_capacity);
+    let receipt = apply(at_capacity.clone(), "gachaReceipt", &json!([1])).unwrap();
+    assert_eq!(receipt["answer"], committed["answer"]);
+    assert_eq!(receipt["state"], at_capacity);
+    let inventory = apply(at_capacity.clone(), "economyInventory", &json!([])).unwrap();
+    assert_eq!(inventory["answer"], at_capacity["owned_characters"]);
+    assert_eq!(inventory["state"], at_capacity);
     assert_eq!(
         committed["state"]["owned_characters"][2],
         json!({"owned_instance_id":3,"character_id":1003})
