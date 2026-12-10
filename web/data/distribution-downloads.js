@@ -30,6 +30,7 @@ export async function collectDistributionFiles({
           {received: receivedBytes + currentBytes, total: bytesTotal});
       },
     });
+    signal?.throwIfAborted();
     receivedBytes += currentBytes;
     if (!acquired.ok) {
       const feature = fixedBuild && FEATURE_FILES.has(entry.kind);
@@ -68,6 +69,7 @@ async function acquireDistributionFile(entry, {
   }
   const previous = priorCache && await verifyCachedStaticFile(priorCache, url, entry, "static");
   const acquired = previous?.ok ? previous : await fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes});
+  signal?.throwIfAborted();
   if (acquired.ok) await stagingCache.put(url, new Response(acquired.value));
   return acquired;
 }

@@ -871,6 +871,15 @@ test("initial distribution requests the index and progress Scene before other Sc
   requested.length = 0;
   assert.equal((await collectDistributionFiles(source)).ok,true);
   assert.deepEqual(requested, paths);
+  const controller = new AbortController();
+  const progress = [];
+  const unavailable = new Map();
+  await assert.rejects(collectDistributionFiles({...source, unavailable, signal:controller.signal,
+    cache:{match:async () => { controller.abort(); }},
+    onProgress:(_task, completed) => progress.push(completed),
+  }), {name:"AbortError"});
+  assert.deepEqual(progress,[0]);
+  assert.equal(unavailable.size,0);
 });
 
 test("an unparseable initial progress index leaves the HTML progress available", async () => {
