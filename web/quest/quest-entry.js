@@ -1,4 +1,5 @@
 import {boundary, fail, ok} from "../shared/io.js";
+import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, display, fieldReadiness}) {
   async function prepareField(wave) {
@@ -8,24 +9,27 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     if (prepared.ok && currentScene() !== target) return fail("クエストの画面が更新されました。");
     return prepared;
   }
-  const prepare = async (session, canEnter, onFailure, continueTransition) => {
+  const prepare = async (session, canEnter, onFailure, continueTransition, admission) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
     const origin = currentScene();
-    const stage = stageField && (async (target, current) => {
+    let stage = stageField && (async (target, current) => {
       const active = () => current() && canEnter();
       if (!active()) return fail("クエストの開始操作が更新されました。");
+      admission?.setStage("クエストの開始データを準備中");
       const acquired = typeof session === "function" ? await session(active) : ok(session);
       if (!acquired.ok) return acquired;
       if (!active()) return fail("クエストの開始操作が更新されました。");
+      admission?.setStage("戦闘の表示素材を準備中");
       return stageField(acquired.value.wave, target, active);
     });
+    if (admission) stage = waitForQuestAdmissionStage(stage, admission);
     const entered = stage
       ? await (continueTransition ?? enterScene)(scene, undefined, stage)
       : await (continueTransition ?? enterScene)(scene);
     if (!entered.ok) return entered;
     if (continueTransition && entered.value === null) return {...ok(null), noRoute:true};
     const battle = currentScene();
-    if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
+    if (!admission && !continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
     if (!stage) {
@@ -58,7 +62,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
 }
 
 export async function enterQuestSession({acquire, prepare, attach, current, canEnter, activateClock, detachClock, preflight,
-  continueTransition, deferAcquisition = false}) {
+  continueTransition, deferAcquisition = false, admission}) {
   if (typeof prepare !== "function" || (deferAcquisition && !prepare.supportsDeferredAcquisition)) return {
     ...fail("この配布にはクエスト戦闘画面の設定がありません。"),
     code:"QUEST_BATTLE_SCENE_NOT_CONFIGURED",
@@ -89,7 +93,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     result = await boundary(async () => {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       const display = await prepare(deferAcquisition ? acquireSession : session,
-        canEnter, restore => { restoreScene = restore; }, continueTransition);
+        canEnter, restore => { restoreScene = restore; }, continueTransition, admission);
       if (!display.ok) return display;
       if (display.noRoute) return ok(null);
       if (!current()) return fail("クエストの画面が更新されました。");

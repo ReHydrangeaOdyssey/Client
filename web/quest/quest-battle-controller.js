@@ -67,21 +67,11 @@ export class QuestBattleController {
     this.#busy = true;
     try {
       const retried = await boundary(async () => {
-        if (!this.#retryPrepared) {
-          const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage, () => !this.signal.aborted);
-          if (!restored.ok) return restored;
-          this.#wave.free();
-          this.#wave = restored.value;
-          this.#savedWaveIndex = this.#wave.wave_index?.();
-          this.#retryPrepared = true;
-        }
-        this.signal.throwIfAborted();
-        await this.#display.waitForForeground(this.signal);
-        this.signal.throwIfAborted();
-        const stage = this.#display.stageRetry?.(this.#wave, () => !this.signal.aborted);
-        const scene = await this.#results?.retryScene?.(continueTransition, stage);
-        checkDisplay(scene);
-        if (continueTransition && scene?.value === null) return {...ok(null), noRoute:true};
+        const prepare = admission => this.#prepareDefeatRetry(admission ? undefined : continueTransition, admission);
+        const scene = this.#results?.retryAdmission
+          ? await this.#results.retryAdmission(continueTransition, () => !this.signal.aborted, prepare)
+          : await prepare();
+        if (scene?.ok === false || scene?.noRoute) return scene;
         this.signal.throwIfAborted();
         this.#retryFieldPrepared ||= scene?.fieldPrepared === true;
         if (!this.#retryFieldPrepared && this.#results?.wave) value(this.#results.wave(this.#wave));
@@ -103,6 +93,25 @@ export class QuestBattleController {
     } finally {
       this.#endWork();
     }
+  }
+
+  async #prepareDefeatRetry(continueTransition, admission) {
+    const current = () => !this.signal.aborted && (!admission || admission.valid());
+    admission?.setStage("クエストの再挑戦データを準備中");
+    if (!this.#retryPrepared) {
+      const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage, current);
+      if (!restored.ok) return restored;
+      this.#wave.free();
+      this.#wave = restored.value;
+      this.#savedWaveIndex = this.#wave.wave_index?.();
+      this.#retryPrepared = true;
+    }
+    if (!admission) await this.#display.waitForForeground(this.signal);
+    if (!current()) return fail("クエストの再挑戦操作が失効しました。");
+    admission?.setStage("戦闘の表示素材を準備中");
+    const stage = this.#display.stageRetry?.(this.#wave, current);
+    const scene = await this.#results?.retryScene?.(continueTransition, stage, admission);
+    return continueTransition && scene?.ok && scene.value === null ? {...scene, noRoute:true} : scene;
   }
 
   async declineRetry() {

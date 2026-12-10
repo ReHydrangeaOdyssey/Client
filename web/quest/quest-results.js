@@ -1,10 +1,19 @@
 import {ok} from "../shared/io.js";
+import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
-export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView}) {
+export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {
   let enteringDefeatRetry = false;
   const playConfirmedMotion = motion =>
     motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
   runtime.questResults = {
+    async retryAdmission(continueTransition, current, prepare) {
+      enteringDefeatRetry = true;
+      try {
+        return await runAdmission({origin:runtime.active, continueTransition, current, prepare});
+      } finally {
+        enteringDefeatRetry = false;
+      }
+    },
     async defeat(choices) {
       const entered = await enterQuestScene("result_quest");
       if (entered.ok) defeatView.show(choices);
@@ -15,16 +24,17 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       if (entered.ok) rewardView.show(reward);
       return entered;
     },
-    async retryScene(continueTransition, stage) {
+    async retryScene(continueTransition, stage, admission) {
+      const previous = enteringDefeatRetry;
       enteringDefeatRetry = true;
       try {
         if (runtime.active?.scene === "quest_buttle") return ok(runtime.active);
         const entered = continueTransition
           ? await continueTransition("quest_buttle", questSceneTransition, stage)
-          : await enterQuestScene("quest_buttle", stage);
+          : await enterQuestScene("quest_buttle", admission ? waitForQuestAdmissionStage(stage, admission) : stage);
         return entered.ok && entered.value && stage ? {...entered,fieldPrepared:true} : entered;
       }
-      finally { enteringDefeatRetry = false; }
+      finally { enteringDefeatRetry = previous; }
     },
     waveTransition: pending => {
       if (pending) runtime.cancelQuestInput();

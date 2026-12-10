@@ -53,6 +53,7 @@ import {installQuestResults} from "./quest/quest-results.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
+import {questAdmissionLoading} from "./quest/quest-admission-loading.js";
 import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/offline-home-view.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
@@ -429,6 +430,17 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
   });
   const sceneVersion = distribution.value.version;
+  const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
+    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);
+  const questLoadingStatus = document.querySelector("#quest-loading-status");
+  const runAdmission = questAdmissionLoading({
+    runtime, enterScene:enterQuestScene, authorization:questSceneTransition,
+    setStatus(message) {
+      questLoadingStatus.textContent = message;
+      questLoadingStatus.hidden = !message;
+    },
+    reportTimeout:failure => showError(failure.error, failure.userMessage, failure.code),
+  });
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
   runtime.returnForQuestRecovery = name => {
     if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
@@ -487,7 +499,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     getGeneration: () => sceneAssets.dictionaryGenerationId,
     checkReady: (name, generation) => runtime.checkReady(name, sceneVersion, generation),
     getBattleEntry: () => prepareQuestBattle,
-    questPartyMessages, sceneErrors, showError,
+    questPartyMessages, sceneErrors, showError, runAdmission,
   });
   installOfflineSceneActions(runtime, {
     current: isCurrentRuntime,
@@ -519,10 +531,8 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
       return ok(null);
     });
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
-  const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
-    : runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, questSceneTransition, stage);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
-    enterQuestScene, questSceneTransition, defeatView, rewardView,
+    enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,
   });
   const disposeLocal = runtime.disposeLocalControllers;
   runtime.disposeLocalControllers = () => {

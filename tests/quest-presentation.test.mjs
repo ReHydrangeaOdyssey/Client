@@ -16,6 +16,7 @@ import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/quest-battle-hud.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
+import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/quest-admission-loading.js";
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
 import {createQuestRecovery} from "../web/quest/quest-recovery.js";
@@ -25,6 +26,54 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
+
+test("Quest admission waits for the loading Scene and invalidates late prepared resources", async () => {
+  for (const late of [false, true]) {
+    const source = {scene:"quest_select"};
+    const runtime = {active:source};
+    const events = [];
+    let now = 0;
+    const run = questAdmissionLoading({
+      runtime, now:() => now,
+      schedule(callback, delay) {
+        if (delay === 60_000) return 1;
+        now += delay;
+        callback();
+        return 2;
+      },
+      cancel() {}, setStatus() {}, reportTimeout:() => events.push("timeout"),
+      enterScene(scene) {
+        events.push(scene);
+        runtime.active = {scene};
+        return {ok:true, value:runtime.active};
+      },
+    });
+    const result = await run({origin:source, current:() => true, async prepare(admission) {
+      assert.equal(runtime.active.scene, "loading");
+      events.push("prepare");
+      const stage = waitForQuestAdmissionStage(async () => {
+        if (late) now = 60_000;
+        return {ok:true, value:{dispose:() => events.push("dispose")}};
+      }, admission);
+      const ready = await stage({}, () => true);
+      if (!ready.ok) return {...ready, savedWaveIndex:1};
+      assert.equal(now, 1000);
+      assert.equal(ready.canCommit(), true);
+      runtime.active = {scene:"quest_buttle"};
+      return {ok:true, value:runtime.active};
+    }});
+    if (late) {
+      assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+      assert.equal(result.savedWaveIndex, 1);
+      assert.equal(result.sceneRestored, true);
+      assert.deepEqual(events, ["loading", "prepare", "timeout", "dispose", "quest_select"]);
+    } else {
+      assert.equal(result.ok, true);
+      assert.deepEqual(events, ["loading", "prepare"]);
+      assert.equal(runtime.active.scene, "quest_buttle");
+    }
+  }
+});
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 

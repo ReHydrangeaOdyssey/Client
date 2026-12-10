@@ -4,7 +4,7 @@ import {readQuestStartSettings} from "./quest-start-settings.js";
 
 export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
-  questPartyMessages, sceneErrors, showError,
+  questPartyMessages, sceneErrors, showError, runAdmission,
 }) {
   const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false,
     selectionCurrent = () => true) => {
@@ -12,25 +12,33 @@ export function installOfflineQuestEntry(runtime, {
       const message = "先に保存済みデータの復旧案内を確認してください。";
       return {...fail(message), userMessage:message};
     }
-    const result = await enterQuestSession({
+    const generation = getGeneration();
+    const valid = () => current() && getGeneration() === generation && selectionCurrent();
+    const atOrigin = () => valid() && runtime.active === from && getHomeVisit() === visit;
+    const prepare = admission => enterQuestSession({
       acquire,
-      continueTransition,
-      deferAcquisition,
+      continueTransition: admission ? undefined : continueTransition,
+      deferAcquisition: Boolean(admission) || deferAcquisition,
+      admission,
       preflight: async () => {
-        const ready = await checkReady("quest_buttle", getGeneration());
+        const ready = await checkReady("quest_buttle", generation);
         return ready.ok ? ready : {...ready, error:"quest_buttle — " + ready.error};
       },
       prepare: getBattleEntry(),
       attach: runtime.attachQuestBattle,
       current,
-      canEnter: () => current() && runtime.active === from && getHomeVisit() === visit && selectionCurrent(),
+      canEnter: admission ? admission.valid : atOrigin,
       activateClock: wave => {
         const layout = runtime.questPresentation.ensureWave(wave);
         return layout.ok ? runtime.gameAssets.activateQuestClock(wave) : layout;
       },
       detachClock: wave => runtime.gameAssets.detachQuestClock(wave),
     });
-    const recoveryScene = runtime.active === from || runtime.active?.scene === "quest_buttle" ||
+    if (!atOrigin()) return fail("クエストの開始操作が更新されました。");
+    const result = runAdmission
+      ? await runAdmission({origin:from, continueTransition, current:valid, prepare})
+      : await prepare();
+    const recoveryScene = runtime.active === from || ["quest_buttle", "loading"].includes(runtime.active?.scene) ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
     if (!result.ok && current() && recoveryScene && (result.savedWaveIndex !== undefined ||
         result.questCleanupError || result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))
