@@ -48,6 +48,32 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
   assert.equal(battle.acceptsInput,false);
   assert.equal(expired,1);
 });
+
+test("disposing a battle waits for an in-flight Wave save before releasing its lease", async () => {
+  let startSave;
+  let settleSave;
+  let released = false;
+  const saving = new Promise(resolve => { startSave = resolve; });
+  const battle = new QuestBattleController({
+    questForeground:true,
+    detachQuestClock(){},
+    advanceQuestWave() {
+      return new Promise(resolve => { settleSave = resolve; startSave(); });
+    },
+    activateQuestClock:() => assert.fail("A disposed battle cannot start a Wave"),
+  }, {storage:{release(){ released = true; }},
+    wave:{free(){}, evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
+  {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {}});
+  const update = battle.update();
+  await saving;
+  const disposal = battle.dispose();
+  await Promise.resolve();
+  assert.equal(released,false);
+  settleSave({ok:true});
+  await update;
+  await disposal;
+  assert.equal(released,true);
+});
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";

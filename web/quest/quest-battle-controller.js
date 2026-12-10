@@ -29,6 +29,7 @@ export class QuestBattleController {
   #nextWaveDisplayReady = false;
   #waveRetired = false;
   #waveTimeoutDraining = false;
+  #wavePreparation = null;
   #finalReward = null;
   #defeatSaved = false;
   #defeatShown = false;
@@ -183,7 +184,7 @@ export class QuestBattleController {
 
   dispose() {
     if (this.#release) return this.#release;
-    this.#release = Promise.resolve().then(() => this.#storage.release());
+    this.#release = Promise.resolve(this.#wavePreparation).then(() => this.#storage.release());
     this.stopPresentation();
     return this.#release;
   }
@@ -404,7 +405,9 @@ export class QuestBattleController {
     const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
     try {
       // The underlying work retains its locks until it settles, even after the deadline.
-      const prepared = await boundary(() => this.#prepareNextWave(current, request.signal));
+      this.#wavePreparation = Promise.resolve().then(() =>
+        boundary(() => this.#prepareNextWave(current, request.signal)));
+      const prepared = await this.#wavePreparation;
       this.signal.throwIfAborted();
       if (!current()) {
         expire();
@@ -426,6 +429,7 @@ export class QuestBattleController {
       clearTimeout(timer);
       this.signal.removeEventListener("abort", abort);
       this.#waveTimeoutDraining = false;
+      this.#wavePreparation = null;
     }
   }
 
