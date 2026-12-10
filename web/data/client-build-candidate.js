@@ -150,9 +150,11 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const contents = new Map();
   const unavailable = new Map();
   const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
+  const totalBytes = manifest.files.reduce((total, entry) => total + entry.size_bytes, 0);
   let received = 0;
   const receivedByFile = new Map();
-  const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length, {received});
+  const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
+    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
   progress();
   const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));

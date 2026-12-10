@@ -23,8 +23,8 @@ async function cachedDictionaryBytes(cache, url, limit, signal) {
   return read.ok && read.value.ok ? read.value.value : null;
 }
 
-async function fetchFile(path, limit, signal) {
-  const request = () => fetchBytes(path, {dictionaryRelease:true, limit, signal});
+async function fetchFile(path, limit, signal, onBytes) {
+  const request = () => fetchBytes(path, {dictionaryRelease:true, limit, signal, onBytes});
   const first = await request();
   signal?.throwIfAborted();
   return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
@@ -77,7 +77,11 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
   if (!limit.ok) return limit;
   const files = new Map();
   const total = release.manifest.files.length;
-  progress("素材辞書を取得・検証中", 0, total);
+  const totalBytes = release.manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+  let received = 0;
+  const report = () => progress("素材辞書を取得・検証中", files.size, total,
+    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
+  report();
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();
     const path = release.prefix + entry.path;
@@ -94,7 +98,14 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
       }
     }
     if (!verified) {
-      const result = await fetchFile(path, entry.size_bytes, signal);
+      let fileReceived = 0;
+      const result = await fetchFile(path, entry.size_bytes, signal, bytes => {
+        if (bytes <= fileReceived) return;
+        // Count only bytes beyond the largest prefix received for this file.
+        received += bytes - fileReceived;
+        fileReceived = bytes;
+        report();
+      });
       if (!result.ok) return result;
       verified = await verifiedBytes(result.value, entry, "dictionary");
     }
@@ -104,7 +115,7 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
     signal?.throwIfAborted();
     if (stagedUrl && !fromStage) await initialStage.cache.put(stagedUrl, new Response(verified.value));
     files.set(entry.path, verified.value);
-    progress("素材辞書を取得・検証中", files.size, total);
+    report();
   }
   return ok(files);
 }

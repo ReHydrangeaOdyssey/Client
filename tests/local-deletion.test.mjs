@@ -458,7 +458,10 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   const fetched = [];
   let readPreviewAsset;
   let closePreviewAssets;
-  const staged = await stageClientBuild(candidate, root, () => {}, {
+  const progress = [];
+  const staged = await stageClientBuild(candidate, root, (_task, done, total, bytes) => {
+    progress.push({done, total, bytes});
+  }, {
     initial:true, readSource(entry) {
       fetched.push(entry.path);
       if (entry.path === retriedFile && fetched.indexOf(retriedFile) === fetched.length - 1)
@@ -477,6 +480,8 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
     },
   });
   assert.deepEqual(fetched, [...filenames.slice(1), retriedFile]);
+  assert.deepEqual(progress.at(-1), {done:filenames.length, total:filenames.length,
+    bytes:{received:0, total:candidate.files.reduce((sum, entry) => sum + entry.size_bytes, 0)}});
   assert.equal(await entries.get(root + retriedFile).text(), retriedFile);
   assert.throws(() => readPreviewAsset("index.html"), /依存範囲/);
   assert.equal((await readPreviewAsset(previewFile)).hash, hash(source.get(previewFile)));
@@ -520,7 +525,14 @@ test("fixed dictionary repair downloads only files missing from the verified loc
     requests.push(String(url));
     return new Response("{}");
   };
-  assert.equal((await repairSavedDictionaryRelease()).ok, true);
+  const dictionaryProgress = [];
+  assert.equal((await repairSavedDictionaryRelease({
+    onProgress:(_task, done, total, bytes) => dictionaryProgress.push({done, total, bytes}),
+  })).ok, true);
+  assert.deepEqual(dictionaryProgress.at(-1), {
+    done:extensions.length, total:extensions.length,
+    bytes:{received:metadata.size_bytes, total:extensions.length * metadata.size_bytes},
+  });
   assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json"]);
   assert.deepEqual(env.writes, [root + "png/assets_dict.json"]);
 
