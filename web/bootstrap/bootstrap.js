@@ -415,7 +415,12 @@ function showQuestActionFailure(operation, failure) {
   if (failure.exception || failure.diagnostic || failure.code)
     reportBootFailure(operation, {...failure, exception:failure.exception,
       diagnostic:failure.diagnostic ?? failure.reason ?? failure.code});
-  status.textContent = failure.error;
+  const message = failure.reason === "writer_stop_unconfirmed"
+    ? "素材を書き込む処理の終了を確認できません。ほかのタブや同じアプリを閉じてから再試行してください。解消しない場合はブラウザーを開き直してください。"
+    : failure.kind === "storage_full"
+      ? "端末の空き容量が不足しています。空き容量を確保してから再試行してください。"
+      : failure.error;
+  status.textContent = failure.code ? `${message}（${failure.code}）` : message;
 }
 
 function renderQuestRewards(result) {
