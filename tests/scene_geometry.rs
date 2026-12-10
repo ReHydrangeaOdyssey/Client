@@ -58,6 +58,18 @@ fn scaled_window_reflows_patches_and_uses_the_same_extent_for_hit_testing() {
     assert_eq!(geometry["height"], 80.0);
     assert_eq!(geometry["patches"][0]["width"], 10.0);
     assert_eq!(geometry["patches"][0]["height"], 20.0);
+    let mut shrunk = data.clone();
+    shrunk["size"]["width"] = json!(100);
+    shrunk["slice"]["left"] = json!(24);
+    shrunk["slice"]["right"] = json!(24);
+    shrunk["sx"] = json!(0.49);
+    let image = json!({"width":100,"height":80});
+    let boundary = dispatch("windowGeometry", &json!([image, shrunk])).unwrap();
+    assert_eq!(boundary["patches"][1]["width"], 1.0);
+    for invalid in [0.48, 0.485] {
+        shrunk["sx"] = json!(invalid);
+        assert!(dispatch("windowGeometry", &json!([image, shrunk])).is_err());
+    }
     let node = json!({"matrix":matrix,"geometry":geometry});
     let view = dispatch("viewport", &json!([1280, 720, {}])).unwrap();
     let origin = json!({"left":0,"top":0});

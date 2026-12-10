@@ -152,8 +152,12 @@ fn window(image: &Value, data: &Value) -> Outcome {
         .any(|v| *v <= 0.0 || v.fract() != 0.0)
         || authored_width > 8192.0
         || authored_height > 8192.0
-        || left + right >= iw.min(width)
-        || top + bottom >= ih.min(height)
+        || left + right >= iw
+        || top + bottom >= ih
+        || !width.is_finite()
+        || !height.is_finite()
+        || width < left + right + 1.0
+        || height < top + bottom + 1.0
         || !matches!(data["fill"].as_str(), Some("repeat" | "stretch"))
         || data["alpha"] != "source"
         || !data["source"].is_null()
