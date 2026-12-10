@@ -101,11 +101,20 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         }
         // Service Worker adoption and the dictionary pointer must finish together.
         onCommitStart?.();
-        const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
+        const candidate = {
           id, manifestHash:hash, cacheName:built.value.cacheName, dictionary:record,
           gameAssetsHash:built.value.managed.revision, active_revision:1,
-        }});
-        if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
+        };
+        const request = await requestBuildWorker("client-build-adopt-fixed", {candidate});
+        if (!request?.ok) {
+          const {active} = await reorsgClientBuildState();
+          if (active?.id !== id || active.manifestHash !== hash || active.cacheName !== candidate.cacheName ||
+              active.gameAssetsHash !== candidate.gameAssetsHash || active.active_revision !== candidate.active_revision ||
+              active.dictionary?.generation_id !== record.generation_id ||
+              active.dictionary?.manifest_sha256 !== record.manifest_sha256)
+            return {...fail("初回取得した配布データを確定できませんでした。"),
+              diagnostic:request?.reason ?? "worker_no_response"};
+        }
         await syncDictionaryPointer(record);
         const cleared = await boundary(() => clearInitialDictionaryCache(dictionary.hash));
         if (!cleared.ok) reportError("INITIAL_DICTIONARY_CACHE_CLEANUP_FAILED", {
