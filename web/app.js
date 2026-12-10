@@ -473,7 +473,6 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     if (!economy.ok) return economy;
     return partyView.editing ? partyView.requestClose() : ok(null);
   };
-  document.querySelector("#offline-quest-edit-party").onclick = () => partyView.open();
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;

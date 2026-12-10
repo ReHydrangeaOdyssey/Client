@@ -1789,9 +1789,17 @@ test("a registered Gacha action requires the current Gacha Scene and no JSON tra
   };
   installOfflineSceneActions(runtime, {
     current:() => true,
+    partyView:{saveParty:() => ({ok:true})},
     drawGacha:code => { draws.push(code); return {ok:true}; },
   });
   runtime.registerOfflineSceneActions({});
+  const saveParty = actions.get("save_quest_party");
+  assert.equal(saveParty.scene,"edit_quest_formation");
+  assert.equal(actions.has("open_quest_party"),false);
+  runtime.active = {scene:"quest_select"};
+  assert.equal((await saveParty.execute({})).ok,false);
+  runtime.active = {scene:"edit_quest_formation"};
+  assert.equal((await saveParty.execute({})).ok,true);
   const action = actions.get("GACHA_NORMAL_10");
   assert.equal(action.scene,"gacha");
   assert.equal(action.sameScene,true);

@@ -44,7 +44,6 @@ export class QuestPartyView {
     };
     this.save.onclick = () => this.saveParty();
     this.replace.onclick = () => this.open(true);
-    panel.querySelector("[data-party-cancel]").onclick = () => this.requestClose();
     this.discard = panel.querySelector("[data-party-discard]");
     this.discard.onclick = () => { if (!this.#edit?.saving) this.close(); };
     this.reload = panel.querySelector("[data-party-reload]");
