@@ -211,6 +211,12 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.equal(mismatch.logContext.actual_sha256,createHash("sha256").update(fixedBytes).digest("hex"));
   const logged = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED",{detail:{path:mismatch.path,...mismatch.logContext}});
   assert.equal(logged.context.path,`builds/${buildId}/static_manifest.json`);
+  fixedBytes = new Uint8Array([0xff]);
+  const malformedHash = createHash("sha256").update(fixedBytes).digest("hex");
+  const malformed = await readFixedClientBuild({id:buildId,manifestHash:malformedHash});
+  assert.equal(malformed.diagnostic,"invalid_utf8");
+  assert.equal(malformed.path,`builds/${buildId}/static_manifest.json`);
+  assert.equal(malformed.logContext.actual_sha256,malformedHash);
   fixedBytes = raw;
   responseStatus = 410;
   assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "missing");

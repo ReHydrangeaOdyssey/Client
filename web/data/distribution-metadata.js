@@ -66,15 +66,26 @@ export async function readFixedClientBuild(activeBuild, signal, initialScope) {
   const received = initialScope
     ? await readInitialCandidateManifest(manifestHash, initialScope, limit.value, signal)
     : await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
-  if (!received.ok) return received.httpStatus === 410 ? {...received, kind:"missing"} : received;
+  signal?.throwIfAborted();
+  const context = {source:initialScope ? "cache" : "network", expected_sha256:manifestHash, expected_build_id:id};
+  if (received.diagnostic === "size_mismatch")
+    return {...corruptData("manifest", path, "json_size_limit_exceeded"),
+      logContext:{...context, stage:"read_fixed_manifest", actual_size:received.actualSize}};
+  if (!received.ok) return {...received, exception:received.exception, path:received.path ?? path,
+    kind:received.httpStatus === 410 ? "missing" : received.kind,
+    logContext:{...context, stage:"read_fixed_manifest"}};
   const actual = await digest(received.value);
-  if (actual !== manifestHash) return {...corruptData("manifest", path, "raw_manifest_hash_mismatch"),
-    logContext:{stage:"verify_fixed_manifest", expected_sha256:manifestHash, actual_sha256:actual, expected_build_id:id}};
+  signal?.throwIfAborted();
+  const corrupt = (diagnostic, detail = {}) => ({...corruptData("manifest", path, diagnostic),
+    logContext:{...context, stage:"verify_fixed_manifest", actual_sha256:actual,
+      actual_size:received.value.byteLength, ...detail}});
+  if (actual !== manifestHash) return corrupt("raw_manifest_hash_mismatch");
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
-  if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
+  if (!decoded.ok) return {...corrupt("invalid_utf8"), exception:decoded.exception};
   const parsed = assetPolicy("staticManifestV3", decoded.value);
-  if (!parsed.ok) return corruptData("manifest", path, parsed.error);
-  if (parsed.value.client_build_id !== id) return corruptData("manifest", path, "client_build_id_mismatch");
+  if (!parsed.ok) return corrupt(parsed.error);
+  if (parsed.value.client_build_id !== id)
+    return corrupt("client_build_id_mismatch", {actual_build_id:parsed.value.client_build_id});
   return ok({id, manifestHash, bytes:received.value, files:parsed.value.files, generation:parsed.value});
 }
 
