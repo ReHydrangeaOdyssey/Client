@@ -85,13 +85,16 @@ export function showStartupRecovery(outcome, {
     : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
   const path = outcome.path ?? outcome.logContext?.path;
-  startupErrorContext.hidden = signal.aborted || typeof path !== "string";
+  const oldData = outcome.previousActive === true ? "保存済みの検証済みデータで利用できる機能は継続できます。"
+    : outcome.previousActive === false ? "代わりに利用できる検証済みデータがありません。" : "";
+  startupErrorContext.hidden = signal.aborted || (typeof path !== "string" && !oldData);
   if (!startupErrorContext.hidden) {
     const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
     const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
       ? `\n原因コード：${diagnostic}` : "";
     const phase = outcome.logContext?.stage ?? startupPhase;
-    startupErrorContext.querySelector("p").textContent = `処理：${phase}\n対象：${path}${cause}`;
+    startupErrorContext.querySelector("p").textContent =
+      [`処理：${phase}`, typeof path === "string" ? `対象：${path}` : "", oldData].filter(Boolean).join("\n") + cause;
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";

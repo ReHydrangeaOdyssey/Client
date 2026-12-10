@@ -38,6 +38,11 @@ test("startup recovery displays the failed step and resets the retry label", (t)
   assert.equal(ui.startupErrorContext.hidden,false);
   assert.equal(details.textContent,
     "処理：sync_active_dictionary_pointer\n対象：./assets/dict/active.json\n原因コード：readback_failed");
+  showStartupRecovery({kind:"deferred",previousActive:true},ui);
+  assert.equal(ui.startupErrorContext.hidden,false);
+  assert.match(details.textContent,/検証済みデータで利用できる機能は継続/);
+  showStartupRecovery({kind:"deferred"},ui);
+  assert.equal(ui.startupErrorContext.hidden,true);
 });
 
 test("diagnostics preserve the verified active version and ignore candidate page identity", () => {

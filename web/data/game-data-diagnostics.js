@@ -96,10 +96,11 @@ export function showMasterDiagnostics(container, failure) {
     positions.map(({line}) => line + "行目").join("、"),
   ].join("\n");
   const heading = [
-    "GameAssets: " + failure.commitSha,
+    failure.commitSha && "GameAssets: " + failure.commitSha,
     "影響範囲：この配布集合の有効化と、対象マスターを必要とする機能",
-    failure.previousActive ? "検証済みの旧データを利用できます。" : "このデータに依存する機能は利用できません。",
-  ].join("\n");
+    failure.previousActive === true ? "検証済みの旧データで利用可能な機能は継続できます。"
+      : failure.previousActive === false ? "代わりに利用できる検証済みデータがありません。" : null,
+  ].filter(Boolean).join("\n");
   const previous = document.createElement("button");
   const next = document.createElement("button");
   const copy = document.createElement("button");
