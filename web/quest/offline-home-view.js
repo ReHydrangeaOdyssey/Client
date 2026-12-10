@@ -59,12 +59,13 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
   async function refresh() {
     if (!home || !current() || !details.open) return;
     const ticket = ++request;
-    const revision = runtime.gameAssets.questCatalogRevision;
+    const assets = runtime.gameAssets;
+    const revision = assets.questCatalogRevision;
     content.replaceChildren();
     status.textContent = "保存済みデータを確認しています。";
-    const loaded = await boundary(() => runtime.gameAssets.homeProgress());
+    const loaded = await boundary(() => assets.homeProgress());
     if (!home || !current() || !details.open || ticket !== request) return;
-    if (revision !== runtime.gameAssets.questCatalogRevision) return refresh();
+    if (assets !== runtime.gameAssets || revision !== assets.questCatalogRevision) return refresh();
     const result = loaded.ok ? loaded.value : loaded;
     if (!result.ok) { status.textContent = result.error; return; }
     if (!result.value) { status.textContent = "オフライン経済は未初期化です。"; return; }
@@ -73,7 +74,7 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     renderList(content, "アイテム残高", balances, entry => `${entry.name}：${entry.amount}`);
     renderList(content, "Episode Pt", episode, entry =>
       `${entry.name ? `${entry.name} / ID ${entry.character_id}` : `Character ID ${entry.character_id}`}：${entry.points}`);
-    renderList(content, "クエスト履歴", history, record => resultText(record, id => runtime.gameAssets.offlineItemLabel(id)));
+    renderList(content, "クエスト履歴", history, record => resultText(record, id => assets.offlineItemLabel(id)));
   }
 
   const foreground = () => { if (!document.hidden) void refresh(); };

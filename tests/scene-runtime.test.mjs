@@ -208,7 +208,8 @@ test("Home navigation supplies only missing fixed Scene links", async t => {
   const gameAssets = {questCatalogRevision:"first", homeProgress() {
     return new Promise(resolve => pending.push(resolve));
   }};
-  const view = installOfflineHomeView({gameAssets}, {
+  const runtime = {gameAssets};
+  const view = installOfflineHomeView(runtime, {
     current:() => true, navigate:name => { transitions.push(name); return {ok:true}; },
   });
   try {
@@ -241,6 +242,14 @@ test("Home navigation supplies only missing fixed Scene links", async t => {
     pending.pop()(data(3));
     await obsolete;
     assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：4");
+    const replaced = view.refresh();
+    runtime.gameAssets = {...gameAssets};
+    pending.shift()(data(5));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(progress.children,[]);
+    pending.shift()(data(6));
+    await replaced;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：6");
   } finally { view.dispose(); }
 });
 
