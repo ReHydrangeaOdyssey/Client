@@ -21,7 +21,7 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
-      if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && recovery.kind !== "checkpoint_cleanup_pending" &&
+      if (!["QUEST_CHECKPOINT_RECOVERY_REQUIRED", "STORAGE_BUSY"].includes(recovery.code) && recovery.kind !== "checkpoint_cleanup_pending" &&
           !["corrupt", "unsupported", "reward_recovery_required"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;

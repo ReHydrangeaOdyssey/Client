@@ -39,12 +39,13 @@ export function createQuestRecoveryUI(runtime, {
   return result => {
     runtime.questRecovery = result;
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
+    const storageBusy = result?.code === "STORAGE_BUSY";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
     const pendingRewardScene = result?.kind === "reward_scene_pending";
     const invalidReward = result?.kind === "reward_recovery_required";
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
-    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup && !pendingRewardScene && !invalidReward &&
+    questRecoveryPanel.hidden = !storageBusy && !interruptedWrite && !pendingCleanup && !pendingRewardScene && !invalidReward &&
       !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
     questRecoveryTitle.textContent = pendingRewardScene || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
@@ -61,7 +62,9 @@ export function createQuestRecoveryUI(runtime, {
     questRecoveryDelete.textContent = defeated ? "再挑戦しない" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (invalidReward) {
+      if (storageBusy) {
+        questRecoveryStatus.textContent = "ほかのタブでクエストを実行しています。その操作が終わってから再試行してください。";
+      } else if (invalidReward) {
         questRecoveryStatus.textContent = userError(result.code,
           "保存済みの報酬を確認できません。保存データは保持しています。", result.error);
       } else if (pendingCleanup) {

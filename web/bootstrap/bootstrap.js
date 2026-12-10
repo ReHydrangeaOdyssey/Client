@@ -355,7 +355,7 @@ async function showQuestRecovery(recovery) {
   renderQuestRewards();
   const inspected = await recovery.inspect();
   if (!inspected.ok) {
-    if (inspected.exception || inspected.diagnostic || inspected.code)
+    if (inspected.code !== "STORAGE_BUSY" && (inspected.exception || inspected.diagnostic || inspected.code))
       reportBootFailure("inspect_quest_recovery", {...inspected, exception:inspected.exception,
         diagnostic:inspected.diagnostic ?? inspected.code});
     if (inspected.kind === "reward_recovery_required") {
@@ -418,7 +418,7 @@ async function showQuestRecovery(recovery) {
 }
 
 function showQuestActionFailure(operation, failure) {
-  if (failure.exception || failure.diagnostic || failure.code)
+  if (failure.code !== "STORAGE_BUSY" && (failure.exception || failure.diagnostic || failure.code))
     reportBootFailure(operation, {...failure, exception:failure.exception,
       diagnostic:failure.diagnostic ?? failure.reason ?? failure.code});
   const message = failure.reason === "writer_stop_unconfirmed"
