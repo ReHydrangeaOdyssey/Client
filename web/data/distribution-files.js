@@ -1,4 +1,4 @@
-import {assetPolicy, digest, ok, opfsDirectory} from "../shared/io.js";
+import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../shared/io.js";
 import {writeAssetBlob} from "./asset-blob.js";
 import {corruptData, missingData} from "./data-validation.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
@@ -44,7 +44,11 @@ export async function verifiedBytes(body, entry, kind) {
 export async function staticInventory(cache, version, baseUrl) {
   const response = await cache.match(new URL("./" + staticManifestPath, baseUrl));
   if (!response) throw new Error("対象の起動用配布目録が見つかりません。");
-  const bytes = await response.arrayBuffer();
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) throw new Error(limit.error);
+  const read = await readBoundedBody(response, limit.value);
+  if (!read.ok) throw Object.assign(new Error(read.error), {reason:read.diagnostic});
+  const bytes = read.value;
   if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
   const document = JSON.parse(text);

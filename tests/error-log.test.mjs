@@ -11,6 +11,7 @@ import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js"
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
 import {resolveStartupBuild} from "../web/data/client-build-startup.js";
+import {staticInventory} from "../web/data/distribution-files.js";
 import {bootstrapRecoveryUrl, distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
@@ -49,6 +50,12 @@ test("normal Client startup requires the fixed Build selected by durable state",
   assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_MISMATCH");
   status = {...status, active};
   assert.deepEqual((await resolveStartupBuild(42)).value.active, active);
+});
+
+test("cached Build inventory refuses an oversized manifest before hashing it", async () => {
+  const cache = {match:async () => new Response(new Uint8Array(8_000_001))};
+  await assert.rejects(staticInventory(cache, "a".repeat(64), "https://client.test/"),
+    {reason:"size_mismatch"});
 });
 
 test("startup progress displays received bytes separately from verified files", () => {
