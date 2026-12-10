@@ -186,6 +186,7 @@ export async function stageDictionaryRelease(release, {
     const parts = [...GENERATIONS_PATH, String(generation.generationId)];
     const root = await opfsDirectory(parts);
     for (const entry of manifest.files) {
+      signal?.throwIfAborted();
       const [extension, name] = entry.path.split("/");
       if (!extraExtensions.has(extension)) continue;
       const directory = await opfsDirectory([...parts, extension], true);
@@ -193,6 +194,7 @@ export async function stageDictionaryRelease(release, {
       const checked = await verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
       if (!checked.ok) return checked;
     }
+    signal?.throwIfAborted();
     await writeFile(root, manifestName, release.bytes);
     if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== release.hash)
       return fail("保存した辞書目録の読戻しに失敗しました。");

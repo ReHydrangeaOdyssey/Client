@@ -171,9 +171,14 @@ self.addEventListener("message", event => {
   }
   if (["bootstrap-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare"].includes(event.data?.type) &&
       event.data.protocol === BOOTSTRAP_PROTOCOL) {
-    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type).then(
-      result => event.ports[0]?.postMessage(result),
-      error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    const port = event.ports[0];
+    const controller = event.data.type === "bootstrap-prepare" ? new AbortController() : null;
+    if (port && controller) port.onmessage = message => {
+      if (message.data?.type === "abort") controller.abort();
+    };
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal).then(
+      result => port?.postMessage(result),
+      error => port?.postMessage({ok:false, reason:error.name})).finally(() => port?.close?.()));
     return;
   }
   if (event.data?.type === "bootstrap-state") {
@@ -283,8 +288,8 @@ async function saveBootstrap() {
   }
 }
 
-async function fixedBootstrapRelease() {
-  const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
+async function fixedBootstrapRelease(signal) {
+  const options = {cache:"no-store", mode:"same-origin", redirect:"error", signal};
   const latest = await fetch(bootstrapUrl(MANIFEST), options);
   const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
   const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
@@ -316,13 +321,13 @@ async function downloadBootstrap(cache) {
   await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
 }
 
-async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare") {
+async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", signal) {
   const repair = request !== "bootstrap-prepare";
   const state = await self.reorsgClientBuildState();
   if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
   let release = request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
-    : repair ? await fixedActiveBootstrapRelease(state.active) : await fixedBootstrapRelease();
+    : repair ? await fixedActiveBootstrapRelease(state.active) : await fixedBootstrapRelease(signal);
   const replacing = release.reason === "fixed_build_unavailable";
   if (replacing) {
     try { release = await fixedBootstrapRelease(); }
@@ -331,10 +336,12 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare") 
       return {ok:false, reason:"fixed_build_unavailable"};
   }
   if (!release.raw) return release;
+  signal?.throwIfAborted();
   const cache = await caches.open(UPDATE_PREFIX + release.hash);
   await cache.put(manifestUrl().href, new Response(release.raw, {
     headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
   }));
+  signal?.throwIfAborted();
   bootstrapRecoveryReaders.delete(clientId);
   bootstrapInstallers.set(clientId, release.hash);
   return {ok:true, id:release.manifest.client_build_id, hash:release.hash,

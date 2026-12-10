@@ -14,25 +14,30 @@ import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
 import {INITIAL_PROGRESS_SCENE} from "./distribution-scenes.js";
 
-export async function installFirstBuild({id, hash, onProgress, progressCanvas}) {
+export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart}) {
   await init();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install"], async () => {
+    signal?.throwIfAborted();
     const state = await reorsgClientBuildState();
     if (state.active || state.pending || state.preparing || state.dictionaryJournal)
       return fail("別の画面で配布データが変更されました。起動用データを再確認してください。");
-    const published = await readFixedClientBuild({id, manifestHash:hash});
+    const published = await readFixedClientBuild({id, manifestHash:hash}, signal);
+    signal?.throwIfAborted();
     if (!published.ok) return published;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("初回取得の配信範囲を確認できません。");
-    const release = await checkDictionaryRelease();
+    const release = await checkDictionaryRelease(signal);
+    signal?.throwIfAborted();
     if (!release.ok) return release;
     if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
       return fail("このClient Buildに対応する素材辞書が公開されていません。");
-    const staged = await stageDictionaryRelease(release.value, {onProgress});
+    const staged = await stageDictionaryRelease(release.value, {onProgress, signal});
+    signal?.throwIfAborted();
     if (!staged.ok) return staged;
     return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       await requireSettledAssetOperations();
+      signal?.throwIfAborted();
       const dictionary = staged.value;
       const {record} = await checkedDictionaryReplacement(dictionary.generation, {
         commitSha:dictionary.sourceCommit, releaseTag:null, release:dictionary,
@@ -43,7 +48,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas}) 
       });
       try {
         const built = await stageClientBuild(published.value, scope, onProgress, {
-          allowUnavailableFeatures:true, initial:true,
+          allowUnavailableFeatures:true, initial:true, signal,
           async onInitialScene(definition) {
             if (!progressCanvas) return;
             const preview = await displayInitialProgressScene(wasm, {
@@ -53,11 +58,15 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas}) 
             else onError(preview.error, preview.code);
           },
         });
+        signal?.throwIfAborted();
         if (!built.ok) return built;
         const compatible = await verifyBuildDictionaryCompatibility({
           ...published.value, cacheName:built.value.cacheName,
         }, scope, record, {unavailableScenes:new Set([INITIAL_PROGRESS_SCENE, ...built.value.unavailable.keys()])});
+        signal?.throwIfAborted();
         if (!compatible.ok) return compatible;
+        // Service Worker adoption and the dictionary pointer must finish together.
+        onCommitStart?.();
         const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
           id, manifestHash:hash, cacheName:built.value.cacheName, dictionary:record,
           gameAssetsHash:built.value.managed.revision, active_revision:1,

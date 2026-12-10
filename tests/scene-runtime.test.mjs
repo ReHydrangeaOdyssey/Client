@@ -689,13 +689,22 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     match:async url => files.get(String(url))?.clone()};
   const handlers = new Map();
   let state = {committed:{}};
+  let abortFetch = true;
+  let enteredFetch;
+  const fetching = new Promise(resolve => { enteredFetch = resolve; });
   runInNewContext(source, {
     self:{location:new URL("sw.js", scope), registration:{scope},
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       addEventListener:(type, handler) => handlers.set(type, handler)},
-    URL, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    URL, Response, TextDecoder, Uint8Array, AbortController, crypto:webcrypto,
     caches:{open:async () => cache},
-    fetch:async () => new Response(manifest),
+    fetch:async (_url, {signal}) => {
+      if (!abortFetch) return new Response(manifest);
+      enteredFetch();
+      signal.throwIfAborted();
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {once:true}));
+    },
   });
   const message = async data => {
     let reply, completion;
@@ -704,6 +713,16 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     await completion;
     return reply;
   };
+  let cancelled, cancelledTask;
+  const port = {postMessage:result => { cancelled = result; }};
+  handlers.get("message")({source:{id:"bootstrap"}, data:{type:"bootstrap-prepare",protocol:1}, ports:[port],
+    waitUntil:task => { cancelledTask = task; }});
+  await fetching;
+  port.onmessage({data:{type:"abort"}});
+  await cancelledTask;
+  assert.equal(cancelled.reason,"AbortError");
+  assert.equal(files.size,0);
+  abortFetch = false;
   let prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
   const candidate = {id:7,

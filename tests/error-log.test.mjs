@@ -644,6 +644,48 @@ test("Bootstrap opens the verified local Build after the update check display ti
   assert.equal(querySelector("#boot-retry").hidden, true);
 });
 
+test("Bootstrap cancels initial acquisition and waits for an explicit retry of the fixed Build", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const querySelector = name => {
+    if (!nodes.has(name)) nodes.set(name, {
+      addEventListener(_type, callback) {this.onClick = callback;},
+      removeAttribute() {},
+    });
+    return nodes.get(name);
+  };
+  let reply;
+  let requests = 0;
+  const controller = {postMessage(message, [port]) {
+    assert.equal(message.type, "bootstrap-prepare");
+    requests++;
+    reply = data => { port.postMessage(data); port.close(); };
+  }};
+  const attempts = [];
+  const context = createContext({
+    URL, MessageChannel, AbortController, clearTimeout, setTimeout, document:{querySelector},
+    navigator:{serviceWorker:{controller}}, location:{href:"https://client.test/play/"},
+    attempt(prepared, signal) {
+      assert.equal(signal.aborted, false);
+      attempts.push(prepared.hash);
+      return {ok:false,error:"fixture stopped before adoption"};
+    },
+  });
+  runInContext(source.replace(/void boot();s*$/, ""), context);
+  runInContext("acquirePrepared = (prepared, _repair, signal) => attempt(prepared, signal)", context);
+  const first = runInContext("acquire(false)", context);
+  querySelector("#boot-install-cancel").onClick();
+  const hash = "a".repeat(64);
+  reply({ok:true,id:7,hash});
+  await first;
+  assert.deepEqual(attempts, []);
+  assert.match(querySelector("#boot-status").textContent, /中止しました/);
+  assert.equal(querySelector("#boot-install-cancel").hidden, true);
+  await runInContext("acquire(false)", context);
+  assert.deepEqual(attempts, [hash]);
+  assert.equal(requests, 1);
+});
+
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
