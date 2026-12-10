@@ -239,7 +239,7 @@ async function start(networkOnly, signal, updateDeadline) {
       onDownload: () => {
         message.textContent = "素材辞書を取得して検証しています…";
       },
-      onProgress: (task, completed, total) => startupTask(signal, task, completed, total),
+      onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
     });
     if (!prepared.ok) return prepared;
   }

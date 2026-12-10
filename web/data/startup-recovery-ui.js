@@ -39,8 +39,10 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       phase = task;
       message.textContent = task;
       progress.hidden = false;
-      count.hidden = total === null;
-      if (bytes) {
+      const determinate = Number.isSafeInteger(total) && total > 0 &&
+        Number.isSafeInteger(completed) && completed >= 0 && completed <= total;
+      count.hidden = !determinate;
+      if (Number.isSafeInteger(bytes?.received) && bytes.received >= 0) {
         const format = new Intl.NumberFormat("ja-JP");
         byteCount.hidden = false;
         byteCount.textContent = `受信済み ${format.format(bytes.received)} バイト` +
@@ -48,7 +50,7 @@ export function createStartupProgress({message, progress, count, byteCount}) {
       } else if (!sameTask) {
         byteCount.hidden = true;
       }
-      if (total === null) progress.removeAttribute("value");
+      if (!determinate) progress.removeAttribute("value");
       else {
         progress.max = total;
         progress.value = completed;

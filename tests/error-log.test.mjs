@@ -16,7 +16,22 @@ import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
 import {SceneView} from "../web/scene/scene-view.js";
-import {showStartupRecovery} from "../web/data/startup-recovery-ui.js";
+import {createStartupProgress, showStartupRecovery} from "../web/data/startup-recovery-ui.js";
+
+test("startup progress displays received bytes separately from verified files", () => {
+  const progress = {removeAttribute(name) { delete this[name]; }};
+  const count = {}, byteCount = {};
+  const ui = createStartupProgress({message:{},progress,count,byteCount});
+  const signal = new AbortController().signal;
+  ui.update(signal,"辞書",3,10,{received:20,total:100});
+  assert.equal(progress.value,3);
+  assert.equal(count.textContent,"3 / 10");
+  assert.equal(byteCount.textContent,"受信済み 20 バイト ／ 対象 100 バイト");
+  ui.update(signal,"起動確認",0,undefined);
+  assert.equal(progress.value,undefined);
+  assert.equal(count.hidden,true);
+  assert.equal(byteCount.hidden,true);
+});
 
 test("startup recovery displays the failed step and resets the retry label", (t) => {
   const globals = ["document", "window", "navigator"];
