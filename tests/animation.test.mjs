@@ -2,13 +2,24 @@ import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
-import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-animation.js";
+import {parseExportJson, pose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
+
+test("typed affine batches match the existing matrix composition", () => {
+  const pairs = [
+    [[2, 0, 0, 3, 10, 20], [1, 0, 0, 1, 5, 7]],
+    [[0.8, -0, 0, -0.8, 748.5, 534], [1, 0, 0, 1, -4.25, 8.5]],
+  ];
+  assert.deepEqual(multiplyBatch(pairs), pairs.map(([parent, local]) => multiply(parent, local)));
+  assert.deepEqual(multiplyBatch([]), []);
+  assert.throws(() => multiplyBatch([[pairs[0][0], [1]]]), /Invalid affine matrix/);
+  assert.throws(() => core.multiply_affine_batch(new Float64Array(11)), /Invalid affine matrix batch/);
+});
 
 test("plist startup preflight checks the canonical external texture before decoding", async () => {
   // Binary plist containing one frame, hero, with metadata.textureFileName = Texture.PNG.

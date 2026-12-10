@@ -86,6 +86,26 @@ pub fn animation(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn multiply_affine_batch(pairs: &[f64]) -> Result<Vec<f64>, JsValue> {
+    use crate::presentation::animation::multiply;
+
+    const MATRIX_LEN: usize = 6;
+    let (pairs, remainder) = pairs.as_chunks::<{ MATRIX_LEN * 2 }>();
+    if !remainder.is_empty() {
+        return Err(JsValue::from_str("Invalid affine matrix batch"));
+    }
+    let mut result = Vec::with_capacity(pairs.len() * MATRIX_LEN);
+    for pair in pairs {
+        if pair.iter().any(|value| !value.is_finite()) {
+            return Err(JsValue::from_str("Invalid animation number"));
+        }
+        let [a, b, c, d, tx, ty, e, f, g, h, x, y] = *pair;
+        result.extend(multiply([a, b, c, d, tx, ty], [e, f, g, h, x, y]));
+    }
+    Ok(result)
+}
+
+#[wasm_bindgen]
 pub fn parse_export_json(bytes: &[u8]) -> String {
     crate::serialization::value::response(crate::presentation::animation_source::parse(bytes))
 }

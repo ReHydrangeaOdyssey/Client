@@ -21,7 +21,26 @@ function evaluate(method, args) {
   return result.value;
 }
 export const multiply = (parent, local) => evaluate("multiply", [parent, local]);
-export const multiplyBatch = pairs => evaluate("multiplyBatch", [pairs]);
+export function multiplyBatch(pairs) {
+  const matrixSize = 6;
+  const packed = new Float64Array(pairs.length * matrixSize * 2);
+  let offset = 0;
+  for (const pair of pairs) {
+    if (pair.length !== 2) throw new Error("Invalid affine matrix batch");
+    for (const matrix of pair) {
+      if (!Array.isArray(matrix) || matrix.length !== matrixSize) throw new Error("Invalid affine matrix");
+      for (const value of matrix) {
+        if (!Number.isFinite(value)) throw new Error("Invalid animation number");
+        packed[offset++] = value === 0 ? 0 : value;
+      }
+    }
+  }
+  const result = rustCore().multiply_affine_batch(packed);
+  return pairs.map((_, index) => Array.from(
+    result.subarray(index * matrixSize, (index + 1) * matrixSize),
+    value => Number.isFinite(value) ? value : null,
+  ));
+}
 export const matrix = value => evaluate("matrix", [value]);
 export const easing = (code, ratio) => evaluate("easing", [code, ratio]);
 export const sample = (frames, at) => evaluate("sample", [frames, at]);
