@@ -36,7 +36,7 @@ Scene入力はGameAssetsサブモジュールの`assets/scene/`を使う。取�
 
 ```sh
 git submodule update --init -- assets
-python tools/build.py
+python tools/serve_https.py --build --mode local
 ```
 
 HTTPSで認証できず、GitHubのSSH認証を設定済みの場合は、一度の取得だけをSSHへ切り替えられる。`.gitmodules`のURLは変更しない。
@@ -45,14 +45,15 @@ HTTPSで認証できず、GitHubのSSH認証を設定済みの場合は、一度
 git -c "url.git@github.com:.insteadOf=https://github.com/" submodule update --init -- assets
 ```
 
-`assets/`直下がGameAssetsのリポジトリルートであり、`scene/`・`data/`・`dict/`・`quest/`を含む。既定のビルドはSceneを取り込む。管理データも配布する場合は下記の期待値目録を指定する。サブモジュール全体を公開先へコピーしない。`scene_index.json`はビルド時に`dist/assets/scene/`へ生成し、サブモジュールへ書き込まない。
+`assets/`直下にGameAssetsの`scene/`・`data/`・`dict/`・`quest/`がある。固定コミットの管理データを配布し、辞書は独立した世代へ出力する。`scene_index.json`はBuildの`assets/scene/`へ生成する。
 
 WASM検証CIは実素材を使用しないため、GameLogicとvgmstreamだけを取得する。GameAssetsの取得権限は配布ビルド環境で用意する。
 
-[tools/build.py](../tools/build.py)はScene入力を確認し、WASM・Webファイル・LICENSE・配布マニフェストを`dist/`へ生成する。Webのディレクトリ構造を保持し、既存の古い出力は自動削除しない。配布対象は生成されたマニフェストで管理する。
+[tools/build.py](../tools/build.py)を直接実行する場合は、独立辞書を先に同じ公開先へ出力する。固定BuildのWASM、Webファイル、LICENSE、管理データは配布目録で管理する。
 
 ```sh
-python tools/build.py --scenes /path/to/scenes
+python tools/publish_dictionary.py --output /path/to/publication --commit <固定GameAssetsの40桁SHA> --dictionary-version 1
+python tools/build.py --publication-root /path/to/publication
 ```
 
 `--scenes`にはScene JSON群のディレクトリを指定する。省略時は`assets/scene`を使用する。開始Sceneは`title`固定で、`title.json`と本文の`scene: "title"`・`version: 2`を必須検証する。`--entry`による起動先変更はできない。API設定とGameAssets設定は、それぞれ`--api-config`、`--game-assets-config`で指定できる。入力検証や配布ビルドの成功は、ゲーム全体の実装完了を意味しない。

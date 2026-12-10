@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import managed_assets
-from publish_build import build_manifest, check_artifact_size, publication_version, publish_build
+from publish_build import build_manifest, publication_version, publish_build
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -296,7 +296,7 @@ def published_dictionary_root(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--client-version", help="Explicit immutable Client version (default: derive from output)")
-    parser.add_argument("--publication-root", type=pathlib.Path,
+    parser.add_argument("--publication-root", required=True, type=pathlib.Path,
                         help="Separate output directory for immutable Client generations")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable PNG for assets/fallback_assets/character.png")
@@ -313,14 +313,11 @@ def main():
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
     args = parser.parse_args()
-    if args.publication_root is not None:
-        if args.publication_root.resolve() == DIST.resolve() or DIST.resolve() in args.publication_root.resolve().parents:
-            parser.error("--publication-root must be outside dist")
-    publication = args.publication_root is not None
-    verify_release = publication or args.client_version is not None
+    if args.publication_root.resolve() == DIST.resolve() or DIST.resolve() in args.publication_root.resolve().parents:
+        parser.error("--publication-root must be outside dist")
     scratch = ExitStack()
     try:
-        dictionary = published_dictionary_root(args.publication_root) if publication else None
+        dictionary = published_dictionary_root(args.publication_root)
         output = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-build-", dir=ROOT)))
         configuration = runtime_configuration(args.api_config)
@@ -338,13 +335,10 @@ def main():
                 raise ValueError("GameAssets dictionary digest list does not match the fixed commit")
         configuration["game_assets"] = True
         if not any(entry["path"] == managed_assets.CHARACTER_FALLBACK for entry in inventory["files"]):
-            message = (
+            raise ValueError(
                 f"必須のキャラクター代替画像 {managed_assets.CHARACTER_FALLBACK} がありません。"
                 "固定GameAssetsに含めるか、--character-fallback で配布可能なPNGを指定してください。"
             )
-            if verify_release:
-                raise ValueError(message)
-            print(f"起動復旧画面のみ確認できます。{message}", file=sys.stderr)
         scene_source = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
         stage_scenes(managed, args.scenes, scene_source)
@@ -369,39 +363,21 @@ def main():
                                ("asset_dictionary_sha256.json", digests)):
             write_json(name, document, output)
             paths.append(name)
-        if verify_release:
-            subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
-                            "--", str(output)], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "run", "--offline", "--locked", "--bin", "check-published-masters",
+                        "--", str(output)], cwd=ROOT, check=True)
         files = static_file_entries(output, paths)
         version = args.client_version
-        if publication and version is None:
+        if version is None:
             version = publication_version(source["commit_sha"], files, inventory)
         version, candidate = finalize_static_manifest(version, files, output)
         history = ROOT / ".build-history"
-        if verify_release:
-            managed_paths = {item["path"] for item in inventory["files"]}
-            if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
-                raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
-            generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
-        if publication:
-            publish_build(args.publication_root, output, generation, validate_publication_manifest,
-                          lambda path: validate_publication_manifest(path, dictionary),
-                          lambda document: reserve_build_identity(history / "publications", version, document))
-        else:
-            if verify_release:
-                release_manifest = output / "static_manifest.json"
-                for entry in generation["files"]:
-                    check_artifact_size(entry["path"], entry["size_bytes"])
-                check_artifact_size("config.cfg", (output / "config.cfg").stat().st_size)
-                write_json(release_manifest.name, generation, output)
-                check_artifact_size(release_manifest.name, release_manifest.stat().st_size)
-                validate_publication_manifest(release_manifest, output / "assets" / "dict")
-            marker = DIST / "static_manifest.json"
-            existing = read_json(marker) if marker.is_file() else None
-            verify_existing_build(existing, candidate)
-            reserve_build_identity(history, version, candidate)
-            write_json("static_manifest.json", candidate, output)
-            replace_distribution(output, DIST, history)
+        managed_paths = {item["path"] for item in inventory["files"]}
+        if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
+            raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
+        generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
+        publish_build(args.publication_root, output, generation, validate_publication_manifest,
+                      lambda path: validate_publication_manifest(path, dictionary),
+                      lambda document: reserve_build_identity(history / "publications", version, document))
     except SceneInputError as error:
         print(f"{error}\nエラーコード：{error.code}", file=sys.stderr)
         if error.__cause__ is not None:
@@ -412,10 +388,7 @@ def main():
         return 1
     finally:
         scratch.close()
-    if publication:
-        print(f"Published Build {version} to {args.publication_root}", file=sys.stderr)
-    else:
-        print("Built dist. Start: python tools/serve_https.py", file=sys.stderr)
+    print(f"Published Build {version} to {args.publication_root}", file=sys.stderr)
     return 0
 
 if __name__ == "__main__":

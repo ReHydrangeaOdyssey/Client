@@ -24,6 +24,11 @@ import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_direct_build_requires_an_explicit_publication_root(self):
+        with patch.object(sys, "argv", ["build.py"]), self.assertRaises(SystemExit) as rejected:
+            build.main()
+        self.assertEqual(rejected.exception.code, 2)
+
     def test_dictionary_size_matches_client_parser_limit(self):
         path = "png/assets_dict.json"
         managed.validate_dictionary_size(path, 8_000_000)
