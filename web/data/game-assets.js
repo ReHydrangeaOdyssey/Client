@@ -840,7 +840,8 @@ export class GameAssets {
   }
   #catalogFailure(result, {source, revision, build}, failures) {
     const duplicate = result.diagnostic === "duplicate_id";
-    if (failures.length && !duplicate) return {...failures[0], failures};
+    const independentCsvFailure = duplicate || result.invalidCsv?.length > 0;
+    if (failures.length && !independentCsvFailure) return {...failures[0], failures};
     const failure = invalidPublishedData(result.dataType, result.path, result.diagnostic);
     if (duplicate) failure.code = "MASTER_DUPLICATE_ID";
     const outcome = {...result, ...failure,

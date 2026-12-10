@@ -2727,6 +2727,17 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ? [skillPath, skillKind, invalidSkillCsv] : row));
     const invalidValue = await retry.prepare({redownload: true});
     assert.equal(invalidValue.code, "PUBLISHED_DATA_INVALID", JSON.stringify(invalidValue));
+    const brokenCsv = skillCsv + '"unterminated';
+    bodies.set(skillPath, brokenCsv);
+    servedManifest = manifestFor(entries.map(row => row[0] === skillPath
+      ? [skillPath, skillKind, brokenCsv] : row));
+    available.delete(paths[1]);
+    const mixedCsv = await retry.prepare({redownload: true});
+    assert.equal(mixedCsv.diagnostic,"invalid_csv");
+    assert.deepEqual(mixedCsv.failures.map(({kind,path}) => [kind,path]),
+      [["invalid_published_data",skillPath],["missing",paths[1]]]);
+    assert.equal(mixedCsv.failures[0].invalidCsv[0].sha256, createHash("sha256").update(brokenCsv).digest("hex"));
+    available.add(paths[1]);
     const invalidUtf8 = Buffer.from([0xff]);
     bodies.set(skillPath, invalidUtf8);
     servedManifest = manifestFor(entries.map(row => row[0] === skillPath

@@ -58,8 +58,9 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
       "修正版を使うにはClientの更新が必要です。タイトルの設定から「更新を確認」を選んでください。", detail);
   if (["MANAGED_ASSET_DESTINATION_CONFLICT", "MANAGED_ASSET_UPDATE_DEFERRED"].includes(failure.code))
     return userError(failure.code, failure.error, detail);
-  if (failure.code === "MASTER_DUPLICATE_ID") {
+  if (failure.masterDiagnostics?.length || failure.invalidCsv?.length)
     options.detail.master_diagnostics = [...(failure.masterDiagnostics ?? []), ...(failure.invalidCsv ?? [])];
+  if (failure.code === "MASTER_DUPLICATE_ID") {
     return userError(failure.code,
       "マスターデータに重複IDがあります。同じ配布データを再ダウンロードしても解消しません。配布元の修正が必要です。");
   }
