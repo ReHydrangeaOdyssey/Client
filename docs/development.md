@@ -107,6 +107,10 @@ GameAssets は Scene JSON、辞書、マスターデータなどを供給する�
 
 辞書の欠落、辞書の形式不正、辞書には登録されている素材本体の欠落は別のエラーとして表示する。辞書と素材の読込み経路を確認し、元データやブラウザーの保存領域を削除して解決しようとしない。
 
+### 代替画像が見つからない場合
+
+タイトル表示には、配布目録で検証できる `./assets/fallback_assets/character.png` が必要。固定GameAssetsに存在しない場合は、配布可能なPNGを `python tools/serve_https.py --build --character-fallback C:\fixtures\character.png` のように指定する。欠落したまま作成した開発用ビルドは起動復旧画面の確認に使える。公開用ビルドでは欠落をエラーとして扱う。
+
 ## ドキュメントの更新
 
 機能の実装・接続・制限が変わったら[実装状況](implementation-status.md)を更新する。READMEはリンク集として保ち、詳細手順はこのファイルへ記載する。

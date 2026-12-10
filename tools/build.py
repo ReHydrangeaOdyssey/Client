@@ -336,9 +336,14 @@ def main():
             if supplied != {entry["path"]: entry["sha256"] for entry in digests["files"]}:
                 raise ValueError("GameAssets dictionary digest list does not match the fixed commit")
         configuration["game_assets"] = True
-        if verify_release and not any(entry["path"] == managed_assets.CHARACTER_FALLBACK
-                                               for entry in inventory["files"]):
-            raise ValueError("配布に必要なキャラクター代替画像がありません。")
+        if not any(entry["path"] == managed_assets.CHARACTER_FALLBACK for entry in inventory["files"]):
+            message = (
+                f"必須のキャラクター代替画像 {managed_assets.CHARACTER_FALLBACK} がありません。"
+                "固定GameAssetsに含めるか、--character-fallback で配布可能なPNGを指定してください。"
+            )
+            if verify_release:
+                raise ValueError(message)
+            print(f"起動復旧画面のみ確認できます。{message}", file=sys.stderr)
         scene_source = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
         stage_scenes(managed, args.scenes, scene_source)
