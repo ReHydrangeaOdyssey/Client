@@ -10,6 +10,13 @@ const SETTINGS: [&str; 6] = [
     "settings/enemy_display_selections.json",
 ];
 
+const RECOVERY_CACHE_PREFIXES: [&str; 4] = [
+    "cache/game_assets/",
+    "cache/obsolete_assets/",
+    "cache/temp/asset_ops/",
+    "cache/temp/asset_repair/",
+];
+
 fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
     path.starts_with("assets/")
         && allowed.contains(path)
@@ -42,7 +49,11 @@ pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'stati
         Some("checkpoint")
     } else if SETTINGS.contains(&path) {
         Some("settings")
-    } else if path.starts_with("cache/") && !path.starts_with("cache/game_assets/") {
+    } else if path.starts_with("cache/")
+        && !RECOVERY_CACHE_PREFIXES
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+    {
         Some("cache")
     } else if user_asset(path, allowed) {
         Some("assets")
@@ -64,4 +75,26 @@ pub(super) fn safe_deletion_path(path: &str) -> bool {
 
 pub(super) fn parse_asset_allowlist(allowed: &Value) -> Result<BTreeSet<String>, &'static str> {
     serde_json::from_value(allowed.clone()).map_err(|_| "Invalid asset allowlist")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_cache_deletion_preserves_distribution_recovery_files() {
+        let allowed = BTreeSet::new();
+        for protected in [
+            "cache/game_assets/active.json",
+            "cache/obsolete_assets/1/portraits/original.png",
+            "cache/temp/asset_ops/1/journal.json",
+            "cache/temp/asset_repair/1/evidence/0",
+        ] {
+            assert_eq!(category(protected, &allowed), None, "{protected}");
+        }
+        assert_eq!(
+            category("cache/temp/decode/keys.json", &allowed),
+            Some("cache")
+        );
+    }
 }
