@@ -207,7 +207,8 @@ export class QuestPartyView {
     } else {
       this.status.textContent = saved.error;
       this.save.disabled = this.formation.disabled = this.members.disabled = false;
-      if (saved.code === "QUEST_PARTY_CONFLICT") this.#showConflict(saved);
+      if (saved.code === "QUEST_PARTY_CONFLICT" || saved.kind === "recovery_required")
+        this.#showConflict(saved);
     }
     return saved;
   }
