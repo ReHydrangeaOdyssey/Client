@@ -107,7 +107,8 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     eprintln!(
         "{}",
         json!({"code":if duplicates.is_empty() {"invalid_csv"} else {"duplicate_id"},
-            "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv})
+            "commit_sha":source["commit_sha"], "groups":duplicates, "invalidCsv":invalid_csv,
+            "missing_scenes":missing_scenes})
     );
     Ok(false)
 }
