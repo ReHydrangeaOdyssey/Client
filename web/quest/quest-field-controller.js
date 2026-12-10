@@ -39,6 +39,11 @@ export function installQuestFieldController(runtime, view) {
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
   let displayResources = null;
+  const invalidateAssets = ({detail}) => {
+    displayResources?.invalidate?.(detail.path);
+    displayResources?.normalEffects?.invalidate?.(detail.path);
+  };
+  view.assets?.assetEvents?.addEventListener("asset_invalidated", invalidateAssets);
   const releaseImage = image => view.renderer.release(image);
   runtime.questFieldActor = instance => questField?.actor(instance);
   runtime.prepareNormalAttackEffect = async (actor, motion, movement, start) => {
@@ -189,6 +194,7 @@ export function installQuestFieldController(runtime, view) {
   };
   return {
     get preparedPortrait() { return displayResources?.fallback; },
+    disconnectAssets() { view.assets?.assetEvents?.removeEventListener("asset_invalidated", invalidateAssets); },
     dispose() {
       try { disposeQuestField(); }
       finally {

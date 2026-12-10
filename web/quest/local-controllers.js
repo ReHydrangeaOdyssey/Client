@@ -103,6 +103,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     runtime.questResults?.waveTransition(false);
     battleLifecycle.disposeRetry();
     fieldController.clearDamage();
+    fieldController.disconnectAssets();
     fieldController.dispose();
     battleLifecycle.disposeQuestBattle();
     runtime.gameAssets.detachQuestClock();

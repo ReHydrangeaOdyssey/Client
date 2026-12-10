@@ -84,6 +84,7 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
   if (!effectsPlan.ok) return effectsPlan;
   const {primary, fallback} = effectsPlan.value;
   const effects = new Map();
+  const references = new Map();
   const dispose = (release = () => {}) => {
     for (const prepared of effects.values()) {
       if (!prepared) continue;
@@ -92,12 +93,19 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
       effect.dispose();
     }
     effects.clear();
+    references.clear();
   };
   const load = async name => {
     if (!current()) return stale();
-    const result = await loadResolvedNormalEffect(name, candidate => assets.attackEffect(candidate, {signal}), current);
+    const reads = assets.trackAssetReads?.(signal);
+    let result;
+    try {
+      result = await loadResolvedNormalEffect(name, candidate =>
+        assets.attackEffect(candidate, {signal:reads?.signal ?? signal}), current);
+    } finally { reads?.finish(); }
     if (!result.ok) return result;
     effects.set(name, result.value);
+    if (reads) references.set(name, {paths:reads.paths, current:true});
     if (!current()) return stale();
     return ok(null);
   };
@@ -117,7 +125,17 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
         if (!effects.has(name)) throw Object.assign(new Error("準備済みの攻撃エフェクトに含まれていません: " + name),
           {supportCode:"QUEST_PREPARED_EFFECT_UNPLANNED"});
         const prepared = effects.get(name);
-        return prepared ? {...prepared.effect, hitTiming:() => prepared.timing, images:[], dispose() {}} : null;
+        if (!prepared) return null;
+        const reference = references.get(name);
+        return {...prepared.effect, evaluate(seconds) {
+          const frame = prepared.effect.evaluate(seconds);
+          return reference?.current === false ? {...frame, nodes:[]} : frame;
+        }, hitTiming:() => prepared.timing, images:[], dispose() {}};
+      },
+      invalidate(path) {
+        for (const reference of references.values()) {
+          if (reference.paths.has(path)) reference.current = false;
+        }
       },
       dispose,
     });

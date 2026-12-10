@@ -21,6 +21,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
   ];
   const inspected = new Map();
   const models = new Map();
+  const references = new Map();
   let fallback;
   const dispose = (release = () => {}) => {
     for (const entry of inspected.values()) {
@@ -29,6 +30,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
       entry.value.dispose();
     }
     inspected.clear();
+    references.clear();
     models.clear();
     if (fallback) {
       release(fallback);
@@ -47,8 +49,13 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
         const model = selection.ok ? selection.value : null;
         let checked = selection;
         if (model) {
-          if (!inspected.has(model.file))
-            inspected.set(model.file, await boundary(() => describe(model.file, assets, {signal})));
+          if (!inspected.has(model.file)) {
+            const reads = assets.trackAssetReads?.(signal);
+            try {
+              inspected.set(model.file, await boundary(() => describe(model.file, assets, {signal:reads?.signal ?? signal})));
+              if (reads) references.set(model.file, {paths:reads.paths, current:true});
+            } finally { reads?.finish(); }
+          }
           if (!current()) return obsolete();
           checked = inspected.get(model.file);
           if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||
@@ -74,6 +81,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
       if (selectedFiles.has(file)) continue;
       if (entry.ok) entry.value.dispose();
       inspected.delete(file);
+      references.delete(file);
     }
     // Even a verified model may lack an individual movement and use the fallback.
     if (!current()) return obsolete();
@@ -85,7 +93,16 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
     return ok({
       fallback,
       modelFor:actor => models.get(`${actor.ally ? "character" : "enemy"}/${actor.id}`),
-      movement:model => inspected.get(model.file)?.value.movement(model.armatureName, model.key),
+      movement(model) {
+        const resource = inspected.get(model.file)?.value.movement(model.armatureName, model.key);
+        const reference = references.get(model.file);
+        return resource && {...resource, isCurrentAsset:() => reference?.current ?? true};
+      },
+      invalidate(path) {
+        for (const reference of references.values()) {
+          if (reference.paths.has(path)) reference.current = false;
+        }
+      },
       dispose,
     });
   } finally {

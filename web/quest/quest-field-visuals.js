@@ -53,8 +53,15 @@ export class QuestFieldVisuals {
   initialNodes() {
     return this.presentation.fieldNodes(this.#actors, this.layout, id => {
       const resource = this.#visuals.get(id)?.resource;
-      return resource?.evaluate ? resource.evaluate(0).nodes : resource ? [resource] : [];
+      return resource?.evaluate ? this.#visualNodes(id, resource, resource.evaluate(0).nodes)
+        : resource ? [resource] : [];
     });
+  }
+
+  #visualNodes(id, resource, nodes) {
+    if (resource.isCurrentAsset?.() !== false) return nodes;
+    const actor = this.actor(id);
+    return actor && this.resources?.fallback ? [this.fallbackNode(this.resources.fallback, actor)] : [];
   }
 
   async #resolve(questId, actor, current) {
@@ -229,7 +236,8 @@ export class QuestFieldVisuals {
       if (visual.movement && visual.movement.complete !== false && !visual.completed
         && (frame.finished || frame.loopCompleted))
         completed.push({visual,event:frame.finished ? 1 : 2});
-      return frame.nodes;
+      // Keep the original movement completion timing when only its images are stale.
+      return this.#visualNodes(id, visual.resource, frame.nodes);
     });
     if (!rendered.ok) {
       this.#finishRetirement(rendered);

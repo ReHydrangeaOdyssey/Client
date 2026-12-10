@@ -161,7 +161,8 @@ test("Quest admission verifies selected models for future Waves and shares inspe
     quest_id:() => 18,
     display_resource_ids:() => JSON.stringify({characters:[11], enemies:[30, 42]}),
   }, {
-    assets:{}, allyOrientation:"right", current:() => true,
+    assets:{trackAssetReads:() => ({paths:new Set(["./assets/atlas.png"]), finish() {}})},
+    allyOrientation:"right", current:() => true,
     readCharacters:async () => ({selections:[]}), readEnemies:async () => ({selections:[]}),
     describe:async file => {
       calls.push(file);
@@ -184,7 +185,12 @@ test("Quest admission verifies selected models for future Waves and shares inspe
   });
   assert.equal(result.ok, true);
   const future = result.value.modelFor({ally:false,id:42});
-  assert.deepEqual(result.value.movement({...future,key:"wait"}), {armature:"model",key:"wait"});
+  const movement = result.value.movement({...future,key:"wait"});
+  assert.deepEqual([movement.armature,movement.key,movement.isCurrentAsset()], ["model","wait",true]);
+  result.value.invalidate("./assets/other.png");
+  assert.equal(movement.isCurrentAsset(), true);
+  result.value.invalidate("./assets/atlas.png");
+  assert.equal(movement.isCurrentAsset(), false);
   result.value.dispose(image => { if (typeof image === "string") calls.push(image); });
   result.value.dispose();
   assert.deepEqual(calls, [[11, "right"], model.file, [18, 30, "left"], [18, 42, "left"],
@@ -2452,24 +2458,43 @@ test("successive Quest fields borrow the admitted model without reopening its as
     conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}};
   const movements = [];
   const model = {file:"verified model"};
+  let assetCurrent = true;
+  const fallback = {};
+  const original = {};
   const resources = {
+    fallback,
     modelFor:() => model,
     movement(input) {
       movements.push(input);
-      return {evaluate:() => ({nodes:[]})};
+      return {evaluate:() => ({nodes:[original]}), isCurrentAsset:() => assetCurrent};
     },
     dispose:() => assert.fail("The field does not own the admitted visuals"),
   };
   const view = {current:scene, assets:{animation:() => assert.fail("Unexpected animation read")}};
   for (const index of [1, 2]) {
     const presentation = new QuestPresentation();
+    let frame;
+    presentation.renderField = (_view,_scene,_roster,_layout,nodes) => {
+      frame = nodes(actor.instance_id);
+      return {ok:true};
+    };
     const field = new QuestFieldVisuals(view, scene, presentation, {}, {},
-      () => assert.fail("Unexpected fallback"), "right", resources);
+      (image, shownActor) => {
+        assert.equal(image, fallback);
+        assert.equal(shownActor.instance_id, actor.instance_id);
+        return fallback;
+      }, "right", resources);
     try {
       const wave = {wave_index:() => index, presentation_roster:() => JSON.stringify([actor])};
       assert.equal((await field.prepare(7,wave,() => true)).ok, true);
+      assetCurrent = true;
+      assert.equal(field.render(0).ok, true);
+      assert.deepEqual(frame, [original]);
+      assetCurrent = false;
+      assert.equal(field.render(1).ok, true);
+      assert.deepEqual(frame, [fallback]);
     } finally {
-      field.destroy();
+      field.destroy(false);
       presentation.dispose();
     }
   }
