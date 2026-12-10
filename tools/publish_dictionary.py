@@ -9,6 +9,7 @@ import tempfile
 
 from build import ROOT, unique_object, validate_publication_manifest
 from managed_assets import dictionary_paths, validate_dictionary_names
+from publish_build import check_artifact_size
 
 EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 MANIFEST = "asset_dictionary_manifest.json"
@@ -93,6 +94,9 @@ def reuse_dictionary(output, source, version, previous_manifest=None):
 
 
 def publish_files(output, version, data, files, previous_manifest):
+    check_artifact_size(MANIFEST, len(data))
+    for path, raw in files:
+        check_artifact_size(path, len(raw))
     generations = output / "dictionaries"
     generations.mkdir(parents=True, exist_ok=True)
     latest = output / MANIFEST

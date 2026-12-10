@@ -341,6 +341,15 @@ class AssetRouting(unittest.TestCase):
                 build.publish_build(root, source, document, lambda _: None, reject, reservations.append)
             self.assertEqual(reservations, [])
             self.assertFalse((root / "static_manifest.json").exists())
+            worker = source / "sw.js"
+            original = worker.read_bytes()
+            with worker.open("wb") as oversized:
+                oversized.truncate(25_000_001)
+            with self.assertRaisesRegex(ValueError, r"sw\.js: 25,000,001 bytes"):
+                build.publish_build(root, source, document, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "static_manifest.json").exists())
+            worker.write_bytes(original)
             build.publish_build(root, source, document, lambda _: None, reserve_identity=reservations.append)
             self.assertEqual(reservations, [document])
             self.assertEqual((root / "static_manifest.json").read_bytes(),

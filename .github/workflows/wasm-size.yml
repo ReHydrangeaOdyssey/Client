@@ -94,8 +94,9 @@ jobs:
           WASM_BINDGEN_VERSION: ${{ steps.wasm-bindgen-version.outputs.version }}
         run: test "$(wasm-bindgen --version)" = "wasm-bindgen $WASM_BINDGEN_VERSION"
 
-      - name: Generate distribution WASM
+      - name: Stage Client web files and generate distribution WASM
         run: |
+          python3 -B -c 'import sys; sys.path.insert(0, "tools"); import build; build.copy_web_files(build.ROOT / "web", build.DIST)'
           wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
             target/wasm32-unknown-unknown/release/reorsg_client.wasm
 
@@ -112,23 +113,25 @@ jobs:
       - name: Check local asset server routing without production assets
         run: python3 -B tests/test_local_asset_server.py
 
-      - name: Enforce 25 MB uncompressed WASM limit
+      - name: Enforce uncompressed Client artifact size limits
         shell: python
         run: |
           import pathlib
           import sys
 
-          MAX_WASM_BYTES = 25_000_000
-          output = pathlib.Path("dist/pkg")
-          expected = output / "reorsg_client_bg.wasm"
-          if not expected.is_file():
-              sys.exit("::error::Distribution WASM is missing")
+          sys.path.insert(0, "tools")
+          from publish_build import check_artifact_size
+
+          output = pathlib.Path("dist")
+          for name in ("index.html", "sw.js", "pkg/reorsg_client.js", "pkg/reorsg_client_bg.wasm"):
+              if not (output / name).is_file():
+                  sys.exit(f"::error::Required distribution file is missing: {name}")
 
           failed = False
-          for path in sorted(output.rglob("*.wasm")):
-              size = path.stat().st_size
-              print(f"{path}: {size:,} bytes / {MAX_WASM_BYTES:,} bytes")
-              if size == 0 or size > MAX_WASM_BYTES:
-                  print(f"::error file={path}::WASM must be non-empty and at most {MAX_WASM_BYTES} bytes; got {size}")
+          for path in sorted(file for file in output.rglob("*") if file.is_file()):
+              try:
+                  check_artifact_size(path.as_posix(), path.stat().st_size)
+              except ValueError as error:
+                  print(f"::error file={path}::{error}")
                   failed = True
           sys.exit(1 if failed else 0)

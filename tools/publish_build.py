@@ -6,6 +6,9 @@ import tempfile
 
 MANIFEST = "static_manifest.json"
 SCENE_INDEX = "assets/scene/scene_index.json"
+PROGRAM_FILE_LIMIT = 25_000_000
+STATIC_FILE_LIMIT = 26_214_400
+PROGRAM_SUFFIXES = {".html", ".js", ".mjs", ".wasm"}
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 DICTIONARIES = {f"assets/dict/{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS}
 BOOTSTRAP_FILES = {
@@ -17,6 +20,13 @@ BOOTSTRAP_FILES = {
     "shared/error-log-export.js": "shared/error-log-export.js",
     "shared/error-log-storage.js": "shared/error-log-storage.js",
 }
+
+
+def check_artifact_size(path, size):
+    suffix = pathlib.PurePosixPath(path).suffix.lower()
+    limit = PROGRAM_FILE_LIMIT if suffix in PROGRAM_SUFFIXES else STATIC_FILE_LIMIT
+    if size > limit or (suffix == ".wasm" and size == 0):
+        raise ValueError(f"Invalid uncompressed size for {path}: {size:,} bytes (limit {limit:,})")
 
 
 def artifact_kind(path):
@@ -66,11 +76,13 @@ def publication_version(commit, static_files, managed_inventory):
 
 
 def publish_build(root, source, document, validate_manifest, validate_assets=None, reserve_identity=None):
+    manifest = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    check_artifact_size(MANIFEST, len(manifest))
+    check_artifact_size("config.cfg", (source / "config.cfg").stat().st_size)
     root.mkdir(parents=True, exist_ok=True)
     generations = root / "builds"
     generations.mkdir(exist_ok=True)
     destination = generations / str(document["client_build_id"])
-    manifest = (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     with tempfile.TemporaryDirectory(prefix=".build-publication-", dir=root) as folder:
         scratch = pathlib.Path(folder)
         candidate = scratch / "generation"
@@ -80,7 +92,9 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
         validate_manifest(marker)
         for entry in document["files"]:
             path = entry["path"][2:]
-            raw = (source / path).read_bytes()
+            artifact = source / path
+            check_artifact_size(path, artifact.stat().st_size)
+            raw = artifact.read_bytes()
             if len(raw) != entry["size_bytes"] or hashlib.sha256(raw).hexdigest() != entry["sha256"]:
                 raise ValueError("Build artifact disagrees with its manifest: " + path)
             target = candidate / path
