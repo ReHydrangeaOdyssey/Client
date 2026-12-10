@@ -9,8 +9,8 @@ export function distributionBaseUrl(address = globalThis.location?.href) {
   return fixedBuildScope(address)?.href ?? address;
 }
 
-export function bootstrapRecoveryUrl(address = globalThis.location?.href) {
+export function bootstrapRecoveryUrl(address = globalThis.location?.href, repair = "build") {
   const url = new URL("./", distributionBaseUrl(address));
-  url.searchParams.set("repair", "build");
+  url.searchParams.set("repair", repair);
   return url;
 }

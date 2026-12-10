@@ -513,6 +513,7 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal(distributionBaseUrl(scope+"client.html"), scope+"client.html");
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html").href, scope+"?repair=build");
   assert.equal(bootstrapRecoveryUrl(scope+"client.html").href, scope+"?repair=build");
+  assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html", "quest").href, scope+"?repair=quest");
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), "verified application");
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
@@ -632,12 +633,16 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   action.onclick = () => assert.fail("Obsolete write action");
   const recovery = {inspect:async () => ({ok:false,kind:"reward_recovery_required",
     code:"QUEST_REWARD_RECOVERY_REQUIRED",error:"Invalid applied Run ledger"})};
-  const context = createContext({document,recovery});
+  const context = createContext({document,recovery,URL,location:{href:"https://example.invalid/?repair=quest"}});
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
   await runInContext("showQuestRecovery(recovery)", context);
   assert.equal(action.hidden,true);
   assert.equal(action.onclick,null);
   assert.match(document.querySelector("#boot-status").textContent,/QUEST_REWARD_RECOVERY_REQUIRED.*Invalid applied Run ledger/);
+  recovery.inspect = async () => ({ok:true,value:{kind:"resume_confirmation",wave_index:3}});
+  await runInContext("showQuestRecovery(recovery)", context);
+  assert.match(document.querySelector("#boot-status").textContent,/Wave 3 の開始時点.*未保存の進行/);
+  assert.equal(action.hidden,false);
 });
 
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {

@@ -433,7 +433,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   runtime.returnForQuestRecovery = name => {
     if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
     if (!isCurrentRuntime()) return fail("画面が変更されました。");
-    const target = bootstrapRecoveryUrl();
+    const target = bootstrapRecoveryUrl(location.href, "quest");
     stopActiveRuntime();
     location.replace(target.href);
     return ok(null);

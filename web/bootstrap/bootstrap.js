@@ -8,6 +8,7 @@ const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
+const requestedRecovery = new URL(location.href).searchParams.get("repair");
 let replacement = null;
 const errorLog = import("./shared/error-log.js").then(log => {
   log.startErrorLog();
@@ -52,7 +53,7 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
   });
 }
 
-async function boot(forceRecovery = new URL(location.href).searchParams.get("repair") === "build", confirmed = false) {
+async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery), confirmed = false) {
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
@@ -81,7 +82,11 @@ async function boot(forceRecovery = new URL(location.href).searchParams.get("rep
     if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
     if (!state.ready || forceRecovery) {
       if (state.hasActive) {
-        status.textContent = "使用中の配布データを固定世代から修復できます。";
+        const questRequested = forceRecovery && requestedRecovery === "quest";
+        status.textContent = questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
+          : "使用中の配布データを固定世代から修復できます。";
+        questRecovery.textContent = "クエストの保存データを確認";
+        if (questRequested && state.ready) retry.textContent = "タイトルへ戻る";
         repair.hidden = false;
         questRecovery.hidden = false;
         retry.hidden = false;
@@ -235,14 +240,17 @@ async function showQuestRecovery(recovery) {
     }
     return;
   }
-  const {kind, result} = inspected.value;
+  const {kind, result, wave_index: wave} = inspected.value;
   let action;
   let confirmation;
+  let summary = "クエストの保存状態を確認しました。";
   if (kind === "checkpoint_reset_pending") {
     questAction.textContent = "再開データの初期化を再試行";
     action = recovery.resumeCheckpointReset;
   } else if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
     const retrying = kind === "defeat_confirmation";
+    summary = retrying ? `Wave ${wave} の再挑戦データが保存されています。`
+      : `Wave ${wave} の開始時点から再開できます。未保存の進行は失われる場合があります。`;
     questAction.textContent = retrying ? "再挑戦を辞退する" : "未完了のクエストを破棄する";
     confirmation = retrying
       ? "再挑戦待ちの保存を削除します。元に戻せません。辞退しますか？"
@@ -250,13 +258,14 @@ async function showQuestRecovery(recovery) {
     action = () => recovery.discard(inspected.checkpointDigest, kind);
   } else if (kind === "reward") {
     const received = result.reward_applied === true;
+    summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
     questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
     action = () => recovery.reward(result.quest_run_id, received);
   } else {
-    status.textContent = "更新を保留しているクエスト保存はありません。";
+    status.textContent = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
     return;
   }
-  status.textContent = "クエストの保存状態を確認しました。実行する操作を選んでください。";
+  status.textContent = summary;
   questAction.hidden = false;
   questAction.onclick = async () => {
     if (confirmation && !window.confirm(confirmation)) return;
