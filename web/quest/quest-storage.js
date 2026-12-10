@@ -11,6 +11,11 @@ const checkpointWriteJournal = "quest.write.json";
 const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
 
+function checkpointRecoveryFailure(failure, stage, name = checkpointName) {
+  return Object.assign(failure, {code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", path:"./.cache/" + name,
+    logContext:{...failure.logContext, stage}});
+}
+
 async function readCheckpointText(file) {
   return checkpointDecoder.decode(await file.arrayBuffer());
 }
@@ -68,7 +73,7 @@ async function recoverCheckpointWrite(directory) {
     await finishCheckpointWrite(directory, previous !== null);
     return ok(null);
   });
-  return diagnosed.ok ? diagnosed.value : {...diagnosed, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+  return diagnosed.ok ? diagnosed.value : checkpointRecoveryFailure(diagnosed, "recover_checkpoint", checkpointWriteJournal);
 }
 
 function reduce(state, operation, ...args) {
@@ -486,7 +491,7 @@ class QuestStorage {
     if (current && !current()) {
       const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
       return finished.ok ? fail(expiredCheckpointWrite)
-        : {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+        : checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
     }
     // createWritable keeps the prior committed file until close succeeds.
     let cancelled = false;
@@ -497,7 +502,7 @@ class QuestStorage {
       }
     }));
     if (cancelled) return this.#cancelCheckpointClose(directory, previousBytes);
-    if (!written.ok) return {...written, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+    if (!written.ok) return checkpointRecoveryFailure(written, "write_checkpoint");
     const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
     if (!readback.ok || !readback.value) {
       const rollback = await boundary(async () => {
@@ -509,15 +514,17 @@ class QuestStorage {
         if (!await checkpointBytesMatch(directory, "quest.json", previousBytes))
           throw new Error("更新前の再開データの読戻し検証に失敗しました");
       });
-      if (!rollback.ok)
-        return {...fail(`更新前の再開データを復元できませんでした: ${rollback.error}`),
-          code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", backupPath:previousBytes === null ? null : `./.cache/${checkpointBackup}`};
+      if (!rollback.ok) {
+        rollback.error = `更新前の再開データを復元できませんでした: ${rollback.error}`;
+        rollback.backupPath = previousBytes === null ? null : `./.cache/${checkpointBackup}`;
+        return checkpointRecoveryFailure(rollback, "restore_checkpoint");
+      }
       const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
-      if (!finished.ok) return {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+      if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
       return fail("再開データの読戻し検証に失敗しました");
     }
     const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
-    if (!finished.ok) return {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+    if (!finished.ok) return checkpointRecoveryFailure(finished, "clean_checkpoint_journal", checkpointWriteJournal);
     // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
     confirm?.(text);
     return ok(null);
@@ -536,7 +543,7 @@ class QuestStorage {
       await finishCheckpointWrite(directory, previousBytes !== null);
     });
     return finished.ok ? fail(expiredCheckpointWrite)
-      : {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+      : checkpointRecoveryFailure(finished, "cancel_checkpoint_write");
   }
   deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null) {
     return this.#exclusive(async () => {
