@@ -11,13 +11,8 @@ export async function checkedDictionaryReplacement(generation, {commitSha, relea
   {legacyRecovery = false} = {}) {
   if (!assetPolicy("source", {schema_version: 2, commit_sha: commitSha, release_tag: releaseTag}).ok)
     throw new Error("Invalid dictionary release identity");
-  if (!Number.isSafeInteger(generation.generationId) || generation.generationId < 1
-      || !["schema_only", "digest_verified"].includes(generation.validationLevel))
-    throw new Error("Invalid dictionary generation");
-  const currentRevision = active?.active_revision ?? null;
-  // Active revision advances once per successful publication.
-  const revision = (currentRevision ?? 0) + 1;
-  if (!Number.isSafeInteger(revision)) throw new Error("Dictionary active revision exhausted");
+  const revision = policy("dictionaryPublicationRevision", generation.generationId,
+    generation.validationLevel, active?.active_revision ?? null);
   const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
   const previous = active && await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)]);
   const files = {};

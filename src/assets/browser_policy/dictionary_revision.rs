@@ -14,13 +14,41 @@ pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     Ok(record)
 }
 
+fn next_revision(current: u64) -> Option<u64> {
+    // A generation starts at revision 1 and each publication adds 1.
+    current
+        .checked_add(1)
+        .filter(|revision| *revision <= MAX_SAFE_INTEGER)
+}
+
+pub(super) fn dictionary_publication_revision(
+    generation_id: &Value,
+    level: &Value,
+    current: &Value,
+) -> Result<Value, &'static str> {
+    if !generation_id
+        .as_u64()
+        .is_some_and(|id| (1..=MAX_SAFE_INTEGER).contains(&id))
+        || !matches!(level.as_str(), Some("schema_only" | "digest_verified"))
+    {
+        return Err("Invalid dictionary generation");
+    }
+    let current = if current.is_null() {
+        0
+    } else {
+        current
+            .as_u64()
+            .ok_or("Dictionary active revision exhausted")?
+    };
+    next_revision(current)
+        .map(Value::from)
+        .ok_or("Dictionary active revision exhausted")
+}
+
 pub(super) fn dictionary_replacement(previous: &str, next: &str) -> Result<Value, &'static str> {
     let previous = dictionary_generation(previous)?;
     let next = dictionary_generation(next)?;
-    // The replacement advances the active revision by exactly one.
-    if previous["active_revision"]
-        .as_u64()
-        .and_then(|revision| revision.checked_add(1))
+    if previous["active_revision"].as_u64().and_then(next_revision)
         != next["active_revision"].as_u64()
         || previous["generation_id"] == next["generation_id"]
     {
