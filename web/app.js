@@ -638,7 +638,14 @@ async function initialTitleReadyAfterImport(signal) {
   const scene = initialImportScene;
   if (!scene?.allowAutomaticTitle || signal.aborted) return false;
   const checked = await boundary(() => checkSavedTitle(scene.readScene, rustCore(), recoveryAssets, signal));
-  return checked.ok && checked.value.ok && initialImportScene === scene && !signal.aborted;
+  if (initialImportScene !== scene || signal.aborted) return false;
+  const readiness = checked.ok ? checked.value : checked;
+  if (readiness.ok) return true;
+  showStartupRecovery({...readiness, setup:true, initialTitlePending:true}, {
+    signal, startupPhase:"取り込み後のタイトル確認", retry, redownload, recoveryDescription, message,
+    startupErrorContext, repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
+  });
+  return false;
 }
 
 async function importRecoveryFiles(move = false, resume = null, stageOnly = false) {

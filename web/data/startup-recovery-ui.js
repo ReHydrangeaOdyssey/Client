@@ -75,11 +75,13 @@ export function showStartupRecovery(outcome, {
   repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
 }) {
   document.querySelector("#loading").hidden=true;
-  if (outcome.setup) retry.textContent = "タイトルへ進む";
+  if (outcome.setup) retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行" : "タイトルへ進む";
   if (outcome.setup && outcome.publication && outcome.publication.stored < outcome.publication.total)
     retry.textContent = "準備済みの機能を利用";
   recoveryDescription.textContent = outcome.setup
-    ? "ゲームに必要な画像や音声を追加し、準備ができたらタイトルへ進んでください。"
+    ? outcome.initialTitlePending
+      ? "タイトルに必要な画像や音声を追加してください。準備ができるとタイトルが開きます。"
+      : "ゲームに必要な画像や音声を追加し、準備ができたらタイトルへ進んでください。"
     : "タイトルを準備できませんでした。";
   message.textContent = outcome.setup && !outcome.error
     ? "初回の準備"
