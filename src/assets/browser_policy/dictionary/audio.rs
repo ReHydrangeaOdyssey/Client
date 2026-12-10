@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct AudioDictionary {
     paths: Vec<String>,
+    paths_by_key: Vec<usize>,
     names: BTreeMap<String, Vec<usize>>,
 }
 
@@ -41,8 +42,12 @@ impl AudioDictionary {
                 .collect::<Result<Vec<_>, _>>()?;
             names.insert(dictionary_name_key(name).into_owned(), indexes);
         }
+        // The original path order controls playback fallback, while direct lookups use normalized keys.
+        let mut paths_by_key: Vec<_> = (0..paths.len()).collect();
+        paths_by_key.sort_by_cached_key(|&index| asset_path_key(paths[index]));
         Ok(Self {
             paths: paths.into_iter().map(str::to_owned).collect(),
+            paths_by_key,
             names,
         })
     }
@@ -60,12 +65,11 @@ impl AudioDictionary {
         let mut matches = BTreeSet::new();
         if !voice && let Some(path) = reference.strip_prefix("./assets/") {
             let key = asset_path_key(path);
-            if let Some(index) = self
-                .paths
-                .iter()
-                .position(|path| asset_path_key(path) == key)
+            if let Ok(position) = self
+                .paths_by_key
+                .binary_search_by(|&index| asset_path_key(&self.paths[index]).cmp(&key))
             {
-                matches.insert(index);
+                matches.insert(self.paths_by_key[position]);
             }
         }
         let name = dictionary_name_key(reference);
