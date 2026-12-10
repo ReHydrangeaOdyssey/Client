@@ -119,13 +119,15 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     return run(async stillCurrent => {
       const context = choiceContext;
       const selectionCurrent = () => stillCurrent() && choicesCurrent(context);
-      const result = selectionCurrent() ? await work(selectionCurrent) : null;
+      const attempt = selectionCurrent() ? await boundary(() => work(selectionCurrent)) : null;
+      const result = attempt?.ok ? attempt.value : attempt;
       if (!stillCurrent()) return result;
+      const refresh = await boundary(() => readChoices(stillCurrent));
+      const refreshed = refresh.ok ? refresh.value : refresh;
       if (!choicesCurrent(context)) {
-        const refreshed = await readChoices(stillCurrent);
         return refreshed?.ok === false ? refreshed : fail("配布データが切り替わりました。表示モデルの対象を選び直してください。");
       }
-      return result.ok ? readChoices(stillCurrent) : result;
+      return result.ok ? refreshed : result;
     });
   }
   load.onclick = () => changed(async stillCurrent => {
