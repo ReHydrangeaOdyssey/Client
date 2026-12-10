@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 mod dependency;
 mod dictionary;
+mod dictionary_digests;
+mod dictionary_relocation;
 mod dictionary_revision;
 mod distribution;
 mod import;
@@ -14,12 +16,13 @@ mod settings;
 pub use dependency::resolve;
 use dictionary::{audio_reference, export_json_dictionary};
 pub use dictionary::{dictionary, voice_reference};
+use dictionary_digests::dictionary_digests;
 #[cfg(target_arch = "wasm32")]
-pub(crate) use dictionary_revision::startup_dictionary_digests;
+pub(crate) use dictionary_digests::startup_dictionary_digests;
+use dictionary_relocation::{dictionary_relocation_evidence, dictionary_transition};
 use dictionary_revision::{
-    dictionary_digests, dictionary_generation, dictionary_matches_manifest,
-    dictionary_publication_revision, dictionary_relocation_evidence, dictionary_replacement,
-    dictionary_transition,
+    dictionary_generation, dictionary_matches_manifest, dictionary_publication_revision,
+    dictionary_replacement,
 };
 pub use distribution::manifest;
 use distribution::{shared_distribution_assets, static_manifest_v2};
@@ -84,7 +87,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryDigests" => {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
-        "dictionaryDigestEntries" => dictionary_revision::dictionary_digest_entries(&a[0]),
+        "dictionaryDigestEntries" => dictionary_digests::dictionary_digest_entries(&a[0]),
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
         "sceneDictionaryPaths" => {
             let text = a[0].as_str().ok_or("invalid_scene")?;
@@ -126,10 +129,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "dictionaryRelocationSourceMatches" => Ok(Value::Bool(
-            dictionary_revision::relocation_source_matches(&a[0], &a[1], &a[2]),
+            dictionary_relocation::relocation_source_matches(&a[0], &a[1], &a[2]),
         )),
         "dictionaryRelocationTargetSnapshots" => Ok(
-            dictionary_revision::valid_relocation_target_snapshots(&a[0], &a[1]),
+            dictionary_relocation::valid_relocation_target_snapshots(&a[0], &a[1]),
         ),
         "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),
         "assetImportWalkEntries" => import_directory_entries(&a[0], false),
