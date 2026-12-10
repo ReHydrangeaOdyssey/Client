@@ -35,6 +35,7 @@ import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {installQuestResults} from "./quest/quest-results.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
 import {QuestSelectionView} from "./quest/quest-selection-view.js";
+import {QuestStartSettings} from "./quest/quest-start-settings.js";
 import {installOfflineQuestEntry} from "./quest/offline-quest-entry.js";
 import {questAdmissionLoading} from "./quest/quest-admission-loading.js";
 import {decodeScene} from "./scene/scene-schema.js";
@@ -62,6 +63,7 @@ const recoveryDescription = document.querySelector("#recovery-description");
 const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
 let audioSettings;
+let questStartSettings;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
@@ -162,7 +164,7 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !applyingDictionary && !audioSettings?.busy && !assetSettingsUI.busy && (!activeRuntime ||
+  () => !starting && !applyingDictionary && !settingsBusy() && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
@@ -197,6 +199,8 @@ async function start(networkOnly, signal, updateDeadline) {
   validateDistributionSources ??= (files, unavailable, scenePaths) =>
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
+  if (navigator.locks && navigator.storage?.getDirectory)
+    questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
   await recoverBuildDictionary();
   const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
   if (!dictionaryPointer.ok) return {...dictionaryPointer,
@@ -540,6 +544,9 @@ function showSettings() {
   if (starting || assetSettings.open || activeRuntime?.loading || (!title && recovery.hidden)) return;
   activeView?.cancelPointer();
   document.querySelector("#display-model-settings").hidden = !title;
+  const questSettings = document.querySelector("#quest-start-settings");
+  questSettings.hidden = !questStartSettings;
+  questSettings.open = false;
   const audioForm = document.querySelector("#audio-settings");
   const canSaveAudio = window.isSecureContext && navigator.storage?.getDirectory && navigator.locks;
   audioForm.hidden = !title && !canSaveAudio;
@@ -557,18 +564,21 @@ openSettings.addEventListener("click", showSettings);
 document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
+function settingsBusy() {
+  return audioSettings?.busy || questStartSettings?.busy || assetSettingsUI.busy;
+}
 document.querySelector("#return-title").addEventListener("click", () => {
-  if (starting || audioSettings?.busy || assetSettingsUI.busy) return;
+  if (starting || settingsBusy()) return;
   assetSettings.close();
   void initialize();
 });
 document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
-  if (starting || audioSettings?.busy || assetSettingsUI.busy) return;
+  if (starting || settingsBusy()) return;
   assetSettings.close();
   void initialize(true);
 });
 async function repairCurrentDictionary() {
-  if (starting || audioSettings?.busy || assetSettingsUI.busy || !assetSettings.open ||
+  if (starting || settingsBusy() || !assetSettings.open ||
       (activeRuntime?.active?.scene !== "title" && (recovery.hidden || !selectedClientBuild()))) return;
   const status = document.querySelector("#dictionary-repair-status");
   starting = true;
@@ -601,7 +611,7 @@ async function repairCurrentDictionary() {
 document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
 async function applyDictionaryUpdate(release = null) {
   const manual = release === null;
-  if (starting || applyingDictionary || audioSettings?.busy || assetSettingsUI.busy || assetSettings.open !== manual ||
+  if (starting || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
       activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
   if (!manual) pendingDictionaryRelease = null;
   const runtime = activeRuntime;
@@ -614,7 +624,7 @@ async function applyDictionaryUpdate(release = null) {
     const attempt = await boundary(() => applyPublishedDictionary({
       manual, release,
       canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
-        !runtime.loading && !starting && !audioSettings?.busy && !assetSettingsUI.busy && assetSettings.open === manual,
+        !runtime.loading && !starting && !settingsBusy() && assetSettings.open === manual,
       stopRuntime() {
         stopped = true;
         starting = true;

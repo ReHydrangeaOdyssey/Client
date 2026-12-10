@@ -1,5 +1,4 @@
 import {audioErrorMessages} from "../data/game-data-diagnostics.js";
-import {QuestStartSettings} from "./quest-start-settings.js";
 import {QuestPresentation} from "./quest-presentation.js";
 import {QuestBattleHud} from "./quest-battle-hud.js";
 import {installQuestFieldController} from "./quest-field-controller.js";
@@ -15,8 +14,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     assets:view.assets,
     current:() => runtime.active?.scene === "title" && assetSettings.open && !runtime.loading,
   });
-  const startSettings = new QuestStartSettings(document.querySelector("#quest-start-settings"));
-  startSettings.setScene(null);
   runtime.questPresentation = new QuestPresentation();
   runtime.questEvents = new EventTarget();
   runtime.questVoice = new QuestVoiceController(runtime.questPresentation,audio,view.assets,
@@ -67,7 +64,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     questHud.cancelGestures();
     runtime.questVoice.stop();runtime.questPresentation.clear();deletionUI.setScene(name);
     presentationSpeed = 1;
-    startSettings.setScene(name);
     openSettings.hidden = name !== "title";
     if (name !== "title" && assetSettings.open) assetSettings.close();
   };
@@ -110,7 +106,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     questHud.destroy();
     localDataUI.dispose();
     runtime.questVoice.destroy();
-    startSettings.setScene(null);
     openSettings.hidden = true;
     if (assetSettings.open) assetSettings.close();
   };

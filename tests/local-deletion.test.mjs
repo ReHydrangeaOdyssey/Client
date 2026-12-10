@@ -14,6 +14,7 @@ import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../we
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
+import {QuestStartSettings, readQuestStartSettings} from "../web/quest/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -774,6 +775,25 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
   assert.match(status.textContent,/保存しました/);
+});
+
+test("Quest preferences can be saved independently of a running Scene", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const submit = {};
+  const status = {};
+  const fields = {auto_mode:{},speed_multiplier:{}};
+  const form = {querySelector:() => submit,elements:fields};
+  const settings = new QuestStartSettings({querySelector:selector => selector === "form" ? form : status});
+  await settings.load();
+  assert.equal(fields.auto_mode.value,"manual");
+  fields.auto_mode.value = "auto";
+  fields.speed_multiplier.value = "2";
+  const saving = settings.save();
+  assert.equal(settings.busy,true);
+  await saving;
+  assert.equal(settings.busy,false);
+  assert.deepEqual(await readQuestStartSettings(),{schema_version:1,auto_mode:"auto",speed_multiplier:2});
 });
 
 test("normal first startup does not publish an incomplete GameAssets inventory", async () => {

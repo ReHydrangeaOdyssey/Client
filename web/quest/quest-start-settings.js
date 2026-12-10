@@ -18,6 +18,8 @@ export async function readQuestStartSettings() {
 }
 
 export class QuestStartSettings {
+  #saving = false;
+
   constructor(panel) {
     this.panel = panel;
     this.form = panel.querySelector("form");
@@ -31,6 +33,7 @@ export class QuestStartSettings {
   }
 
   async load() {
+    if (this.#saving) return;
     this.submit.disabled = true;
     this.status.textContent = "";
     const result = await boundary(async () => {
@@ -52,6 +55,7 @@ export class QuestStartSettings {
   async save() {
     if (this.submit.disabled) return;
     this.submit.disabled = true;
+    this.#saving = true;
     const candidate = {schema_version:1, auto_mode:this.form.elements.auto_mode.value,
       speed_multiplier:Number(this.form.elements.speed_multiplier.value)};
     const result = await guardedWrite(this.epoch, async () => {
@@ -62,10 +66,8 @@ export class QuestStartSettings {
       ? storageError(result, "QUEST_SETTINGS_SAVE_FAILED", "クエストの設定を保存できませんでした。")
       : "保存しました。";
     this.submit.disabled = false;
+    this.#saving = false;
   }
 
-  setScene(name) {
-    this.panel.hidden = name !== "title";
-    if (this.panel.hidden) this.panel.open = false;
-  }
+  get busy() { return this.#saving; }
 }
