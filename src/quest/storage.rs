@@ -113,9 +113,10 @@ pub fn home_progress<'a>(
         })
         .collect();
     let mut history = std::collections::BTreeMap::new();
+    let next_run = count(&state["next_run_id"]).ok_or("Invalid saved Quest Run counter")?;
     for (key, result) in results(state)? {
         let run = count(&result["quest_run_id"])
-            .filter(|id| id.to_string() == *key)
+            .filter(|id| *id < next_run && id.to_string() == *key)
             .ok_or("Invalid saved Quest Run identity")?;
         if result["result_finalized"] != true
             || u32::try_from(result["quest_id"].as_u64().unwrap_or(u64::MAX)).is_err()

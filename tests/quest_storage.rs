@@ -113,6 +113,13 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
         json!(rows)
     );
     let mut damaged_history = saved.clone();
+    damaged_history["next_run_id"] = json!(12);
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
+            .is_err()
+    );
+    damaged_history["next_run_id"] = saved["next_run_id"].clone();
     damaged_history["results"]["12"]["wave_index"] = json!(0);
     assert!(
         catalog
