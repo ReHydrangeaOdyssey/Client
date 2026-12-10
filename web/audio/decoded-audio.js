@@ -1,10 +1,12 @@
 import {rustCore} from "../shared/rust-core.js";
-import {opfsDirectory, writeFile} from "../shared/io.js";
+import {opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {generation, guardedWrite} from "../data/offline-store.js";
 import {HcaWorker} from "./decode-worker-client.js";
 
 const CACHE_PATH = ["cache", "temp", "decode"];
 const CACHE_FILE = "keys.json";
+const PENDING_CACHE_FILE = "keys.pending.json";
 
 function cachePolicy(method, ...args) {
   const result = JSON.parse(rustCore().audio_cache(method, JSON.stringify(args)));
@@ -29,7 +31,21 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
     const value = cachePolicy("update", await keyCache(), id, filename, hash, key, expected);
     if (value === null) return;
     const directory = await opfsDirectory(CACHE_PATH, true);
-    await writeFile(directory, CACHE_FILE, new TextEncoder().encode(JSON.stringify(value)));
+    const expectedText = JSON.stringify(value);
+    try {
+      await writeFile(directory, PENDING_CACHE_FILE, expectedText);
+      const staged = await readDirectoryFile(directory, PENDING_CACHE_FILE);
+      if (await staged.text() !== expectedText)
+        throw new Error("音声鍵キャッシュの一時書込みを確認できません。");
+      // createWritable publishes the validated contents only when its stream closes.
+      await writeFile(directory, CACHE_FILE, expectedText);
+    } finally {
+      try { await directory.removeEntry(PENDING_CACHE_FILE); }
+      catch (exception) {
+        if (exception.name !== "NotFoundError")
+          reportError("HCA_KEY_CACHE_CLEANUP_FAILED", {component:"audio", operation:"clear_key_stage", exception});
+      }
+    }
     return {ok: true};
   }));
   if (saved && !saved.ok) throw new Error(saved.error);

@@ -50,8 +50,15 @@ test("audio preparation evicts a cached key only after explicit key verification
   await assert.rejects(read(), {supportCode:"pcm_decode_failed"});
   assert.equal(env.files.get(path), cache);
   code = "key_not_found";
+  const stagedPath = "cache/temp/decode/keys.pending.json";
+  env.readbacks.set(stagedPath, "bad readback");
+  await assert.rejects(read(), /一時書込みを確認できません/);
+  assert.equal(env.files.get(path), cache);
+  assert.equal(env.files.has(stagedPath), false);
+  env.readbacks.delete(stagedPath);
   await assert.rejects(read(), {supportCode:"key_not_found"});
   assert.deepEqual(JSON.parse(await new Blob([env.files.get(path)]).text()), {schema_version:1,entries:{}});
+  assert.equal(env.files.has(stagedPath), false);
 });
 
 test("a Wave with failed clock initialization is never ticked", () => {
