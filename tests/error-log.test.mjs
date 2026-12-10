@@ -669,6 +669,7 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   }]});
   const hash = createHash("sha256").update(raw).digest("hex");
   const cacheName = "reorsg-build-candidate-" + hash;
+  let cachedManifestBytes = raw;
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto, indexedDB:{},
     self:{location:new URL("sw.js", scope), addEventListener(){},
@@ -676,9 +677,14 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
     caches:{has:async () => false, open:async name => ({
       match:async url => {
         assert.equal(name, cacheName);
-        if (url === scope + "static_manifest.json") return new Response(raw);
+        if (url === scope + "static_manifest.json")
+          return cachedManifestBytes === null ? undefined : new Response(cachedManifestBytes);
         if (url === scope + "app.js") return new Response(app);
         if (url === scope + "unlisted.js") return new Response("unlisted cached program");
+      },
+      async put(url, response) {
+        assert.equal(url, scope + "static_manifest.json");
+        cachedManifestBytes = await response.text();
       },
     })},
     fetch:async () => assert.fail("Unmatched fixed assets must not reach the network"),
@@ -697,6 +703,14 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal((await fetchFixed("builds/42/unlisted.js")).type, "error");
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
+  const directory = {getDirectoryHandle:async () => directory, getFileHandle:async name => {
+    assert.equal(name, "static_manifest.json");
+    return {getFile:async () => new Blob([raw])};
+  }};
+  context.self.navigator = {storage:{getDirectory:async () => directory}};
+  cachedManifestBytes = null;
+  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
+  assert.equal(cachedManifestBytes, raw);
   const pwa = await fetchFixed("builds/42/manifest.webmanifest");
   assert.equal(pwa.headers.get("Location"), scope+"manifest.webmanifest");
 });

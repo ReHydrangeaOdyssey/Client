@@ -966,7 +966,8 @@ async function fetchDistributionFile(request, event) {
   if (request.mode === "navigate" && url.href === new URL("client.html", scope).href) url.pathname = new URL("index.html", scope).pathname;
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
-  const manifest = await cachedManifest(cache, revision);
+  const manifest = await cachedManifest(cache, revision) ??
+    (fixed ? await restoreFixedManifest(cache, {id:Number(fixed[1]), manifestHash:revision}) : null);
   if (fixed) {
     if (manifest?.schema_version !== 3 || manifest.client_build_id !== Number(fixed[1])) return Response.error();
     if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
