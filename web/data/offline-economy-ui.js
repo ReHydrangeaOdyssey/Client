@@ -124,6 +124,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   const controls = document.querySelector("#offline-gacha-controls");
   const drawButtons = [...controls.querySelectorAll("[data-draw-action]")];
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
+  const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
   const repairStatus = controls.querySelector("[data-gacha-data-status]");
   const home = controls.querySelector("[data-gacha-home]");
@@ -159,6 +160,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     const busy = operationInProgress();
     home.disabled = busy;
     const issues = new Set();
+    const summaries = [];
     for (const button of drawButtons) {
       const code = button.dataset.drawAction;
       button.hidden = runtime.hasSceneAction?.("gacha", code) === true;
@@ -171,9 +173,17 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       const reason = !ready.ok ? ready.error ?? "抽選データを利用できません"
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
-      button.textContent = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
+      const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
+      button.textContent = description;
+      if (button.hidden) {
+        const summary = document.createElement("li");
+        summary.textContent = description;
+        summaries.push(summary);
+      }
       button.disabled = busy || Boolean(reason);
     }
+    fixedOptions.replaceChildren(...summaries);
+    fixedOptions.hidden = summaries.length === 0;
     repairMode = issues.has("unavailable") ? "download" : issues.has("invalid_published_data") ? "revision" : null;
     repair.hidden = !repairMode;
     repair.disabled = busy;
