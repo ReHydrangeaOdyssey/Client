@@ -227,6 +227,7 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         "bootstrap/index.html",
         "build-state.js",
         "data/bootstrap-install.js",
+        "data/bootstrap-quest-recovery.js",
         "index.html",
         "sw.js",
         "manifest.webmanifest",

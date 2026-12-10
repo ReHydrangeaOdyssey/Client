@@ -16,6 +16,7 @@ const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css
 const FIXED_BUILD_SHELL = [
   ["./index.html", "html"],
   ["./build-state.js", "javascript"],
+  ["./data/bootstrap-quest-recovery.js", "javascript"],
   ["./pkg/reorsg_client.js", "javascript"],
   ["./pkg/reorsg_client_bg.wasm", "wasm"],
 ];

@@ -1935,7 +1935,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       ["LICENSE", "license"], ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
       ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
       ["build-state.js", "javascript"],
-      ["data/bootstrap-install.js", "javascript"], ["index.html", "html"],
+      ["data/bootstrap-install.js", "javascript"], ["data/bootstrap-quest-recovery.js", "javascript"], ["index.html", "html"],
       ["manifest.webmanifest", "web_app_manifest"], ["pkg/reorsg_client.js", "javascript"],
       ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
     ].map(([path, kind]) => ["./" + path, kind, "{}"]);
@@ -1948,6 +1948,10 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       game_assets_commit_sha:source.commit_sha, supported_dictionary_schema_versions:[1], files});
     const parsed = assetPolicy("staticManifestV3", fixedManifest);
     assert.equal(parsed.ok, true, JSON.stringify(parsed));
+    const withoutQuestRecovery = JSON.parse(fixedManifest);
+    withoutQuestRecovery.files = withoutQuestRecovery.files.filter(entry => entry.path !== "./data/bootstrap-quest-recovery.js");
+    assert.match(assetPolicy("staticManifestV3", JSON.stringify(withoutQuestRecovery)).error,
+      /missing_required_static_manifest_entry/);
     const missingWorkerState = JSON.parse(fixedManifest);
     missingWorkerState.files = missingWorkerState.files.filter(entry => entry.path !== "./build-state.js");
     assert.match(assetPolicy("staticManifestV3", JSON.stringify(missingWorkerState)).error,

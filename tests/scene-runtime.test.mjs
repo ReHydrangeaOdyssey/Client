@@ -678,6 +678,7 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const homePath = "./assets/scene/home.json";
   const title = '{"scene":"title"}';
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
+    ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
   const makeManifest = startup => JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
     files:[...startup, [titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
@@ -751,6 +752,7 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
   const script = "export {};";
   const sha = value => createHash("sha256").update(value).digest("hex");
   const shell = [["index.html", "html", page], ["app.js", "javascript", script],
+    ["data/bootstrap-quest-recovery.js", "javascript", script],
     ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
     ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"]];
   const files = shell.map(([path, kind, body]) =>

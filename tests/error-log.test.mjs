@@ -119,6 +119,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
     ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
     ["build-state.js", "javascript"],
     ["data/bootstrap-install.js", "javascript"],
+    ["data/bootstrap-quest-recovery.js", "javascript"],
     ["index.html", "html"], ["manifest.webmanifest", "web_app_manifest"],
     ["pkg/reorsg_client.js", "javascript"], ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
   ].map(([path, kind]) => ({path:`./${path}`, kind, size_bytes:1, sha256:"a".repeat(64)}));
@@ -319,6 +320,7 @@ test("starting a Build trial requires the Active revision that was verified", as
     {path:"./"+supervisorPath,size_bytes:supervisor.length,sha256:sha256(supervisor)},
   ]});
   const shell = [["./index.html","html"], ["./build-state.js","javascript"],
+    ["./data/bootstrap-quest-recovery.js","javascript"],
     ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]]
     .map(([path,kind]) => ({path,kind,size_bytes:supervisor.length,sha256:sha256(supervisor)}));
   const makeCandidateManifest = files => JSON.stringify({
