@@ -2,6 +2,21 @@ use super::View;
 use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
 
+const IDLE: &str = "idle";
+const PRESSED: &str = "on push";
+const ON: &str = "on";
+const OFF: &str = "off";
+const NORMAL: &str = "normal";
+
+pub(super) fn image_states(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "button" => &[IDLE, PRESSED],
+        "toggle button" => &[OFF, ON],
+        "animation" => &[],
+        _ => &[NORMAL],
+    }
+}
+
 impl View {
     pub(super) fn sprite(&self, reference: &str, pressed: &Value) -> Outcome {
         let model = self.models.get(reference).ok_or("Unknown Scene model")?;
@@ -9,19 +24,19 @@ impl View {
         let key = match kind {
             "button" => {
                 if pressed == reference {
-                    "on push"
+                    PRESSED
                 } else {
-                    "idle"
+                    IDLE
                 }
             }
             "toggle button" => {
                 if model["on"] == true {
-                    "on"
+                    ON
                 } else {
-                    "off"
+                    OFF
                 }
             }
-            _ => "normal",
+            _ => NORMAL,
         };
         Ok(
             json!({"key":key,"interactive":model["enabled"]!=false && ["button","toggle button"].contains(&kind)}),

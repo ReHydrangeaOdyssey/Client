@@ -4,12 +4,6 @@ import {confirmPlistSpriteFiles} from "../graphics/plist-sprite.js";
 import {confirmAnimationFiles} from "../graphics/animation-assets.js";
 import {imageGeometry, windowGeometry} from "../graphics/scene-geometry.js";
 
-export function imageStates(model) {
-  if (model.kind === "button") return ["idle", "on push"];
-  if (model.kind === "toggle button") return ["off", "on"];
-  return ["normal"];
-}
-
 export function imageSource(model, state) {
   const source = state === "normal" ? model.data : model.data.state?.[state];
   if (!source || (state !== "normal" && !source.source && !source.uv))
@@ -34,7 +28,7 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
     const model = models.get(ref);
     try {
       if (model?.kind === "animation") sources = [model.data];
-      else if (model) sources = imageStates(model).map(state => imageSource(model, state));
+      else if (model) sources = model.imageStates.map(state => imageSource(model, state));
       else {
         const dot = ref.indexOf(".");
         sources = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]];
@@ -81,7 +75,7 @@ export async function loadSceneModel(view, state, model, assets) {
       state.animations.add(animation);
       model.animation = animation;
     } else {
-      for (const key of imageStates(model)) {
+      for (const key of model.imageStates) {
         const source = imageSource(model, key);
         path = source.source?.plist ?? source.file;
         const image = await assets.image(source, {signal});

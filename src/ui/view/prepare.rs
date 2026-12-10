@@ -1,4 +1,4 @@
-use super::View;
+use super::{View, drawing::image_states};
 use crate::presentation::scene_geometry;
 use crate::serialization::value::number;
 use serde_json::{Value, json};
@@ -29,7 +29,8 @@ impl View {
         {
             return Err("Unknown Scene asset kind");
         }
-        let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent});
+        let mut model = json!({"ref":reference,"kind":kind,"data":data,"parent":parent,
+            "imageStates":image_states(kind)});
         if let Some(metadata) = metadata.as_object() {
             for (k, v) in metadata {
                 model[k] = v.clone();
