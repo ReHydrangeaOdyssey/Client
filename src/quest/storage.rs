@@ -114,6 +114,16 @@ pub fn home_progress<'a>(
         .collect();
     let mut history = std::collections::BTreeMap::new();
     let next_run = count(&state["next_run_id"]).ok_or("Invalid saved Quest Run counter")?;
+    let ledger_error = "Invalid applied Run ledger";
+    let mut applied_runs = std::collections::BTreeSet::new();
+    for entry in state["applied_runs"].as_array().ok_or(ledger_error)? {
+        let id = count(entry)
+            .filter(|id| *id < next_run)
+            .ok_or(ledger_error)?;
+        if !applied_runs.insert(id) {
+            return Err(ledger_error.into());
+        }
+    }
     for (key, result) in results(state)? {
         let run = count(&result["quest_run_id"])
             .filter(|id| *id < next_run && id.to_string() == *key)
@@ -129,6 +139,11 @@ pub fn home_progress<'a>(
                 .ok_or("不正なQuest敗北履歴のWaveです")?;
         } else {
             rewards::validate_history_reward(result)?;
+        }
+        if applied_runs.contains(&run)
+            != (result["outcome"] != "defeat" && result["reward_applied"] == true)
+        {
+            return Err("Quest result does not match the applied Run ledger".into());
         }
         history.insert(run, result);
     }

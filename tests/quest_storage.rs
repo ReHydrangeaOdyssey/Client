@@ -136,6 +136,13 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     assert!(
         catalog
             .home_progress(&damaged_history, &Value::Null)
+            .is_err()
+    );
+    // Applied IDs for deleted history remain in the ledger.
+    damaged_history["applied_runs"] = json!([11, 12]);
+    assert!(
+        catalog
+            .home_progress(&damaged_history, &Value::Null)
             .is_ok()
     );
     damaged_history["results"]["12"]["recovery_reductions"]["episode"] = json!({});
