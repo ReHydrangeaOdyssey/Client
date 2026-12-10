@@ -85,9 +85,19 @@ pub(crate) fn missing_feature_scenes(
 
 fn verified_file(root: &Path, entry: &Value) -> Result<Vec<u8>, String> {
     let path = entry["path"].as_str().ok_or("Invalid manifest path")?;
-    let bytes = fs::read(root.join(path.strip_prefix("./").unwrap_or(path)))
-        .map_err(|error| format!("{path}: {error}"))?;
-    if entry["size_bytes"].as_u64() != Some(bytes.len() as u64)
+    let source = root.join(path.strip_prefix("./").unwrap_or(path));
+    let expected_size = entry["size_bytes"]
+        .as_u64()
+        .ok_or("Invalid manifest size")?;
+    if fs::metadata(&source)
+        .map_err(|error| format!("{path}: {error}"))?
+        .len()
+        != expected_size
+    {
+        return Err(format!("{path}: publication_integrity_mismatch"));
+    }
+    let bytes = fs::read(source).map_err(|error| format!("{path}: {error}"))?;
+    if bytes.len() as u64 != expected_size
         || entry["sha256"].as_str() != Some(&format!("{:x}", Sha256::digest(&bytes)))
     {
         return Err(format!("{path}: publication_integrity_mismatch"));

@@ -77,13 +77,30 @@ pub(super) fn dictionary_manifest(text: &str) -> Result<Value, &'static str> {
             .zip(DICTIONARY_PATHS)
             .any(|(file, path)| {
                 file.path != path
-                    || !(1..=MAX_SAFE_INTEGER).contains(&file.size_bytes)
+                    || !(1..=strict_json::MAX_JSON_BYTES as u64).contains(&file.size_bytes)
                     || !valid_sha256(&file.sha256)
             })
     {
         return Err("invalid_dictionary_manifest_entry");
     }
     Ok(json!(manifest))
+}
+
+#[test]
+fn dictionary_manifest_rejects_files_over_the_parser_limit() {
+    let mut manifest = json!({
+        "schema_version": 1, "dictionary_version": 1, "dictionary_schema_version": 1,
+        "source_commit_sha": "a".repeat(40),
+        "files": DICTIONARY_PATHS.map(|path| json!({
+            "path": path, "size_bytes": strict_json::MAX_JSON_BYTES, "sha256": "b".repeat(64),
+        })),
+    });
+    assert!(dictionary_manifest(&manifest.to_string()).is_ok());
+    manifest["files"][0]["size_bytes"] = json!(strict_json::MAX_JSON_BYTES + 1);
+    assert_eq!(
+        dictionary_manifest(&manifest.to_string()),
+        Err("invalid_dictionary_manifest_entry")
+    );
 }
 
 pub(super) fn stored_dictionary_manifest(
