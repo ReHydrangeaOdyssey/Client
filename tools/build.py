@@ -309,17 +309,16 @@ def main():
         scene_source = pathlib.Path(scratch.enter_context(
             tempfile.TemporaryDirectory(prefix="reorsg-scenes-", dir=ROOT)))
         stage_scenes(managed, args.scenes, scene_source)
+        paths = copy_web_files(ROOT / "web", output)
+        entries = scenes(scene_source, destination=output)
+        write_json(SCENE_INDEX, {"scenes": entries}, output)
         subprocess.run(["cargo", "build", "--offline", "--locked", "--release", "--lib",
                         "--target", "wasm32-unknown-unknown"], cwd=ROOT, check=True)
-        output.mkdir(exist_ok=True)
-        paths = copy_web_files(ROOT / "web", output)
         shutil.copyfile(ROOT / "LICENSE", output / "LICENSE")
         subprocess.run(["wasm-bindgen", "--target", "web", "--no-typescript",
                         "--out-dir", str(output / "pkg"),
                         str(ROOT / "target/wasm32-unknown-unknown/release/reorsg_client.wasm")],
                        cwd=ROOT, check=True)
-        entries = scenes(scene_source, destination=output)
-        write_json(SCENE_INDEX, {"scenes": entries}, output)
         managed_assets.write(managed, output)
         managed_assets.verify_publication(inventory, output)
         write_json("runtime_config.json", configuration, output)
