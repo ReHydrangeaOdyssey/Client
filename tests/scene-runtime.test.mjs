@@ -1662,6 +1662,18 @@ test("pointer release activates once and releases browser capture", async () => 
     input.release(event);
     assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
     assert.equal(captures.size,0);
+    view.refresh = () => { throw new Error("Pressed redraw failed"); };
+    input.press(event);
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    view.refresh = () => {};
+    input.press(event);
+    view.refresh = () => { throw new Error("Release redraw failed"); };
+    input.release(event);
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.deepEqual(errors.slice(-2), ["Pressed redraw failed", "Release redraw failed"]);
   } finally {input.destroy();}
 });
 

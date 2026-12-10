@@ -58,13 +58,16 @@ export class SceneInput {
     try {
       this.canvas.setPointerCapture?.(event.pointerId);
     } catch (error) {
-      if (error.name === "NotFoundError") {
-        this.cancel();
-        return;
-      }
-      throw error;
+      this.releaseCapture(this.policy("cancel"), false);
+      if (error.name !== "NotFoundError") view.onError(error.message, "SCENE_ACTION_FAILED");
+      return;
     }
-    view.refresh();
+    try {
+      view.refresh();
+    } catch (error) {
+      this.releaseCapture(this.policy("cancel"), false);
+      view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+    }
   }
 
   buttonHits(event) {
@@ -107,8 +110,7 @@ export class SceneInput {
     if(!released)return;
     const {pointer,valid}=released;
     const origin = this.pressedState;
-    this.releaseCapture(pointer);
-    if(!valid || !origin || view.current !== origin)return;
+    if (!this.releaseCapture(pointer) || !valid || !origin || view.current !== origin) return;
     const model = origin.models.get(pointer.ref);
     const activationId = ++view.sequence;
     const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
@@ -148,7 +150,7 @@ export class SceneInput {
     this.releaseCapture(pointer);
   }
 
-  releaseCapture(pointer) {
+  releaseCapture(pointer, redraw = true) {
     this.pressedState = null;
     this.pressedLayout = undefined;
     if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
@@ -156,10 +158,20 @@ export class SceneInput {
         this.canvas.releasePointerCapture(pointer.id);
       } catch (error) {
         // The browser can retire the pointer before explicit capture release.
-        if (error.name !== "NotFoundError") throw error;
+        if (error.name !== "NotFoundError") {
+          this.view.onError(error.message, "SCENE_ACTION_FAILED");
+          return false;
+        }
       }
     }
-    if (pointer && this.view.current) this.view.refresh();
+    if (redraw && pointer && this.view.current) {
+      try { this.view.refresh(); }
+      catch (error) {
+        this.view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+        return false;
+      }
+    }
+    return true;
   }
 
   destroy() {
