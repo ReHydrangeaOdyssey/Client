@@ -94,6 +94,28 @@ test("a Wave timeout observed on page return holds its lease until the in-flight
   await disposal;
   assert.equal(released,true);
 });
+
+test("a Wave that reaches the deadline during clock activation leaves input locked", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  let now = 0;
+  Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  t.after(() => Object.defineProperty(globalThis, "performance", previous));
+  let waveIndex = 1;
+  let attached = false;
+  const battle = new QuestBattleController({
+    questForeground:true,
+    detachQuestClock(){ attached = false; },
+    async advanceQuestWave(){ waveIndex = 2; return {ok:true}; },
+    activateQuestClock(){ attached = true; now = 30_000; return {ok:true}; },
+  }, {storage:{}, wave:{wave_index:() => waveIndex,
+    evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
+  {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {}, restart:async () => ({ok:true})});
+  const result = await battle.update();
+  assert.equal(result.code, "QUEST_WAVE_TRANSITION_TIMEOUT");
+  assert.equal(attached, false);
+  assert.equal(battle.acceptsInput, false);
+  assert.equal(battle.savedWaveIndex, 2);
+});
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";

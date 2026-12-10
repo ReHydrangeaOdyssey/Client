@@ -409,6 +409,11 @@ export class QuestBattleController {
       this.#results?.waveTimeout?.(timeoutDetail);
     };
     const current = () => !this.signal.aborted && !request.signal.aborted && performance.now() < deadline;
+    const timedOut = () => {
+      expire();
+      return {...fail("次の Wave を制限時間内に開始できませんでした。"),
+        code:"QUEST_WAVE_TRANSITION_TIMEOUT", timeoutDetail};
+    };
     this.signal.addEventListener("abort", abort, {once:true});
     const visibility = globalThis.document;
     const page = globalThis.window;
@@ -422,14 +427,15 @@ export class QuestBattleController {
         boundary(() => this.#prepareNextWave(current, request.signal)));
       const prepared = await this.#wavePreparation;
       this.signal.throwIfAborted();
-      if (!current()) {
-        expire();
-        return {...fail("次の Wave を制限時間内に開始できませんでした。"),
-          code:"QUEST_WAVE_TRANSITION_TIMEOUT", timeoutDetail};
-      }
+      if (!current()) return timedOut();
       const result = prepared.ok ? prepared.value : prepared;
       if (!result.ok) return result;
       const activated = this.#assets.activateQuestClock(this.#wave);
+      if (!current()) {
+        this.#assets.detachQuestClock(this.#wave);
+        this.signal.throwIfAborted();
+        return timedOut();
+      }
       if (!activated.ok) return activated;
       this.#nextWaveSaved = false;
       this.#nextWaveDisplayReady = false;
