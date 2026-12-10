@@ -61,11 +61,17 @@ impl View {
             })
             .map(|(reference, _)| reference)
             .collect();
-        let mut audio = required.clone();
-        if !critical_only {
-            audio.extend(prefetched);
-            audio.extend(bgm.as_str());
-        }
+        let mut seen_audio = BTreeSet::new();
+        let audio: Vec<_> = required
+            .iter()
+            .copied()
+            .chain(prefetched)
+            .chain(bgm.as_str().filter(|_| !critical_only))
+            .filter(|reference| {
+                matches!(reference.split_once('.'), Some(("bgm" | "se", _)))
+                    && seen_audio.insert(*reference)
+            })
+            .collect();
         Ok(json!({"required":required,"models":models,"audio":audio,
             "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}))
     }

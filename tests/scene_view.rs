@@ -106,14 +106,14 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
         .unwrap();
     assert_eq!(normal["required"], json!([a]));
     assert_eq!(normal["models"], json!([hidden, a, b]));
-    assert_eq!(normal["audio"], json!([a, b, se, bgm]));
+    assert_eq!(normal["audio"], json!([se, bgm]));
 
     let validation = state
         .call("loadPlan", &json!([input, bgm, true, false]))
         .unwrap();
     assert_eq!(validation["required"], json!([a]));
     assert_eq!(validation["models"], json!([a]));
-    assert_eq!(validation["audio"], json!([a]));
+    assert_eq!(validation["audio"], json!([]));
 
     let preview = state
         .call("loadPlan", &json!([input, bgm, false, true]))
@@ -121,7 +121,7 @@ fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
     assert_eq!(preview["required"], json!([a, b, bgm]));
     assert_eq!(preview["models"], json!([a, b]));
     assert_eq!(preview["groupVisibility"], json!([["list", true]]));
-    assert!(!preview["audio"].as_array().unwrap().contains(&json!(se)));
+    assert_eq!(preview["audio"], json!([bgm]));
 }
 
 #[test]
