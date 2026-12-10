@@ -7,6 +7,7 @@
 | 項目 | 確認したいこと |
 | --- | --- |
 | 9スライスの倍率 | [ウィンドウ定義](../../Specifications/design/client/scene_asset_manifest.md)では倍率適用後も四隅の寸法を保持し、同じ文書の生成処理では四隅を含む形状全体に倍率を適用します。どちらを正本とするか確認が必要です。 |
+| Sceneのドラッグスクロール | ボタン取消の条件にはスクロール成立が含まれますが、ドラッグをスクロールとして確定する条件が未確定です。タップと区別する条件、および成立後に適用する変位を確認する必要があります。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) |
 | 元ゲーム由来の実素材・名称の供給 | 新規供給経路が未確定です。画像・音声・構造モデルやCharacterの正式名が既存の参照先にない場合に、どこから供給するかを確認する必要があります。 [基本方針](../../Specifications/design/project_policy.md) |
 | 旧保留素材と割当記録 | 通常キャッシュの対象は派生物と通常一時ファイルです。旧版が `cache/unknown_resource/` に残した素材本体と `assignments.json` の明示的な処理方法は確認できません。 [通常キャッシュ](../../Specifications/design/client/local_asset_storage.md#通常キャッシュクリア) |
 | 更新URLのリダイレクト | 同一Originかつ許可Pathの検証が必要ですが、ブラウザーが転送先を公開しない応答を受けた場合の配信運用は未確定です。公開URLが直接応答する運用とするか、転送先を事前検証できる配布契約を設けるかを確認する必要があります。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) |
