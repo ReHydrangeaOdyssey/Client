@@ -55,7 +55,14 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
   assert.deepEqual(timeouts,[result.timeoutDetail]);
 });
 
-test("disposing a battle waits for an in-flight Wave save before releasing its lease", async () => {
+test("a Wave timeout observed on page return holds its lease until the in-flight save settles", async t => {
+  let now = 0;
+  const page = new EventTarget();
+  for (const [name, value] of Object.entries({performance:{now:() => now}, window:page})) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+  }
   let startSave;
   let settleSave;
   let released = false;
@@ -72,6 +79,13 @@ test("disposing a battle waits for an in-flight Wave save before releasing its l
   {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {}});
   const update = battle.update();
   await saving;
+  now = 29_999;
+  page.dispatchEvent(new Event("pageshow"));
+  assert.equal(battle.waveTimeoutDraining, false);
+  now = 30_000;
+  page.dispatchEvent(new Event("pageshow"));
+  assert.equal(battle.waveTimeoutDraining, true);
+  assert.equal(released, false);
   const disposal = battle.dispose();
   await Promise.resolve();
   assert.equal(released,false);

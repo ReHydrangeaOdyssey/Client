@@ -398,8 +398,11 @@ export class QuestBattleController {
     let timeoutDetail;
     const expire = () => {
       if (request.signal.aborted) return;
+      // Elapsed time = current monotonic time minus acceptance time.
+      const elapsedMs = performance.now() - acceptedAt;
+      if (elapsedMs < QUEST_WAVE_TRANSITION_TIMEOUT_MS) return;
       timeoutDetail = {stage:this.#nextWaveSaved ? "prepare_wave_display" : "prepare_wave_checkpoint",
-        quest_id:questId, wave:originWave, elapsed_ms:Math.floor(performance.now() - acceptedAt),
+        quest_id:questId, wave:originWave, elapsed_ms:Math.floor(elapsedMs),
         timeout_ms:QUEST_WAVE_TRANSITION_TIMEOUT_MS};
       this.#waveTimeoutDraining = true;
       abort();
@@ -407,7 +410,12 @@ export class QuestBattleController {
     };
     const current = () => !this.signal.aborted && !request.signal.aborted && performance.now() < deadline;
     this.signal.addEventListener("abort", abort, {once:true});
-    const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
+    const visibility = globalThis.document;
+    const page = globalThis.window;
+    visibility?.addEventListener("visibilitychange", expire);
+    page?.addEventListener("pageshow", expire);
+    // Remaining delay = deadline minus current monotonic time, rounded up for the timer.
+    const timer = setTimeout(expire, Math.max(0, Math.ceil(deadline - performance.now())));
     try {
       // The underlying work retains its locks until it settles, even after the deadline.
       this.#wavePreparation = Promise.resolve().then(() =>
@@ -433,6 +441,8 @@ export class QuestBattleController {
       return ok("next_wave");
     } finally {
       clearTimeout(timer);
+      visibility?.removeEventListener("visibilitychange", expire);
+      page?.removeEventListener("pageshow", expire);
       this.signal.removeEventListener("abort", abort);
       this.#waveTimeoutDraining = false;
       this.#wavePreparation = null;
