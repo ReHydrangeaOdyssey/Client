@@ -3748,7 +3748,14 @@ test("staged dictionary with additional destinations creates no copies",
 test("partial deletion survives a new controller, blocks stale writes and keeps protected files",async()=>{
   const env=browser();
   try{
-    env.files.set("cache/temp/a","temporary");
+    class ChunkedCacheFile extends Blob {
+      arrayBuffer() { assert.fail("Cache verification must read bounded slices"); }
+      slice(start, end) {
+        assert.ok(end - start <= 1024 * 1024);
+        return super.slice(start, end);
+      }
+    }
+    env.files.set("cache/temp/a",new ChunkedCacheFile([new Uint8Array(1024 * 1024 + 1)]));
     env.files.set("settings/audio_volumes.json","unselected audio settings");
     env.readbacks.set("settings/audio_volumes.json", () => assert.fail("Unselected settings must not be read"));
     const recoveryFiles = ["cache/game_assets/candidate.json",

@@ -1,4 +1,5 @@
-import {digest, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
+import {opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
+import {assetHash} from "./asset-blob.js";
 import {deletionPolicy} from "./offline-store.js";
 
 export const INVENTORY = "settings/gacha/owned_characters.json";
@@ -7,7 +8,7 @@ export async function file(path) {
   return readOpfsFileIfPresent(path.split("/"));
 }
 async function fingerprint(path,blob) {
-  const hash = await digest(await blob.arrayBuffer());
+  const hash = await assetHash(blob);
   return {path,size:blob.size,sha256:hash};
 }
 
