@@ -2,15 +2,22 @@ import {boundary} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
-export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus}) {
+export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus,
+  readRecovery = readQuestRecovery}) {
   let resumeCandidate = null;
+  let restoreRequest = 0;
+  let verifyRequest = 0;
 
   const restoreQuest = async () => {
     const visit = getHomeVisit();
     if (!visit) return false;
-    const attempt = await boundary(readQuestRecovery);
+    const request = ++restoreRequest;
+    ++verifyRequest;
+    resumeCandidate = null;
+    const stillCurrent = () => current() && getHomeVisit() === visit && restoreRequest === request;
+    const attempt = await boundary(readRecovery);
     const recovery = attempt.ok ? attempt.value : attempt;
-    if (!current() || getHomeVisit() !== visit) return false;
+    if (!stillCurrent()) return false;
     resumeCandidate = recovery.ok && ["resume_confirmation", "defeat_confirmation"].includes(recovery.value.kind) ? recovery : null;
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
@@ -21,7 +28,7 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     }
     if (recovery.value.kind !== "reward") return true;
     const entered = await runtime.questResults.clear(recovery.value.result);
-    if (!entered.ok && current() && getHomeVisit() === visit) {
+    if (!entered.ok && stillCurrent()) {
       showQuestRecovery({...entered, kind:"reward_scene_pending"});
       setStatus(userError("QUEST_REWARD_SCENE_FAILED",
         "クエスト報酬の画面を開けませんでした。", entered.error));
@@ -31,9 +38,11 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
 
   const verifyQuestResume = async () => {
     const candidate = resumeCandidate;
-    if (!getHomeVisit() || !candidate) return;
+    const visit = getHomeVisit();
+    if (!visit || !candidate) return;
+    const request = ++verifyRequest;
     const verified = await runtime.gameAssets.verifyQuestCheckpoint(candidate.value.checkpoint);
-    if (!current() || resumeCandidate !== candidate) return;
+    if (!current() || getHomeVisit() !== visit || resumeCandidate !== candidate || verifyRequest !== request) return;
     const dependencyFailure = verified.dataType === "game_assets" || verified.kind === "missing";
     showQuestRecovery(verified.ok ? {
       kind: candidate.value.kind === "defeat_confirmation" ? "defeat_verified" : "resume_verified",
@@ -47,6 +56,10 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
   return {
     restoreQuest,
     verifyQuestResume,
-    clearCandidate() { resumeCandidate = null; },
+    clearCandidate() {
+      resumeCandidate = null;
+      ++restoreRequest;
+      ++verifyRequest;
+    },
   };
 }

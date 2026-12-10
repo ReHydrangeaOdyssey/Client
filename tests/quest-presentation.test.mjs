@@ -18,6 +18,7 @@ import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
+import {createQuestRecovery} from "../web/quest/quest-recovery.js";
 import {installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -949,6 +950,24 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.equal(recover.hidden, true);
   assert.match(controls.get("#quest-wave-status").textContent, /実行権の解放を確認できません/);
   lifecycle.disposeRetry();
+});
+
+test("Home Quest recovery ignores obsolete checkpoint verification", async () => {
+  const reports = [];
+  const checks = [];
+  const runtime = {gameAssets:{verifyQuestCheckpoint:() => new Promise(resolve => checks.push(resolve))}};
+  const recovery = createQuestRecovery(runtime, {
+    current:() => true, getHomeVisit:() => 1, showQuestRecovery:result => reports.push(result),
+    readRecovery:async () => ({ok:true,value:{kind:"resume_confirmation",checkpoint:"saved"},checkpointDigest:"digest"}),
+  });
+  assert.equal(await recovery.restoreQuest(),true);
+  const older = recovery.verifyQuestResume();
+  const latest = recovery.verifyQuestResume();
+  checks.pop()({ok:true,value:{wave_index:3}});
+  await latest;
+  checks.pop()({ok:false,kind:"corrupt"});
+  await older;
+  assert.deepEqual(reports,[null,{kind:"resume_verified",waveIndex:3,checkpointDigest:"digest"}]);
 });
 
 test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
