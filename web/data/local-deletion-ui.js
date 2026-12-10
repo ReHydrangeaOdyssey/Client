@@ -5,10 +5,11 @@ import {RETIRED_DELETION_CATEGORIES} from "./local-deletion.js";
 
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 export class LocalDeletionUI {
-  constructor(service,{onComplete=()=>{},onOpen=()=>{}}={}) {
+  constructor(service,{onComplete=()=>{},onOpen=()=>{},cacheOnly=false}={}) {
     this.service=service;this.onComplete=onComplete;this.onOpen=onOpen;this.busy=false;this.changed=false;
     this.labels=new Map(deletionPolicy("options").map(option=>[option.id,option.label]));
-    this.button=element("button","データ削除");this.button.hidden=true;
+    this.cacheOnly=cacheOnly;
+    this.button=element("button",cacheOnly?"通常キャッシュをクリア":"データ削除");this.button.hidden=true;
     document.querySelector("#settings-local-data").append(this.button);
     this.dialog=element("dialog");this.dialog.setAttribute("aria-label","ローカルデータ削除");document.body.append(this.dialog);
     this.button.onclick=()=>this.open();
@@ -37,7 +38,8 @@ export class LocalDeletionUI {
     await this.run(async()=>{
       const {control}=await this.service.status();
       if(control.pending){this.recovery(control.pending);return;}
-      await this.select();
+      if(this.cacheOnly)this.confirm(await this.service.preview({categories:["cache"],assetPaths:[]}));
+      else await this.select();
     });
     if(!this.dialog.querySelector("button"))this.action("閉じる",()=>this.dialog.close());
   }
@@ -72,10 +74,16 @@ export class LocalDeletionUI {
       try{this.result(await this.service.execute(plan));}
       catch(error){const {control}=await this.service.status();if(control.pending)this.recovery(control.pending);throw error;}
     });
-    this.action("選び直す",()=>this.select());this.action("取消",()=>this.dialog.close());
+    if (!this.cacheOnly) this.action("選び直す",()=>this.select());
+    this.action("取消",()=>this.dialog.close());
   }
   recovery(journal) {
     this.page("未完了の削除があります");
+    if (this.cacheOnly && journal.categories.some(category => category !== "cache")) {
+      this.status.textContent = "通常キャッシュ以外の削除が未完了です。起動復旧から削除状況を確認してください。";
+      this.action("閉じる", () => this.dialog.close());
+      return;
+    }
     if (journal.categories.some(category => RETIRED_DELETION_CATEGORIES.includes(category))) {
       this.status.textContent = "旧バージョンの素材削除記録が残っています。";
       this.action("閉じる", () => this.dialog.close());

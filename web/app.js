@@ -26,6 +26,8 @@ import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {offlineTransaction} from "./data/offline-store.js";
+import {LocalDeletion} from "./data/local-deletion.js";
+import {LocalDeletionUI} from "./data/local-deletion-ui.js";
 import {installOfflineEconomyUI} from "./data/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
@@ -64,6 +66,7 @@ const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
 let audioSettings;
 let questStartSettings;
+let recoveryCacheUI;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
@@ -553,6 +556,16 @@ function showSettings() {
   document.querySelector("#settings-dictionary-update").hidden = !title;
   document.querySelector("#settings-dictionary-repair").hidden = !title && !selectedClientBuild();
   document.querySelector("#settings-distribution-repair").disabled = !title && (redownload.hidden || redownload.disabled);
+  if (!title && questStartSettings && !recoveryCacheUI) {
+    const deletion = new LocalDeletion(() => {
+      if (typeof BroadcastChannel !== "function") return;
+      const channel = new BroadcastChannel("reorsg-local-deletion");
+      channel.postMessage({changed:true});
+      channel.close();
+    });
+    recoveryCacheUI = new LocalDeletionUI(deletion, {cacheOnly:true, onComplete:() => location.reload()});
+  }
+  if (recoveryCacheUI) recoveryCacheUI.button.hidden = title;
   assetSettings.showModal();
   if (!title && canSaveAudio) {
     audioSettings ??= installAudioSettings(audioForm, assetSettings, () => activeAudio);
@@ -565,7 +578,7 @@ document.querySelector("#recovery-open-settings").addEventListener("click", show
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 function settingsBusy() {
-  return audioSettings?.busy || questStartSettings?.busy || assetSettingsUI.busy;
+  return audioSettings?.busy || questStartSettings?.busy || recoveryCacheUI?.busy || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
   if (starting || settingsBusy()) return;
