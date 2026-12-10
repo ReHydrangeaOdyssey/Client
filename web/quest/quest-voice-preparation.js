@@ -10,6 +10,8 @@ function voiceFailureStage(error, code) {
 }
 
 export async function prepareQuestVoices(wave, {gameAssets, assets, current, signal}) {
+  const stale = () => fail("クエストの音声準備が失効しました。");
+  if (!current()) return stale();
   const planned = gameAssets.questVoiceReferences(wave);
   if (!planned.ok) return planned;
   const voices = new Map();
@@ -20,10 +22,10 @@ export async function prepareQuestVoices(wave, {gameAssets, assets, current, sig
   let prepared = false;
   try {
     for (const reference of planned.value) {
-      if (!current()) return fail("クエストの音声準備が失効しました。");
+      if (!current()) return stale();
       const decoded = await boundary(() => assets.voice(reference, {persistKey:false, signal}));
       voices.set(reference, decoded.ok ? decoded.value : null);
-      if (!current()) return fail("クエストの音声準備が失効しました。");
+      if (!current()) return stale();
       if (!decoded.ok) {
         const {code, exception} = decoded;
         reportError(code ?? "QUEST_VOICE_FAILED", {

@@ -69,11 +69,12 @@ export async function prepareQuestEffect(prepare, fallback) {
 }
 
 export async function prepareQuestNormalEffects(wave, {gameAssets, assets, current, signal}) {
+  const stale = () => fail("クエストの攻撃エフェクト準備が失効しました。");
+  if (!current()) return stale();
   const plan = gameAssets.questNormalEffects(wave);
   if (!plan.ok) return plan;
   const {primary, fallback} = plan.value;
   const effects = new Map();
-  const stale = () => fail("クエストの攻撃エフェクト準備が失効しました。");
   const dispose = (release = () => {}) => {
     for (const prepared of effects.values()) {
       if (!prepared) continue;

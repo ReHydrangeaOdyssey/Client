@@ -74,6 +74,15 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
   assert.equal(released, 1);
 });
 
+test("expired Quest admission does not start another all-Wave resource scan", async () => {
+  const unexpected = () => assert.fail("Expired admission must not inspect the next resource plan");
+  const wave = {display_resource_ids:unexpected};
+  const options = {current:() => false, gameAssets:{questNormalEffects:unexpected, questVoiceReferences:unexpected}};
+  for (const prepare of [prepareQuestDisplayModels, prepareQuestNormalEffects, prepareQuestVoices]) {
+    assert.equal((await prepare(wave, options)).ok, false);
+  }
+});
+
 test("normal attack playback borrows the admitted effect and fallback without further reads", async () => {
   const events = [];
   const loaded = await prepareQuestNormalEffects({}, {

@@ -7,12 +7,14 @@ import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
 export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
+  const obsolete = () => fail("クエストの表示素材準備が失効しました。");
+  if (!current()) return obsolete();
   const {characters, enemies} = JSON.parse(wave.display_resource_ids());
   const questId = wave.quest_id();
-  const obsolete = () => fail("クエストの表示素材準備が失効しました。");
   const [characterSettings, enemySettings] = await Promise.all([
     boundary(readCharacters), boundary(readEnemies),
   ]);
+  if (!current()) return obsolete();
   const selectors = [
     [characters, "character", characterSettings, (saved, id) => gameAssets.characterMovementModel(saved, id, allyOrientation)],
     [enemies, "enemy", enemySettings, (saved, id) => gameAssets.enemyMovementModel(saved, questId, id, "left")],
