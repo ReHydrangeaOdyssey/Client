@@ -1763,6 +1763,11 @@ test("pointer release activates once and releases browser capture", async () => 
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
   const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
   try {
+    view.renderer.view = {};
+    view.renderer.pointerLayoutCurrent = () => false;
+    view.renderer.pointerOrigin = () => assert.fail("A wheel event must not use the previous layout");
+    listeners.get("wheel")({...event, deltaMode:0});
+    delete view.renderer.pointerLayoutCurrent;
     input.press(event);
     assert.equal(input.pointer.ref,"button.a");
     input.release({...event,pointerId:2,getCoalescedEvents:() => assert.fail("Only the owning Pointer is hit-tested")});

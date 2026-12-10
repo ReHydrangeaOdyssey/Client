@@ -135,7 +135,8 @@ export class SceneInput {
   wheel(event) {
     const view = this.view;
     if (view.loading || !view.current || view.current.scene?.scene === "loading" ||
-        !view.renderer.view || event.deltaMode !== 0) return;
+        !view.renderer.view || event.deltaMode !== 0 ||
+        view.renderer.pointerLayoutCurrent() === false) return;
     const viewport = view.renderer.view;
     const origin = view.renderer.pointerOrigin();
     if (!origin) return;
