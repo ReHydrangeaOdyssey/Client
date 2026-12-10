@@ -90,18 +90,20 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   async function prepareCandidate(candidate, expected, manual) {
     if (!manual && candidate.manifestHash === postponed) return;
     const worker = await requestBuildWorker("distribution-build");
+    if (activeBuild !== expected) return;
     if (worker?.protocol !== 1) {
       show("更新準備を有効にするには、Clientのウィンドウとタブをすべて閉じてから開き直してください。");
       return;
     }
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
-    if (!scope) return;
+    if (!scope || activeBuild !== expected) return;
     while (true) {
       attempted = candidate;
       showActions();
       show(`更新あり。現在のBuild ${expected.id}、公開Build ${candidate.id}。`);
-      const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) =>
-        show(`${task} ${complete}/${total}（Build ${candidate.id}）`)));
+      const result = await boundary(() => stageClientBuild(candidate, scope, (task, complete, total) => {
+        if (activeBuild === expected) show(`${task} ${complete}/${total}（Build ${candidate.id}）`);
+      }));
       const stage = result.ok ? result.value : result;
       if (activeBuild !== expected) return;
       if (stage.nextCandidate) {
@@ -110,6 +112,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       }
       if (!stage.ok) {
         const published = await boundary(() => checkPublishedClientBuild(candidate));
+        if (activeBuild !== expected) return;
         if (published.ok && published.value.ok && published.value.value.changed) {
           candidate = published.value.value;
           continue;
@@ -208,20 +211,22 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
 
   async function applyPrepared() {
     if (!prepared || checking || applying || peerStopped) return;
+    const selection = prepared;
     applying = true;
     const previousInert = document.body.inert;
     document.body.inert = true;
     let reloading = false;
     try {
       show("Clientの更新を適用しています…");
-      const result = await applyClientBuild({...prepared, canApply});
+      const result = await applyClientBuild({...selection,
+        canApply:() => prepared === selection && activeBuild === selection.active && canApply()});
       if (!result.ok) {
         show(result.error);
-        if (result.kind !== "deferred") logFailure(result, "apply_candidate", prepared.active, prepared.candidate);
+        if (result.kind !== "deferred") logFailure(result, "apply_candidate", selection.active, selection.candidate);
         return;
       }
       reloading = true;
-      const trial = new URL("./", prepared.scope);
+      const trial = new URL("./", selection.scope);
       trial.searchParams.set("client_trial", result.value);
       try { stopRuntime(); } finally { location.replace(trial.href); }
     } finally {
@@ -283,8 +288,11 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (document.visibilityState === "visible") void check();
   });
   return (build, deadline) => {
-    if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision)
+    if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
       activeBuild = build;
+      prepared = null;
+      showActions();
+    }
     const discovery = checkForStartup(activeBuild, deadline);
     void check(false, discovery);
     return discovery;
