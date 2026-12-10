@@ -2269,6 +2269,39 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   assert.equal(actionCalls,1);
 });
 
+test("Stopping a Scene runtime disposes a late preparation without publishing it", async () => {
+  let completePreparation;
+  let startPreparation;
+  const preparing = new Promise(resolve => { startPreparation = resolve; });
+  const prepared = {ready:new Set()};
+  const loading = [];
+  const disposed = [];
+  const scene = {version:2,scene:"title",assets:{bgm:{},se:{},background:{},animation:{},
+    ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
+  const runtime = new SceneRuntime(core, {
+    setLoading(value) { loading.push(value); },
+    checkEntry:() => ({ok:true}),
+    isCurrent:() => true,
+    prepare() {
+      return new Promise(resolve => {
+        completePreparation = resolve;
+        startPreparation();
+      });
+    },
+    commit() { assert.fail("A stopped runtime cannot publish a Scene"); },
+    dispose(value) { disposed.push(value); },
+  }, () => ({ok:true,value:Buffer.from(JSON.stringify(scene))}));
+  const scene_id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
+  assert.equal(runtime.setIndex({scenes:[{scene_name:"title", scene_id}]}).ok, true);
+  const transition = runtime.transition("title", "version", 1);
+  await preparing;
+  runtime.release();
+  completePreparation({ok:true,value:prepared});
+  assert.equal((await transition).ok, false);
+  assert.deepEqual(disposed, [prepared]);
+  assert.deepEqual(loading, [true]);
+});
+
 test("Rust Scene state releases failed transitions and validates binding identity", async () => {
   const needsCrypto = !globalThis.crypto;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");

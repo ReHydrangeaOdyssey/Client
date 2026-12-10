@@ -74,6 +74,7 @@ let pendingDictionaryRelease = null;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
+let initializedSceneRuntime = null;
 let pendingDispose = null;
 let recoveryAssets = null;
 const initialAcquisition = location.hash === "#initial-preparation";
@@ -157,6 +158,8 @@ function stopActiveRuntime() {
   dispose?.();
   pendingDispose = null;
   activeRuntime = null;
+  initializedSceneRuntime?.release();
+  initializedSceneRuntime = null;
   activeView?.destroy();
   activeView = null;
   activeAudio?.destroy();
@@ -267,6 +270,7 @@ async function start(networkOnly, signal, updateDeadline) {
   });
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  initializedSceneRuntime = runtime;
   audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
   await audioSettings.loadSaved(audio);
   if (!pendingDeletion) {

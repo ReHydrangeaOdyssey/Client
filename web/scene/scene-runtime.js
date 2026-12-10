@@ -29,13 +29,18 @@ export class SceneRuntime {
     this.#trial = trial;
     this.#core = core;
   }
-  #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
+  #call(method, ...args) {
+    if (!this.#core) return fail("Scene準備要求が失効しました");
+    return JSON.parse(this.#core.call(method, JSON.stringify(args)));
+  }
   #flag(method, ...args) { return this.#call(method, ...args).value; }
   get #index() { return new Map(this.#flag("index")); }
-  get loading() { return this.#flag("loading"); }
+  get loading() { return !!this.#core && this.#flag("loading"); }
   get active() { return this.#active; }
   release() {
     this.#activations.clear();
+    this.#bindingLoad = null;
+    this.#active = null;
     this.#core?.free();
     this.#core = null;
   }
@@ -49,7 +54,7 @@ export class SceneRuntime {
   }
   setIndex(index) {
     this.#bindingLoad = null;
-    return setSceneIndex(this.#core, index);
+    return this.#core ? setSceneIndex(this.#core, index) : fail("Scene準備要求が失効しました");
   }
   registerBinding(scene, reference, handler) {
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
@@ -111,6 +116,7 @@ export class SceneRuntime {
     return this.#adapters.switchBgm(name, signal);
   }
   async transition(name, version, generation, authorization, stage) {
+    if (!this.#core) return fail("Scene準備要求が失効しました");
     const acceptedAt = performance.now();
     if (this.#drainingTransition) return this.#drainFailure();
     const previous = this.#active;
@@ -198,15 +204,16 @@ export class SceneRuntime {
   }
   async #load(name, signal, beforeDeadline = () => true) {
     signal?.throwIfAborted();
+    if (!this.#core) return fail("Scene準備要求が失効しました");
     const index = this.#index;
     if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
     const ready = await this.#adapters.checkEntry(name, signal);
     signal?.throwIfAborted();
-    if (!beforeDeadline()) return fail("Scene準備要求が失効しました");
+    if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!ready.ok) return ready;
     const bytes = await this.#readScene(name, signal);
     signal?.throwIfAborted();
-    if (!beforeDeadline()) return fail("Scene準備要求が失効しました");
+    if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
     if (!bytes.ok) {
       if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
       return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
@@ -249,7 +256,7 @@ export class SceneRuntime {
     signal?.throwIfAborted();
     const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal});
     if (!prepared.ok) return prepared;
-    const current = () => !signal?.aborted && beforeDeadline() &&
+    const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
       this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
     let staged;
     let canCommit;
