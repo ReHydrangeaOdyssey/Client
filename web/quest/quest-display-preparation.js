@@ -59,6 +59,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
         if (selection.ok && !selection.value) continue;
         const model = selection.ok ? selection.value : null;
         let checked = selection;
+        let invalidRegistration = false;
         if (model) {
           if (!inspected.has(model.file)) {
             const reads = assets.trackAssetReads?.(signal);
@@ -69,10 +70,13 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
           }
           if (!current()) return obsolete();
           checked = inspected.get(model.file);
+          invalidRegistration = !checked.ok;
           if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||
-              checked.value.structureSha256 !== model.structureSha256 ||
-              !checked.value.armatures.includes(model.armatureName))) {
+              checked.value.structureSha256 !== model.structureSha256)) {
+            invalidRegistration = true;
             checked = fail("登録時から表示モデルの構成が変わりました。");
+          } else if (checked.ok && !checked.value.armatures.includes(model.armatureName)) {
+            checked = fail("選択されたArmatureが表示モデルにありません。");
           }
         }
         if (!checked.ok) {
@@ -81,7 +85,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
             occurrence:checked.exception ?? checked,
             detail:{quest_id:questId, master_kind:masterKind, id, path:model?.file, diagnostic:checked.error},
           });
-          if (model) gameAssets.invalidateDisplayModel(model.structureRef, model);
+          if (invalidRegistration) gameAssets.invalidateDisplayModel(model.structureRef, model);
         } else if (model) {
           models.set(`${masterKind}/${id}`, model);
         }

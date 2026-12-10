@@ -188,8 +188,9 @@ test("Quest admission verifies selected models for future Waves and shares inspe
       },
       enemyMovementModel(_saved, questId, id, side) {
         calls.push([questId, id, side]);
-        return {ok:true, value:id === 30 ? null : model};
+        return {ok:true, value:id === 30 ? {...model, armatureName:"unavailable"} : model};
       },
+      invalidateDisplayModel:() => assert.fail("One invalid Armature selection must not invalidate the shared model"),
       async readCharacterFallbackImage() {
         return {ok:true, value:{close:() => calls.push("fallback decoded and released")}};
       },
@@ -200,6 +201,8 @@ test("Quest admission verifies selected models for future Waves and shares inspe
   characterSettings = {selections:[{structure_ref:8}]};
   assert.equal((await settingsCheck()).code, "QUEST_ADMISSION_ASSETS_CHANGED");
   const future = result.value.modelFor({ally:false,id:42});
+  assert.equal(result.value.modelFor({ally:false,id:30}),undefined);
+  assert.equal(result.value.modelFor({ally:true,id:11}),model);
   const movement = result.value.movement({...future,key:"wait"});
   assert.deepEqual([movement.armature,movement.key,movement.isCurrentAsset()], ["model","wait",true]);
   result.value.invalidate("./assets/other.png");
