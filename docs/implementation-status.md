@@ -109,6 +109,8 @@ Client `85ee489` では、公開検証とブラウザー側の候補有効化の
 
 Client `a27f58a` では、復旧キャッシュ書込み失敗時に旧世代を保全し、固定Build目録のキャッシュ欠落時は検証済みOPFSから復元する。Questでは、期限到達時の入力停止と保存状態の確認、読み込めない中断記録の保全、別タブとの競合解消後の再試行を合成データで確認した。Rust全ターゲットテスト、NativeとWASMのClippy、フォーマットチェック、WASM共通契約試験、再生成したWASMを使うJavaScript全10スイートが通過した。
 
+Client `2ac6229` では、公開用BuildとHTTPS配信を固定世代に揃え、辞書のサイズ上限を公開側とClientで照合した。通常起動と試験起動が共有する代替PNGデコード処理は、検証済みのバイト列をWASM向けの型に揃える。再生成したWASMで共通契約試験とJavaScript全10スイートが通過した。固定GameAssets `2f9a292` には起動必須の `scene/scene_downloading.json` がなく、Pythonも起動できないため、固定配布一式の生成とスマートフォンからのHTTPS接続は未検証。
+
 ## 主なソース
 
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
