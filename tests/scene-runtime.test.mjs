@@ -353,10 +353,26 @@ test("the isolated title module graph resolves all static Scene dependencies fro
     readFile(new URL("../web/" + path, import.meta.url), "utf8")));
   assert.ok(modules.has("reorsg-trial/graphics/webgl-renderer.js"));
   assert.ok(modules.has("reorsg-trial/audio/trial-audio.js"));
+  assert.ok(modules.has("reorsg-trial/data/client-build/trial-asset-channel.js"));
   for (const source of modules.values())
     assert.doesNotMatch(source, /(^[ \t]*import[ \t]*|\bfrom[ \t]+)["']\.\.?\//m);
   assert.throws(() => rewriteTrialImports("scene/trial-scene-renderer.js", 'import "https://example.test/remote.js";'),
     /Unsupported import/);
+});
+
+test("published Client entry points resolve static dependencies without retired import modules", async () => {
+  const roots = ["app.js", "data/bootstrap-install.js", "data/bootstrap-quest-recovery.js",
+    "data/client-build/client-build-trial.js", "data/client-build/client-build-startup.js"];
+  const modules = new Map(await collectTrialModules(roots, path => {
+    assert.ok(!path.startsWith("data/legacy-import/"), `Published Client depends on ${path}`);
+    const source = path === "pkg/reorsg_client.js" ? "../target/contract-wasm/reorsg_client.js" : "../web/" + path;
+    return readFile(new URL(source, import.meta.url), "utf8");
+  }));
+  for (const path of ["data/storage/offline-store.js", "data/distribution/distribution.js",
+    "data/dictionary/dictionary-release.js", "data/local-deletion/local-deletion.js",
+    "quest/admission/quest-entry.js", "quest/battle/quest-battle-controller.js"]) {
+    assert.ok(modules.has(`reorsg-trial/${path}`), `Missing dependency ${path}`);
+  }
 });
 
 test("trial rendering can request verified asset bytes but has no write operation", async () => {
