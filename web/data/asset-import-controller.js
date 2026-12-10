@@ -189,17 +189,18 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
   if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
     throw new Error("選択した配置待ち素材の状態が更新されました。");
   const entries = await planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite});
-  if (!entries.length) return {placed:0, waiting:saved.items.length};
+  if (!entries.length) return {placed:0, waiting:saved.items.length, complete:false};
   const job = await startReadyPlacement(saved.job);
   let placed = 0;
-  await runAttempt(job, signal, async () => {
+  const waiting = saved.items.length - entries.length;
+  const issues = await runAttempt(job, signal, async () => {
     const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
       if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
       onResult(source, outcome);
     });
     return issues || saved.hasIssues;
-  }, issues => entries.length < saved.items.length ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));
-  return {placed, waiting:saved.items.length - entries.length};
+  }, issues => waiting ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));
+  return {placed, waiting, complete:!waiting && !saved.unread && !issues};
 }
 
 async function planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite}) {

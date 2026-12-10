@@ -626,6 +626,13 @@ function reportSourceDeleteFailure(source, error) {
     userError("ASSET_IMPORT_SOURCE_DELETE_FAILED", "コピー済みです。元ファイルは削除できませんでした。", error);
 }
 
+async function initialTitleReadyAfterImport(signal) {
+  const scene = initialImportScene;
+  if (!scene?.allowAutomaticTitle || signal.aborted) return false;
+  const checked = await boundary(() => checkSavedTitle(scene.readScene, rustCore(), recoveryAssets));
+  return checked.ok && checked.value.ok && initialImportScene === scene && !signal.aborted;
+}
+
 async function importRecoveryFiles(move = false, resume = null, stageOnly = false) {
   if (!recoveryAssets || importing || starting || !importChoice) return;
   const choice = importChoice;
@@ -788,10 +795,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     }, reader.hash);
     const placementComplete = resume ? resumedPlacement : !stageOnly && total > 0 && processed === total &&
       !importEntries.some(entry => entry.kind === "失敗");
-    if (initialImportScene?.allowAutomaticTitle && placementComplete && !stopped && !signal.aborted) {
-      const checked = await boundary(() => checkSavedTitle(initialImportScene.readScene, rustCore(), recoveryAssets));
-      openTitle = checked.ok && checked.value.ok && !signal.aborted;
-    }
+    if (placementComplete && !stopped) openTitle = await initialTitleReadyAfterImport(signal);
   } catch (error) {
     ({blockedRecovery, stopped} = describeImportInterruption(error, signal.aborted, total, discovered));
   } finally {
@@ -845,18 +849,21 @@ async function placeWaitingAssets(job, selectedIds = null) {
   importCancel.hidden = false;
   importResult.hidden = false;
   importResult.textContent = "配置待ちの素材を照合中…";
+  let openTitle = false;
   try {
-    await placeReadyAssets(recoveryAssets, job, selectedIds, {
+    const placed = await placeReadyAssets(recoveryAssets, job, selectedIds, {
       signal: controller.signal, importResult,
       chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
       approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
     });
+    if (placed?.complete && placed.placed > 0) openTitle = await initialTitleReadyAfterImport(controller.signal);
   } finally {
     importing = false;
     importJob = null;
     importCancel.hidden = true;
   }
-  await showPendingAssets();
+  if (openTitle) await initialize(false);
+  else await showPendingAssets();
 }
 
 async function resolveRecoveryPendingAsset(id, name) {

@@ -22,9 +22,11 @@ export async function placeReadyAssets(source, job, selectedIds, {signal, choose
       approveOverwrite,
     });
     importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
+    return result;
   } catch (error) {
     importResult.textContent = signal.aborted ? "配置を中止しました。"
       : importFailure({code:error.supportCode, reason:error.reason, error},
         "ASSET_PLACEMENT_FAILED", "配置待ちの素材を配置できませんでした。");
+    return null;
   }
 }
