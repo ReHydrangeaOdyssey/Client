@@ -2116,6 +2116,13 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(interrupted.value.checkpoint,previous);
   assert.equal(env.files.has(".cache/quest.write.json"),false);
   assert.equal(env.files.has(".cache/quest.previous.json"),false);
+  const unreadable = new DOMException("File became unavailable after opening", "NotFoundError");
+  env.readbacks.set(path, () => { throw unreadable; });
+  const unavailable = await storage.recoveryState();
+  assert.equal(unavailable.code,"QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+  assert.equal(unavailable.logContext.stage,"read_checkpoint");
+  assert.equal(unavailable.exception,unreadable);
+  env.readbacks.delete(path);
   env.failures.add(path);
   const uncertainWrite = await storage.savePreparedWave(wave, hash, async () => ({ok:true}));
   assert.equal(uncertainWrite.code,"QUEST_CHECKPOINT_RECOVERY_REQUIRED");

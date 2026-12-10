@@ -362,17 +362,25 @@ class QuestStorage {
         }
         return pending;
       }
-      let directory, file;
-      try {
-        directory = await opfsDirectory([".cache"]);
-        const restored = await recoverCheckpointWrite(directory);
-        if (!restored.ok) return restored;
-        file = await (await directory.getFileHandle("quest.json")).getFile();
-      } catch (error) {
-        if (error.name === "NotFoundError") return ok({kind: "home"});
-        return fail(error.message);
-      }
-      const bytes = await file.arrayBuffer();
+      const opened = await boundary(async () => {
+        try {
+          const directory = await opfsDirectory([".cache"]);
+          const restored = await recoverCheckpointWrite(directory);
+          if (!restored.ok) return restored;
+          const handle = await directory.getFileHandle(checkpointName);
+          return ok({directory, handle});
+        } catch (error) {
+          if (error.name === "NotFoundError") return ok(null);
+          throw error;
+        }
+      });
+      if (!opened.ok) return checkpointRecoveryFailure(opened, "open_checkpoint");
+      if (!opened.value.ok) return opened.value;
+      if (!opened.value.value) return ok({kind:"home"});
+      const {directory, handle} = opened.value.value;
+      const read = await boundary(async () => (await handle.getFile()).arrayBuffer());
+      if (!read.ok) return checkpointRecoveryFailure(read, "read_checkpoint");
+      const bytes = read.value;
       let text;
       try {
         text = checkpointDecoder.decode(bytes);
@@ -391,8 +399,8 @@ class QuestStorage {
       if (result.reward_applied !== true || result.reward_receipt_acknowledged !== true)
         return fail("確定済みのQuest報酬を確認できませんでした。再開データを保持しました。");
       const cleanup = await boundary(() => directory.removeEntry("quest.json"));
-      if (!cleanup.ok) return {...cleanup, kind:"checkpoint_cleanup_pending",
-        code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED"};
+      if (!cleanup.ok) return Object.assign(cleanup, {kind:"checkpoint_cleanup_pending",
+        code:"QUEST_REWARD_CHECKPOINT_CLEANUP_FAILED", path:"./.cache/" + checkpointName});
       return ok({kind:"home"});
     });
   }
