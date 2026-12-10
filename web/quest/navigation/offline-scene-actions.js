@@ -1,4 +1,4 @@
-import {fail} from "../shared/io.js";
+import {fail} from "../../shared/io.js";
 
 export function createOfflineSceneVisit() {
   let homeVisit = null;
