@@ -23,6 +23,7 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
     const status = {
       paused: "一時停止中（データ保持）", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
       awaiting_placement: "配置待ち", recovery_required: "復旧が必要です",
+      completed_with_issues: "確認が必要な項目があります",
     }[job.status];
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
@@ -39,6 +40,13 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
       select.textContent = "選択して配置";
       select.onclick = () => void selectWaitingAssets(job);
       row.append(" ", place, " ", select);
+    }
+    if (job.retryable > 0 && job.enumerated && job.status !== "recovery_required") {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "失敗・スキップを選択して再試行";
+      retry.onclick = () => void selectWaitingAssets(job, true);
+      row.append(" ", retry);
     }
     if ((!job.enumerated || job.unread > 0) &&
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {

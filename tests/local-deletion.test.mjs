@@ -34,6 +34,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob, listWaiti
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
 import {previewWaitingAssetDiscard} from "../web/data/asset-ready-ui.js";
+import {placeWaitingAssetJob} from "../web/data/asset-ready-placement.js";
 import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/asset-verification.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
@@ -968,6 +969,45 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   assert.equal(env.imports.get("asset_import_batches").size, 0);
 });
 
+test("a selected failed placement retries a verified payload without rereading its source", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const decoder = Object.getOwnPropertyDescriptor(globalThis, "createImageBitmap");
+  Object.defineProperty(globalThis, "createImageBitmap", {configurable:true,
+    value:async () => ({width:1, height:1, close() {}})});
+  t.after(() => decoder ? Object.defineProperty(globalThis, "createImageBitmap", decoder) : delete globalThis.createImageBitmap);
+  const name = "retry.png";
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9Z7N0AAAAASUVORK5CYII=", "base64");
+  const file = Object.assign(new Blob([png]), {name});
+  const source = {name, path:name, size:file.size, useFile:use => use(file)};
+  const signal = new AbortController().signal;
+  const assets = {assetImportDictionaryGeneration:async () => 3,
+    importDictionary:async () => ({generationId:3, text:JSON.stringify({
+      [name]:{path:"images/retry.png", paths:{}},
+    })})};
+  await withAssetImportJob(assets, await generation(), signal, () => stageImportFiles({
+    sourceKind:"file", label:"retry fixture", sources:[source], excludedCount:0, signal, onResult() {},
+  }));
+  const [queued] = await listWaitingImportJobs();
+  const items = env.imports.get("asset_import_items");
+  const [item] = items.values();
+  items.set(item.import_id, {...item, state:"finished", result:"failed", reason:"write_failed"});
+  const jobs = env.imports.get("asset_import_jobs");
+  jobs.set(queued.id, {...jobs.get(queued.id), status:"completed_with_issues"});
+  const [retry] = await listWaitingImportJobs();
+  assert.equal(retry.retryable, 1);
+  const payload = `cache/temp/user_import/${item.import_id}/payload`;
+  env.files.set(payload, "damaged contents");
+  await assert.rejects(placeWaitingAssetJob(assets, retry, [item.import_id], {signal, retry:true}),
+    {supportCode:"ASSET_PAYLOAD_INVALID"});
+  assert.equal(items.get(item.import_id).result, "failed");
+  env.files.set(payload, png);
+  const placed = await placeWaitingAssetJob(assets, retry, [item.import_id], {signal, retry:true});
+  assert.deepEqual(placed, {placed:1, waiting:0, complete:true, failed:0});
+  assert.deepEqual(Buffer.from(env.files.get("assets/images/retry.png")), png);
+  assert.equal(items.get(item.import_id).result, "new_saved");
+});
+
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
   const env = browser();
   t.after(() => env.restore());
@@ -995,7 +1035,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.deepEqual(await listWaitingImportJobs(), [{
     id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
     attemptId:1, sourceKind:"file", move:false, placementMode:"immediate",
-    read:0, readyBytes:0, placed:0, issues:0,
+    read:0, readyBytes:0, placed:0, issues:0, retryable:0,
   }]);
   await recoverAssetOperations(dictionaries);
   const input = Object.assign(new Blob(["invalid data"]), {name:source.name});

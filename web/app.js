@@ -860,10 +860,10 @@ async function showPendingAssets() {
   });
 }
 
-async function selectWaitingAssets(job) {
+async function selectWaitingAssets(job, retry = false) {
   if (starting || importing) return;
-  const selected = await selectReadyAssets(job, importDialog, importResult);
-  if (selected) await placeWaitingAssets(job, selected);
+  const selected = await selectReadyAssets(job, importDialog, importResult, retry);
+  if (selected) await placeWaitingAssets(job, selected, retry);
 }
 
 async function discardWaitingAssets(job) {
@@ -902,7 +902,7 @@ async function discardWaitingAssets(job) {
   await showPendingAssets();
 }
 
-async function placeWaitingAssets(job, selectedIds = null) {
+async function placeWaitingAssets(job, selectedIds = null, retry = false) {
   if (!recoveryAssets || starting || importing) return;
   importing = true;
   const controller = new AbortController();
@@ -917,7 +917,7 @@ async function placeWaitingAssets(job, selectedIds = null) {
   let openTitle = false;
   try {
     const placed = await placeReadyAssets(recoveryAssets, job, selectedIds, {
-      signal: controller.signal, importResult,
+      signal: controller.signal, importResult, retry,
       onProgress(count, read, finished) {
         if (count !== total) {
           total = count;

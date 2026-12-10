@@ -1,4 +1,4 @@
-export async function chooseWaitingAssets(items, importDialog) {
+export async function chooseWaitingAssets(items, importDialog, retry = false) {
   const dialog = document.querySelector("#recovery-ready-selection");
   if (dialog.open) return null;
   const list = document.querySelector("#recovery-ready-items");
@@ -6,6 +6,8 @@ export async function chooseWaitingAssets(items, importDialog) {
   const previous = document.querySelector("#recovery-ready-prev");
   const next = document.querySelector("#recovery-ready-next");
   const apply = document.querySelector("#recovery-ready-apply");
+  document.querySelector("#recovery-ready-title").textContent = retry ? "再試行する素材を選択" : "配置する素材を選択";
+  apply.textContent = retry ? "選択した素材を再試行" : "選択した素材を配置";
   const selected = new Set();
   const pageSize = 25;
   let offset = 0;

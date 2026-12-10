@@ -3,7 +3,7 @@ import {assetImportTransaction, canReserveLocalIds} from "./offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
 const ACTIVE = ["scanning", "planning", "importing"];
-const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required"];
+const WAITING = ["paused", "source_unavailable", "storage_failed", "awaiting_placement", "recovery_required", "completed_with_issues"];
 const RESUMABLE = ["paused", "source_unavailable", "storage_failed"];
 const ITEM_STATES = ["unread", "ready", "finished"];
 
@@ -200,14 +200,16 @@ function finishWaitingSummary(jobs, items, handle, complete) {
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
     attemptId: job.attempt_id, sourceKind: job.source_kind, move: job.external_mode === "move",
     placementMode: job.placement_mode,
-    unread:0, ready:0, finished:0, read:0, readyBytes:0, placed:0, issues:0,
+    unread:0, ready:0, finished:0, read:0, readyBytes:0, placed:0, issues:0, retryable:0,
   }));
   for (const job of summary) {
     const request = items.openCursor(job.id);
     request.onsuccess = handle(() => {
       const cursor = request.result;
       if (!cursor) {
-        if (--remaining === 0) complete(summary);
+        if (--remaining === 0)
+          complete(summary.filter(row => row.status !== "completed_with_issues" ||
+            row.placementMode === "stage_only" && row.retryable > 0));
         return;
       }
       const item = cursor.value;
@@ -222,6 +224,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
       }
       if (["new_saved", "identical", "overwritten"].includes(item.result)) job.placed++;
       if (["failed", "skipped"].includes(item.result)) job.issues++;
+      if (canRetryPayload(item)) job.retryable++;
       cursor.continue();
     });
   }
@@ -335,6 +338,44 @@ function canDiscardPayload(item, id, alreadyDiscarded = false) {
     (item.state === "ready" && item.read_complete === true && item.result === null ||
       alreadyDiscarded && item.state === "finished" && item.read_complete === false &&
         item.result === "skipped" && item.reason === "user_discarded");
+}
+
+function canRetryPayload(item) {
+  return item?.state === "finished" && ["failed", "skipped"].includes(item.result) &&
+    canDiscardPayload({...item, state:"ready", result:null}, item.import_id);
+}
+
+function checkRetryJob(job, id, attemptId) {
+  if (!matchesJobAttempt(job, id, attemptId) || job.placement_mode !== "stage_only" ||
+      !job.enumeration_complete || !canAdvanceAttempt(attemptId) ||
+      !["completed_with_issues", "awaiting_placement", ...RESUMABLE].includes(job.status))
+    throw new Error("この取り込みの失敗項目は現在の状態から再試行できません。");
+}
+
+export function readRetryablePayloads(id, attemptId) {
+  return readImportAttemptItems(id, attemptId, checkRetryJob, (job, items) =>
+    items.filter(canRetryPayload));
+}
+
+export function requeueVerifiedPayloads(id, attemptId, verified) {
+  return assetImportTransaction(({jobs, items, handle}) => {
+    const job = jobs.get(id);
+    job.onsuccess = handle(() => {
+      checkRetryJob(job.result, id, attemptId);
+      for (const expected of verified) {
+        const request = items.get(expected.import_id);
+        request.onsuccess = handle(() => {
+          const item = request.result;
+          if (!canRetryPayload(item) || item.job_id !== id ||
+              item.content_sha256 !== expected.content_sha256 || item.size_bytes !== expected.size_bytes ||
+              item.result !== expected.result)
+            throw new Error("再試行する素材の記録が更新されました。");
+          items.put({...item, state:"ready", result:null, reason:null}, item.import_id);
+        });
+      }
+      jobs.put({...job.result, status:"awaiting_placement"}, id);
+    });
+  }, true);
 }
 
 export function queuedPayloadChoices() {
