@@ -842,6 +842,44 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
   assert.equal(requests, 1);
 });
 
+test("first Build installation reconciles a lost adoption reply against the stored generation", async () => {
+  const source = await readFile(new URL("../web/data/bootstrap-install.js", import.meta.url), "utf8");
+  const script = source.replace(/^import .*;\r?$/gm, "").replace(/^export /gm, "");
+  const id = 7, hash = "a".repeat(64), dictionaryHash = "b".repeat(64);
+  const dictionary = {generation_id:3, manifest_sha256:dictionaryHash};
+  for (const matching of [true, false]) {
+    let state = {initialStage:{id, manifestHash:hash, dictionary:{hash:dictionaryHash, generation_id:3}}};
+    const synced = [];
+    const ok = value => ({ok:true,value});
+    const context = createContext({
+      init() {}, wasm:{}, setRustCore() {}, ASSET_STORAGE_WRITE_LOCKS:[],
+      withLocks:(_locks, work) => work(),
+      reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
+      navigator:{serviceWorker:{getRegistration:async () => ({scope:"https://client.test/"})}},
+      readFixedClientBuild:async () => ok({generation:{supported_dictionary_schema_versions:[1]}}),
+      checkDictionaryRelease:async () => ok({hash:dictionaryHash, manifest:{dictionary_schema_version:1}}),
+      stageDictionaryRelease:async () => ok({hash:dictionaryHash, generation:{generationId:3}}),
+      requireSettledAssetOperations() {},
+      checkedDictionaryReplacement:async () => ({record:dictionary}),
+      stageClientBuild:async () => ok({cacheName:"candidate", unavailable:new Map(), managed:{revision:"managed"}}),
+      verifyBuildDictionaryCompatibility:async () => ok(null),
+      requestBuildWorker:async (_type, {candidate}) => {
+        state = {active:{...candidate, ...(matching ? {} : {gameAssetsHash:"different"})}};
+        return null;
+      },
+      syncDictionaryPointer:async record => synced.push(record),
+      clearInitialDictionaryCache() {},
+      boundary:async operation => ok(await operation()),
+      ok, fail:error => ({ok:false,error}), id, hash,
+    });
+    runInContext(script, context);
+    const result = await runInContext("installFirstBuild({id, hash})", context);
+    assert.equal(result.ok, matching);
+    assert.deepEqual(synced, matching ? [dictionary] : []);
+    if (!matching) assert.equal(result.diagnostic, "worker_no_response");
+  }
+});
+
 test("Bootstrap leaves interrupted initial acquisition waiting after a page restart", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
