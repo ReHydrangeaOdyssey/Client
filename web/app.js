@@ -1,5 +1,5 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {installAudioSettings, readAudioSettings} from "./audio/audio-settings.js";
+import {installAudioSettings} from "./audio/audio-settings.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
 import {validateStaticSources} from "./data/data-validation.js";
@@ -280,7 +280,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
-  audioSettings.load(audio, await readAudioSettings());
+  await audioSettings.loadSaved(audio);
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
     if (!dictionaries.ok) {
@@ -540,11 +540,17 @@ function showSettings() {
   if (starting || assetSettings.open || activeRuntime?.loading || (!title && recovery.hidden)) return;
   activeView?.cancelPointer();
   document.querySelector("#display-model-settings").hidden = !title;
-  document.querySelector("#audio-settings").hidden = !title;
+  const audioForm = document.querySelector("#audio-settings");
+  const canSaveAudio = window.isSecureContext && navigator.storage?.getDirectory && navigator.locks;
+  audioForm.hidden = !title && !canSaveAudio;
   document.querySelector("#settings-dictionary-update").hidden = !title;
   document.querySelector("#settings-dictionary-repair").hidden = !title && !selectedClientBuild();
   document.querySelector("#settings-distribution-repair").disabled = !title && (redownload.hidden || redownload.disabled);
   assetSettings.showModal();
+  if (!title && canSaveAudio) {
+    audioSettings ??= installAudioSettings(audioForm, assetSettings, () => activeAudio);
+    void audioSettings.loadSaved(null);
+  }
   void assetSettingsUI.load();
 }
 openSettings.addEventListener("click", showSettings);

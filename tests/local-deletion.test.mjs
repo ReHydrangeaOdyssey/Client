@@ -13,6 +13,7 @@ import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRel
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/startup-dictionaries.js";
+import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -751,6 +752,28 @@ test("startup reports a missing fixed Build dictionary without starting a new ac
   assert.equal(result.startupCode, "ASSET_DICTIONARY_UNAVAILABLE");
   assert.equal(result.path, path);
   assert.equal(result.exception, error);
+});
+
+test("audio settings can be saved before any Scene or AudioContext is started", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const status = {};
+  const fields = {bgm:{},se:{},voice:{}};
+  const listeners = new Map();
+  const form = {
+    querySelector:selector => selector === "fieldset" ? {} : status,
+    elements:{namedItem:name => fields[name]},
+    addEventListener:(name, handler) => listeners.set(name,handler),
+  };
+  const settings = installAudioSettings(form,{open:true,addEventListener(){}},() => null);
+  await settings.loadSaved(null);
+  assert.equal(fields.bgm.value,100);
+  Object.assign(fields.bgm,{valueAsNumber:10});
+  Object.assign(fields.se,{valueAsNumber:25});
+  Object.assign(fields.voice,{valueAsNumber:0});
+  await listeners.get("submit")({preventDefault(){}});
+  assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
+  assert.match(status.textContent,/保存しました/);
 });
 
 test("normal first startup does not publish an incomplete GameAssets inventory", async () => {

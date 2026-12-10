@@ -28,6 +28,7 @@ export function installAudioSettings(form, dialog, getAudio) {
   const fieldset = form.querySelector("fieldset");
   const status = form.querySelector('[role="status"]');
   let saving = false;
+  let loading = false;
   let audio;
   let saved;
   function restore() {
@@ -44,7 +45,7 @@ export function installAudioSettings(form, dialog, getAudio) {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (saving || !audio) return;
+    if (saving || loading) return;
     saving = true;
     fieldset.disabled = true;
     try {
@@ -63,12 +64,20 @@ export function installAudioSettings(form, dialog, getAudio) {
     }
   });
   return {
-    get busy() { return saving; },
-    load(nextAudio, volumes) {
-      audio = nextAudio;
-      saved = volumes;
-      status.textContent = "";
-      restore();
+    get busy() { return saving || loading; },
+    async loadSaved(nextAudio) {
+      loading = true;
+      fieldset.disabled = true;
+      try {
+        const volumes = await readAudioSettings();
+        audio = nextAudio;
+        saved = volumes;
+        status.textContent = "";
+        restore();
+      } finally {
+        fieldset.disabled = false;
+        loading = false;
+      }
     },
   };
 }
