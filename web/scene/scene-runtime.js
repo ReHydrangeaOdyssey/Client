@@ -23,6 +23,7 @@ export class SceneRuntime {
   #questAuthorization;
   #questLoadingOrigin;
   #trial;
+  #drainingTransition = null;
   constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}),
     questAuthorization = null, {trial = false} = {}) {
     this.#wasm = wasm;
@@ -114,6 +115,7 @@ export class SceneRuntime {
   }
   async transition(name, version, generation, authorization, stage) {
     const acceptedAt = performance.now();
+    if (this.#drainingTransition) return this.#drainFailure();
     const previous = this.#active;
     const questAuthorized = this.#questAuthorization !== null && authorization === this.#questAuthorization;
     const inQuestLoading = questAuthorized && previous?.scene === "loading";
@@ -163,6 +165,7 @@ export class SceneRuntime {
     try {
       const expired = new Promise(resolve => {
         timer = setTimeout(() => {
+          this.#drainingTransition = controller;
           controller.abort();
           resolve(timeout);
         }, Math.max(0, deadline - performance.now()));
@@ -172,11 +175,16 @@ export class SceneRuntime {
           if (result.ok || beforeDeadline()) return result;
           controller.abort();
           return timeout;
+        }).finally(() => {
+          if (this.#drainingTransition === controller) this.#drainingTransition = null;
         });
       return await Promise.race([expired, prepared]);
     } finally {
       clearTimeout(timer);
     }
+  }
+  #drainFailure() {
+    return {...fail("前の画面準備が終了するまでお待ちください。"), code:"SCENE_TRANSITION_DRAINING"};
   }
   async #load(name, signal, beforeDeadline = () => true) {
     signal?.throwIfAborted();
@@ -271,6 +279,7 @@ export class SceneRuntime {
     }
   }
   async activate(reference, context) {
+    if (this.#drainingTransition) return this.#drainFailure();
     const started = this.#call("beginActivation", context.activationId);
     if (!started.ok) return started;
     try {

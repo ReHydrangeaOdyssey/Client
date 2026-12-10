@@ -2062,6 +2062,21 @@ test("Rust Scene state releases failed transitions and validates binding identit
     } finally {
       Object.defineProperty(globalThis,"performance",clock);
     }
+    const schedule = globalThis.setTimeout;
+    let expire;
+    let stalled;
+    try {
+      globalThis.setTimeout = callback => { expire = callback; };
+      stalled = runtime.transition("title","version",1);
+    } finally {
+      globalThis.setTimeout = schedule;
+    }
+    expire();
+    assert.equal((await stalled).code,"SCENE_TRANSITION_TIMEOUT");
+    assert.equal((await runtime.transition("title","version",1)).code,"SCENE_TRANSITION_DRAINING");
+    ready({ok:true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(reads,[]);
     const scene={scene:"title",assets:{ui:{button:{start:{}},"toggle button":{}}}};
     const execute=()=>({ok:true,value:null});
     assert.equal(runtime.registerBinding(scene,"ui.button.start",execute).ok,true);
@@ -2098,7 +2113,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal(reads.length, beforeCancel);
     assert.equal(runtime.active,null);
     assert.equal(runtime.loading,false);
-    assert.deepEqual(loading,[true,false,true,false]);
+    assert.deepEqual(loading,[true,false,true,false,true,false]);
   } finally {
     if (needsCrypto) {
       if (previous) Object.defineProperty(globalThis, "crypto", previous);

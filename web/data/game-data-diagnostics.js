@@ -24,6 +24,7 @@ export const sceneDataMessages = {
   SCENE_INDEX_INVALID: "画面の一覧を読み込めませんでした。ゲームデータを再ダウンロードしてください。",
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
   SCENE_TRANSITION_TIMEOUT: "画面の準備が制限時間内に完了しませんでした。もう一度お試しください。",
+  SCENE_TRANSITION_DRAINING: "前の画面準備が終了するまでお待ちください。",
   QUEST_SCENE_ENTRY_REQUIRED: "この画面を開くためのクエスト状態を確認できません。",
 };
 
