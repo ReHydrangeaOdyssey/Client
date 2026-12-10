@@ -29,6 +29,16 @@ class AssetRouting(unittest.TestCase):
             build.main()
         self.assertEqual(rejected.exception.code, 2)
 
+    def test_direct_build_rejects_output_inside_the_asset_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            assets = pathlib.Path(folder) / "input"
+            output = assets / "publication"
+            args = ["build.py", "--publication-root", str(output), "--managed-assets-root", str(assets)]
+            with patch.object(sys, "argv", args), self.assertRaises(SystemExit) as rejected:
+                build.main()
+            self.assertEqual(rejected.exception.code, 2)
+            self.assertFalse(output.exists())
+
     def test_dictionary_size_matches_client_parser_limit(self):
         path = "png/assets_dict.json"
         managed.validate_dictionary_size(path, 8_000_000)

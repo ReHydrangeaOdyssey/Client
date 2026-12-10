@@ -12,7 +12,7 @@ import subprocess
 import sys
 import urllib.parse
 
-from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE
+from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE, require_separate_publication_root
 from managed_assets import validate_dictionary_size
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -269,14 +269,8 @@ def prepare_build(args, root):
 
 
 def verify_build_destination(args, root):
-    dist = (CLIENT_ROOT / "dist").resolve()
-    if root == dist or dist in root.parents:
-        raise ValueError("固定世代を作成する場合は dist の外の --directory を指定してください。")
+    require_separate_publication_root(root, CLIENT_ROOT, args.managed_assets_root or CLIENT_ROOT / "assets")
     dictionary_version_for_build(root, args.dictionary_version)
-    asset_root = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
-    for source in (dist, (CLIENT_ROOT / "assets").resolve(), asset_root):
-        if root == source or source in root.parents or root in source.parents:
-            raise ValueError("公開用の --directory は素材入力と dist から分離してください。")
     if root.exists() and (not root.is_dir() or (
             any(root.iterdir()) and not (root / DICTIONARY_MANIFEST).is_file())):
         raise ValueError("空のフォルダーか既存の固定世代の公開フォルダーを指定してください。")

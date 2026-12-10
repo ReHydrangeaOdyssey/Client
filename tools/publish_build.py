@@ -23,6 +23,15 @@ BOOTSTRAP_FILES = {
 }
 QUEST_RECOVERY_MODULE = "data/bootstrap-quest-recovery.js"
 
+def require_separate_publication_root(root, client_root, asset_root):
+    root = root.resolve()
+    client_root = client_root.resolve()
+    if root == client_root or root in client_root.parents:
+        raise ValueError("公開先にClientやその親フォルダーを指定できません。")
+    for source in ((client_root / "dist").resolve(), (client_root / "assets").resolve(), asset_root.resolve()):
+        if root == source or source in root.parents or root in source.parents:
+            raise ValueError("公開先は素材入力と dist から分離してください。")
+
 
 def check_artifact_size(path, size):
     suffix = pathlib.PurePosixPath(path).suffix.lower()

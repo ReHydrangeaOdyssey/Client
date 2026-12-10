@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import managed_assets
-from publish_build import build_manifest, publication_version, publish_build
+from publish_build import build_manifest, publication_version, publish_build, require_separate_publication_root
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -278,8 +278,10 @@ def main():
     parser.add_argument("--dictionary-digests", type=pathlib.Path,
                         help="Expected SHA-256 list for the six Client-distributed dictionaries")
     args = parser.parse_args()
-    if args.publication_root.resolve() == DIST.resolve() or DIST.resolve() in args.publication_root.resolve().parents:
-        parser.error("--publication-root must be outside dist")
+    try:
+        require_separate_publication_root(args.publication_root, ROOT, args.managed_assets_root)
+    except ValueError as error:
+        parser.error(str(error))
     scratch = ExitStack()
     try:
         dictionary = published_dictionary_root(args.publication_root)
