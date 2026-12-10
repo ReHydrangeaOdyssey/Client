@@ -20,6 +20,34 @@ import {GameAssets} from "../web/data/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
+
+test("a Wave saved at the transition deadline cannot start its clock", async t => {
+  const clock = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  let now = 0;
+  Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
+  t.after(() => Object.defineProperty(globalThis, "performance", clock));
+  let waveIndex = 1;
+  let expired = 0;
+  const battle = new QuestBattleController({
+    questForeground:true,
+    detachQuestClock(){},
+    async advanceQuestWave(_wave, _storage, _retire, current) {
+      assert.equal(current(),true);
+      waveIndex = 2;
+      now = 30_000;
+      assert.equal(current(),false);
+      return {ok:true};
+    },
+    activateQuestClock:() => assert.fail("An expired Wave cannot start"),
+  }, {storage:{}, wave:{wave_index:() => waveIndex, evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
+  {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {},
+    restart:() => assert.fail("An expired Wave cannot build its display")},
+  {waveTimeout:() => expired++});
+  assert.equal((await battle.update()).code,"QUEST_WAVE_TRANSITION_TIMEOUT");
+  assert.equal(battle.savedWaveIndex,2);
+  assert.equal(battle.acceptsInput,false);
+  assert.equal(expired,1);
+});
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";

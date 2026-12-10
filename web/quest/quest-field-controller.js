@@ -131,11 +131,11 @@ export function installQuestFieldController(runtime, view) {
       return fail("Questの演出先が見つかりません。");
     return runtime.questPresentation.scheduleSkillHits(skill.hits, movements);
   };
-  runtime.prepareQuestFieldVisuals = async (wave, layout, fallbackNode, allyOrientation) => {
+  runtime.prepareQuestFieldVisuals = async (wave, layout, fallbackNode, allyOrientation, stillCurrent = () => true) => {
     const scene = view.current;
     if (!scene) return fail("Questの描画先が見つかりません。");
     const request = ++fieldRequest;
-    const current = () => view.current === scene && request === fieldRequest;
+    const current = () => stillCurrent() && view.current === scene && request === fieldRequest;
     const prepared = await runtime.stageQuestField(wave, scene, current, layout, fallbackNode, allyOrientation);
     if (!prepared.ok) return prepared;
     let published = false;

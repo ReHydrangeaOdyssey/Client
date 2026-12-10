@@ -35,10 +35,10 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       if (!installed) resources?.dispose();
     }
   };
-  async function prepareField(wave) {
+  async function prepareField(wave, current) {
     const target = currentScene();
     if (target?.scene !== scene) return fail("クエストの画面が更新されました。");
-    const prepared = await mount(wave.quest_id(), wave);
+    const prepared = await mount(wave.quest_id(), wave, current);
     if (prepared.ok && currentScene() !== target) return fail("クエストの画面が更新されました。");
     return prepared;
   }
@@ -83,9 +83,10 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
           living_units_idle:readiness.living_units_idle && field.living_units_idle,
         };
       },
-      async restart(next, fieldPrepared = false) {
-        const field = fieldPrepared ? ok(null) : await prepareField(next);
+      async restart(next, fieldPrepared = false, current = () => true) {
+        const field = fieldPrepared ? ok(null) : await prepareField(next, current);
         if (!field.ok) return field;
+        if (!current()) return fail("次の Wave の準備要求が失効しました。");
         return display.restart ? display.restart(next) : field;
       },
     });

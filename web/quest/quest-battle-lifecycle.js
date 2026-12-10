@@ -32,6 +32,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
     : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
   runtime.questEntryRecoveryPending = () => failedEntry !== null && failedEntry.scene === runtime.active;
   runtime.questRecoveryReadOnly = () =>
+    runtime.questBattle?.waveTimeoutDraining === true ||
     (runtime.questEntryRecoveryPending() && !failedEntry.canReturn) ||
     (battleWithUnconfirmedRelease !== null && runtime.questBattle === battleWithUnconfirmedRelease);
   runtime.offerQuestEntryRecovery = ({savedWaveIndex, questCleanupError}) => {
@@ -74,6 +75,9 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
+        } else if (updated.code === "QUEST_WAVE_TRANSITION_TIMEOUT") {
+          waveStatus.textContent = "保存済みデータを確認して、続きから再開できます。";
+          showError(updated.error, "次の Wave の準備が時間切れになりました。", updated.code);
         } else if (sceneFailure) {
           showError({error:updated.error, scene:updated.retryScene ?? "result_quest"},
             "確定済みのクエスト結果を表示できませんでした。", updated.code ?? "QUEST_RESULT_SCENE_FAILED");

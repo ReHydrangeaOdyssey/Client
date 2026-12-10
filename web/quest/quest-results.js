@@ -46,6 +46,11 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       status.textContent = pending ? "次の Wave を準備しています。" : "";
       status.hidden = !pending;
     },
+    waveTimeout: () => {
+      const status = document.querySelector("#quest-wave-status");
+      status.textContent = "次の Wave の準備が時間切れになりました。保存処理の終了を確認しています。";
+      status.hidden = false;
+    },
     retiredWave: () => runtime.questVoice.retireWave(),
     stopWaveInput: () => runtime.cancelQuestInput(),
     heal: event => {

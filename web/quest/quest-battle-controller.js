@@ -1,5 +1,7 @@
 import {boundary, fail, ok} from "../shared/io.js";
 
+export const QUEST_WAVE_TRANSITION_TIMEOUT_MS = 30_000;
+
 function value(result) {
   if (!result.ok) throw new Error(result.error);
   return result.value;
@@ -26,6 +28,7 @@ export class QuestBattleController {
   #nextWaveSaved = false;
   #nextWaveDisplayReady = false;
   #waveRetired = false;
+  #waveTimeoutDraining = false;
   #finalReward = null;
   #defeatSaved = false;
   #defeatShown = false;
@@ -162,6 +165,7 @@ export class QuestBattleController {
   get signal() { return this.#lifecycle.signal; }
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
   get waveTransitionPending() { return this.#outcome === "next_wave"; }
+  get waveTimeoutDraining() { return this.#waveTimeoutDraining; }
   get waveAwaitingDisplay() { return this.#waveRetired && !this.#nextWaveDisplayReady; }
   get acceptsInput() {
     return !this.#endingPreparation && !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted;
@@ -354,42 +358,13 @@ export class QuestBattleController {
         this.signal.throwIfAborted();
         this.#clearShown = true;
       }
+      if (this.#outcome === "next_wave") return this.#switchWave();
       await this.#display.waitForForeground(this.signal);
       this.signal.throwIfAborted();
       const retire = objects => {
         this.signal.throwIfAborted();
         return this.#display.retire(objects);
       };
-      if (this.#outcome === "next_wave") {
-        if (!this.#waveRetired) {
-          this.#waveRetired = true;
-          this.#results?.retiredWave?.();
-        }
-        if (!this.#nextWaveSaved) {
-          const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire, () => !this.signal.aborted);
-          if (!saved.ok) return saved;
-          this.#nextWaveSaved = true;
-          this.#savedWaveIndex = this.#wave.wave_index?.();
-        }
-        await this.#waitForPresentation();
-        if (!this.#nextWaveDisplayReady) {
-          if (!this.#display.replacesWaveField && this.#results?.wave) value(this.#results.wave(this.#wave));
-          const restarted = await this.#display.restart(this.#wave);
-          if (restarted?.ok === false) return restarted;
-          this.#nextWaveDisplayReady = true;
-        }
-        this.signal.throwIfAborted();
-        const activated = this.#assets.activateQuestClock(this.#wave);
-        if (!activated.ok) return activated;
-        this.#nextWaveSaved = false;
-        this.#nextWaveDisplayReady = false;
-        this.#waveRetired = false;
-        this.#outcome = null;
-        this.#endingPreparation = false;
-        this.#clearShown = false;
-        this.#results?.waveTransition?.(false);
-        return ok("next_wave");
-      }
       if (this.#finalReward === null) {
         const saved = await this.#assets.finalizeQuest(this.#wave, this.#storage, retire);
         if (!saved.ok) return saved;
@@ -406,5 +381,75 @@ export class QuestBattleController {
       return ok({kind: "quest_clear", reward: this.#finalReward});
     });
     return result.ok ? result.value : result;
+  }
+
+  async #switchWave() {
+    const deadline = performance.now() + QUEST_WAVE_TRANSITION_TIMEOUT_MS;
+    const request = new AbortController();
+    const abort = () => request.abort();
+    const timeout = {...fail("次の Wave を制限時間内に開始できませんでした。"),
+      code:"QUEST_WAVE_TRANSITION_TIMEOUT"};
+    const expire = () => {
+      if (request.signal.aborted) return;
+      this.#waveTimeoutDraining = true;
+      abort();
+      this.#results?.waveTimeout?.();
+    };
+    const current = () => !this.signal.aborted && !request.signal.aborted && performance.now() < deadline;
+    this.signal.addEventListener("abort", abort, {once:true});
+    const timer = setTimeout(expire, Math.max(0, deadline - performance.now()));
+    try {
+      // The underlying work retains its locks until it settles, even after the deadline.
+      const prepared = await boundary(() => this.#prepareNextWave(current, request.signal));
+      this.signal.throwIfAborted();
+      if (!current()) {
+        expire();
+        return timeout;
+      }
+      const result = prepared.ok ? prepared.value : prepared;
+      if (!result.ok) return result;
+      const activated = this.#assets.activateQuestClock(this.#wave);
+      if (!activated.ok) return activated;
+      this.#nextWaveSaved = false;
+      this.#nextWaveDisplayReady = false;
+      this.#waveRetired = false;
+      this.#outcome = null;
+      this.#endingPreparation = false;
+      this.#clearShown = false;
+      this.#results?.waveTransition?.(false);
+      return ok("next_wave");
+    } finally {
+      clearTimeout(timer);
+      this.signal.removeEventListener("abort", abort);
+      this.#waveTimeoutDraining = false;
+    }
+  }
+
+  async #prepareNextWave(current, signal) {
+    const expired = () => fail("次の Wave の準備要求が失効しました。");
+    await this.#display.waitForForeground(signal);
+    if (!current()) return expired();
+    if (!this.#waveRetired) {
+      this.#waveRetired = true;
+      this.#results?.retiredWave?.();
+    }
+    if (!this.#nextWaveSaved) {
+      const retire = objects => current() ? this.#display.retire(objects) : expired();
+      const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire, current);
+      if (!saved.ok) return saved;
+      this.#nextWaveSaved = true;
+      this.#savedWaveIndex = this.#wave.wave_index?.();
+    }
+    if (!current()) return expired();
+    if (!this.#assets.questForeground) await this.#display.waitForForeground(signal);
+    if (!current()) return expired();
+    if (!this.#nextWaveDisplayReady) {
+      if (!this.#display.replacesWaveField && this.#results?.wave) value(this.#results.wave(this.#wave));
+      const restarted = await this.#display.restart(this.#wave, false, current);
+      if (restarted?.ok === false) return restarted;
+      if (!current()) return expired();
+      this.#nextWaveDisplayReady = true;
+    }
+    return ok(null);
   }
 }
