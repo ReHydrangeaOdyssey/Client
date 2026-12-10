@@ -1,9 +1,9 @@
-import {writeAssetBlob} from "./asset-blob.js";
-import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
-import {verifyAssetWriterStopped} from "./asset-writer-state.js";
-import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
-import {selectedClientBuild} from "./client-build-storage.js";
+import {writeAssetBlob} from "../asset-blob.js";
+import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
+import {verifyAssetWriterStopped} from "../asset-writer-state.js";
+import {managedAssetInventory, managedAssetMarker} from "../managed-asset-paths.js";
+import {selectedClientBuild} from "../client-build-storage.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";

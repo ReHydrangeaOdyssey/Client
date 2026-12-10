@@ -9,10 +9,10 @@ import {LocalDeletion} from "../web/data/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
-import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
-import {prepareStartupDictionaries} from "../web/data/startup-dictionaries.js";
+import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
@@ -211,8 +211,8 @@ import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/
 import {installDisplayModelSettings} from "../web/quest/display-model-settings-ui.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
-  prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
-import {syncDictionaryPointer} from "../web/data/dictionary-generation.js";
+  prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-staging.js";
+import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-generation.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";

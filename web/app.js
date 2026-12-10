@@ -19,9 +19,9 @@ import {createStartupProgress, showStartupDistributionStatus, showStartupRecover
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
-import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/startup-dictionaries.js";
-import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
-import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
+import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
+import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release.js";
+import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {offlineTransaction} from "./data/offline-store.js";

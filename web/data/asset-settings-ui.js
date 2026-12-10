@@ -1,6 +1,6 @@
 import {boundary} from "../shared/io.js";
 import {storageError} from "../shared/user-error.js";
-import {readDictionaryPolicy, saveDictionaryUpdatePreference} from "./dictionary-update-policy.js";
+import {readDictionaryPolicy, saveDictionaryUpdatePreference} from "./dictionary/dictionary-update-policy.js";
 import {generation} from "./offline-store.js";
 
 export function installAssetSettingsUI({

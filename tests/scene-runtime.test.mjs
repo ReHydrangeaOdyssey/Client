@@ -23,7 +23,7 @@ import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-data-preparation.js";
 import {watchStartupPreparation} from "../web/data/startup-recovery-ui.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {verifyBuildDictionaryCompatibility} from "../web/data/build-dictionary-compatibility.js";
+import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
@@ -32,7 +32,7 @@ import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
-import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {

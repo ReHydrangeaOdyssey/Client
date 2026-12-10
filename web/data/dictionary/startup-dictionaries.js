@@ -1,7 +1,7 @@
-import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
+import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
-import {DECODER} from "./game-assets-files.js";
+import {DECODER} from "../game-assets-files.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 
 export async function prepareStartupDictionaries(options) {

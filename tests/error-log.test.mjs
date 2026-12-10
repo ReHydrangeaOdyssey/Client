@@ -7,7 +7,7 @@ import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
 import {checkDistributionRevision, checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
-import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
+import {applyPublishedDictionary} from "../web/data/dictionary/dictionary-release-apply.js";
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
 import {resolveStartupBuild} from "../web/data/client-build-startup.js";

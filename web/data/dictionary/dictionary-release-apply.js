@@ -1,16 +1,16 @@
-import {assetPolicy, fail, ok} from "../shared/io.js";
+import {assetPolicy, fail, ok} from "../../shared/io.js";
 import {syncDictionaryPointer} from "./dictionary-generation.js";
-import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {requireSettledAssetOperations} from "./asset-operation-guard.js";
+import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
+import {requireSettledAssetOperations} from "../asset-operation-guard.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
-import {recoverBuildDictionary} from "./client-build-dictionary-journal.js";
-import {selectedClientBuild} from "./client-build-storage.js";
-import {staticInventory} from "./distribution-files.js";
-import {requestBuildWorker} from "./distribution-worker.js";
+import {recoverBuildDictionary} from "../client-build-dictionary-journal.js";
+import {selectedClientBuild} from "../client-build-storage.js";
+import {staticInventory} from "../distribution-files.js";
+import {requestBuildWorker} from "../distribution-worker.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 import {planStaticDictionaryReplacement} from "./dictionary-staging.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../offline-store.js";
 
 function deferred(error, diagnostic) {
   return {...fail(error), kind:"deferred", diagnostic};

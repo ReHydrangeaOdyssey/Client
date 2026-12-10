@@ -1,6 +1,6 @@
-import {opfsDirectory, readOpfsFileIfPresent} from "../shared/io.js";
-import {assetMatches, writeAssetBlob} from "./asset-blob.js";
-import {readAssetVerification, recordAssetVerification, restoreAssetVerification} from "./asset-verification.js";
+import {opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetMatches, writeAssetBlob} from "../asset-blob.js";
+import {readAssetVerification, recordAssetVerification, restoreAssetVerification} from "../asset-verification.js";
 
 export async function dictionaryAssetFile(path) {
   return readOpfsFileIfPresent(path.slice(2).split("/"));

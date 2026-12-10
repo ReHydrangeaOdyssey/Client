@@ -5,8 +5,8 @@ import {stageClientBuild} from "./client-build-candidate.js";
 import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
-import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
-import {checkDictionaryRelease} from "./dictionary-release.js";
+import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
+import {checkDictionaryRelease} from "./dictionary/dictionary-release.js";
 
 export const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
