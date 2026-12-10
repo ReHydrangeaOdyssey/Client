@@ -8,7 +8,7 @@ import {presentNormalAction} from "../web/quest/battle/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/battle/quest-skill-motion.js";
 import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from "../web/quest/battle/quest-effect.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
+import {presentQuestRetirement} from "../web/quest/battle/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/battle/quest-battle-controller.js";
 import {installQuestResults} from "../web/quest/results/quest-results.js";
 import {QuestDefeatView} from "../web/quest/results/quest-defeat-view.js";

@@ -1,4 +1,4 @@
-import {boundary, fail} from "../shared/io.js";
+import {boundary, fail} from "../../shared/io.js";
 
 export async function presentQuestRetirement(pendingByWave, wave, finalWave, present) {
   let pending = pendingByWave.get(wave);
