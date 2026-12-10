@@ -193,12 +193,17 @@ test("a fixed Build is read from its verified Active cache and projects only man
     entries.filter(entry => ["character_csv", "fallback_asset", "scene_json"].includes(entry.kind)));
   let responseStatus = 200;
   let fixedBytes = raw;
+  let publishedBytes = raw;
   t.mock.method(globalThis, "fetch", async (url, fetchOptions) => {
-    if (url === "./static_manifest.json") return new Response(raw);
+    if (url === "./static_manifest.json") return new Response(publishedBytes);
+    assert.equal(publishedBytes, raw, "an obsolete manifest must not trigger a fixed Build request");
     assert.equal(url, `./builds/${buildId}/static_manifest.json`);
     assert.equal(fetchOptions.headers["X-ReORSG-Update-Manifest"], "1");
     return new Response(fixedBytes, {status:responseStatus});
   });
+  publishedBytes = JSON.stringify({schema_version:2, client_build_id:buildId, files:entries});
+  assert.equal((await checkPublishedClientBuild(null)).ok, false);
+  publishedBytes = raw;
   const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
   assert.equal(repaired.value.generation.client_version, clientVersion);
   const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
