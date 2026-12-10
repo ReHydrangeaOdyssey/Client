@@ -1,8 +1,7 @@
 import {boundary} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {deletionPolicy} from "./offline-store.js";
-
-const RETIRED_CATEGORIES = new Set(["assets", "queued_imports"]);
+import {RETIRED_DELETION_CATEGORIES} from "./local-deletion.js";
 
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 export class LocalDeletionUI {
@@ -46,7 +45,6 @@ export class LocalDeletionUI {
     this.page("削除するデータを選択");
     const fields=element("fieldset"),checks=[];this.dialog.append(fields);
     for(const option of await this.service.options()){
-      if (RETIRED_CATEGORIES.has(option.id)) continue;
       this.labels.set(option.id,option.label);
       const label=element("label"),input=element("input");input.type="checkbox";input.value=option.id;
       label.append(input,document.createTextNode(option.label));fields.append(label,element("br"));checks.push(input);
@@ -78,7 +76,7 @@ export class LocalDeletionUI {
   }
   recovery(journal) {
     this.page("未完了の削除があります");
-    if (journal.categories.some(category => RETIRED_CATEGORIES.has(category))) {
+    if (journal.categories.some(category => RETIRED_DELETION_CATEGORIES.includes(category))) {
       this.status.textContent = "旧バージョンの素材削除記録が残っています。";
       this.action("閉じる", () => this.dialog.close());
       return;

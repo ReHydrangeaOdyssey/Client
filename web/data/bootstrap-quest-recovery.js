@@ -8,7 +8,7 @@ import {discardUnavailableCheckpoint, readQuestRecovery, updateQuestReward} from
 export async function openBootstrapQuestRecovery({id, hash}) {
   await init();
   setRustCore(wasm);
-  const deletion = new LocalDeletion(() => []);
+  const deletion = new LocalDeletion();
   return {
     inspect:() => recover(control => control.pending
       ? ok({kind:"checkpoint_reset_pending"}) : readQuestRecovery(), {allowCheckpointJournal:true}),

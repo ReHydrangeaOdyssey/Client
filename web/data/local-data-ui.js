@@ -12,7 +12,7 @@ export function installLocalDataUI(view, {stopVoice, itemBalances}) {
     stopVoice();
     view.assets.invalidateDictionaries({generation:generationId, reason:"dictionary_generation_changed"});
   };
-  const deletion = new LocalDeletion(()=>view.assets.deletionPaths(),()=>{
+  const deletion = new LocalDeletion(()=>{
     stopVoice();view.assets.invalidateDictionaries({reason:"local_data_deleted"});
     deletionChannel.postMessage({changed:true});
   },state=>{

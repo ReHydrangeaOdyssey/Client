@@ -514,10 +514,4 @@ export class SceneAssets {
     }
     return null;
   }
-  async deletionPaths() {
-    const paths=[];
-    for(const extension of EXTENSIONS)for(const path of await this.paths(extension,true))paths.push("assets/"+path);
-    for(const name of ["CUT","STICK","HIT","SHOOT"])paths.push(`assets/memorial/json/collection/${name}.json`);
-    return paths;
-  }
 }

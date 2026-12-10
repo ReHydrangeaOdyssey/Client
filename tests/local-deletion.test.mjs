@@ -36,7 +36,6 @@ import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStati
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
-import {previewWaitingAssetDiscard} from "../web/data/asset-ready-ui.js";
 import {placeWaitingAssetJob} from "../web/data/asset-ready-placement.js";
 import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/asset-verification.js";
@@ -53,7 +52,7 @@ test("checkpoint-only reset journals an unreadable snapshot without deleting oth
   env.files.set("settings/quest_party.json", "party");
   env.files.set("log/error.log", "diagnostics");
   env.files.set("assets/test.png", "user asset");
-  const deletion = new LocalDeletion(() => assert.fail("asset selection is outside the confirmed scope"));
+  const deletion = new LocalDeletion();
   const original = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
   assert.deepEqual(original.files.map(item => item.path), [".cache/quest.json"]);
   env.files.set(".cache/quest.json", "replacement checkpoint");
@@ -702,7 +701,8 @@ test("active GameAssets inventory protects managed files from user imports and d
   await withAssetImportJob(sceneAssets, await generation(), new AbortController().signal, async (_, plan) => {
     await assert.rejects(plan(file), {supportCode:"ASSET_IMPORT_MANAGED_PATH"});
   });
-  assert.deepEqual(await new LocalDeletion(async () => [destination]).choices(), []);
+  await assert.rejects(new LocalDeletion().preview({categories:["assets"], assetPaths:[destination]}),
+    {supportCode:"LOCAL_DELETION_CATEGORY_RETIRED"});
   assert.equal(env.files.get(destination), original);
 });
 
@@ -1458,30 +1458,12 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.equal(store.get(first.import_id).state, "ready");
   const payload = `cache/temp/user_import/${first.import_id}/payload`;
   assert.equal(env.files.has(payload), true);
-  const deletion = new LocalDeletion(async () => []);
-  const [choice] = await deletion.queueChoices();
-  assert.equal(choice.path, payload);
-  const waitingJob = (await listWaitingImportJobs()).find(candidate => candidate.id === job.job_id);
-  const {plan, execute} = await previewWaitingAssetDiscard(waitingJob, deletion);
-  assert.equal(plan.files.length, 1);
-  assert.equal(plan.files[0].size, png.length);
-  const storedJobs = env.imports.get("asset_import_jobs");
-  const originalJob = storedJobs.get(job.job_id);
-  storedJobs.set(job.job_id, {...originalJob, attempt_id:originalJob.attempt_id + 1});
-  await assert.rejects(execute(), /現在の状態から配置できません/);
+  const deletion = new LocalDeletion();
+  await assert.rejects(deletion.preview({categories:["queued_imports"], assetPaths:[payload]}),
+    {supportCode:"LOCAL_DELETION_CATEGORY_RETIRED"});
   assert.equal(env.files.has(payload), true);
   assert.equal(store.get(first.import_id).state, "ready");
-  storedJobs.set(job.job_id, originalJob);
-  env.failures.add(payload);
-  assert.equal((await execute()).complete, false);
-  assert.equal(store.get(first.import_id).state, "ready");
-  env.failures.delete(payload);
-  assert.equal((await deletion.resume()).complete, true);
-  assert.equal(env.files.has(payload), false);
-  assert.equal(store.get(first.import_id).reason, "user_discarded");
-  assert.equal(store.get(first.import_id).read_complete, false);
   assert.deepEqual(Buffer.from(env.files.get("assets/images/last.png")), png);
-  assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).status, "cancelled");
 }
 
 test("resuming a stage-only job preserves ready payloads and restores lost copies",
@@ -3285,7 +3267,7 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.equal(staleEdit.ok,true);
     const epoch=await generation();
     env.files.set("settings/quest_party.json","party");
-    const deletion=new LocalDeletion(async()=>[]);
+    const deletion=new LocalDeletion();
     const plan=await deletion.preview({categories:["party","cache"],assetPaths:[]});
     env.failures.add("settings/quest_party.json");
     const first=await deletion.execute(plan);assert.equal(first.complete,false);
@@ -3293,7 +3275,7 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.equal(env.records.get("deletion-control").pending.completed.length,1);
     assert.equal((await guardedWrite(epoch,()=>{throw new Error("must not run");})).ok,false);
     env.failures.clear();
-    assert.equal((await new LocalDeletion(async()=>[]).resume()).complete,true);
+    assert.equal((await new LocalDeletion().resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
     assert.equal((await editor.read()).value,null);
@@ -3383,7 +3365,7 @@ test("unsupported Quest party re-edit checks the confirmed file before saving re
 test("changed confirmation and competing Quest lease do not delete anything",async()=>{
   const env=browser();
   try{
-    env.files.set("config.cnf","old");const deletion=new LocalDeletion(async()=>[]);
+    env.files.set("config.cnf","old");const deletion=new LocalDeletion();
     const plan=await deletion.preview({categories:["settings"],assetPaths:[]});
     env.files.set("config.cnf","new");await assert.rejects(deletion.execute(plan),/confirm.*again/);
     assert.equal(env.records.has("deletion-control"),false);assert.equal(env.files.get("config.cnf"),"new");
