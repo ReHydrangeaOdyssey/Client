@@ -32,10 +32,12 @@ export class QuestFieldVisuals {
   async prepare(questId, wave, current) {
     const prepared = await boundary(async () => {
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-      const initialized = this.presentation.ensureWave(wave);
+      let roster;
+      const readRoster = () => roster ??= wave.presentation_roster();
+      const initialized = this.presentation.ensureWave(wave, readRoster);
       if (!initialized.ok) throw new Error(initialized.error);
       this.#waveIndex = wave.wave_index?.();
-      const actors = JSON.parse(wave.presentation_roster()).map(actor => ({...actor,state:0}));
+      const actors = JSON.parse(readRoster()).map(actor => ({...actor,state:0}));
       for (const actor of actors) {
         if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
         const shown = this.presentation.character(actor.instance_id);

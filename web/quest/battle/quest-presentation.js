@@ -32,16 +32,16 @@ export class QuestPresentation {
   resetCamera(...args) { JSON.parse(this.#core.call("resetCamera", JSON.stringify(args))); }
   shake(...args) { return JSON.parse(this.#core.call("shake", JSON.stringify(args))); }
   addCharacter(...args) { return JSON.parse(this.#core.call("addCharacter", JSON.stringify(args))); }
-  initializeWave(wave) {
-    const initialized = JSON.parse(this.#core.call("initializeWave", `[${wave.presentation_roster()}]`));
+  initializeWave(wave, roster = wave.presentation_roster()) {
+    const initialized = JSON.parse(this.#core.call("initializeWave", `[${roster}]`));
     if (initialized.ok) this.#initializedWave = null;
     return initialized;
   }
-  ensureWave(wave) {
+  ensureWave(wave, readRoster = () => wave.presentation_roster()) {
     const index = wave.wave_index();
     if (this.#initializedWave?.wave === wave && this.#initializedWave.index === index)
       return ok(null);
-    const initialized = this.initializeWave(wave);
+    const initialized = this.initializeWave(wave, readRoster());
     if (initialized.ok) this.#initializedWave = {wave,index};
     return initialized;
   }

@@ -2566,7 +2566,11 @@ test("Quest uses the fallback after a registered model loses a dependency", asyn
   const presentation = new QuestPresentation();
   const actor = {instance_id:1,id:1,formation_slot:5,ally:true,
     conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}};
-  const wave = {wave_index:() => 1,presentation_roster:() => JSON.stringify([actor])};
+  let rosterReads = 0;
+  const wave = {wave_index:() => 1, presentation_roster() {
+    rosterReads++;
+    return JSON.stringify([actor]);
+  }};
   const model = {structureRef:7,fingerprint:"verified-at-registration"};
   const invalidations = [];
   const gameAssets = {
@@ -2580,6 +2584,7 @@ test("Quest uses the fallback after a registered model loses a dependency", asyn
   const field = new QuestFieldVisuals(view,scene,presentation,gameAssets,{},() => { fallback++; return {}; }, "right");
   try {
     assert.equal((await field.prepare(7,wave,() => true)).ok,true);
+    assert.equal(rosterReads, 1);
     assert.deepEqual(invalidations,[[7,model]]);
     assert.equal(fallback,1);
   } finally {
