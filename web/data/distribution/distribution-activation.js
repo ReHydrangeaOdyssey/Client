@@ -15,7 +15,8 @@ import {fetchDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionar
 import {switchStaticDictionary} from "../dictionary/dictionary-activation.js";
 import {activeDictionaryMatchesManifest} from "../dictionary/dictionary-generation.js";
 import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
-import {dictionaryObsoletePaths, planStaticDictionaryReplacement} from "../dictionary/dictionary-replacement-plan.js";
+import {dictionaryObsoletePaths} from "../dictionary/dictionary-relocation-recovery.js";
+import {planStaticDictionaryReplacement} from "../dictionary/dictionary-replacement-plan.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
   staticManifestPath} from "./distribution-cache-names.js";
 

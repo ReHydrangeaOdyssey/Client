@@ -4,7 +4,7 @@ import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset
 import {switchStaticDictionary} from "../dictionary/dictionary-activation.js";
 import {ACTIVE_DICTIONARY_PATH} from "../dictionary/dictionary-pointer.js";
 import {applyDictionaryObsoleteFiles} from "../dictionary/dictionary-relocation-files.js";
-import {dictionaryObsoletePaths} from "../dictionary/dictionary-replacement-plan.js";
+import {dictionaryObsoletePaths} from "../dictionary/dictionary-relocation-recovery.js";
 import {cacheFile, readActiveCacheName, staticInventory, storeCachedStaticFile,
   verifiedBytes, writeStaticJournalStage} from "./distribution-files.js";
 import {activeCacheKey, staticUpdateJournalKey, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
