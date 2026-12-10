@@ -10,7 +10,7 @@ import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, stor
 import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "../distribution/distribution-scenes.js";
+import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, distributionDownloadPlan, isOptionalScene} from "../distribution/distribution-scenes.js";
 
 async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
   signal?.throwIfAborted();
@@ -172,13 +172,12 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const contents = new Map();
   const unavailable = new Map();
   const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
-  const totalBytes = manifest.files.reduce((total, entry) => total + entry.size_bytes, 0);
+  const {totalBytes, order} = distributionDownloadPlan(manifest.files, initial);
   let received = 0;
   const receivedByFile = new Map();
   const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
     {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
   progress();
-  const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
   async function collect(index) {
     const entry = manifest.files[index];

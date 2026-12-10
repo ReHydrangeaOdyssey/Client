@@ -5,7 +5,7 @@ import {FEATURE_FILES} from "../game-assets/game-assets-files.js";
 import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {buildStorageParts} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
-import {prioritizeInitialScenes} from "./distribution-scenes.js";
+import {distributionDownloadPlan} from "./distribution-scenes.js";
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
@@ -13,10 +13,9 @@ export async function collectDistributionFiles({
 }) {
   const staged = new Map();
   const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
-  const bytesTotal = files.reduce((sum, entry) => sum + entry.size_bytes, 0);
+  const {totalBytes:bytesTotal, order} = distributionDownloadPlan(files, initial);
   let receivedBytes = 0;
   onProgress(task, 0, files.length);
-  const order = initial ? prioritizeInitialScenes(files) : files.keys();
   for (const index of order) {
     const entry = files[index];
     signal?.throwIfAborted();

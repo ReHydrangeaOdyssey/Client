@@ -10,10 +10,11 @@ import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-b
 export const INITIAL_PROGRESS_SCENE = "assets/scene/scene_downloading.json";
 export const SCENE_INDEX = "assets/scene/scene_index.json";
 
-export function prioritizeInitialScenes(files) {
-  const order = assetPolicy("initialSceneOrder", files.map(entry => entry.path));
-  if (!order.ok) throw new Error(order.error);
-  return order.value;
+export function distributionDownloadPlan(files, initial) {
+  const plan = assetPolicy("distributionDownloadPlan",
+    files.map(entry => [entry.path, entry.size_bytes]), initial);
+  if (!plan.ok) throw new Error(plan.error);
+  return {totalBytes:plan.value.totalBytes, order:plan.value.order ?? files.keys()};
 }
 
 export function isOptionalScene(path) {

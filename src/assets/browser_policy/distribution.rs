@@ -9,17 +9,21 @@ const INITIAL_SCENES: [&str; 2] = [
     "assets/scene/scene_downloading.json",
 ];
 
-pub(super) fn initial_scene_order(paths: &Value) -> Result<Value, &'static str> {
-    let paths = paths.as_array().ok_or("invalid_distribution_paths")?;
-    let priority = INITIAL_SCENES.map(|scene| paths.iter().position(|path| path == scene));
-    let remaining = (0..paths.len()).filter(|index| !priority.contains(&Some(*index)));
-    Ok(json!(
-        priority
-            .into_iter()
-            .flatten()
-            .chain(remaining)
-            .collect::<Vec<_>>()
-    ))
+pub(super) fn download_plan(files: &Value, initial: bool) -> Result<Value, &'static str> {
+    let files = files.as_array().ok_or("invalid_distribution_files")?;
+    let mut total = 0.0;
+    // Add declared file sizes in manifest order to match the browser's progress total.
+    for file in files {
+        total += file[1].as_f64().ok_or("invalid_distribution_file_size")?;
+    }
+    let order = initial.then(|| initial_scene_order(files));
+    Ok(json!({"totalBytes":total,"order":order}))
+}
+
+fn initial_scene_order(files: &[Value]) -> Vec<usize> {
+    let priority = INITIAL_SCENES.map(|scene| files.iter().position(|file| file[0] == scene));
+    let remaining = (0..files.len()).filter(|index| !priority.contains(&Some(*index)));
+    priority.into_iter().flatten().chain(remaining).collect()
 }
 
 pub(super) fn is_optional_scene(path: &str) -> bool {
