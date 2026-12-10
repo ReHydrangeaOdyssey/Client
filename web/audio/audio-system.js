@@ -114,6 +114,8 @@ export class AudioSystem {
         // The prepared PCM matches the hash, but permission resumes against the new Scene's asset.
         this.pendingBgm.resource = resource;
         this.pendingBgm.isCurrent = isCurrent;
+      } else if (kind === "bgm" && this.bgm?.hash === resource.hash) {
+        this.bgm.assetPath = resource.assetPath;
       }
       prepared?.dispose();
       return {ok:true,state:this.bgm?.state ?? "permission_pending"};

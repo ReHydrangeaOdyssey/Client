@@ -157,6 +157,12 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     assert.deepEqual(calls, ["open","pull","start"]);
     const active = audio.bgm;
     assert.equal(active.assetPath, sameContent.assetPath);
+    audio.transition(resource.hash);
+    assert.equal((await audio.play(resource, "bgm")).ok, true);
+    audio.invalidateAsset({path:sameContent.assetPath, old_hash:sameContent.hash});
+    assert.equal(audio.bgm, active);
+    assert.equal(active.assetPath, resource.assetPath);
+    assert.deepEqual(calls, ["open","pull","start"]);
     const createGain = audio.context.createGain;
     audio.context.createGain = () => ({
       connect() { throw new Error("BGM gain connection failed"); }, disconnect(){},
