@@ -1,4 +1,5 @@
 import {boundary} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
@@ -73,6 +74,13 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         waveStatus.hidden = false;
         waveStatus.textContent = sceneFailure ? "結果は保存済みです。" : savedWaveStatus(battle);
         if (updated.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED") {
+          reportError(updated.code, {
+            component:"quest", operation:"switch_wave", exception:updated.exception,
+            occurrence:updated.exception ?? updated,
+            detail:{...updated.logContext, path:updated.path ?? "./.cache/quest.json",
+              diagnostic:updated.diagnostic ?? updated.reason ?? "checkpoint_recovery_required",
+              wave:battle.savedWaveIndex},
+          });
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
         } else if (updated.code === "QUEST_WAVE_TRANSITION_TIMEOUT") {
@@ -82,7 +90,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           showError({error:updated.error, scene:updated.retryScene ?? "result_quest"},
             "確定済みのクエスト結果を表示できませんでした。", updated.code ?? "QUEST_RESULT_SCENE_FAILED");
         } else {
-          showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED");
+          showError(updated.error, "クエストの進行を続けられませんでした。", "QUEST_UPDATE_FAILED", updated);
         }
       } else if (failedBattle === battle) {
         runtime.gameAssets.resetQuestClock();
