@@ -23,7 +23,7 @@ export async function installFirstBuild({id, hash, onProgress}) {
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("初回取得の配信範囲を確認できません。");
     const built = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => stageClientBuild(published.value, scope, onProgress,
-      {allowUnavailableFeatures:true}));
+      {allowUnavailableFeatures:true, initial:true}));
     if (!built.ok) return built;
     const release = await checkDictionaryRelease();
     if (!release.ok) return release;

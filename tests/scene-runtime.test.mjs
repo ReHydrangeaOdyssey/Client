@@ -741,6 +741,23 @@ test("a missing Gacha table in an active fixed Build does not fail static startu
   assert.equal(strict.ok,false);
 });
 
+test("initial distribution requests the index and progress Scene before other Scenes", async () => {
+  const paths = ["assets/scene/title.json", "assets/scene/home.json",
+    "assets/scene/scene_downloading.json", "assets/scene/scene_index.json"];
+  const requested = [];
+  const source = {
+    files:paths.map(path => ({path, kind:"scene_json", required_for:"optional", size_bytes:0})),
+    baseUrl:new URL("https://client.test/"),
+    cache:{match:async url => { requested.push(url.pathname.slice(1)); }},
+    reuseActive:true, scenePaths:new Set(), unavailable:new Map(), onProgress(){},
+  };
+  assert.equal((await collectDistributionFiles({...source, initial:true})).ok,true);
+  assert.deepEqual(requested, [paths[3], paths[2], paths[0], paths[1]]);
+  requested.length = 0;
+  assert.equal((await collectDistributionFiles(source)).ok,true);
+  assert.deepEqual(requested, paths);
+});
+
 test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {
   const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
   const scope = "https://client.invalid/play/";

@@ -7,6 +7,13 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
 
+export function prioritizeInitialScenes(files) {
+  const index = files.findIndex(entry => entry.path === "assets/scene/scene_index.json");
+  const progress = files.findIndex(entry => entry.path === "assets/scene/scene_downloading.json");
+  const priority = [index, progress].filter(position => position !== -1);
+  return [...priority, ...[...files.keys()].filter(position => !priority.includes(position))];
+}
+
 export function isOptionalScene(path) {
   return /^assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(path) &&
     path !== "assets/scene/title.json" && path !== "assets/scene/scene_index.json";

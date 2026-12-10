@@ -9,7 +9,7 @@ import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, stor
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {isOptionalScene} from "./distribution-scenes.js";
+import {isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
 
 async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive}) {
   const url = new URL(entry.path, scope);
@@ -87,7 +87,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
 }
 
 export async function stageClientBuild(candidate, scope, onProgress, {
-  readSource = null, repairActive = false, allowUnavailableFeatures = false,
+  readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
 } = {}) {
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   if (repairActive) {
@@ -117,7 +117,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const unavailable = new Map();
   const sourceOptions = {readSource, repairActive};
   onProgress("Clientを取得・検証中", 0, manifest.files.length);
-  for (const [index, entry] of manifest.files.entries()) {
+  const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
+  for (const index of order) {
+    const entry = manifest.files[index];
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, sourceOptions);
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
@@ -128,7 +130,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       continue;
     }
     contents.set(entry.path, saved.value);
-    onProgress("Clientを取得・検証中", index + 1, manifest.files.length);
+    onProgress("Clientを取得・検証中", contents.size, manifest.files.length);
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))
     return fail("起動ページまたはService Workerが配布目録にありません。");
