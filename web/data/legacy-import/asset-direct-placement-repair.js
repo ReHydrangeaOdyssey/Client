@@ -5,7 +5,7 @@ import {pendingImportBatches, readBatchRepairs, readDirectRecoveryItems, storeBa
 import {validateImportFormat} from "./asset-import-format.js";
 import {importPayloadPath, verifiedPayloadHandle} from "./asset-import-payloads.js";
 import {trackDestinationWrites, verifyBatchWriterStopped} from "../storage/asset-writer-state.js";
-import {isManagedAssetPath, managedAssetPathKeys} from "../managed-asset-paths.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {allocateLocalId} from "../storage/offline-store.js";
 
 export async function checkRecoveryDictionary(sceneAssets, batch, items) {

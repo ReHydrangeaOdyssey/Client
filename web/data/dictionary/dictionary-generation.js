@@ -2,7 +2,7 @@ import {writeAssetBlob} from "../storage/asset-blob.js";
 import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
-import {managedAssetInventory, managedAssetMarker} from "../managed-asset-paths.js";
+import {managedAssetInventory, managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
 import {selectedClientBuild} from "../client-build/client-build-storage.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];

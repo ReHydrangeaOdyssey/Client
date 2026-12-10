@@ -4,7 +4,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../stora
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";
 import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
-import {managedAssetPathKeys} from "../managed-asset-paths.js";
+import {managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";

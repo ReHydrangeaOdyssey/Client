@@ -8,8 +8,8 @@ import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from ".
 import {presentQuestRetirement} from "../../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../../economy/offline-economy.js";
 import {DisplayModelSessions} from "../display-model-sessions.js";
-import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-asset-publication.js";
-import {managedAssetMarker} from "../managed-asset-paths.js";
+import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
+import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";

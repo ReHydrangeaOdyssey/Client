@@ -6,7 +6,7 @@ import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems,
   transitionPlannedImportBatch} from "./asset-import-batches.js";
 import {trackDestinationWrites, verifyBatchWriterStopped} from "../storage/asset-writer-state.js";
-import {isManagedAssetPath, managedAssetPathKeys} from "../managed-asset-paths.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {importPayloadPath, readImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
 import {backupPrevious, cleanPlacement, ensureMovePayload, exists, moveReadyPayload, readDestination, revertPath,
   verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";

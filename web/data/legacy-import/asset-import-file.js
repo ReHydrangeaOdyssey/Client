@@ -4,7 +4,7 @@ import {confirmedImport, importReceipt, replacesExistingAsset, requireUserAssetD
 import {dictionaryGenerationChanged, dictionaryPlan} from "./asset-import-dictionaries.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash, writeAssetBlob} from "../storage/asset-blob.js";
-import {managedAssetPathKeys} from "../managed-asset-paths.js";
+import {managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {replaceImportedAsset} from "./asset-operation-replacement.js";
 import {assetPreferences} from "./asset-preferences.js";
 import {recordAssetVerification, verificationMetadata} from "../storage/asset-verification.js";

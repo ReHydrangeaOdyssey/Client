@@ -1,7 +1,7 @@
-import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
-import {selectedClientBuild} from "./client-build/client-build-storage.js";
-import {readBuildGameAssetsManifest} from "./distribution/distribution-manifest-projection.js";
+import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {selectedClientBuild} from "../client-build/client-build-storage.js";
+import {readBuildGameAssetsManifest} from "../distribution/distribution-manifest-projection.js";
 
 async function read(directory, name) {
   const file = await readDirectoryFile(directory, name);

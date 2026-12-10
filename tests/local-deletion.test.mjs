@@ -199,7 +199,7 @@ test("a Wave that reaches the deadline during clock activation leaves input lock
 });
 import {enterQuestSession, questBattleEntry} from "../web/quest/admission/quest-entry.js";
 import {QuestRewardView} from "../web/quest/results/quest-reward-view.js";
-import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
+import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-assets/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution/distribution.js";
 import {applyClientBuild} from "../web/data/client-build/client-build-apply.js";
 import {gameDataError} from "../web/data/game-assets/game-data-diagnostics.js";

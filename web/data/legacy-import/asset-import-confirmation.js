@@ -1,6 +1,6 @@
 import {assetHash as contentHash} from "../storage/asset-blob.js";
 import {readFile} from "../storage/asset-operation-journal.js";
-import {isManagedAssetPath} from "../managed-asset-paths.js";
+import {isManagedAssetPath} from "../managed-assets/managed-asset-paths.js";
 
 export async function importReceipt(paths, generationId, hash, group, size) {
   const previous = [];

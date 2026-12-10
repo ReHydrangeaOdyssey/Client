@@ -7,7 +7,7 @@ import {createAssetImportPlans} from "./asset-import-plans.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {assetHash as contentHash} from "../storage/asset-blob.js";
 import {createAssetImportDictionaries} from "./asset-import-dictionaries.js";
-import {managedAssetPathKeys} from "../managed-asset-paths.js";
+import {managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
 import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
