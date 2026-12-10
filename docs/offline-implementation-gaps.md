@@ -2,10 +2,11 @@
 
 ## Specifications `5b5a6d7` の残作業と検証状況
 
-- Client が参照する GameAssets `2f9a292` には `scene/loading.json` があります。`scene/scene_downloading.json` と `scene/quest_buttle.json` は存在確認で見つからず、初回専用 Scene の描画と Quest の戦闘入場を実配布データで検証できていません。
+- Client が参照する GameAssets `2f9a292` には `scene/title.json` と `scene/loading.json` があります。`scene/scene_downloading.json`、`scene/quest_buttle.json`、`scene/gacha.json` は Git ツリーに見つからず、それぞれの画面を実配布データで検証できていません。
 - Quest の画面結線には、戦闘フィールドの配置・レイヤー、固定 UI の業務 Action 対応、Skill エフェクトと SE の実素材対応が残っています。通常攻撃エフェクト、通常 Quest の番号指定 Voice、表示モデルは、入場準備で解決した素材を戦闘で再利用します。 [Quest 画面仕様](../../Specifications/design/client/quest_scene.md) [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
-- 初回取得の中止、固定世代からの再開、部分利用の明示操作、素材取り込みの優先順は自動テストで確認しました。実機 PWA の再起動、WebGL 描画、素材配置からタイトルまでの結合試験は未確認です。 [ローディング仕様](../../Specifications/design/client/loading.md)
-- 標準ビルドでは WASM のリリースコンパイルが通過し、既存の `dist/static_manifest.json` の置換時に Windows のアクセス拒否（WinError 5）が発生しました。配信用 `dist` の生成完了は未確認です。
+- 初回取得の中止・再開・部分利用、素材の読込みと配置の進捗、選択再試行、配置待ちの破棄は自動テストで確認しました。1万件・4万件の検証はメタデータの候補集計と一時停止が対象です。同規模の実ファイル配置、スマートフォン PWA の再起動、WebGL 描画、素材配置からタイトルまでの実機試験が残っています。 [ローディング仕様](../../Specifications/design/client/loading.md)
+- Client `86e3f90` では、オフラインのリリース WASM ビルド、CI の JavaScript テスト10スイート、Python のローカル配信ツールテスト14件が通過しました。配布ビルドは前回 `dist/static_manifest.json` の置換時に Windows のアクセス拒否（WinError 5）が発生し、成果物の生成完了は未確認です。
+- 9スライスは、ウィンドウ定義に拡縮後も角の寸法を保持する記述があり、生成処理には角を含む形状全体に拡縮を適用する記述があります。どちらを採用するか判断待ちです。 [Sceneアセット仕様](../../Specifications/design/client/scene_asset_manifest.md)
 
 ## PWA継続更新の確認事項
 
