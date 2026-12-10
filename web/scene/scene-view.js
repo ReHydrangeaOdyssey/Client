@@ -23,6 +23,7 @@ export class SceneView {
     this.setLoadingUI = setLoading;
     this.onError = onError;
     this.checkEntry = checkEntry;
+    this.isDistributionCurrent = isCurrent;
     this.isCurrent = isCurrent;
     this.current = null;
     this.loading = false;

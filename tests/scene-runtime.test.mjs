@@ -2358,9 +2358,12 @@ test("late Button events cannot invoke a business Action after the originating S
   }));
   let finishEvents;
   let generation = 1;
+  let entryAllowed = true;
   const button = {};
   const runtime = new SceneRuntime(core, {
-    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:ticket => ticket.generation === generation,
+    checkEntry:() => ({ok:true}), setLoading() {},
+    isDistributionCurrent:ticket => ticket.generation === generation,
+    isCurrent:ticket => ticket.generation === generation && (ticket.name === "home" || entryAllowed),
     prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
     buttonData:() => button,
     applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
@@ -2381,7 +2384,10 @@ test("late Button events cannot invoke a business Action after the originating S
   finishEvents({ok:true});
   assert.equal((await stale).ok,false);
   assert.equal(actions,0);
+  entryAllowed = false;
+  finishEvents = null;
   const pending = runtime.activate("ui.button.start",{activationId:2,version:"version",generation:2});
+  assert.equal(typeof finishEvents,"function");
   assert.equal((await runtime.transition("home","version",2)).ok,true);
   finishEvents({ok:true});
   assert.equal((await pending).ok,false);

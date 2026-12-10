@@ -301,8 +301,9 @@ export class SceneRuntime {
     } finally { this.#call("finishActivation"); }
   }
   #activationCurrent(scene, {version, generation}) {
-    return scene !== null && this.#active === scene && !this.loading &&
-      this.#adapters.isCurrent({name:scene.scene, version, generation});
+    if (scene === null || this.#active !== scene || this.loading) return false;
+    const ticket = {name:scene.scene, version, generation};
+    return this.#adapters.isDistributionCurrent?.(ticket) ?? this.#adapters.isCurrent(ticket);
   }
   async #activate(reference, context) {
     const scene = this.#active;
