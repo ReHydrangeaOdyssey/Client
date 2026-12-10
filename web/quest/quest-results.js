@@ -36,12 +36,12 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       enteringDefeatRetry = true;
       try {
         const previousScene = runtime.active;
-        if (previousScene?.scene === "quest_buttle") return ok(previousScene);
+        if (previousScene?.scene === "quest_battle") return ok(previousScene);
         const staged = admission ? waitForQuestAdmissionStage(stage, admission) : stage;
         const entered = continueTransition
-          ? await continueTransition("quest_buttle", questSceneTransition, staged)
-          : await enterQuestScene("quest_buttle", staged);
-        if (runtime.active !== previousScene && runtime.active?.scene === "quest_buttle")
+          ? await continueTransition("quest_battle", questSceneTransition, staged)
+          : await enterQuestScene("quest_battle", staged);
+        if (runtime.active !== previousScene && runtime.active?.scene === "quest_battle")
           admission?.trackBattle(runtime.active);
         return entered.ok && entered.value && stage ? {...entered,fieldPrepared:true} : entered;
       }

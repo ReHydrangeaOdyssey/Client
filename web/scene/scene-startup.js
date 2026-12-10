@@ -74,10 +74,10 @@ export async function prepareSceneRuntime(wasm, distribution, {
   view.canTransition = (name, authorization) => {
     if (name === "scene_downloading") return fail("この画面は初回準備中に表示されます。");
     const questController = authorization === questSceneTransition;
-    if (["loading", "quest_buttle"].includes(name) && !questController)
+    if (["loading", "quest_battle"].includes(name) && !questController)
       return fail("クエストの開始処理が必要です。");
     if (runtime.questBattle && !runtime.questBattle.completed &&
-        !(questController && ["loading", "quest_buttle", "result_quest"].includes(name)))
+        !(questController && ["loading", "quest_battle", "result_quest"].includes(name)))
       return fail("クエストの戦闘中は画面を切り替えられません。");
     return ok(null);
   };

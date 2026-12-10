@@ -22,8 +22,8 @@ export function installOfflineQuestEntry(runtime, {
       admission,
       // Staged admission validates the actual Scene and its critical resources before acquisition.
       preflight: admission ? undefined : async () => {
-        const ready = await checkReady("quest_buttle", generation);
-        return ready.ok ? ready : {...ready, error:"quest_buttle — " + ready.error};
+        const ready = await checkReady("quest_battle", generation);
+        return ready.ok ? ready : {...ready, error:"quest_battle — " + ready.error};
       },
       prepare: getBattleEntry(),
       attach: runtime.attachQuestBattle,
@@ -39,7 +39,7 @@ export function installOfflineQuestEntry(runtime, {
     const result = runAdmission
       ? await runAdmission({origin:from, continueTransition, current, requestCurrent:valid, prepare})
       : await prepare();
-    const recoveryScene = runtime.active === from || ["quest_buttle", "loading"].includes(runtime.active?.scene) ||
+    const recoveryScene = runtime.active === from || ["quest_battle", "loading"].includes(runtime.active?.scene) ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
     if (!result.ok && current() && recoveryScene && (result.savedWaveIndex !== undefined ||
         result.questCleanupError || result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))

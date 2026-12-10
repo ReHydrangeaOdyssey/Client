@@ -68,7 +68,7 @@
 ## オフライン通しプレイの確認状況
 
 - Client `691048d` で、Rustの全ターゲットテスト、WASMのQuest・PRNG・圧縮リプレイ共通契約、Node.jsの全10テストファイル、ネイティブとWASM向けのClippy、フォーマットチェックが通過した。固定公開Buildでの初回取得・本番Sceneの業務結線・実機PWAでの切替は引き続き受入確認が必要。 [残確認事項](offline-implementation-gaps.md)
-- `OF-AUDIT-102` は配布原本不足のため未実施。固定GameAssetsコミット `2f9a292` のローカル配置では、`scene/quest_buttle.json`、`scene/gacha.json`、`gacha/gacha_rare_0.json`、`gacha/gacha_normal_0.json` が見つからない。Questの実報酬からガチャ費用を貯め、戦闘を再開する連続手順は、本番配布が揃った環境で検証する必要がある。
+- `OF-AUDIT-102` は未実施。固定GameAssets `04830d4` には戦闘・ガチャSceneと常設ガチャの両テーブルがある。実ボタンの接続を確認し、Questの実報酬からガチャ費用を貯め、戦闘を再開する連続手順を本番配布で検証する必要がある。
 - 合成データでは、Quest選択と編成の操作、戦闘Scene準備失敗時の採番拒否、保存済みWave・結果の維持を検証している。Questの確定報酬で常設ガチャ4操作を実行し、各Receiptの再照会、残高、所持22枠の同期を確認した後、通信遮断を模した環境で新しいRuntimeから次のQuestを再開する。保存済みのRun ID・Wave・編成・PRNGを含むSnapshotが一致し、未保存の進行が反映されないことを検証する。実配布データを使用する連続手順の実機受入は未完了。
 
 ### 仕様 `09c84c9` の受入確認

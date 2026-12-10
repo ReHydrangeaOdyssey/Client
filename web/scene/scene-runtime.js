@@ -121,20 +121,20 @@ export class SceneRuntime {
     const inQuestLoading = questAuthorized && previous?.scene === "loading";
     if (this.#questAuthorization !== null) {
       const permitted = name === "loading" ? questAuthorized && stage?.signal && stage.beforeDrawDeadline
-        : name === "quest_buttle" ? inQuestLoading && stage?.signal
-        : name === "result_quest" ? questAuthorized && previous?.scene === "quest_buttle" && stage
+        : name === "quest_battle" ? inQuestLoading && stage?.signal
+        : name === "result_quest" ? questAuthorized && previous?.scene === "quest_battle" && stage
         : true;
       if (!permitted) return {...fail("この画面を開くためのクエスト状態を確認できません。"),
         code:"QUEST_SCENE_ENTRY_REQUIRED"};
     }
     if (previous?.scene === "loading" && this.#questLoadingOrigin &&
-        !(inQuestLoading && [this.#questLoadingOrigin, "quest_buttle"].includes(name)))
+        !(inQuestLoading && [this.#questLoadingOrigin, "quest_battle"].includes(name)))
       return fail("クエストの準備中は画面を切り替えられません。");
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
     const returningToOrigin = questAuthorized && name === this.#questLoadingOrigin &&
-      (inQuestLoading || previous?.scene === "quest_buttle");
-    const enteringBattle = inQuestLoading && name === "quest_buttle";
+      (inQuestLoading || previous?.scene === "quest_battle");
+    const enteringBattle = inQuestLoading && name === "quest_battle";
     const questContinuation = returningToOrigin ? "return" : enteringBattle;
     const started = this.#call("beginTransition", name, version, generation, questContinuation);
     if (!started.ok) return started;

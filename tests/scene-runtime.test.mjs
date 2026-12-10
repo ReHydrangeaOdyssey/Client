@@ -264,7 +264,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(inventoryRetry.disabled,false);
   assert.equal(inventoryRetry.hidden,true);
   assert.equal(inventoryStatus.textContent,"所持 2 / 4");
-  ui.setScene("unit_enhancement");
+  ui.setScene("unit_enhance");
   assert.equal(inventory.hidden,true);
   assert.equal(enhancement.hidden,false);
 });
@@ -2196,11 +2196,11 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
     prepareDictionaries:() => new Promise((_resolve, reject) => { rejectDictionaries = reject; })};
   const runRepairableAction = installSceneRetry(view,{
     runtime:{
-      async activate() { activations++; return {ok:false,retryScene:"quest_buttle"}; },
+      async activate() { activations++; return {ok:false,retryScene:"quest_battle"}; },
       transition() { assert.fail("Repair must not enter the battle without its Controller"); },
     },
     distribution:{
-      files:[{required_for:"scene",path:"assets/scene/quest_buttle.json"}],
+      files:[{required_for:"scene",path:"assets/scene/quest_battle.json"}],
       repairScene:() => new Promise(resolve => { repair = resolve; }),
     },
     sceneAssets,
@@ -2229,7 +2229,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   let actionCalls = 0;
   await runRepairableAction(async () => {
     actionCalls++;
-    return {ok:false,retryScene:"quest_buttle"};
+    return {ok:false,retryScene:"quest_battle"};
   });
   assert.equal(retry.hidden,false);
   const failed = retry.onclick();
@@ -2413,10 +2413,10 @@ test("late Button events cannot invoke a business Action after the originating S
 
 test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
-  const index = ["quest_select","quest_buttle"].map(scene_name => ({
+  const index = ["quest_select","quest_battle"].map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
-  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_buttle"}]}};
+  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]}};
   const runtime = new SceneRuntime(core,{
     checkEntry:() => ({ok:true}),
     setLoading() {},
@@ -2449,8 +2449,8 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
     events.push("saved");
     captured = continueTransition;
-    assert.equal((await runtime.transition("quest_buttle","version",1)).ok,false);
-    const entered = await continueTransition("quest_buttle", undefined, async (_scene, current) => {
+    assert.equal((await runtime.transition("quest_battle","version",1)).ok,false);
+    const entered = await continueTransition("quest_battle", undefined, async (_scene, current) => {
       assert.equal(current(),true);
       assert.equal(runtime.active.scene,"quest_select");
       events.push("stage");
@@ -2459,7 +2459,7 @@ test("a guarded Scene transition prepares the field before committing once", asy
         assert.fail("The committed field was disposed");
       }}};
     });
-    assert.equal((await continueTransition("quest_buttle")).ok,false);
+    assert.equal((await continueTransition("quest_battle")).ok,false);
     return entered;
   }).ok,true);
   const deferred = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
@@ -2477,9 +2477,9 @@ test("a guarded Scene transition prepares the field before committing once", asy
   failField = false;
   const started = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
   assert.equal(started.ok,true);
-  assert.equal(runtime.active.scene,"quest_buttle");
+  assert.equal(runtime.active.scene,"quest_battle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
-  assert.equal((await captured("quest_buttle")).ok,false);
+  assert.equal((await captured("quest_battle")).ok,false);
 });
 
 test("normal Scene navigation uses the authored destination without a business binding", async () => {
@@ -2517,7 +2517,7 @@ test("normal Scene navigation uses the authored destination without a business b
 
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
-  const names = ["loading", "quest_buttle", "quest_select", "result_quest"];
+  const names = ["loading", "quest_battle", "quest_select", "result_quest"];
   const scenes = names.map(scene_name => ({
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
   }));
@@ -2531,7 +2531,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     dispose() {},
     commit({scene}, _previous, drawCurrent) {
       events.push(scene.scene);
-      if (expireDuringBattleDraw && scene.scene === "quest_buttle") {
+      if (expireDuringBattleDraw && scene.scene === "quest_battle") {
         now = 60_000;
         return drawCurrent() ? {ok:true} : {ok:false,error:"Expired during draw"};
       }
@@ -2553,7 +2553,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     signal:new AbortController().signal, beforeDrawDeadline:() => true,
   });
   assert.equal((await enterScene("loading", loadingStage)).ok, true);
-  assert.equal((await enterScene("quest_buttle")).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await enterScene("quest_battle")).code, "QUEST_SCENE_ENTRY_REQUIRED");
   assert.equal((await runtime.transition("quest_select", "version", 1)).ok, false);
   assert.equal((await enterScene("loading")).ok, false);
   assert.equal((await enterScene("quest_select")).ok, true);
@@ -2568,7 +2568,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     const origin = runtime.active;
     assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
       runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
-        const entered = await enterScene("quest_buttle", waitForQuestAdmissionStage(undefined, admission));
+        const entered = await enterScene("quest_battle", waitForQuestAdmissionStage(undefined, admission));
         if (expireDuringBattleDraw) {
           assert.equal(entered.ok, false);
           assert.equal(runtime.active.scene, "loading");
@@ -2584,7 +2584,7 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
     assert.equal(result.sceneRestored, true);
     assert.equal(runtime.active.scene, "quest_select");
-    assert.deepEqual(events, ["quest_select", "loading", "quest_buttle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
+    assert.deepEqual(events, ["quest_select", "loading", "quest_battle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
     events.splice(0, events.length - 1);
     now = 0;
   }

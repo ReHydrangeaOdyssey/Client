@@ -408,7 +408,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       drawResult.open = false;
       displayedDrawResult = false;
       inventory.hidden = scene !== "unit_list";
-      enhancementStatus.hidden = scene !== "unit_enhancement";
+      enhancementStatus.hidden = scene !== "unit_enhance";
       inventoryReadRetry.hidden = true;
       renderMode();
       characters.clear(owned);

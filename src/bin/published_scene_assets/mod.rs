@@ -59,7 +59,7 @@ pub(crate) fn missing_feature_scenes(
 ) -> Vec<String> {
     let mut missing = Vec::new();
     if includes_feature("gacha_json") || includes_feature("quest_json") {
-        for name in ["home", "unit_enhancement"] {
+        for name in ["home", "unit_enhance"] {
             if !published.contains(name) {
                 missing.push(format!(
                     "./assets/scene/{name}.json: offline_required_scene_missing"
@@ -76,7 +76,7 @@ pub(crate) fn missing_feature_scenes(
                 "edit_quest_formation",
                 "quest_select",
                 "loading",
-                "quest_buttle",
+                "quest_battle",
                 "result_quest",
             ][..],
         ),
@@ -363,14 +363,14 @@ mod tests {
         assert!(missing_scenes.contains("gacha.json: gacha_json_required_scene_missing"));
         assert!(missing_scenes.contains("unit_list.json: gacha_json_required_scene_missing"));
         assert!(missing_scenes.contains("home.json: offline_required_scene_missing"));
-        assert!(missing_scenes.contains("unit_enhancement.json: offline_required_scene_missing"));
+        assert!(missing_scenes.contains("unit_enhance.json: offline_required_scene_missing"));
         assert!(missing_scenes.contains("unit.json: quest_json_required_scene_missing"));
         assert!(
             missing_scenes.contains("edit_quest_formation.json: quest_json_required_scene_missing")
         );
         assert!(missing_scenes.contains("loading.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("quest_select.json: quest_json_required_scene_missing"));
-        assert!(missing_scenes.contains("quest_buttle.json: quest_json_required_scene_missing"));
+        assert!(missing_scenes.contains("quest_battle.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("result_quest.json: quest_json_required_scene_missing"));
         assert!(invalid_id.unwrap_err().contains("invalid SceneID"));
         let condition_error = unknown_condition.unwrap_err();

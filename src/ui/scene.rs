@@ -217,13 +217,13 @@ fn title_gameplay_button(button: &Value) -> bool {
                     | "gacha"
                     | "unit"
                     | "unit_list"
-                    | "unit_enhancement"
+                    | "unit_enhance"
                     | "edit_quest_formation"
                     | "edit_arena_formation"
                     | "edit_guild_formation"
                     | "quest_select"
                     | "loading"
-                    | "quest_buttle"
+                    | "quest_battle"
                     | "result_quest"
             )
         )

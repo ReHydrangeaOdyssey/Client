@@ -3548,7 +3548,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal((await newBuild.resumeQuestWave(recoveredDefeat.checkpointDigest)).ok,false);
       const nextRetryId = env.records.get("state").next_run_id;
       const prepareRetry = questBattleEntry({
-        scene:"quest_buttle", currentScene:() => ({scene:"home"}),
+        scene:"quest_battle", currentScene:() => ({scene:"home"}),
         enterScene:async () => ({ok:false,error:"BGM preparation failed"}),
         stageField:() => assert.fail("Unprepared Scene must not stage the field"),
       });
