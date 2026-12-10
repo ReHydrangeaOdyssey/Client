@@ -61,7 +61,7 @@ python tools/build.py --scenes /path/to/scenes
 
 ## HTTPSでの確認
 
-[tools/serve_https.py](../tools/serve_https.py)で生成済みの`dist/`を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。
+[tools/serve_https.py](../tools/serve_https.py)は既定で `target/local-publication/` の固定Buildと独立辞書を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。辞書世代は初回が1で、次回は既存の世代番号を使用する。辞書目録の内容を更新するときは `--dictionary-version` に既存より大きな番号を指定する。
 
 ```sh
 python tools/serve_https.py --build --mode local --cert /path/to/server.crt --key /path/to/server.key
@@ -109,7 +109,7 @@ GameAssets は Scene JSON、辞書、マスターデータなどを供給する�
 
 ### 代替画像が見つからない場合
 
-タイトル表示には、配布目録で検証できる `./assets/fallback_assets/character.png` が必要。固定GameAssetsに存在しない場合は、配布可能なPNGを `python tools/serve_https.py --build --character-fallback C:\fixtures\character.png` のように指定する。欠落したまま作成した開発用ビルドは起動復旧画面の確認に使える。公開用ビルドでは欠落をエラーとして扱う。
+タイトル表示には、配布目録で検証できる `./assets/fallback_assets/character.png` が必要。固定GameAssetsに存在しない場合は、配布可能なPNGを `python tools/serve_https.py --build --character-fallback C:\fixtures\character.png` のように指定する。固定Buildの公開検証では代替画像の欠落をエラーとして扱う。
 
 ## ドキュメントの更新
 

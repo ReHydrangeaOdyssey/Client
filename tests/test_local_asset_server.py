@@ -224,6 +224,16 @@ class AssetRouting(unittest.TestCase):
             self.assertEqual(build_call[2:], ["--publication-root", str(root)])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
 
+    def test_default_https_dictionary_version_reuses_the_published_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            self.assertEqual(server.dictionary_version_for_build(root, None), 1)
+            (root / server.DICTIONARY_MANIFEST).write_text('{"dictionary_version":7}', encoding="utf-8")
+            self.assertEqual(server.dictionary_version_for_build(root, None), 7)
+            self.assertEqual(server.dictionary_version_for_build(root, 8), 8)
+            with self.assertRaises(ValueError):
+                server.dictionary_version_for_build(root, 0)
+
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40
         paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]

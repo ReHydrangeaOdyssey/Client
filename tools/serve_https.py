@@ -24,6 +24,16 @@ MANAGED_MANIFEST = "game_assets_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
+def dictionary_version_for_build(root, requested):
+    if requested is not None:
+        version = requested
+    else:
+        marker = root / DICTIONARY_MANIFEST
+        version = read_manifest(marker.read_bytes(), DICTIONARY_MANIFEST).get("dictionary_version") if marker.is_file() else 1
+    if type(version) is not int or not 1 <= version < 1 << 53:
+        raise ValueError("辞書世代には正の安全な整数を指定してください。")
+    return version
+
 
 def required_file(root, relative):
     path = root / relative
@@ -260,14 +270,15 @@ def prepare_build(args, root):
         value = getattr(args, name)
         if value is not None:
             command.extend(["--" + name.replace("_", "-"), str(value)])
-    if args.dictionary_version is not None:
+    if root != (CLIENT_ROOT / "dist").resolve():
+        version = dictionary_version_for_build(root, args.dictionary_version)
         repository = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
         commit = subprocess.check_output(
             ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
         ).strip()
         subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
                         "--output", str(root), "--game-assets", str(repository), "--commit", commit,
-                        "--dictionary-version", str(args.dictionary_version)], check=True)
+                        "--dictionary-version", str(version)], check=True)
         command.extend(["--publication-root", str(root)])
     subprocess.run(command, check=True)
 
@@ -278,8 +289,7 @@ def verify_build_destination(args, root):
         if args.dictionary_version is not None:
             raise ValueError("固定世代を作成する場合は dist と別の --directory を指定してください。")
         return
-    if not 1 <= (args.dictionary_version or 0) < 1 << 53:
-        raise ValueError("公開用の --build には正の --dictionary-version が必要です。")
+    dictionary_version_for_build(root, args.dictionary_version)
     asset_root = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
     for source in (dist, (CLIENT_ROOT / "assets").resolve(), asset_root):
         if root == source or source in root.parents or root in source.parents:
@@ -314,7 +324,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
-    parser.add_argument("--dictionary-version", type=int, help="Dictionary version for --build with a publication root")
+    parser.add_argument("--dictionary-version", type=int,
+                        help="Dictionary version for a fixed build (default: existing version, or 1)")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable character PNG forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")
@@ -324,8 +335,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
                         help="GameAssets kind classification manifest passed to --build")
     parser.add_argument("--managed-assets-root", type=pathlib.Path,
                         help="Redistributable data input root passed to --build")
-    parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "dist",
-                        help="Built publication root or local dist to serve (default: Client/dist)")
+    parser.add_argument("--directory", type=pathlib.Path, default=CLIENT_ROOT / "target" / "local-publication",
+                        help="Publication root to serve (default: Client/target/local-publication)")
     parser.add_argument("--cert", type=pathlib.Path,
                         help="Server certificate (local: .env/dev-local/server.crt; LAN: .env/server.crt)")
     parser.add_argument("--key", type=pathlib.Path,
@@ -353,9 +364,11 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
         print("Building Client before HTTPS startup...", file=sys.stderr)
         try:
             prepare_build(args, root)
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
             print("テスト用ファイルを作成できなかったため、配信を開始できませんでした。\n"
                   "エラーコード：HTTPS_BUILD_FAILED", file=sys.stderr)
+            if isinstance(error, ValueError):
+                print(str(error), file=sys.stderr)
             return 1
     if not root.is_dir():
         parser.error("[HTTPS_DIRECTORY_INVALID] 指定したフォルダーは配信できません。ビルド済みの出力フォルダーを指定してください。")
