@@ -56,7 +56,7 @@ export class AudioSystem {
   transition(nextBgm = null, silence = false) {
     for (const id of this.#policy("transition", nextBgm, silence))
       [...this.playbacks].find(playback => playback.id === id)?.stop();
-    if (silence || (nextBgm !== null && this.pendingBgm?.resource.hash !== nextBgm))
+    if (silence || this.pendingBgm?.resource.hash !== nextBgm)
       this.#discardPendingBgm();
   }
   #discardPendingBgm() {

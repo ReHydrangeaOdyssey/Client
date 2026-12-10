@@ -106,7 +106,6 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     const prepared = await audio.prepareBgmPlayback(resource);
     assert.deepEqual(calls, ["open","pull"]);
     assert.equal((await audio.play(resource, "bgm", prepared)).error, "permission_pending");
-    audio.transition(null);
     audio.transition(resource.hash);
     assert.equal(await audio.prepareBgmPlayback(resource), null);
     assert.deepEqual(calls, ["open","pull"]);
@@ -116,7 +115,7 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     audio.context.state = "suspended";
     const pending = await audio.prepareBgmPlayback(resource);
     await audio.play(resource, "bgm", pending);
-    audio.transition("next");
+    audio.transition(null);
     await audio.unlock();
     assert.deepEqual(calls, ["open","pull","start","close","open","pull","close"]);
   } finally {

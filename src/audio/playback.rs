@@ -92,7 +92,7 @@ impl Mixer {
         self.epoch = next_generation(self.epoch, "Audio epoch exhausted")?;
         let changes_bgm =
             |hash: Option<&Value>| silence || (!next_bgm.is_null() && hash != Some(next_bgm));
-        if changes_bgm(self.pending.as_ref()) {
+        if next_bgm.is_null() || changes_bgm(self.pending.as_ref()) {
             self.pending = None;
         }
         Ok(self
