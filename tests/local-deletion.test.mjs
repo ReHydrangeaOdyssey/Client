@@ -76,6 +76,15 @@ test("character name import validates, confirms replacement and preserves the pr
   assert.equal((await importCharacterNames(original, noConfirmation)).ok, true);
   assert.equal((await importCharacterNames(replacement, noConfirmation)).ok, false);
   env.files.set("config.cnf", "allow_user_asset_override: true\n");
+  const oversizedPrevious = new Blob();
+  Object.defineProperty(oversizedPrevious, "size", {value:8_000_001});
+  let readOversized = false;
+  oversizedPrevious.arrayBuffer = async () => { readOversized = true; return new ArrayBuffer(0); };
+  env.readbacks.set(path, oversizedPrevious);
+  assert.match((await importCharacterNames(replacement, noConfirmation)).error,/安全に置き換えられません/);
+  assert.equal(readOversized,false);
+  env.readbacks.delete(path);
+  assert.equal(await new Blob([env.files.get(path)]).text(), await original.text());
   assert.equal((await importCharacterNames(replacement, () => false)).cancelled, true);
   env.failures.add(path);
   assert.equal((await importCharacterNames(replacement, () => true)).ok, false);

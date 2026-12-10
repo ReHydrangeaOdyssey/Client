@@ -7,6 +7,10 @@ import {generation, guardedWrite} from "./offline-store.js";
 const DIRECTORY = ["assets", "memorial", "json", "collection"];
 const DECODER = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
 
+async function matches(file, size, checksum) {
+  return Boolean(file && file.size === size && await digest(await file.arrayBuffer()) === checksum);
+}
+
 export async function importCharacterNames(file, confirmReplacement) {
   const expectedGeneration = await generation();
   const limit = assetPolicy("jsonByteLimit");
@@ -19,8 +23,11 @@ export async function importCharacterNames(file, confirmReplacement) {
     await requireSettledAssetOperations();
     const directory = await opfsDirectory(DIRECTORY, true);
     const previous = await readFileIfPresent(directory, file.name);
+    if (previous && previous.size > limit.value)
+      throw new Error("既存の名称ファイルが上限を超えているため、安全に置き換えられません。");
     const previousBytes = previous ? await previous.arrayBuffer() : null;
-    if (previousBytes && await digest(previousBytes) === checksum) return {ok:true};
+    const previousChecksum = previousBytes ? await digest(previousBytes) : null;
+    if (previousChecksum === checksum) return {ok:true};
     if (previous) {
       if (!(await assetPreferences()).allow_user_asset_override)
         throw new Error("既存ファイルを置き換えるには、素材の上書きを許可してください。");
@@ -30,17 +37,17 @@ export async function importCharacterNames(file, confirmReplacement) {
     try {
       await writeFile(directory, staging, bytes);
       const staged = await readFileIfPresent(directory, staging);
-      if (!staged || await digest(await staged.arrayBuffer()) !== checksum)
+      if (!await matches(staged, bytes.byteLength, checksum))
         throw new Error("名称ファイルの一時保存を確認できませんでした。");
       try {
         await writeFile(directory, file.name, staged);
         const saved = await readFileIfPresent(directory, file.name);
-        if (!saved || await digest(await saved.arrayBuffer()) !== checksum)
+        if (!await matches(saved, bytes.byteLength, checksum))
           throw new Error("名称ファイルの保存を確認できませんでした。");
       } catch (error) {
         const current = await readFileIfPresent(directory, file.name);
         if (previousBytes) {
-          if (!current || await digest(await current.arrayBuffer()) !== await digest(previousBytes))
+          if (!await matches(current, previousBytes.byteLength, previousChecksum))
             await writeFile(directory, file.name, previousBytes);
         } else if (current) {
           await directory.removeEntry(file.name);
