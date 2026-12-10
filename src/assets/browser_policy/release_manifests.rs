@@ -235,6 +235,7 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         "pkg/reorsg_client.js",
         "pkg/reorsg_client_bg.wasm",
         "assets/scene/title.json",
+        "assets/scene/scene_downloading.json",
         "assets/scene/scene_index.json",
         "assets/fallback_assets/character.png",
     ];
