@@ -30,7 +30,14 @@ export class WebGLRenderer {
     };
     canvas.addEventListener("webglcontextlost",this.onLost);
     canvas.addEventListener("webglcontextrestored",this.onRestored);
-    this.initialize(); this.observer=new ResizeObserver(()=>this.draw());this.observer.observe(canvas);
+    this.initialize();
+    this.onViewportChange = () => this.draw();
+    this.observer = new ResizeObserver(this.onViewportChange);
+    this.observer.observe(canvas);
+    // Insets can move between edges without changing the observed Canvas dimensions.
+    this.viewportEvents = [[window.visualViewport, "resize"], [window.screen?.orientation, "change"]];
+    for (const [target, event] of this.viewportEvents)
+      target?.addEventListener?.(event, this.onViewportChange);
   }
   initialize() {
     const gl=this.gl, shaders=[];
@@ -157,6 +164,8 @@ export class WebGLRenderer {
       .every(([side, value]) => value === this.insets[side]));
   }
   destroy() {
+    for (const [target, event] of this.viewportEvents)
+      target?.removeEventListener?.(event, this.onViewportChange);
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);
     for(const image of this.textures.keys())this.release(image);
     this.gl.deleteBuffer(this.buffer);this.gl.deleteVertexArray(this.vao);this.gl.deleteProgram(this.program);this.nodes=[];
