@@ -11,7 +11,8 @@ import {loadTrialModules} from "./trial-module-graph.js";
 import {runIsolatedTitleTrial} from "./isolated-title-trial.js";
 
 function requireSuccess(result) {
-  if (!result.ok) throw Object.assign(new Error(result.error), {diagnostic:result.diagnostic, path:result.path});
+  if (!result.ok) throw Object.assign(new Error(result.error, {cause:result.exception}),
+    {diagnostic:result.diagnostic, path:result.path});
   return result.value;
 }
 

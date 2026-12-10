@@ -1,5 +1,5 @@
 import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
-import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
+import {corruptData, missingData} from "./data-validation.js";
 import {verifiedBytes} from "./distribution-files.js";
 import {guardedWrite, generation} from "./offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
@@ -65,9 +65,8 @@ export class CharacterFallback {
       if (!received.ok) return {...received, path: CHARACTER_FALLBACK};
       const checked = await checkedBytes(entry, received.value);
       if (!checked.ok) return checked;
-      const decoded = await boundary(() => decodeFile(this.#wasm, entry, checked.value, {}));
-      if (!decoded.ok) return corruptData("game_assets", CHARACTER_FALLBACK, decoded.error);
-      if (!decoded.value.ok) return decoded.value;
+      const decoded = await decodeFile(this.#wasm, entry, checked.value, {});
+      if (!decoded.ok) return decoded;
       signal?.throwIfAborted();
       if (!image) {
         await writeFile(directory, imageName, checked.value);
@@ -92,12 +91,10 @@ export class CharacterFallback {
     const image = await this.#readBuildImage(entry);
     if (!image.ok) return image;
     signal?.throwIfAborted();
-    const decoded = await boundary(() => decodeFile(this.#wasm, entry, image.value, {}));
+    const decoded = await decodeFile(this.#wasm, entry, image.value, {});
     signal?.throwIfAborted();
-    if (!decoded.ok) return {...invalidPublishedData("game_assets", CHARACTER_FALLBACK, "fallback_decode_failed"),
-      exception:decoded.exception, logContext:{stage:"decode_character_fallback"}};
-    if (decoded.value.ok) this.#entry = entry;
-    return decoded.value;
+    if (decoded.ok) this.#entry = entry;
+    return decoded;
   }
 
   async #readBuildImage(entry) {

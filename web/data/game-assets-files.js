@@ -104,9 +104,14 @@ export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) 
     if(!current.ok)throw new Error("SceneのRelease期待値とClient配布物が一致しません: "+entry.path);
   }
   if(entry.kind==="fallback_asset") {
-    const bitmap = await decodeImageBitmap(wasm, entry.path.split(".").at(-1), bytes);
-    bitmap.close();
-    return ok(null);
+    const decoded = await boundary(async () => {
+      const bitmap = await decodeImageBitmap(wasm, entry.path.split(".").at(-1), bytes);
+      bitmap.close();
+    });
+    return decoded.ok ? ok(null) : {
+      ...invalidPublishedData("game_assets", entry.path, "fallback_decode_failed"),
+      exception:decoded.exception, logContext:{stage:"decode_character_fallback"},
+    };
   }
   const decoder = ["formation_csv","offline_item_csv"].includes(entry.kind) ? CSV_DECODER : DECODER;
   try {
