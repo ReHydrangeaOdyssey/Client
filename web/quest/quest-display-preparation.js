@@ -4,7 +4,7 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {readCharacterDisplaySettings} from "./character-display-settings.js";
 import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
 
-export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan,
+export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan, registerAssetCheck,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
   const obsolete = () => fail("クエストの表示素材準備が失効しました。");
@@ -85,7 +85,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
     }
     // Even a verified model may lack an individual movement and use the fallback.
     if (!current()) return obsolete();
-    const image = await gameAssets.readCharacterFallbackImage();
+    const image = await gameAssets.readCharacterFallbackImage({signal, registerAssetCheck});
     if (!image.ok) return image;
     fallback = image.value;
     if (!current()) return obsolete();

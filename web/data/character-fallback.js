@@ -100,16 +100,33 @@ export class CharacterFallback {
     return checkedBytes(entry, await image.arrayBuffer());
   }
 
-  async readImage() {
+  async #readVerifiedImage(entry) {
+    return this.#clientBuildId ? this.#readBuildImage(entry)
+      : checkedBytes(entry, await readFile(await opfsDirectory(["assets", "fallback_assets"]), imageName));
+  }
+
+  async readImage({signal, registerAssetCheck} = {}) {
     const entry = this.#entry;
     if (!entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_not_ready");
     const result = await boundary(async () => {
-      const checked = this.#clientBuildId ? await this.#readBuildImage(entry)
-        : await checkedBytes(entry, await readFile(await opfsDirectory(["assets", "fallback_assets"]), imageName));
+      signal?.throwIfAborted();
+      const checked = await this.#readVerifiedImage(entry);
       if (!checked.ok) return checked;
+      signal?.throwIfAborted();
       const bitmap = await decodeImageBitmap(this.#wasm, "png", checked.value);
-      if (this.#entry === entry) return ok(bitmap);
+      if (!signal?.aborted && this.#entry === entry) {
+        registerAssetCheck?.(async () => {
+          signal?.throwIfAborted();
+          if (this.#entry !== entry) return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
+          const verified = await this.#readVerifiedImage(entry);
+          signal?.throwIfAborted();
+          if (!verified.ok) return verified;
+          return this.#entry === entry ? ok(null) : corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
+        });
+        return ok(bitmap);
+      }
       bitmap.close();
+      signal?.throwIfAborted();
       return corruptData("game_assets", CHARACTER_FALLBACK, "fallback_changed");
     });
     return result.ok ? result.value : corruptData("game_assets", CHARACTER_FALLBACK, result.error);

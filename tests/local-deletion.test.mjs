@@ -2580,8 +2580,13 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(missingLocal.failures.find(({path}) => path === paths[0])?.kind,"missing");
     env.files.set(installedTable,savedTable);
     assert.equal((await resumed.prepareCharacterFallback(staticEntry)).ok, true);
-    const fallback = await resumed.readCharacterFallbackImage();
+    const {signal} = new AbortController();
+    const admission = new SceneAssets().trackAdmissionAssets(signal);
+    const fallback = await resumed.readCharacterFallbackImage({
+      signal, registerAssetCheck:admission.registerAssetCheck,
+    });
     assert.equal(fallback.ok,true,JSON.stringify(fallback));
+    assert.equal((await admission.verify()).ok,true);
     assert.equal(fallback.value.closed,false);
     assert.ok(decodedImages.slice(0,-1).every(image => image.closed));
     fallback.value.close();
@@ -2589,6 +2594,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.ok(fallbackCopy);
 
     env.files.set(fallbackPathInOpfs,Buffer.alloc(png.length));
+    assert.equal((await admission.verify()).diagnostic,"hash_mismatch");
+    assert.equal(admission.active(),false);
+    admission.close();
     assert.equal((await resumed.readCharacterFallbackImage()).diagnostic,"hash_mismatch");
     env.files.set(fallbackPathInOpfs,savedImage);
     assert.deepEqual(resumed.gachaReady("rare", 0).blockers, ["unavailable_gacha_table"]);

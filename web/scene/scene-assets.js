@@ -277,6 +277,7 @@ export class SceneAssets {
   }
   trackAdmissionAssets(signal) {
     const files = new Map();
+    const assetChecks = new Set();
     const revision = this.#localChangeRevision;
     const active = () => !signal.aborted && revision === this.#localChangeRevision && !tracked.changed;
     const failChanged = () => ({...fail("準備済みのクエスト素材が変更されました。"),
@@ -299,10 +300,19 @@ export class SceneAssets {
           return failChanged();
         }
       }
+      for (const check of assetChecks) {
+        if (!active()) return failChanged();
+        const verified = await check();
+        if (!verified.ok) {
+          tracked.changed = true;
+          return verified;
+        }
+      }
       return active() ? ok(null) : failChanged();
     };
     return {
       active, verifyLocked,
+      registerAssetCheck:check => assetChecks.add(check),
       verify:() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, verifyLocked),
       // Retry validation runs inside the storage writer's exclusive lock.
       async withAssetWriter(work) {

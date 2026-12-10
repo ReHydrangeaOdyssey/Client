@@ -573,8 +573,8 @@ export class GameAssets {
     }
   }
 
-  async readCharacterFallbackImage() {
-    return this.#characterFallback.readImage();
+  async readCharacterFallbackImage(options) {
+    return this.#characterFallback.readImage(options);
   }
 
   async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
