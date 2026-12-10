@@ -64,10 +64,17 @@ pub(crate) fn missing_feature_scenes(
         missing.push("./assets/scene/home.json: offline_required_scene_missing".to_owned());
     }
     for (feature, required) in [
-        ("gacha_json", &["gacha"][..]),
+        ("gacha_json", &["gacha", "unit", "unit_list"][..]),
         (
             "quest_json",
-            &["quest_select", "quest_buttle", "result_quest"][..],
+            &[
+                "unit",
+                "edit_quest_formation",
+                "quest_select",
+                "loading",
+                "quest_buttle",
+                "result_quest",
+            ][..],
         ),
     ] {
         if includes_feature(feature) {
@@ -350,7 +357,13 @@ mod tests {
                 .contains("scene_index_manifest_mismatch")
         );
         assert!(missing_scenes.contains("gacha.json: gacha_json_required_scene_missing"));
+        assert!(missing_scenes.contains("unit_list.json: gacha_json_required_scene_missing"));
         assert!(missing_scenes.contains("home.json: offline_required_scene_missing"));
+        assert!(missing_scenes.contains("unit.json: quest_json_required_scene_missing"));
+        assert!(
+            missing_scenes.contains("edit_quest_formation.json: quest_json_required_scene_missing")
+        );
+        assert!(missing_scenes.contains("loading.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("quest_select.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("quest_buttle.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("result_quest.json: quest_json_required_scene_missing"));
