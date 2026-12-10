@@ -862,6 +862,8 @@ test("asset settings remain busy through the preference write and its readback",
     assetSettingsStatus, allowDictionaryUpdate, operatorStatus:{},
   });
   assert.equal(settings.busy, false);
+  await settings.load();
+  allowDictionaryUpdate.checked = false;
   const saved = allowDictionaryUpdate.change();
   assert.equal(settings.busy, true);
   await saved;
@@ -869,6 +871,13 @@ test("asset settings remain busy through the preference write and its readback",
   assert.equal(env.files.has("config.cnf"), false);
   assert.equal(env.files.get("settings/config_cfg_override.yaml"), "update_asset_dictionary: false\n");
   assert.equal(assetSettingsStatus.textContent, "保存しました。");
+  const deletion = new LocalDeletion();
+  const plan = await deletion.preview({categories:["settings"], assetPaths:[]});
+  assert.equal((await deletion.execute(plan)).complete, true);
+  allowDictionaryUpdate.checked = true;
+  await allowDictionaryUpdate.change();
+  assert.equal(env.files.has("settings/config_cfg_override.yaml"), false);
+  assert.match(assetSettingsStatus.textContent, /ASSET_SETTINGS_SAVE_FAILED/);
 });
 
 test("offline storage notifies Home only after an economy or deletion change commits", async t => {

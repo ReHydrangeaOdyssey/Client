@@ -1,5 +1,5 @@
 import {assetPolicy, fail, fetchBytes, ok} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
+import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "./offline-store.js";
 import {readSettingText, writeValidatedSetting} from "./settings-file.js";
 
 const overrideName = "config_cfg_override.yaml";
@@ -42,9 +42,11 @@ export function saveOperatorPolicy(text, {locked = false} = {}) {
   return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save);
 }
 
-export function saveDictionaryUpdatePreference(automatic) {
+export function saveDictionaryUpdatePreference(automatic, epoch) {
   if (typeof automatic !== "boolean") throw new TypeError("Invalid dictionary update preference");
-  return withLocks(ASSET_STORAGE_WRITE_LOCKS, () =>
-    writeValidatedSetting(overrideName, "config_cfg_override.pending.yaml",
-      `update_asset_dictionary: ${automatic}\n`, saved => validated("dictionaryUpdateSettings", saved)));
+  return guardedWrite(epoch, async () => {
+    await writeValidatedSetting(overrideName, "config_cfg_override.pending.yaml",
+      `update_asset_dictionary: ${automatic}\n`, saved => validated("dictionaryUpdateSettings", saved));
+    return ok(null);
+  });
 }
