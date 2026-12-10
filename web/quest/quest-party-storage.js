@@ -170,7 +170,12 @@ export class QuestPartyStorage {
     const settings = await opfsDirectory(["settings"], true);
     if (!currentEdit()) return conflict();
     // createWritable publishes on successful close; the previous committed file survives an aborted write.
-    await writeFile(settings, FILE, staged);
+    await writeFile(settings, FILE, staged, () => {
+      if (!currentEdit()) {
+        const changed = conflict();
+        throw Object.assign(new Error(changed.error), {supportCode:changed.code});
+      }
+    });
     const saved = await readText();
     if (!saved.ok || saved.value !== staged) return {...fail("編成の読戻し確認が必要です。"), kind: "recovery_required"};
     const verified = this.#validate(saved.value);

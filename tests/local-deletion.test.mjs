@@ -161,6 +161,7 @@ function browser() {
   const directories = new Set();
   const writes = [];
   const readbacks = new Map();
+  const beforeWrites = new Map();
   const abortFailures = new Set();
   const movePaths = new Set();
   const refusedMoves = new Set();
@@ -193,7 +194,7 @@ function browser() {
         async createWritable() {
           let staged;
           return {
-            async write(value) { staged = value; },
+            async write(value) { beforeWrites.get(path)?.(); staged = value; },
             async close() {
               if (failures.has(path)) throw new Error("synthetic write failure");
               files.set(path, staged);
@@ -281,7 +282,7 @@ function browser() {
     async request(name,_options,work){if(held.has(name))return work(null);held.add(name);try{return await work({name});}finally{held.delete(name);}}
   }}});
   Object.defineProperty(globalThis,"indexedDB",{configurable:true,value:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}});
-  return {records,imports,files,held,failures,abortFailures,movePaths,refusedMoves,removed,writes,readbacks,restore(){
+  return {records,imports,files,held,failures,abortFailures,movePaths,refusedMoves,removed,writes,readbacks,beforeWrites,restore(){
     if(navigatorDescriptor)Object.defineProperty(globalThis,"navigator",navigatorDescriptor);else delete globalThis.navigator;
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
@@ -2805,6 +2806,10 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     const catalogEdit = await editor.beginEdit();
     catalog = "second";
     assert.equal((await editor.save({...party,formation_id:3},catalogEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
+    assert.equal((await editor.read()).value.formation_id,1);
+    const writingEdit = await editor.beginEdit();
+    env.beforeWrites.set("settings/quest_party.json", () => { catalog = "third"; });
+    assert.equal((await editor.save({...party,formation_id:4},writingEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
     assert.equal((await editor.read()).value.formation_id,1);
     assert.equal((await guardedWrite(epoch,()=>({ok:true}))).ok,false);
   }finally{env.restore();}
