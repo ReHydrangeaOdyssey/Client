@@ -10,7 +10,7 @@ import {projectBuildMetadata} from "../web/data/distribution-manifest-projection
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
-import {distributionBaseUrl} from "../web/shared/distribution-url.js";
+import {bootstrapRecoveryUrl, distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
@@ -511,6 +511,8 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   };
   assert.equal(distributionBaseUrl(scope+"builds/42/index.html"), scope);
   assert.equal(distributionBaseUrl(scope+"client.html"), scope+"client.html");
+  assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html").href, scope+"?repair=build");
+  assert.equal(bootstrapRecoveryUrl(scope+"client.html").href, scope+"?repair=build");
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), "verified application");
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");

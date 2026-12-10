@@ -5,6 +5,7 @@ import {prepareSceneRuntime} from "./scene/scene-startup.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
+import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build-update.js";
 import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
@@ -429,7 +430,14 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   });
   const sceneVersion = distribution.value.version;
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
-  runtime.returnForQuestRecovery = name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+  runtime.returnForQuestRecovery = name => {
+    if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+    if (!isCurrentRuntime()) return fail("画面が変更されました。");
+    const target = bootstrapRecoveryUrl();
+    stopActiveRuntime();
+    location.replace(target.href);
+    return ok(null);
+  };
   const homeView = installOfflineHomeView(runtime, {
     current:isCurrentRuntime, onError:showSceneError,
     navigate:name => runRepairableSceneAction(async () => {
