@@ -110,8 +110,11 @@ export class AudioSystem {
     }
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
     if (decision.duplicate) {
-      if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash)
+      if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash) {
+        // The prepared PCM matches the hash, but permission resumes against the new Scene's asset.
+        this.pendingBgm.resource = resource;
         this.pendingBgm.isCurrent = isCurrent;
+      }
       prepared?.dispose();
       return {ok:true,state:this.bgm?.state ?? "permission_pending"};
     }

@@ -123,7 +123,8 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     },
     close() { calls.push("close"); },
   };
-  const resource = {hash:"bgm", sampleRate:22050, async open() { calls.push("open"); return worker; }};
+  const resource = {hash:"bgm", sampleRate:22050, assetPath:"./assets/old.hca",
+    async open() { calls.push("open"); return worker; }};
   audio.context = {
     state:"suspended", currentTime:0, destination:{}, close() {},
     async resume() { this.state = "running"; },
@@ -147,12 +148,15 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     assert.equal(pendingResult.state, "permission_pending");
     audio.transition(resource.hash);
     previousScene.abort();
-    assert.equal(await audio.prepareBgmPlayback(resource), null);
-    assert.equal((await audio.play(resource, "bgm")).ok, true);
+    const sameContent = {...resource, assetPath:"./assets/new.hca"};
+    assert.equal(await audio.prepareBgmPlayback(sameContent), null);
+    assert.equal((await audio.play(sameContent, "bgm")).ok, true);
+    audio.invalidateAsset({path:resource.assetPath, old_hash:resource.hash});
     assert.deepEqual(calls, ["open","pull"]);
     assert.equal((await audio.unlock()).state, "playing");
     assert.deepEqual(calls, ["open","pull","start"]);
     const active = audio.bgm;
+    assert.equal(active.assetPath, sameContent.assetPath);
     const createGain = audio.context.createGain;
     audio.context.createGain = () => ({
       connect() { throw new Error("BGM gain connection failed"); }, disconnect(){},
