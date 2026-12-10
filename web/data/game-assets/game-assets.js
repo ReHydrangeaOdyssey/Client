@@ -12,7 +12,7 @@ import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
 import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
-import {DisplayModelSessions} from "./display-model-sessions.js";
+import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
 import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readVerifiedCatalogManifest, stagePath} from "./game-assets-files.js";
