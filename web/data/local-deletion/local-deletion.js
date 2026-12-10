@@ -1,6 +1,6 @@
 import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy,offlineTransaction,requireBuildWritesAllowed,withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
-import {QUEST_CHECKPOINT_WRITE_PATH} from "../../quest/quest-storage.js";
+import {QUEST_CHECKPOINT_WRITE_PATH} from "../../quest/storage/quest-storage.js";
 import {INVENTORY, file, inspectDeletionFiles, inspectDeletionPath, removeConfirmedFile, syncClearedInventory} from "./local-deletion-files.js";
 
 const LOCKS=["reorsg-quest-run","offline-economy-write","reorsg-quest-party",...ASSET_STORAGE_WRITE_LOCKS];

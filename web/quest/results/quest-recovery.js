@@ -1,6 +1,6 @@
 import {boundary} from "../../shared/io.js";
 import {userError} from "../../shared/user-error.js";
-import {readQuestRecovery} from "../quest-storage.js";
+import {readQuestRecovery} from "../storage/quest-storage.js";
 
 export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRecovery, showError, setStatus,
   readRecovery = readQuestRecovery}) {

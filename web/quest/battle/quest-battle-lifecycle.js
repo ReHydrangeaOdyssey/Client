@@ -1,7 +1,7 @@
 import {boundary} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
-import {readQuestRecovery} from "../quest-storage.js";
+import {readQuestRecovery} from "../storage/quest-storage.js";
 
 export function installQuestBattleLifecycle(runtime, showError, {readRecovery = readQuestRecovery, repairResultScene} = {}) {
   let failedBattle = null;

@@ -1,5 +1,5 @@
 import {userError} from "../../shared/user-error.js";
-import {discardUnavailableCheckpoint} from "../quest-storage.js";
+import {discardUnavailableCheckpoint} from "../storage/quest-storage.js";
 
 export const canDiscardQuestData = result =>
   ["corrupt", "unsupported", "resume_verified", "defeat_verified"].includes(result?.kind) && typeof result.checkpointDigest === "string";

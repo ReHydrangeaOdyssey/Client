@@ -9,7 +9,7 @@ import {cacheDistributionManifest, cacheFile, cacheStaticFile, readActiveCacheNa
 import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "../storage/asset-writer-state.js";
-import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
+import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {fetchDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, dictionaryObsoletePaths,

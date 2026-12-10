@@ -18,7 +18,7 @@ import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settin
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/party/quest-party-storage.js";
-import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
+import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/storage/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 import {QuestFieldVisuals} from "../web/quest/battle/quest-field-visuals.js";

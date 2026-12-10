@@ -1,5 +1,5 @@
 import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
-import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
+import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";

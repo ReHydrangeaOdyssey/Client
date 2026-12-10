@@ -4,7 +4,7 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFil
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
-import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/quest-storage.js";
+import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {presentQuestRetirement} from "../../quest/quest-retirement.js";
 import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../../economy/offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";

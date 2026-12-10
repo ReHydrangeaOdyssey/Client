@@ -41,7 +41,7 @@ import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js
 import {questAdmissionLoading} from "./quest/admission/quest-admission-loading.js";
 import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/offline-home-view.js";
-import {readQuestRecovery} from "./quest/quest-storage.js";
+import {readQuestRecovery} from "./quest/storage/quest-storage.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/offline-scene-actions.js";
