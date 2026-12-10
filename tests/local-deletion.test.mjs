@@ -2466,6 +2466,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       party_revision:1,settings:{auto_mode:"manual",speed_multiplier:1},
     }}), options);
     const nextRunId = env.records.get("state").next_run_id;
+    const emptyCheckpoint = ".cache/quest.json";
+    const checkpointJournal = ".cache/quest.write.json";
+    env.files.set(emptyCheckpoint, "");
+    env.files.set(checkpointJournal, JSON.stringify({
+      schema_version:1, previous_sha256:null, next_sha256:createHash("sha256").update("staged").digest("hex"),
+    }));
+    assert.deepEqual((await readQuestRecovery()).value, {kind:"home"});
+    assert.equal(env.files.has(emptyCheckpoint), false);
+    assert.equal(env.files.has(checkpointJournal), false);
+    assert.equal(env.records.get("state").next_run_id, nextRunId);
     const noClock = () => assert.fail("Rejected Quest admission must not read the start clock");
     assert.equal((await startQuest({current:() => false, readClock:noClock})).ok,false);
     assert.equal((await startQuest({verifyParty:async () => ({ok:false,code:"QUEST_PARTY_CONFLICT"}),

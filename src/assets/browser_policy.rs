@@ -40,6 +40,8 @@ pub fn hash(value: &Value) -> bool {
 }
 
 fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value, &'static str> {
+    // SHA-256 of the empty placeholder created by opening a new OPFS destination.
+    const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     let record: Value =
         crate::serialization::json::parse(text).map_err(|_| "invalid_checkpoint_write_record")?;
     let previous = record
@@ -56,6 +58,8 @@ fn quest_checkpoint_write_recovery(text: &str, current: &Value) -> Result<Value,
     }
     let action = if current == previous || current == next {
         "finish"
+    } else if previous.is_null() && current.as_str() == Some(EMPTY_SHA256) {
+        "discard_empty"
     } else if current.is_null() {
         "restore"
     } else {

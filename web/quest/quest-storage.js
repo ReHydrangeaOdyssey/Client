@@ -64,6 +64,7 @@ async function recoverCheckpointWrite(directory) {
       if (!await checkpointBytesMatch(directory, checkpointName, backup))
         throw new Error("復元した再開データの読戻しに失敗しました。");
     }
+    if (action === "discard_empty") await directory.removeEntry(checkpointName);
     await finishCheckpointWrite(directory, previous !== null);
     return ok(null);
   });
