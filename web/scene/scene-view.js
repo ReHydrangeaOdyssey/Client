@@ -9,6 +9,8 @@ import {disposeSceneResources, invalidateSceneAudio, invalidateSceneModel, loadS
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
+  #destroyed = false;
+
   constructor(renderer, assets, {
     setLoading = () => {},
     onError = () => {},
@@ -23,8 +25,8 @@ export class SceneView {
     this.setLoadingUI = setLoading;
     this.onError = onError;
     this.checkEntry = checkEntry;
-    this.isDistributionCurrent = isCurrent;
-    this.isCurrent = isCurrent;
+    this.isDistributionCurrent = ticket => !this.#destroyed && isCurrent(ticket);
+    this.isCurrent = this.isDistributionCurrent;
     this.current = null;
     this.loading = false;
     this.sequence = 0;
@@ -413,6 +415,8 @@ export class SceneView {
     finally { reads.finish(); }
   }
   destroy() {
+    if (this.#destroyed) return;
+    this.#destroyed = true;
     this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
     if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;

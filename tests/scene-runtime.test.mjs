@@ -2929,6 +2929,11 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   preview.input.destroy();
   await view.dispose(view.current);
   await view.dispose(view.current);
+  assert.equal(view.isDistributionCurrent({}),true);
+  view.destroy();
+  assert.equal(view.isDistributionCurrent({}),false);
+  assert.equal(view.isCurrent({}),false);
+  view.destroy();
 });
 
 test("startup preparation checks an elapsed deadline even before the timer callback", t => {
