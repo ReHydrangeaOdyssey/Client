@@ -1,4 +1,3 @@
-import {validateSceneIndex} from "../scene/scene-schema.js";
 import {ok} from "../shared/io.js";
 import {invalidPublishedData, missingData} from "./distribution/distribution-errors.js";
 
@@ -25,7 +24,6 @@ export async function validateStaticSources(wasm, files, unavailable = new Map()
     for (const path of unavailable.keys()) core.declare_missing_scene(path);
     const result = JSON.parse(core.finish());
     if (!result.ok) return staticInventoryFailure(result, unavailable);
-    const validated = await validateSceneIndex(wasm, result.value);
-    return validated.ok ? ok(null) : invalidPublishedData("scene", "assets/scene/scene_index.json", validated.error);
+    return ok(null);
   } finally {core.free();}
 }

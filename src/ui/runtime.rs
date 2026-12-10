@@ -156,6 +156,13 @@ impl Runtime {
         if self.pending.is_some() {
             return Err("Scene transition pending");
         }
+        self.index = Self::parse_index(index, |value, id| value.as_u64() == Some(id))?;
+        Ok(Value::Null)
+    }
+    pub(crate) fn parse_index(
+        index: &Value,
+        matches_id: impl Fn(&Value, u64) -> bool,
+    ) -> Result<BTreeMap<String, u64>, &'static str> {
         let names = index_names(index)?;
         let mut staged = BTreeMap::new();
         let mut ids = BTreeSet::new();
@@ -165,13 +172,12 @@ impl Runtime {
             let mut prefix = [0; 8];
             prefix[2..].copy_from_slice(&hash[..6]);
             let id = u64::from_be_bytes(prefix);
-            if id == 0 || index["scenes"][i]["scene_id"].as_u64() != Some(id) || !ids.insert(id) {
+            if id == 0 || !matches_id(&index["scenes"][i]["scene_id"], id) || !ids.insert(id) {
                 return Err("invalid SceneID");
             }
             staged.insert(name, id);
         }
-        self.index = staged;
-        Ok(Value::Null)
+        Ok(staged)
     }
     fn begin_transition(&mut self, a: &Value) -> Result<Value, &'static str> {
         if self.json_owns_transition {

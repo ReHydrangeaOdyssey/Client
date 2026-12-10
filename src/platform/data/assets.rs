@@ -50,7 +50,22 @@ impl StaticSourcesCore {
         self.0.insert(path, bytes).to_string()
     }
     pub fn finish(&self) -> String {
-        self.0.finish().to_string()
+        let result = self.0.finish();
+        if result["ok"] != true {
+            return result.to_string();
+        }
+        // Browser-side validation previously normalized JSON numbers through Number.
+        // Every 48-bit SceneID is exactly representable as f64.
+        let validated = crate::ui::runtime::Runtime::parse_index(&result["value"], |value, id| {
+            value.as_f64() == Some(id as f64)
+        });
+        match validated {
+            Ok(_) => serde_json::json!({"ok":true}),
+            Err(error) => serde_json::json!({
+                "ok":false,"dataType":"scene","path":"assets/scene/scene_index.json","error":error
+            }),
+        }
+        .to_string()
     }
     pub fn declare_missing_scene(&mut self, path: &str) {
         self.0.declare_missing_scene(path);

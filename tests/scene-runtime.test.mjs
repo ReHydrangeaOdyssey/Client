@@ -589,6 +589,11 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
   const invalidIndex = await validateStaticSources(core, verifiedSources);
   assert.equal(invalidIndex.kind, "invalid_published_data");
   assert.equal(invalidIndex.path, index);
+  const indexBody = String(bodies[index]);
+  verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)(\d+)/g, "$1$2.0")));
+  assert.equal((await validateStaticSources(core, verifiedSources)).ok, true);
+  verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)\d+/, (_, key) => key + "0")));
+  assert.equal((await validateStaticSources(core, verifiedSources)).diagnostic, "invalid SceneID");
   const ready = await start();
   assert.equal(ready.ok, true);
   assert.ok(recoveryLocks.includes("reorsg-static-activation"));
