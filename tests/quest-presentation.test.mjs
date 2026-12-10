@@ -1018,10 +1018,12 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   const recover = controls.get("#quest-wave-recover");
   runtime.offerQuestEntryRecovery({savedWaveIndex:1, questCleanupError:"lease unconfirmed"});
   assert.equal(recover.hidden,true);
+  assert.equal(runtime.questEntryRecoveryReadOnly(),true);
   await recover.onclick();
   assert.deepEqual(events,[]);
   runtime.offerQuestEntryRecovery({code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
   assert.equal(recover.hidden,false);
+  assert.equal(runtime.questEntryRecoveryReadOnly(),false);
   assert.match((await attemptEntry()).userMessage, /復旧案内/);
   assert.match(controls.get("#quest-wave-status").textContent, /確定結果を確認できません/);
   await recover.onclick();
