@@ -60,10 +60,16 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ticket.generation === (sceneAssets.dictionaryGenerationId ?? (ticket.name === "title" ? 0 : null)),
   });
   onView(view);
-  const runtime = new SceneRuntime(wasm, view, distribution.readScene);
   const questSceneTransition = Symbol();
-  view.canTransition = (name, authorization) => runtime.questBattle && !runtime.questBattle.completed
-    && !(authorization === questSceneTransition && ["quest_buttle", "result_quest"].includes(name))
-    ? fail("クエストの戦闘中は画面を切り替えられません。") : ok(null);
+  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition);
+  view.canTransition = (name, authorization) => {
+    const questController = authorization === questSceneTransition;
+    if (["loading", "quest_buttle"].includes(name) && !questController)
+      return fail("クエストの開始処理が必要です。");
+    if (runtime.questBattle && !runtime.questBattle.completed &&
+        !(questController && ["loading", "quest_buttle", "result_quest"].includes(name)))
+      return fail("クエストの戦闘中は画面を切り替えられません。");
+    return ok(null);
+  };
   return ok({runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError});
 }

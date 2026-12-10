@@ -18,10 +18,12 @@ export class SceneRuntime {
   #bindingLoad = null;
   #conditions = new Map();
   #bgmSelector = null;
-  constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json")) {
+  #questAuthorization;
+  constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json"), questAuthorization = null) {
     this.#wasm = wasm;
     this.#adapters = adapters;
     this.#readScene = readScene;
+    this.#questAuthorization = questAuthorization;
     this.#core = new wasm.SceneRuntimeCore();
   }
   #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
@@ -103,14 +105,16 @@ export class SceneRuntime {
   async transition(name, version, generation, authorization, stage) {
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
-    const started = this.#call("beginTransition", name, version, generation);
+    const questContinuation = this.#questAuthorization !== null && authorization === this.#questAuthorization
+      && this.#active?.scene === "loading" && name === "quest_buttle";
+    const started = this.#call("beginTransition", name, version, generation, questContinuation);
     if (!started.ok) return started;
     const ticket = started.value;
     this.#adapters.setLoading(true);
     const prepared = await boundary(() => this.#prepare(ticket, stage));
-    const finished = this.#call("finishTransition", ticket);
-    if (!finished.ok) return finished;
     const result = prepared.ok ? prepared.value : prepared;
+    const finished = this.#call("finishTransition", ticket, result.ok);
+    if (!finished.ok) return finished;
     this.#adapters.setLoading(false);
     return result;
   }

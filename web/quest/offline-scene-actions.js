@@ -30,7 +30,7 @@ export function createOfflineSceneVisit() {
 }
 
 export function installOfflineSceneActions(runtime, {
-  current, enterQuestScene, checkReady, partyView,
+  current, enterQuestScene, questSceneTransition, checkReady, partyView,
   questSelection, receiveRewards, closeResult, retryQuest, drawGacha,
 }) {
   runtime.registerOfflineSceneActions = (registry, otherHandlers = new Map()) => {
@@ -51,7 +51,9 @@ export function installOfflineSceneActions(runtime, {
       ["start_game", "title", navigate("home")],
       ["save_quest_party", "edit_quest_formation", () => partyView.saveParty(), true],
       ["start_quest", "quest_select", ({continueTransition}) =>
-        questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision, continueTransition))],
+        questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision,
+          continueTransition && ((scene, authorization, stage) =>
+            continueTransition(scene, authorization ?? questSceneTransition, stage))))],
       ["receive_quest_rewards", "result_quest", receiveRewards, true],
       ["close_quest_result", "result_quest", ({continueTransition}) => closeResult(continueTransition)],
       ["retry_quest", "result_quest", ({continueTransition}) => retryQuest(continueTransition)],

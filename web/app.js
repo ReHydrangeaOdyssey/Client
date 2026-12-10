@@ -476,7 +476,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   };
   installQuestBattleScene(runtime, {
     sceneIndex,
-    enterScene: (name, authorization, stage) =>
+    enterScene: (name, authorization = questSceneTransition, stage) =>
       runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, authorization, stage),
     currentScene: () => activeRuntime === runtime ? runtime.active : null,
   });
@@ -491,6 +491,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   });
   installOfflineSceneActions(runtime, {
     current: isCurrentRuntime,
+    questSceneTransition,
     enterQuestScene: name => enterQuestScene(name),
     checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
     partyView, questSelection,

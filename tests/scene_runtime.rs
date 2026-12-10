@@ -1,6 +1,7 @@
 use reorsg_client::ui::runtime::Runtime;
 use reorsg_client::ui::scene::{Scene, Transition};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 #[test]
@@ -114,6 +115,42 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
         .unwrap();
     assert!(state.call("finishTransition", &json!([ticket])).is_err());
     assert_eq!(state.call("isPending", &json!([current])).unwrap(), true);
+}
+
+#[test]
+fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
+    let mut state = Runtime::default();
+    let scenes = ["loading", "quest_buttle"].map(|name| {
+        let digest = Sha256::digest(name);
+        let mut bytes = [0; 8];
+        bytes[2..].copy_from_slice(&digest[..6]);
+        json!({"scene_name":name,"scene_id":u64::from_be_bytes(bytes)})
+    });
+    state.call("setIndex", &json!([{"scenes":scenes}])).unwrap();
+    for (id, committed) in [(1, false), (2, true)] {
+        state.call("beginActivation", &json!([id])).unwrap();
+        let loading = state
+            .call("beginTransition", &json!(["loading", "version", 1]))
+            .unwrap();
+        state
+            .call("finishTransition", &json!([loading, committed]))
+            .unwrap();
+        let battle = json!(["quest_buttle", "version", 1, true]);
+        assert!(
+            state
+                .call("beginTransition", &json!(["quest_buttle", "version", 1]))
+                .is_err()
+        );
+        let result = state.call("beginTransition", &battle);
+        assert_eq!(result.is_ok(), committed);
+        if let Ok(ticket) = result {
+            state
+                .call("finishTransition", &json!([ticket, true]))
+                .unwrap();
+            assert!(state.call("beginTransition", &battle).is_err());
+        }
+        state.call("finishActivation", &json!([])).unwrap();
+    }
 }
 
 #[test]
