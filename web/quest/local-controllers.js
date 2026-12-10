@@ -78,6 +78,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     frame = requestAnimationFrame(tick);
     if (presentationFailed) return;
     try {
+      if (runtime.questBattle && view.renderer.restoreFailed) throw new Error("WebGLの描画を復旧できませんでした。");
       const now = performance.now();
       battleLifecycle.tickClock(now);
       renderQuestHud(now);
@@ -115,7 +116,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   return {
     deletionUI,
     start() {
-      disposeForeground = installQuestForeground(runtime, audio, {showError});
+      disposeForeground = installQuestForeground(runtime, audio, {showError, renderer:view.renderer});
       frame = requestAnimationFrame(tick);
     },
   };

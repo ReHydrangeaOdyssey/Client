@@ -1418,7 +1418,7 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   } finally { input.destroy(); }
 });
 
-test("hiding the app cancels pending Scene and Quest input before audio suspension", async t => {
+test("page visibility and WebGL availability gate Quest input and progression", async t => {
   const globals = {window:new EventTarget(), document:new EventTarget()};
   for (const [key, value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis,key);
@@ -1426,17 +1426,28 @@ test("hiding the app cancels pending Scene and Quest input before audio suspensi
     t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
   }
   const events = [];
+  const questVisibility = [];
+  const renderer = {canvas:new EventTarget(), lost:false};
   const runtime = {
-    gameAssets:{setQuestForeground() {}}, questPresentation:{setForeground() {}},
+    gameAssets:{setQuestForeground(value) { questVisibility.push(value); }}, questPresentation:{setForeground() {}},
     questVoice:{setForeground() {}}, cancelQuestInput:() => events.push("cancel input"),
   };
   const dispose = installQuestForeground(runtime,{async setForeground(value) { events.push(value); }},
-    {showError:() => assert.fail("Visibility change should succeed")});
+    {showError:() => assert.fail("Visibility change should succeed"), renderer});
   t.after(dispose);
   await Promise.resolve();
   globals.document.hidden = true;
   globals.document.dispatchEvent(new Event("visibilitychange"));
   assert.deepEqual(events,[true,"cancel input",false]);
+  globals.document.hidden = false;
+  globals.document.dispatchEvent(new Event("visibilitychange"));
+  renderer.lost = true;
+  renderer.canvas.dispatchEvent(new Event("webglcontextlost"));
+  assert.deepEqual(events.slice(-2),["cancel input",true]);
+  assert.equal(questVisibility.at(-1),false);
+  renderer.lost = false;
+  renderer.canvas.dispatchEvent(new Event("webglcontextrestored"));
+  assert.deepEqual(questVisibility,[true,false,true,false,true]);
 });
 
 test("a button activates without pointer capture or a working audio device", () => {

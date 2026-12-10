@@ -1,10 +1,11 @@
-export function installQuestForeground(runtime, audio, {showError}) {
+export function installQuestForeground(runtime, audio, {showError, renderer}) {
   const lifecycle = new AbortController();
   let foregroundSerial = 0;
   let pagePresent = true;
 
-  async function foreground(value) {
+  async function foreground(visible) {
     const serial = ++foregroundSerial;
+    const value = visible && !renderer?.lost;
     runtime.gameAssets.setQuestForeground(value);
     runtime.questPresentation.setForeground(value);
     if (!value) {
@@ -12,7 +13,7 @@ export function installQuestForeground(runtime, audio, {showError}) {
       runtime.questVoice.setForeground(false);
     }
     try {
-      await audio.setForeground(value);
+      await audio.setForeground(visible);
     } catch (error) {
       if (!lifecycle.signal.aborted && serial === foregroundSerial)
         showError(error, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED");
@@ -21,7 +22,10 @@ export function installQuestForeground(runtime, audio, {showError}) {
   }
 
   const {signal} = lifecycle;
-  document.addEventListener("visibilitychange", () => foreground(pagePresent && !document.hidden), {signal});
+  const update = () => foreground(pagePresent && !document.hidden);
+  document.addEventListener("visibilitychange", update, {signal});
+  renderer?.canvas.addEventListener("webglcontextlost", update, {signal});
+  renderer?.canvas.addEventListener("webglcontextrestored", update, {signal});
   window.addEventListener("pagehide", () => {
     pagePresent = false;
     foreground(false);
