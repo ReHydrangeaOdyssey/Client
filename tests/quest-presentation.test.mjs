@@ -1421,7 +1421,10 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
 test("Quest admission rejects a selection if the catalog changes during Scene readiness", async () => {
   const gameAssets = {questCatalogRevision:"chosen"};
   const runtime = {gameAssets, active:{scene:"quest_select"}};
+  let party = {ok:true, value:{}};
+  runtime.questParty = {snapshot:() => party};
   const reports = [];
+  let readinessChecks = 0;
   const prepare = Object.assign(() => assert.fail("Obsolete selection must not prepare a battle"), {
     supportsDeferredAcquisition:true,
   });
@@ -1429,6 +1432,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
     partyView:{editing:false}, current:() => true, getHomeVisit:() => null,
     getGeneration:() => 1, getBattleEntry:() => prepare, questPartyMessages:{}, sceneErrors:{},
     checkReady:async () => {
+      readinessChecks++;
       gameAssets.questCatalogRevision = "current";
       return {ok:true};
     },
@@ -1438,6 +1442,10 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.equal(result.ok,false);
   assert.match(result.error,/開始操作が更新されました/);
   assert.deepEqual(reports,[result.error]);
+  party = {ok:false, code:"QUEST_PARTY_NOT_CONFIGURED", error:"Save the Quest party first"};
+  const missing = await runtime.startOfflineQuest(9, "current", () => assert.fail("Missing party must not open loading"));
+  assert.equal(missing.code, "QUEST_PARTY_NOT_CONFIGURED");
+  assert.equal(readinessChecks, 1);
 });
 
 test("Quest recovery returns through the title only after the saved state can be checked", async t => {
