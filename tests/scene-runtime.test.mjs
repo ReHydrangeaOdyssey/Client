@@ -1859,11 +1859,13 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   let drawError = 1282;
   renderer.gl = {NO_ERROR:0, viewport(){}, disable(){}, clearColor(){}, clear(){},
     useProgram(){}, bindVertexArray(){}, activeTexture(){}, getError:() => drawError};
+  const beforeFailure = renderer.pointerLayoutRevision;
   assert.throws(() => renderer.draw(true), /WebGL draw failed/);
   assert.equal(renderer.hit(node,60,50),false);
   assert.equal(renderer.hitViewport(60,50),false);
   drawError = renderer.gl.NO_ERROR;
   renderer.draw(true);
+  assert.notEqual(renderer.pointerLayoutRevision, beforeFailure);
   assert.equal(renderer.hit(node,60,50),true);
   renderer.layout = layout;
   currentRect.width = 60;

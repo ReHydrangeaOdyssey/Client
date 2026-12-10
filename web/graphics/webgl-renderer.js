@@ -105,7 +105,12 @@ export class WebGLRenderer {
       for(const node of this.nodes)if(node.visible!==false)this.drawNode(node);
       if(gl.getError()!==gl.NO_ERROR)throw new Error("WebGL draw failed");
       this.pointerFrameReady = true;
-    } catch(error){if(propagate)throw error;this.onError(error.message,"GRAPHICS_DRAW_FAILED");}
+    } catch (error) {
+      // A later successful draw must not validate a press from before the failed frame.
+      this.pointerLayoutRevision = Symbol();
+      if (propagate) throw error;
+      this.onError(error.message, "GRAPHICS_DRAW_FAILED");
+    }
   }
   drawNode(node) {
     const gl=this.gl;
