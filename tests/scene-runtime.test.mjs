@@ -718,19 +718,23 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
   const page = "<main>local client</main>";
   const script = "export {};";
   const sha = value => createHash("sha256").update(value).digest("hex");
-  const files = [["index.html", "html", page], ["app.js", "javascript", script]].map(([path, kind, body]) =>
+  const shell = [["index.html", "html", page], ["app.js", "javascript", script],
+    ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
+    ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"]];
+  const files = shell.map(([path, kind, body]) =>
     ({path:"./" + path, kind, size_bytes:Buffer.byteLength(body), sha256:sha(body)}));
   const manifest = JSON.stringify({schema_version:3, client_build_id:7, files});
   const active = {id:7, manifestHash:sha(manifest), cacheName:"reorsg-build-candidate-" + sha(manifest)};
-  const stored = new Map([["static_manifest.json", manifest], ["index.html", page], ["app.js", script]]);
+  const stored = new Map([["static_manifest.json", manifest], ...shell.map(([path, , body]) => [path, body])]);
   const cacheFiles = new Map();
   const handlers = new Map();
   function directory(parts = []) {
     return {
       async getDirectoryHandle(part) { return directory([...parts, part]); },
       async getFileHandle(name) {
-        assert.deepEqual(parts, ["game", "versions", "7"]);
-        return {getFile:async () => new Blob([stored.get(name)])};
+        assert.deepEqual(parts.slice(0, 3), ["game", "versions", "7"]);
+        const path = [...parts.slice(3), name].join("/");
+        return {getFile:async () => new Blob([stored.get(path)])};
       },
     };
   }
@@ -764,6 +768,12 @@ test("Bootstrap restores a fixed Build shell from verified OPFS without network 
   assert.equal(unavailable.ready, false);
   assert.equal(unavailable.hasActive, true);
   assert.equal(unavailable.fixedBuildId, null);
+  stored.set("app.js", script);
+  const incomplete = JSON.stringify({schema_version:3, client_build_id:7,
+    files:files.filter(entry => entry.kind !== "wasm")});
+  stored.set("static_manifest.json", incomplete);
+  active.manifestHash = sha(incomplete);
+  assert.equal((await boot()).ready,false);
 });
 
 test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {

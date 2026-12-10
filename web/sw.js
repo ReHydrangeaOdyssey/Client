@@ -13,6 +13,12 @@ const BOOTSTRAP_PROTOCOL = 1;
 const BOOTSTRAP_CACHE = "reorsg-bootstrap";
 const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
 const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css"]);
+const FIXED_BUILD_SHELL = [
+  ["./index.html", "html"],
+  ["./build-state.js", "javascript"],
+  ["./pkg/reorsg_client.js", "javascript"],
+  ["./pkg/reorsg_client_bg.wasm", "wasm"],
+];
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
@@ -124,7 +130,8 @@ async function restoreFixedEntry(cache, id, entry) {
 }
 
 async function fixedBuildShellReady(cache, manifest) {
-  if (!manifest.files.some(entry => entry.path === "./index.html" && entry.kind === "html")) return false;
+  if (!FIXED_BUILD_SHELL.every(([path, kind]) =>
+    manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0))) return false;
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_KINDS.has(entry.kind)) continue;
     if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
