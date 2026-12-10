@@ -22,6 +22,7 @@ export class SceneInput {
       if (this.policy("matches", event.pointerId) && !this.canvas.hasPointerCapture?.(event.pointerId)) this.cancel();
     });
     this.listen("wheel", event => this.wheel(event));
+    this.listen("webglcontextlost", () => this.cancel());
     for (const type of ["pointercancel", "lostpointercapture"]) {
       this.listen(type, event => {
         if (this.policy("matches",event.pointerId)) this.cancel();

@@ -1463,8 +1463,11 @@ test("a button activates without pointer capture or a working audio device", () 
     listeners.get("pointerdown")(event);
     listeners.get("pointerleave")(event);
     listeners.get("pointerup")(event);
+    listeners.get("pointerdown")(event);
+    listeners.get("webglcontextlost")();
+    listeners.get("pointerup")(event);
     assert.deepEqual(actions, ["ui.button.title"]);
-    assert.deepEqual(failures, ["AUDIO_PLAYBACK_FAILED", "AUDIO_PLAYBACK_FAILED"]);
+    assert.deepEqual(failures, Array(3).fill("AUDIO_PLAYBACK_FAILED"));
   } finally { input.destroy(); }
 });
 
