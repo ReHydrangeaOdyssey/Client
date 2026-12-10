@@ -65,6 +65,14 @@ impl Selections {
             .retain(|entry| entry.character_id != character_id || entry.orientation != orientation);
     }
 
+    pub(crate) fn remove_selected(&mut self, selection: &Selection) -> Result<(), String> {
+        if !self.selections.contains(selection) {
+            return Err("選択した表示設定が更新されました。".into());
+        }
+        self.remove(selection.character_id, selection.orientation);
+        Ok(())
+    }
+
     pub fn resolve(
         &self,
         character_id: u32,

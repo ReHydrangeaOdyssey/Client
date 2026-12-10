@@ -24,8 +24,8 @@ export function saveEnemyDisplaySelection(gameAssets, selection, generation, cur
   return update(gameAssets, selection, generation, false, current);
 }
 
-export function removeEnemyDisplaySelection(gameAssets, key, generation, current) {
-  return update(gameAssets, key, generation, true, current);
+export function removeEnemyDisplaySelection(gameAssets, key, generation, current, selected) {
+  return update(gameAssets, selected ?? key, generation, true, current);
 }
 
 function update(gameAssets, selection, generation, remove, stillCurrent = () => true) {

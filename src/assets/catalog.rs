@@ -323,8 +323,12 @@ impl Catalog {
 
     pub fn remove_enemy_display(&self, saved: &str, key: &str) -> Result<Value, String> {
         let mut saved = crate::quest::enemy_display::Selections::parse(saved)?;
-        let (quest_id, enemy_id, orientation) = crate::serialization::json::parse(key)?;
-        saved.remove(quest_id, enemy_id, orientation);
+        if key.trim_start().starts_with('{') {
+            saved.remove_selected(&crate::serialization::json::parse(key)?)?;
+        } else {
+            let (quest_id, enemy_id, orientation) = crate::serialization::json::parse(key)?;
+            saved.remove(quest_id, enemy_id, orientation);
+        }
         serde_json::to_value(saved).map_err(|error| error.to_string())
     }
 
@@ -351,7 +355,9 @@ impl Catalog {
     ) -> Result<Value, String> {
         use crate::quest::character_display::Selections;
         let mut saved = Selections::parse(saved)?;
-        if remove {
+        if remove && selection.trim_start().starts_with('{') {
+            saved.remove_selected(&crate::serialization::json::parse(selection)?)?;
+        } else if remove {
             let (id, orientation) = crate::serialization::json::parse(selection)?;
             saved.remove(id, orientation);
         } else {

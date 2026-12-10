@@ -166,8 +166,8 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     if (!stillCurrent()) return fail("表示設定の画面が変わりました。");
     const source = gameAssets();
     return key.length === 1
-      ? removeCharacterDisplaySelection(source, key[0], selected.orientation, epoch, stillCurrent)
-      : removeEnemyDisplaySelection(source, [...key, selected.orientation], epoch, stillCurrent);
+      ? removeCharacterDisplaySelection(source, key[0], selected.orientation, epoch, stillCurrent, selected)
+      : removeEnemyDisplaySelection(source, [...key, selected.orientation], epoch, stillCurrent, selected);
   });
   panel.ontoggle = () => {
     visit++;

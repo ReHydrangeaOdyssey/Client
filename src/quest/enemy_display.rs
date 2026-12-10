@@ -122,4 +122,16 @@ impl Selections {
             (entry.quest_id, entry.enemy_id, entry.orientation) != (quest_id, enemy_id, orientation)
         });
     }
+
+    pub(crate) fn remove_selected(&mut self, selection: &Selection) -> Result<(), String> {
+        if !self.contains(selection) {
+            return Err("選択した表示設定が更新されました。".into());
+        }
+        self.remove(
+            selection.quest_id,
+            selection.enemy_id,
+            selection.orientation,
+        );
+        Ok(())
+    }
 }

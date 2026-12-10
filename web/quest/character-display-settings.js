@@ -29,8 +29,8 @@ export function saveCharacterDisplaySelection(gameAssets, selection, generation,
   return update(gameAssets, selection, generation, false, current);
 }
 
-export function removeCharacterDisplaySelection(gameAssets, id, orientation, generation, current) {
-  return update(gameAssets, [id, orientation], generation, true, current);
+export function removeCharacterDisplaySelection(gameAssets, id, orientation, generation, current, selected) {
+  return update(gameAssets, selected ?? [id, orientation], generation, true, current);
 }
 
 function update(gameAssets, selection, generation, remove, current = () => true) {
