@@ -153,22 +153,33 @@ fn validate_generation_files(files: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DictionaryDigestEntry {
+    path: String,
+    sha256: String,
+}
+
 pub(super) fn dictionary_digests(text: &str) -> Result<Value, &'static str> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct List {
-        files: Vec<Entry>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Entry {
-        path: String,
-        sha256: String,
+        files: Vec<DictionaryDigestEntry>,
     }
     let list: List =
         crate::serialization::json::parse(text).map_err(|_| "invalid_dictionary_digests")?;
+    index_dictionary_digests(list.files)
+}
+
+pub(super) fn dictionary_digest_entries(entries: &Value) -> Result<Value, &'static str> {
+    let entries =
+        serde::Deserialize::deserialize(entries).map_err(|_| "invalid_dictionary_digests")?;
+    index_dictionary_digests(entries)
+}
+
+fn index_dictionary_digests(entries: Vec<DictionaryDigestEntry>) -> Result<Value, &'static str> {
     let mut digests = BTreeMap::new();
-    for entry in list.files {
+    for entry in entries {
         let extension = entry
             .path
             .strip_suffix("/assets_dict.json")

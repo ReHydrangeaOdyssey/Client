@@ -115,7 +115,7 @@ export async function stageDictionaryRelease(release, {
     if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
     const generation = await prepareVersionedDictionary({
       validationLevel:"digest_verified",
-      digestListText:JSON.stringify({files:runtime.value}),
+      digestEntries:runtime.value,
       signal,
       readSource:path => files.get(path.slice("assets/dict/".length)),
     });

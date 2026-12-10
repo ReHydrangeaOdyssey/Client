@@ -24,13 +24,15 @@ async function downloadDictionary(path, limit, signal) {
   return response.value;
 }
 
-export async function stageDictionaryGeneration({validationLevel, digestListText, expectedDigests, signal, onProgress = () => {},
-  readSource = downloadDictionary}) {
+export async function stageDictionaryGeneration({validationLevel, digestListText, digestEntries, expectedDigests,
+  signal, onProgress = () => {}, readSource = downloadDictionary}) {
 
   let expected;
   switch (validationLevel) {
     case "digest_verified":
-      expected = expectedDigests ?? policy("dictionaryDigests", digestListText);
+      expected = expectedDigests ?? (digestEntries === undefined
+        ? policy("dictionaryDigests", digestListText)
+        : policy("dictionaryDigestEntries", digestEntries));
       break;
     case "schema_only":
       break;
@@ -142,10 +144,10 @@ export async function prepareDictionaryFromRevision(marker) {
     const markerName = "staged-dictionary.json";
     const existing = await managedAssetMarker(inventory.directory, markerName);
     if (existing && await dictionaryRevisionIntact(existing, inventory.entries)) return existing;
-    const digestListText = JSON.stringify({files:[...entries.values()].map(entry => ({
+    const digestEntries = [...entries.values()].map(entry => ({
       path:entry.path.slice("./assets/dict/".length), sha256:entry.sha256,
-    }))});
-    const generation = await stageDictionaryGeneration({validationLevel:"digest_verified", digestListText,
+    }));
+    const generation = await stageDictionaryGeneration({validationLevel:"digest_verified", digestEntries,
       async readSource(path, limit) {
         const entry = entries.get(path);
         if (!entry || entry.size_bytes > limit) throw new Error("辞書目録を確認できません: " + path);

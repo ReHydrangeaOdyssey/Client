@@ -84,6 +84,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryDigests" => {
             dictionary_digests(a[0].as_str().ok_or("invalid_dictionary_digests")?)
         }
+        "dictionaryDigestEntries" => dictionary_revision::dictionary_digest_entries(&a[0]),
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
         "sceneDictionaryPaths" => {
             let text = a[0].as_str().ok_or("invalid_scene")?;
