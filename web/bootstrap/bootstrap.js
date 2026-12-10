@@ -209,8 +209,19 @@ replacementApply.addEventListener("click", async () => {
     document.body.inert = previousInert;
   }
 });
-questRecovery.addEventListener("click", async () => {
-  questRecovery.disabled = true;
+async function withQuestRecoveryControls(work) {
+  if (questAction.disabled || questRecovery.disabled) return;
+  const controls = [questAction, questRecovery, retry, install, repair, replacementApply];
+  const disabled = controls.map(control => control.disabled);
+  for (const control of controls) control.disabled = true;
+  try {
+    return await work();
+  } finally {
+    controls.forEach((control, index) => { control.disabled = disabled[index]; });
+  }
+}
+
+questRecovery.addEventListener("click", () => withQuestRecoveryControls(async () => {
   questAction.hidden = true;
   renderQuestRewards();
   try {
@@ -224,10 +235,8 @@ questRecovery.addEventListener("click", async () => {
   } catch (exception) {
     reportBootFailure("open_quest_recovery", exception);
     status.textContent = exception.message;
-  } finally {
-    questRecovery.disabled = false;
   }
-});
+}));
 
 async function showQuestRecovery(recovery) {
   questAction.hidden = true;
@@ -244,7 +253,7 @@ async function showQuestRecovery(recovery) {
     if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
       questAction.textContent = "再開データの初期化を確認";
       questAction.hidden = false;
-      questAction.onclick = () => void confirmCheckpointReset(recovery, inspected.checkpointDigest);
+      questAction.onclick = () => withQuestRecoveryControls(() => confirmCheckpointReset(recovery, inspected.checkpointDigest));
     }
     return;
   }
@@ -276,22 +285,17 @@ async function showQuestRecovery(recovery) {
   }
   status.textContent = summary;
   questAction.hidden = false;
-  questAction.onclick = async () => {
+  questAction.onclick = () => withQuestRecoveryControls(async () => {
     if (confirmation && !window.confirm(confirmation)) return;
-    questAction.disabled = true;
-    try {
-      const completed = await action();
-      if (!completed.ok) {
-        status.textContent = completed.error;
-        if (completed.kind === "read_only_recovery") {
-          questAction.hidden = true;
-          questAction.onclick = null;
-        }
-      } else await showQuestRecovery(recovery);
-    } finally {
-      questAction.disabled = false;
-    }
-  };
+    const completed = await action();
+    if (!completed.ok) {
+      status.textContent = completed.error;
+      if (completed.kind === "read_only_recovery") {
+        questAction.hidden = true;
+        questAction.onclick = null;
+      }
+    } else await showQuestRecovery(recovery);
+  });
 }
 
 function renderQuestRewards(result) {
@@ -332,25 +336,17 @@ async function recoverQuestReward(recovery, runId, received) {
 }
 
 async function confirmCheckpointReset(recovery, digest) {
-  questAction.disabled = true;
-  try {
-    const preview = await recovery.previewCheckpointReset(digest);
-    if (!preview.ok) { status.textContent = preview.error; return; }
-    const [checkpoint] = preview.value.files;
-    if (!window.confirm([
-      `対象: Quest再開データ（${checkpoint.size} バイト）`,
-      "このクエストを再開・再挑戦できなくなります。削除は元に戻せません。",
-      "未受取・未確認の報酬がある場合は処理を保留します。",
-    ].join("\n"))) return;
-    const result = await recovery.resetCheckpoint(preview.value);
-    if (result.ok) await showQuestRecovery(recovery);
-    else {
-      await showQuestRecovery(recovery);
-      status.textContent = result.error;
-    }
-  } finally {
-    questAction.disabled = false;
-  }
+  const preview = await recovery.previewCheckpointReset(digest);
+  if (!preview.ok) { status.textContent = preview.error; return; }
+  const [checkpoint] = preview.value.files;
+  if (!window.confirm([
+    `対象: Quest再開データ（${checkpoint.size} バイト）`,
+    "このクエストを再開・再挑戦できなくなります。削除は元に戻せません。",
+    "未受取・未確認の報酬がある場合は処理を保留します。",
+  ].join("\n"))) return;
+  const result = await recovery.resetCheckpoint(preview.value);
+  await showQuestRecovery(recovery);
+  if (!result.ok) status.textContent = result.error;
 }
 
 retry.addEventListener("click", () => void boot(false, true));

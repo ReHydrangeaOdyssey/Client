@@ -686,8 +686,14 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   assert.deepEqual(requests,[[9,false]]);
   assert.match(confirmations[0],/Item ID 4（残高 100）を 2 減らす/);
   confirmed = true;
+  const receiving = action.onclick();
+  const retry = document.querySelector("#boot-retry");
+  assert.equal(retry.disabled,true);
+  assert.equal(document.querySelector("#boot-repair").disabled,true);
   await action.onclick();
+  await receiving;
   assert.deepEqual(requests,[[9,false],[9,false],[9,false,plan]]);
+  assert.equal(Boolean(retry.disabled),false);
   assert.equal(action.hidden,true);
 });
 
