@@ -430,6 +430,29 @@ test("the save probe uses an opaque sandbox and refuses to run its worker on the
   await probe.onmessage({data:null});
   assert.equal(results.length, 1);
   assert.equal(results[0].ok, false);
+  probe.origin = "null";
+  const ok = JSON.stringify({ok:true});
+  const incompatible = JSON.stringify({ok:false});
+  const candidate = {
+    default:async () => {}, local_deletion:() => ok, quest_storage:() => ok,
+    character_display_selections:text => text === "valid character settings" ? ok : incompatible,
+    enemy_display_selections:text => text === "valid enemy settings" ? ok : incompatible,
+    GameAssetsCore:class {
+      validate() { return ok; }
+      revision_feature_status() { return ok; }
+      home_progress(state) { return JSON.parse(state).validHistory ? ok : incompatible; }
+      free() {}
+    },
+  };
+  // Substitute only the module loader to keep the worker protocol and read checks under test.
+  runInContext(worker.replace("await import(moduleUrl)", "mockCandidate"),
+    createContext({self:probe, mockCandidate:candidate, URL, Blob}));
+  const saved = {party:null,state:{validHistory:true},characterDisplay:"valid character settings",
+    enemyDisplay:"valid enemy settings"};
+  await probe.onmessage({data:{saved}});
+  await probe.onmessage({data:{saved:{...saved,state:{validHistory:false}}}});
+  await probe.onmessage({data:{saved:{...saved,enemyDisplay:"invalid"}}});
+  assert.deepEqual(results.map(result => result.ok),[false,true,false,false]);
 });
 
 test("a title trial serves an opaque canvas and keeps the supervisor on the previous Build", async () => {

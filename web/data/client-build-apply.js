@@ -40,8 +40,15 @@ async function probeSaveReader(scope, active, candidate, staged) {
   if (!currentVersion || declared.exec(decoder.decode(candidateStore))?.[1] !== currentVersion)
     return defer("候補Buildで既存の保存データを安全に読み込めることを確認できませんでした。", "save_compatibility_unverified");
   const saved = await offlineTransaction((state, control) => ({answer:{state, control}}), false, {existingOnly:true});
-  const party = await readOpfsFileIfPresent(["settings", "quest_party.json"]);
-  saved.party = party ? await party.text() : null;
+  const names = {
+    party:"quest_party.json",
+    characterDisplay:"character_display_selections.json",
+    enemyDisplay:"enemy_display_selections.json",
+  };
+  await Promise.all(Object.entries(names).map(async ([key, filename]) => {
+    const file = await readOpfsFileIfPresent(["settings", filename]);
+    saved[key] = file ? await file.text() : null;
+  }));
   const wasm = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client_bg.wasm"), scope);
   const moduleBytes = await cacheFile(stagedCache, inventory.files.get("pkg/reorsg_client.js"), scope);
   const runner = await cacheFile(cache, previous.files.get("data/client-build-save-probe.js"), scope);

@@ -23,9 +23,11 @@ self.onmessage = async event => {
         const state = JSON.stringify(saved.state);
         for (const operation of ["economyInventory", "latestGachaReceipt", "pendingReward"])
           checked(candidate.quest_storage(state, operation, "[]"));
-        checked(catalog.item_balances(state));
+        checked(catalog.home_progress(state, []));
       }
       if (saved.party !== null) checked(catalog.party(saved.party));
+      if (saved.characterDisplay != null) checked(candidate.character_display_selections(saved.characterDisplay));
+      if (saved.enemyDisplay != null) checked(candidate.enemy_display_selections(saved.enemyDisplay));
     } finally {
       catalog.free();
     }
