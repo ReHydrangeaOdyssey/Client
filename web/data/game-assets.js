@@ -134,7 +134,8 @@ export class GameAssets {
   async saveDraw(kind, id, draws, quote, current = () => true) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");
-    if (quote?.revision !== marker.revision || quote.kind !== kind || quote.id !== id || quote.draws !== draws)
+    if (!quote?.capacity || quote.revision !== marker.revision || quote.kind !== kind ||
+        quote.id !== id || quote.draws !== draws)
       return {...fail("確認した抽選条件が変わりました。"), code:"GACHA_QUOTE_CHANGED"};
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
     if (!input.ok) return input;
