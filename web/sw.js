@@ -498,7 +498,7 @@ async function readActiveBootstrapFile(path) {
   let selected = null;
   for (const [name, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
-    if (name === BOOTSTRAP_STYLE && path !== name) continue;
+    if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
     const response = await cache.match(bootstrapUrl(relative));
     if (!response) return null;

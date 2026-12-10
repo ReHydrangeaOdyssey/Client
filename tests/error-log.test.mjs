@@ -362,6 +362,10 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   for (const [path, body] of activeFiles) await activeCache.put(root + path, new Response(body));
   const rootRequest = 'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})';
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
+  await activeCache.put(root + "bootstrap/bootstrap.css", new Response("corrupted active stylesheet"));
+  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
+  await activeCache.put(root + "bootstrap/bootstrap.css", new Response(activeFiles.get("bootstrap/bootstrap.css")));
+  assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
   await activeCache.put(root + "shared/error-log.js", new Response("damaged module"));
   assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
   stores.get("reorsg-bootstrap").set(root + "index.html", new Response("wrong content"));
