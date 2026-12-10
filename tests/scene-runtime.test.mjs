@@ -1618,6 +1618,11 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
   });
   const requested = [];
   globalThis.fetch = async url => { requested.push(String(url)); return new Response(manifest); };
+  const invalidReference = await checkDictionaryRelease(undefined, {
+    version:7, hash:sha256(manifest), generation_id:null,
+  });
+  assert.equal(invalidReference.diagnostic, "invalid_initial_dictionary_reference");
+  assert.deepEqual(requested, []);
   const found = await checkDictionaryRelease(undefined, {version:7,hash:sha256(manifest)});
   assert.equal(found.ok,true);
   assert.equal(found.value.manifest.dictionary_version,7);

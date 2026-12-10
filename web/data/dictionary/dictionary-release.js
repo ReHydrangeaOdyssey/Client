@@ -58,8 +58,9 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
   if (!limit.ok) return limit;
   if (pinned) {
     const {version, hash, generation_id:generationId} = pinned;
-    if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(hash) ||
-        (generationId !== undefined && (!Number.isSafeInteger(generationId) || generationId < 1)))
+    const reference = assetPolicy("validInitialDictionaryReference", {version, hash, generation_id:generationId});
+    if (!reference.ok) return reference;
+    if (!reference.value)
       return {...fail("保存した辞書の再開情報が不正です。"), diagnostic:"invalid_initial_dictionary_reference"};
     const prefix = `dictionaries/${version}/`;
     const path = prefix + manifestName;

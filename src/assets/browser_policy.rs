@@ -43,6 +43,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             &a[1],
         ),
         "voiceReference" => voice_reference(a[0].as_str().ok_or("Invalid Voice reference")?, &a[1]),
+        "validInitialDictionaryReference" => Ok(json!(
+            release_manifests::valid_initial_dictionary_reference(&a[0])
+        )),
         "dictionary" => dictionary(&a[0], a[1].as_str().ok_or("Invalid asset extension")?),
         "exportJsonDictionaryText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;

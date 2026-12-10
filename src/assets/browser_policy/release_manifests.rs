@@ -1,4 +1,5 @@
 use super::{MAX_SAFE_INTEGER, local_path, valid_sha256};
+use crate::serialization::value::positive_safe_u64;
 use crate::{assets::game_assets, serialization::json as strict_json};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +19,14 @@ const DICTIONARY_PATHS: [&str; 10] = [
     "usm/assets_dict.json",
 ];
 const SCENE_INDEX_PATH: &str = "assets/scene/scene_index.json";
+
+pub(super) fn valid_initial_dictionary_reference(reference: &Value) -> bool {
+    positive_safe_u64(&reference["version"]).is_some()
+        && super::hash(&reference["hash"])
+        && reference
+            .get("generation_id")
+            .is_none_or(|value| positive_safe_u64(value).is_some())
+}
 
 fn managed_build_path(path: &str) -> bool {
     path.starts_with("assets/") && path != SCENE_INDEX_PATH
