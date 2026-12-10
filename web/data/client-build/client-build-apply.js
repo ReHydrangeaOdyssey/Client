@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
 import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
-import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
+import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";
 import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
@@ -141,7 +141,7 @@ async function validateManagedDestinations(entries) {
 }
 
 export async function applyClientBuild({candidate, staged, active, scope, canApply}) {
-  const names = ["reorsg-client-build-check", "reorsg-quest-run",
+  const names = ["reorsg-client-build-check", QUEST_RUN_LOCK,
     "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
   const applied = await boundary(() => withLocks(names, async () => {
     if (!canApply() || await questBlocksDataSwitch())

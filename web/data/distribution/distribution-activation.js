@@ -1,7 +1,7 @@
 import {corruptData, invalidPublishedData} from "./distribution-errors.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
+import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {cacheDistributionManifest, cacheFile, cacheStaticFile, readActiveCacheName, readVerifiedScene, staticInventory,
@@ -19,7 +19,7 @@ import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern
 
 
 export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null, current = () => true) {
-  const locks = ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
+  const locks = [QUEST_RUN_LOCK, "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
   const result = await boundary(() => withLocks(locks, async () => {
     if (await questBlocksDataSwitch()) return {...fail("クエストの再開データや未確認の報酬があるため、配布データの切り替えを保留しています。"), kind:"deferred"};
     return publishStagedDistribution(version, clientBuildId, dictionaryCandidate, current);

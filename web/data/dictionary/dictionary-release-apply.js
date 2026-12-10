@@ -10,7 +10,7 @@ import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
 import {planStaticDictionaryReplacement} from "./dictionary-staging.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference, saveOperatorPolicy} from "./dictionary-update-policy.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
+import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 
 function deferred(error, diagnostic) {
   return {...fail(error), kind:"deferred", diagnostic};
@@ -46,7 +46,7 @@ export async function applyPublishedDictionary({
   const scope = (await navigator.serviceWorker.getRegistration())?.scope;
   if (!scope) return deferred("配布範囲を確認できません。", "worker_control_unavailable");
 
-  return withLocks(["reorsg-client-build-check", "reorsg-quest-run", "offline-economy-write",
+  return withLocks(["reorsg-client-build-check", QUEST_RUN_LOCK, "offline-economy-write",
     "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     if (!canApply() || selectedClientBuild() !== build || await questBlocksDataSwitch())
       return deferred("進行中の操作が終わってから更新してください。", "game_operation_active");

@@ -4,7 +4,8 @@ import {reportError} from "../../shared/error-log.js";
 import "../../build-state.js";
 
 export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
-export const QUEST_IDLE_ASSET_WRITE_LOCKS = Object.freeze(["reorsg-quest-run", ...ASSET_STORAGE_WRITE_LOCKS]);
+export const QUEST_RUN_LOCK = "reorsg-quest-run";
+export const QUEST_IDLE_ASSET_WRITE_LOCKS = Object.freeze([QUEST_RUN_LOCK, ...ASSET_STORAGE_WRITE_LOCKS]);
 export const OFFLINE_SAVE_CHANNEL = "reorsg-offline-save";
 
 function notifyOfflineSave() {

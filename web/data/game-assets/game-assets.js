@@ -3,7 +3,7 @@ import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
-import {allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
+import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {presentQuestRetirement} from "../../quest/battle/quest-retirement.js";
 import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../../economy/offline-economy.js";
@@ -686,7 +686,7 @@ export class GameAssets {
       if (validated.failures?.length) return {...validated.failures[0], failures:validated.failures};
       const ready = JSON.parse(candidate.revision_feature_status());
       if (!ready.ok) return ready;
-      return await withLocks(["reorsg-quest-run"], async () => {
+      return await withLocks([QUEST_RUN_LOCK], async () => {
         signal?.throwIfAborted();
         if (await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
         await requireSettledAssetOperations();
@@ -769,7 +769,7 @@ export class GameAssets {
     }
   }
   #publishCandidate(candidate, result, stage, marker, entries, signal) {
-    return withLocks(["reorsg-quest-run"], async () => {
+    return withLocks([QUEST_RUN_LOCK], async () => {
       signal?.throwIfAborted();
       const control = await opfsDirectory(["cache", "game_assets"], true);
       const active = await managedAssetMarker(control, "candidate.json");

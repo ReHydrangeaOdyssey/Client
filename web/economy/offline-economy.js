@@ -1,6 +1,6 @@
 import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
+import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, requireBuildWritesAllowed, withLocks} from "../data/storage/offline-store.js";
 
 const INVENTORY_PATH = ["settings", "gacha"];
 const INVENTORY_FILE = "owned_characters.json";
@@ -113,7 +113,7 @@ export async function prepareOfflineEconomy(initialState) {
 }
 
 export async function checkOfflineDrawStorage(currency = null, draws = null) {
-  return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const {inventory, quote} = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       return {answer:economyOperation(state, "gachaInventoryQuote", currency, draws).answer};
@@ -148,7 +148,7 @@ export async function saveOfflineDraw({
   operationId, quote = null,
 }) {
   if (operationId !== undefined) return fail("確定済みの抽選結果は照会操作で取得してください。");
-  return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+  return withLocks([QUEST_RUN_LOCK, "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     verifyTable?.();
     const inventory = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);

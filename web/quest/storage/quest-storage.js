@@ -8,6 +8,8 @@ import {checkpointDecoder, checkpointName, checkpointWriteJournal, checkpointRec
   optionalCheckpointBytes, readCheckpointBytes, readCheckpointText, recoverCheckpointWrite,
   writeCheckpoint} from "./checkpoint-files.js";
 
+import {acquireQuestRunLock} from "./quest-run-lock.js";
+
 export {QUEST_CHECKPOINT_WRITE_PATH} from "./checkpoint-files.js";
 
 function reduce(state, operation, ...args) {
@@ -66,41 +68,8 @@ export async function questBlocksDataSwitch() {
   });
 }
 
-export async function acquireQuestLease() {
-  if (!navigator.locks)
-    return {...fail("このブラウザーではQuestの排他保存を利用できません"), code:"STORAGE_LOCK_UNAVAILABLE"};
-  return new Promise(resolve => {
-    const request = navigator.locks.request("reorsg-quest-run", {mode: "exclusive", ifAvailable: true},
-      async lock => {
-        if (!lock) {
-          resolve({...fail("別のタブでQuestを実行中です"), code:"STORAGE_BUSY"});
-          return;
-        }
-        let release;
-        let held = true;
-        const done = new Promise(end => { release = end; });
-        let pending = 0;
-        let closing = false;
-        const lease = {
-          async perform(work) {
-            if (!held || closing) return fail("Questの実行権がありません");
-            pending++;
-            try { return await work(); }
-            finally { pending--; if (closing && pending === 0) release(); }
-          },
-          release() {
-            closing = true;
-            if (pending === 0) release();
-            return request;
-          },
-        };
-        resolve(ok(new QuestStorage(lease,await generation())));
-        await done;
-        held = false;
-      });
-    request.catch(exception => resolve({...fail(exception.message),
-      code:"QUEST_LEASE_ACQUIRE_FAILED", exception}));
-  });
+export function acquireQuestLease() {
+  return acquireQuestRunLock(async lease => new QuestStorage(lease, await generation()));
 }
 
 export async function readQuestRecovery() {
