@@ -583,6 +583,49 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
 });
 
+test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache loss", async () => {
+  const root = "https://client.test/";
+  const path = "data/bootstrap-install.js";
+  const bytes = "export {};";
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const raw = JSON.stringify({schema_version:3, client_build_id:42,
+    files:[{path:"./" + path, sha256:digest(bytes), size_bytes:Buffer.byteLength(bytes)}]});
+  const hash = digest(raw);
+  const initialStage = {phase:"staged", id:42, manifestHash:hash};
+  const stored = new Map([
+    ["game/versions/42/static_manifest.json", raw],
+    ["game/versions/42/" + path, bytes],
+  ]);
+  function directory(parts = []) {
+    return {
+      getDirectoryHandle:async name => directory([...parts, name]),
+      getFileHandle:async name => {
+        const key = [...parts, name].join("/");
+        assert.ok(stored.has(key), "Only the pinned Build may be read: " + key);
+        return {getFile:async () => new Blob([stored.get(key)])};
+      },
+    };
+  }
+  const cached = new Map();
+  const context = createContext({
+    URL, Response, TextDecoder, crypto:globalThis.crypto,
+    self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener() {},
+      navigator:{storage:{getDirectory:async () => directory()}},
+      reorsgClientBuildState:async () => ({initialStage})},
+    caches:{has:async () => true, open:async name => {
+      assert.equal(name, "reorsg-build-candidate-" + hash);
+      return {match:async url => cached.get(url)?.clone(), put:async (url, response) => cached.set(url,response)};
+    }},
+    fetch:async () => assert.fail("Verified OPFS data is available without the network"),
+    hash, request:{url:`${root}__bootstrap_install/${hash}/${path}`},
+  });
+  runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
+  assert.equal((await runInContext('prepareInitialBootstrapInstall("owner")', context)).hash, hash);
+  assert.equal(await (await runInContext('serveBootstrapInstallFile("owner", hash, request)', context)).text(), bytes);
+  assert.equal(await cached.get(root + "static_manifest.json").text(), raw);
+  assert.equal(await cached.get(root + path).text(), bytes);
+});
+
 test("Bootstrap exposes Quest recovery only from the verified saved Build without falling back to the network", async () => {
   const root = "https://client.test/";
   const path = "data/bootstrap-quest-recovery.js";

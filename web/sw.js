@@ -380,7 +380,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
       !VERSION.test(stage.manifestHash)) return {ok:false, reason:"invalid_initial_stage"};
   const {id, manifestHash:hash} = stage;
   const cache = await caches.open(UPDATE_PREFIX + hash);
-  const manifest = await cachedManifest(cache, hash);
+  const manifest = await cachedManifest(cache, hash) ?? await restoreFixedManifest(cache, stage);
   if (manifest?.schema_version !== 3 || manifest.client_build_id !== id) {
     const fixed = await fixedActiveBootstrapRelease(stage, signal);
     if (!fixed.raw) return fixed;
@@ -433,7 +433,8 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
     (install ? null : await restoreFixedManifest(cache, recovery, false));
   const entry = manifest?.files.find(file => file.path === "./" + relative);
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
-  const verified = await verifiedBootEntry(cache, entry);
+  const verified = await verifiedBootEntry(cache, entry) ??
+    (install && manifest.schema_version === 3 ? await restoreFixedEntry(cache, manifest.client_build_id, entry) : null);
   if (verified) return verified;
   if (!install) return manifest.schema_version === 3
     ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
