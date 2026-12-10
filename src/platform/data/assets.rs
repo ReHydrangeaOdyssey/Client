@@ -3,78 +3,10 @@ use wasm_bindgen::prelude::*;
 mod audio_dictionary;
 mod catalog_validation;
 mod display_models;
+mod import_index;
 mod offline_economy;
 mod quest_wave;
-
-#[wasm_bindgen]
-pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
-
-#[wasm_bindgen]
-impl AssetImportIndex {
-    #[wasm_bindgen(constructor)]
-    pub fn new(text: &str, extension: &str) -> Result<AssetImportIndex, JsValue> {
-        crate::assets::browser_policy::DictionaryImportIndex::new(text, extension)
-            .map(Self)
-            .map_err(JsValue::from_str)
-    }
-
-    pub fn plan(&self, input: &str) -> String {
-        crate::serialization::value::response(
-            serde_json::from_str::<[serde_json::Value; 4]>(input)
-                .map_err(|_| "Invalid asset import arguments")
-                .and_then(|[name, size, digest, group]| self.0.plan(&name, &size, &digest, &group)),
-        )
-    }
-    pub fn preflight(&self, input: &str) -> String {
-        crate::serialization::value::response(
-            serde_json::from_str::<[serde_json::Value; 2]>(input)
-                .map_err(|_| "Invalid asset import arguments")
-                .and_then(|[name, size]| self.0.preflight(&name, &size)),
-        )
-    }
-    pub fn candidate_paths(&self, input: &str) -> String {
-        crate::serialization::value::response(
-            serde_json::from_str::<[serde_json::Value; 2]>(input)
-                .map_err(|_| "Invalid asset import arguments")
-                .and_then(|[name, size]| self.0.candidate_paths(&name, &size)),
-        )
-    }
-}
-
-#[wasm_bindgen]
-#[derive(Default)]
-pub struct StaticSourcesCore(crate::assets::static_sources::StaticSources);
-#[wasm_bindgen]
-impl StaticSourcesCore {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn insert(&mut self, path: &str, bytes: &[u8]) -> String {
-        self.0.insert(path, bytes).to_string()
-    }
-    pub fn finish(&self) -> String {
-        let result = self.0.finish();
-        if result["ok"] != true {
-            return result.to_string();
-        }
-        // Browser-side validation previously normalized JSON numbers through Number.
-        // Every 48-bit SceneID is exactly representable as f64.
-        let validated = crate::ui::runtime::Runtime::parse_index(&result["value"], |value, id| {
-            value.as_f64() == Some(id as f64)
-        });
-        match validated {
-            Ok(_) => serde_json::json!({"ok":true}),
-            Err(error) => serde_json::json!({
-                "ok":false,"dataType":"scene","path":"assets/scene/scene_index.json","error":error
-            }),
-        }
-        .to_string()
-    }
-    pub fn declare_missing_scene(&mut self, path: &str) {
-        self.0.declare_missing_scene(path);
-    }
-}
+mod static_sources;
 
 #[wasm_bindgen]
 pub fn image_source(method: &str, input: &str) -> String {
