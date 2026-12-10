@@ -559,6 +559,27 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   assert.deepEqual(resumed, staged);
   assert.equal(env.writes.length, previousWrites);
   assert.equal(requests.length, 2);
+  const cached = new Map();
+  const cachesDescriptor = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async () => ({
+    match:async url => cached.get(String(url))?.clone(),
+    put:async (url, response) => cached.set(String(url), response),
+  })}});
+  try {
+    selectClientBuild(null);
+    env.files.set(candidateRoot + "css/assets_dict.json", "bad saved bytes");
+    const repaired = await stageDictionaryRelease({
+      manifest:newer, prefix:"dictionaries/8/", hash:hash(candidate), bytes:new TextEncoder().encode(candidate),
+    }, {initialScope:"https://client.test/", initialGenerationId:staged.value.generation.generationId});
+    assert.equal(repaired.ok, true);
+    assert.deepEqual(requests.slice(2), ["./dictionaries/8/css/assets_dict.json"]);
+    assert.equal(env.files.get(candidateRoot + "css/assets_dict.json"), "bad saved bytes");
+  } finally {
+    if (cachesDescriptor) Object.defineProperty(globalThis, "caches", cachesDescriptor);
+    else delete globalThis.caches;
+    selectClientBuild(active);
+  }
+  const writesAfterRepair = env.writes.length;
   globalThis.fetch = async () => {
     globalThis.reorsgClientBuildState = async () => ({active:{...active, active_revision:4}});
     return new Response(changed);
@@ -567,7 +588,7 @@ test("fixed dictionary repair downloads only files missing from the verified loc
     manifest:newer, prefix:"dictionaries/8/", hash:hash(candidate), bytes:new TextEncoder().encode(candidate),
   }, {expectedActive:active});
   assert.equal(stale.diagnostic, "dictionary_generation_changed");
-  assert.equal(env.writes.length, previousWrites);
+  assert.equal(env.writes.length, writesAfterRepair);
 });
 
 test("gameplay entry rejects an empty dictionary set and checks the fallback image", async t => {

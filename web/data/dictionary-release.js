@@ -222,15 +222,18 @@ export async function stageDictionaryRelease(release, {
   const {manifest} = release;
   const savedRelease = generation => ok({generation, version:manifest.dictionary_version,
     schema:manifest.dictionary_schema_version, sourceCommit:manifest.source_commit_sha, hash:release.hash});
-  if (initialScope && Number.isSafeInteger(initialGenerationId) && initialGenerationId > 0) {
-    const read = () => readInitialDictionaryGeneration(initialGenerationId, release, signal);
+  const pinnedGeneration = initialScope && Number.isSafeInteger(initialGenerationId) && initialGenerationId > 0
+    ? initialGenerationId : null;
+  if (pinnedGeneration !== null) {
+    const read = () => readInitialDictionaryGeneration(pinnedGeneration, release, signal);
     const generation = locked ? await read() : await withLocks(ASSET_STORAGE_WRITE_LOCKS, read);
     if (generation) {
       onProgress("保存済みの素材辞書を検証済み", manifest.files.length, manifest.files.length);
       return savedRelease(generation);
     }
   }
-  const generationId = selectedClientBuild()?.dictionary?.generation_id;
+  // Even a damaged candidate can supply individual files that match the pinned release.
+  const generationId = pinnedGeneration ?? selectedClientBuild()?.dictionary?.generation_id;
   const localParts = Number.isSafeInteger(generationId) && generationId > 0
     ? [...GENERATIONS_PATH, String(generationId)] : null;
   let initialStage;
