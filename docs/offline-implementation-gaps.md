@@ -19,7 +19,7 @@
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| ガチャの実Buttonと確定コードの対応 | 正式な4コードと抽選条件は確定済みです。実SceneまたはButton実装から各コードを返す箇所と、ID 0の両排出テーブルを含む固定配布集合が必要です。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) |
+| ガチャの実Buttonと確定コードの対応 | 正式な4コードと抽選条件は確定済みです。現行ClientはRegistry結線を使っています。Pointer確定後に正式コードを直接受理する経路へ切り替えるには、実SceneまたはButton実装で各コードを返す箇所と受渡し形式、ID 0の両排出テーブルを含む固定配布集合の確認が必要です。実登録名をコードと同一視せず、Scene JSONに独自属性を追加しません。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 | Questの画面と演出 | 実Sceneの固定ボタン・遷移・条件名と業務処理の対応、および条件の意味。戦闘フィールドと効果のレイヤー・座標変換、同名候補があるSkill効果・SE等の正式な参照を確認します。 [Quest画面](../../Specifications/design/client/quest_scene.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 | Quest・Formationの本番データ | Questの本番配布Pathと対象ID、Wave・敵・報酬の参照先、およびFormation CSVの実配布URL・レコード・SHA-256を照合する必要があります。 [未確定の外部入力](../../Specifications/design/programming/undecided.md) |
 | 独立辞書とBuildの互換性 | 独立辞書Manifestと10辞書の実配布物でSize・Raw SHA-256・Schemaを照合し、対象Buildとの互換性と、不一致時に旧Activeを保持する動作を確認する必要があります。 [配布世代](../../Specifications/design/programming/client/distribution_generations.md) |
