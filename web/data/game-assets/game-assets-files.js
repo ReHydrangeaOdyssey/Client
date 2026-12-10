@@ -43,7 +43,7 @@ async function checkedInstalledBytes(entry) {
   return checkedBytes(entry, await fileBytes(await openInstalledEntry(entry)));
 }
 
-export async function readQuestManifest(marker, missingReason) {
+export async function readVerifiedCatalogManifest(marker, missingReason) {
   let manifest;
   try {
     if (marker.clientBuildId) manifest = await readBuildGameAssetsManifest(marker.clientBuildId, marker.build);
@@ -60,15 +60,10 @@ export async function readQuestManifest(marker, missingReason) {
   return ok(manifest);
 }
 
-export async function readQuestInput(entry, clientBuildId) {
-  try {
-    return clientBuildId
-      ? await checkedBytes(entry, await fileBytes(await openBuildFile(clientBuildId, entry.path.slice(2))))
-      : await checkedInstalledBytes(entry);
-  } catch (error) {
-    if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
-    throw error;
-  }
+export async function readCatalogEntryBytes(entry, clientBuildId) {
+  return clientBuildId
+    ? checkedBytes(entry, await fileBytes(await openBuildFile(clientBuildId, entry.path.slice(2))))
+    : checkedInstalledBytes(entry);
 }
 
 export async function commonFile(entry) {

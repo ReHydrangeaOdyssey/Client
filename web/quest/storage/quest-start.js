@@ -1,5 +1,5 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {DECODER, readQuestManifest} from "../../data/game-assets/game-assets-files.js";
+import {DECODER, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
 import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs.js";
 import {acquireQuestLease} from "./quest-storage.js";
 
@@ -26,7 +26,7 @@ async function prepareQuestStart(context, questId, readStartInputs, storage, {cu
     const active = () => marker === context.readCatalog().marker && current();
     if (!active()) return fail("クエストの開始操作が更新されました。");
     setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
-    const manifest = await readQuestManifest(marker, "quest_manifest_missing");
+    const manifest = await readVerifiedCatalogManifest(marker, "quest_manifest_missing");
     if (!manifest.ok) return manifest;
     if (!active()) return fail("クエストの開始操作が更新されました。");
     const plan = JSON.parse(context.readCatalog().core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));

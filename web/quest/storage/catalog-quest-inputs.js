@@ -1,6 +1,6 @@
 import {boundary, fail, ok} from "../../shared/io.js";
-import {corruptData} from "../../data/distribution/distribution-errors.js";
-import {DECODER, readQuestInput, readQuestManifest} from "../../data/game-assets/game-assets-files.js";
+import {corruptData, missingData} from "../../data/distribution/distribution-errors.js";
+import {DECODER, readCatalogEntryBytes, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
 
 export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
 
@@ -9,7 +9,7 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
   const {marker} = readCatalog();
   if (!marker) return {...fail("再開に必要な検証済みゲームデータがありません。"), kind: "missing"};
   const verified = await boundary(async () => {
-    const manifest = await readQuestManifest(marker, "checkpoint_manifest_missing");
+    const manifest = await readVerifiedCatalogManifest(marker, "checkpoint_manifest_missing");
     if (!manifest.ok) return manifest;
     const plan = JSON.parse(readCatalog().core.quest_checkpoint_inputs(checkpoint, DECODER.decode(manifest.value)));
     if (!plan.ok) return plan;
@@ -28,6 +28,16 @@ export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWa
   });
   return verified.ok ? verified.value : verified;
 }
+
+async function readQuestInput(entry, clientBuildId) {
+  try {
+    return await readCatalogEntryBytes(entry, clientBuildId);
+  } catch (error) {
+    if (error.name === "NotFoundError") return missingData("game_assets", entry.path, "checkpoint_input_missing");
+    throw error;
+  }
+}
+
 export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false, current = () => true} = {}) {
   let quest, metadata;
   for (const entry of plan.entries) {

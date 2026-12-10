@@ -14,7 +14,7 @@ import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js"
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
 import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
-import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestManifest, stagePath} from "./game-assets-files.js";
+import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readVerifiedCatalogManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
@@ -326,7 +326,7 @@ export class GameAssets {
       clientBuildId:this.#clientBuild.id, materialized:true, unavailable:[]};
     const attempt = await boundary(async () => {
       signal?.throwIfAborted();
-      const raw = await readQuestManifest(marker, "missing_saved_file");
+      const raw = await readVerifiedCatalogManifest(marker, "missing_saved_file");
       if (!raw.ok) return raw;
       const parsed = parseGameAssetsManifest(this.#wasm, raw.value);
       if (!parsed.ok) return parsed;
