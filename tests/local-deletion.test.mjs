@@ -1215,13 +1215,19 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.deepEqual(JSON.parse(env.files.get(copy)),owned);
     await checkOfflineDrawStorage();
     const quote = await checkOfflineDrawStorage("HolyStone", 1);
-    assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:999});
+    assert.deepEqual(quote, {currency_item:"1", cost:5, balance:5, free_slots:999,
+      balance_revision:0, inventory_revision:0});
     const changed = structuredClone(initial);
     changed.balances[1] = 10;
     env.records.set("state", changed);
     await assert.rejects(saveOfflineDraw({currency:"HolyStone", draws:1, quote,
       prepareDraw:noReinitialization}), {supportCode:"GACHA_QUOTE_CHANGED"});
     assert.deepEqual(env.records.get("state"), changed);
+    const revised = {...initial, inventory_revision:1};
+    env.records.set("state", revised);
+    await assert.rejects(saveOfflineDraw({currency:"HolyStone", draws:1, quote,
+      prepareDraw:noReinitialization}), {supportCode:"GACHA_QUOTE_CHANGED"});
+    assert.deepEqual(env.records.get("state"), revised);
     env.records.set("state", initial);
     await assert.rejects(saveOfflineDraw({
       currency:"HolyStone", draws:1, quote, prepareDraw:noReinitialization,

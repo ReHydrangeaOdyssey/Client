@@ -104,7 +104,8 @@ pub(super) fn preflight(state: &Value, args: &Value) -> Result<Value, &'static s
     }
     owned_ids(state, draws)?;
     let quote = json!({"currency_item":capacity.item,"cost":capacity.cost,
-        "balance":capacity.available,"free_slots":capacity.free_slots});
+        "balance":capacity.available,"free_slots":capacity.free_slots,
+        "balance_revision":state["offline_balance_revision"],"inventory_revision":state["inventory_revision"]});
     if !args[2].is_null() && args[2] != quote {
         return Err(QUOTE_CHANGED);
     }
