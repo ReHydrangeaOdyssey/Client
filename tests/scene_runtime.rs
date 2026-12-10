@@ -32,6 +32,14 @@ fn title_removes_gameplay_buttons_and_their_scene_references() {
 
 #[test]
 fn title_removes_event_created_gameplay_buttons_before_route_validation() {
+    let submenu = json!({"events":[
+        {"type":"show","asset":{"group":"button","name":"draw","layer":3,"data":{
+            "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
+        }}},
+        {"type":"show","asset":{"group":"button","name":"login","layer":4,"data":{
+            "transition":{"mode":"normal","scene":"login"}
+        }}}
+    ]});
     let mut scene = json!({"version":2,"scene":"title","assets":{
         "bgm":{},"se":{},"background":{},"animation":{},
         "ui":{"image":{},"window":{},"button":{"shortcut":{
@@ -39,14 +47,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
         }},"toggle button":{"menu":{"events":[
             {"type":"hide","target":"ui.button.shortcut"},
             {"type":"hide","target":"ui.button.draw"},
-            {"type":"show","asset":{"group":"toggle button","name":"submenu","data":{"events":[
-                {"type":"show","asset":{"group":"button","name":"draw","data":{
-                    "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
-                }}},
-                {"type":"show","asset":{"group":"button","name":"login","data":{
-                    "transition":{"mode":"normal","scene":"login"}
-                }}}
-            ]}}}
+            {"type":"show","asset":{"group":"toggle button","name":"submenu","layer":2,"data":submenu}}
         ]}}}
     },"asset_order":["ui.button.shortcut","ui.toggle button.menu"],"critical":[],"prefetch":[],
         "scroll_groups":{"menu":{"members":["ui.button.draw","ui.button.login"]}}});
@@ -55,9 +56,11 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
         .as_array()
         .unwrap();
     assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["asset"]["layer"], 1);
     let children = events[0]["asset"]["data"]["events"].as_array().unwrap();
     assert_eq!(children.len(), 1);
     assert_eq!(children[0]["asset"]["name"], "login");
+    assert_eq!(children[0]["asset"]["layer"], 2);
     assert_eq!(
         parsed.scroll_groups["menu"]["members"],
         json!(["ui.button.login"])

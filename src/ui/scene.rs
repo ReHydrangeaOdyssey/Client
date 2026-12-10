@@ -65,6 +65,8 @@ impl Scene {
         if self.scene != "title" {
             return;
         }
+        let original_order =
+            title_order_with_event_assets(&self.asset_order, &self.assets.ui.toggle);
         let mut removed = BTreeSet::new();
         self.assets.ui.button.retain(|name, button| {
             let targets_gameplay = title_gameplay_button(button);
@@ -90,6 +92,19 @@ impl Scene {
             if let Some(members) = group["members"].as_array_mut() {
                 members
                     .retain(|member| !member.as_str().is_some_and(|name| removed.contains(name)));
+            }
+        }
+        if !removed.is_empty()
+            && let Some(order) = original_order
+        {
+            let layers = order
+                .into_iter()
+                .filter(|reference| !removed.contains(reference))
+                .enumerate()
+                .map(|(layer, reference)| (reference, layer))
+                .collect();
+            for toggle in self.assets.ui.toggle.values_mut() {
+                update_title_event_layers(toggle, &layers);
             }
         }
     }
@@ -220,6 +235,71 @@ fn title_gameplay_button(button: &Value) -> bool {
                 .iter()
                 .any(|route| gameplay_destination(&route["scene"]))
         })
+}
+
+fn title_event_reference(asset: &Value) -> Option<String> {
+    let group = asset["group"].as_str()?;
+    let name = asset["name"].as_str()?;
+    Some(if group == "animation" {
+        format!("animation.{name}")
+    } else {
+        format!("ui.{group}.{name}")
+    })
+}
+
+fn title_order_with_event_assets(
+    roots: &[String],
+    toggles: &BTreeMap<String, Value>,
+) -> Option<Vec<String>> {
+    fn collect(toggle: &Value, layers: &mut BTreeMap<usize, String>) -> Option<()> {
+        for event in toggle["events"].as_array().into_iter().flatten() {
+            if event["type"] != "show" {
+                continue;
+            }
+            let asset = &event["asset"];
+            let layer = usize::try_from(asset["layer"].as_u64()?).ok()?;
+            if layers
+                .insert(layer, title_event_reference(asset)?)
+                .is_some()
+            {
+                return None;
+            }
+            if asset["group"] == "toggle button" {
+                collect(&asset["data"], layers)?;
+            }
+        }
+        Some(())
+    }
+    let mut layers = BTreeMap::new();
+    for toggle in toggles.values() {
+        collect(toggle, &mut layers)?;
+    }
+    let mut order = roots.to_vec();
+    for (layer, reference) in layers {
+        if layer > order.len() {
+            return None;
+        }
+        order.insert(layer, reference);
+    }
+    Some(order)
+}
+
+fn update_title_event_layers(toggle: &mut Value, layers: &BTreeMap<String, usize>) {
+    for event in toggle["events"].as_array_mut().into_iter().flatten() {
+        if event["type"] != "show" {
+            continue;
+        }
+        let asset = &mut event["asset"];
+        if let Some(layer) =
+            title_event_reference(asset).and_then(|reference| layers.get(&reference))
+        {
+            // A surviving asset's new layer is its rank among surviving assets.
+            asset["layer"] = serde_json::json!(layer);
+        }
+        if asset["group"] == "toggle button" {
+            update_title_event_layers(&mut asset["data"], layers);
+        }
+    }
 }
 
 fn remove_title_gameplay_events(toggle: &mut Value, removed: &mut BTreeSet<String>) {
