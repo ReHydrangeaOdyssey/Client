@@ -126,8 +126,8 @@ export function readStagedEntry(wasm, stage, entry, files, checkLocalScene) {
 }
 
 export async function collectSavedEntries(wasm, stage, entries, {unavailable, materialized, clientBuildId}, onProgress) {
-  const featurePaths = new Set(entries.filter(entry => FEATURE_FILES.has(entry.kind)).map(entry => entry.path));
-  if (!Array.isArray(unavailable) || unavailable.some(path => !featurePaths.has(path)))
+  if (!Array.isArray(unavailable) || (unavailable.length > 0 && !assetPolicy("validCatalogUnavailableEntries",
+    entries.map(entry => [entry.path, entry.kind]), unavailable).value))
     return corruptData("game_assets", MANIFEST, "invalid_local_marker");
   const skipped = new Set(unavailable);
   const failures = [];

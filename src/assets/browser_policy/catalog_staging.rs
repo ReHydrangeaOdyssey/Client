@@ -3,6 +3,31 @@ use std::collections::BTreeSet;
 
 const INVALID_PUBLISHED_DATA: &str = "invalid_published_data";
 
+pub(super) fn valid_unavailable_entries(entries: &Value, unavailable: &Value) -> bool {
+    let Some(unavailable) = unavailable.as_array() else {
+        return false;
+    };
+    if unavailable.is_empty() {
+        return true;
+    }
+    let Some(entries) = entries.as_array() else {
+        return false;
+    };
+    let allowed: BTreeSet<_> = entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry[1].as_str(),
+                Some("quest_json" | "quest_metadata_json" | "gacha_json")
+            )
+        })
+        .filter_map(|entry| entry[0].as_str())
+        .collect();
+    unavailable
+        .iter()
+        .all(|path| path.as_str().is_some_and(|path| allowed.contains(path)))
+}
+
 pub(super) fn stage_failures(
     failures: &Value,
     previous_unavailable: &Value,

@@ -42,6 +42,9 @@ pub fn hash(value: &Value) -> bool {
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "validCatalogUnavailableEntries" => Ok(Value::Bool(
+            catalog_staging::valid_unavailable_entries(&a[0], &a[1]),
+        )),
         "catalogStagingFailure" => {
             catalog_staging::stage_failures(&a[0], &a[1], a[2] == true, a[3] == true)
         }
