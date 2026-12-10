@@ -238,11 +238,13 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
     onCommitStart() {
       installCancel.disabled = true;
       status.textContent = "検証済みの配布データを確定しています…";
-    }, onProgress(task, done, total) {
+    }, onProgress(task, done, total, bytes) {
     if (signal?.aborted) return;
     const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
     // Percentage = floor(verified files × 100 / total files).
     status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
+    if (Number.isSafeInteger(bytes?.received) && bytes.received > 0)
+      status.textContent += ` ／ 今回受信 ${bytes.received.toLocaleString("ja-JP")} バイト`;
     if (determinate) {
       progress.max = total;
       progress.value = done;

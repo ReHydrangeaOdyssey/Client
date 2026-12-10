@@ -11,7 +11,7 @@ import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-nam
 import {buildStorageParts} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
 
-async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive, signal}) {
+async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive, signal, onBytes}) {
   signal?.throwIfAborted();
   const url = new URL(entry.path, scope);
   const parts = buildStorageParts(candidate.id, entry.path);
@@ -23,7 +23,7 @@ async function prepareFile(cache, candidate, entry, scope, contentType, {readSou
     else {
       const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
       const downloaded = readSource ? await readSource(entry)
-        : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal});
+        : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal, onBytes});
       signal?.throwIfAborted();
       if (!downloaded.ok) return downloaded;
       collected = await verifiedBytes(downloaded.value, entry, "static");
@@ -126,11 +126,22 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const contents = new Map();
   const unavailable = new Map();
   const sourceOptions = {readSource, repairActive, signal};
-  onProgress("Clientを取得・検証中", 0, manifest.files.length);
+  let received = 0;
+  const progress = bytes => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
+    {received:received + bytes});
+  progress(0);
   const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
   for (const index of order) {
     const entry = manifest.files[index];
-    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, sourceOptions);
+    let fileReceived = 0;
+    const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, {
+      ...sourceOptions,
+      onBytes(bytes) {
+        fileReceived = bytes;
+        progress(bytes);
+      },
+    });
+    received += fileReceived;
     signal?.throwIfAborted();
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
@@ -141,9 +152,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       continue;
     }
     contents.set(entry.path, saved.value);
+    progress(0);
     if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX))
       await onInitialScene?.({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value});
-    onProgress("Clientを取得・検証中", contents.size, manifest.files.length);
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))
     return fail("起動ページまたはService Workerが配布目録にありません。");
