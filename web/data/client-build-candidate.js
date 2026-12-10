@@ -142,8 +142,11 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   signal?.throwIfAborted();
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   if (repairActive) {
-    const {active, pending} = await reorsgClientBuildState();
-    if (pending || active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
+    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+    if (pending || preparing || dictionaryJournal)
+      return {...fail("Clientの更新または辞書の切り替えが終わってから修復してください。"),
+        kind:"deferred", diagnostic:"build_or_dictionary_update_pending"};
+    if (active?.id !== candidate.id || active.manifestHash !== candidate.manifestHash)
       return fail("修復するClient Buildが変更されました。");
     cacheName = active.cacheName;
   }

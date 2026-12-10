@@ -596,6 +596,20 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
     const content = source.get(path) ?? new TextEncoder().encode(html);
     return {path:"./" + path, size_bytes:content.length, sha256:hash(content)};
   })};
+  const savedState = Object.getOwnPropertyDescriptor(globalThis, "reorsgClientBuildState");
+  t.after(() => savedState ? Object.defineProperty(globalThis, "reorsgClientBuildState", savedState)
+    : delete globalThis.reorsgClientBuildState);
+  let persisted = {active:{...candidate, cacheName:"active"}};
+  Object.defineProperty(globalThis, "reorsgClientBuildState", {configurable:true, value:async () => persisted});
+  for (const field of ["pending", "preparing", "dictionaryJournal"]) {
+    persisted = {...persisted, [field]:{}};
+    const repair = await stageClientBuild(candidate, root, () => assert.fail("Repair must not start"), {repairActive:true});
+    assert.equal(repair.kind, "deferred");
+    assert.equal(repair.diagnostic, "build_or_dictionary_update_pending");
+    assert.equal(entries.size, 0);
+    assert.deepEqual(env.writes, []);
+    delete persisted[field];
+  }
   const fetched = [];
   let readPreviewAsset;
   let closePreviewAssets;
