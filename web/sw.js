@@ -129,9 +129,13 @@ async function restoreFixedEntry(cache, id, entry) {
   return response;
 }
 
+function hasFixedBuildShell(manifest) {
+  return FIXED_BUILD_SHELL.every(([path, kind]) =>
+    manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+}
+
 async function fixedBuildShellReady(cache, manifest) {
-  if (!FIXED_BUILD_SHELL.every(([path, kind]) =>
-    manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0))) return false;
+  if (!hasFixedBuildShell(manifest)) return false;
   for (const entry of manifest.files) {
     if (!FIXED_BUILD_EXECUTABLE_KINDS.has(entry.kind)) continue;
     if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
@@ -448,7 +452,8 @@ async function handleBuildMessage(event) {
       return {ok:false, reason:"initial_build_mismatch"};
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
-    if (manifest?.client_build_id !== candidate.id || (fixed && manifest.schema_version !== 3))
+    if (manifest?.client_build_id !== candidate.id ||
+        (fixed && (manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))))
       return {ok:false, reason:"invalid_candidate_cache"};
     if (fixed && (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
         candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||

@@ -655,11 +655,14 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   const titlePath = "./assets/scene/title.json";
   const homePath = "./assets/scene/home.json";
   const title = '{"scene":"title"}';
-  const manifest = JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
-    files:[[titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
+  const shell = [["./index.html","html"], ["./build-state.js","javascript"],
+    ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
+  const makeManifest = startup => JSON.stringify({schema_version:3, client_build_id:7, supported_dictionary_schema_versions:[1],
+    files:[...startup, [titlePath,"scene_json"], [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
       ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
       path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
     }))});
+  let manifest = makeManifest(shell.slice(0, -1));
   const files = new Map();
   const cache = {put:async (url, response) => { files.set(String(url), response); },
     match:async url => files.get(String(url))?.clone()};
@@ -680,14 +683,21 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     await completion;
     return reply;
   };
-  const prepared = await message({type:"bootstrap-prepare", protocol:1});
+  let prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
-  const candidate = {id:7, manifestHash:prepared.hash, cacheName:"reorsg-build-candidate-" + prepared.hash,
+  const candidate = {id:7,
     dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:1, generation_id:1},
     active_revision:1, gameAssetsHash:"c".repeat(64)};
-  const adopt = () => message({type:"client-build-adopt-fixed", candidate, deadline:Date.now() + 10000});
+  const adopt = () => message({type:"client-build-adopt-fixed", candidate:{...candidate,
+    manifestHash:prepared.hash,cacheName:"reorsg-build-candidate-" + prepared.hash}, deadline:Date.now() + 10000});
   assert.equal((await adopt()).reason,"invalid_candidate_cache");
   await cache.put(new URL(titlePath, scope), new Response(title));
+  for (const [path] of shell) await cache.put(new URL(path, scope), new Response(title));
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  assert.equal(state.active,undefined);
+  manifest = makeManifest(shell);
+  prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.ok,true);
   await cache.put(new URL(homePath, scope), new Response("corrupt"));
   assert.equal((await adopt()).reason,"invalid_candidate_cache");
   files.delete(new URL(homePath, scope).href);
