@@ -292,8 +292,8 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
     movementCurrent: ({request}) => request === activeRequest,
     completeMovement: (movement,event) => { calls.push([movement.name,event]); return {ok:true}; },
     markMissingMovement: () => ({ok:true}),
-    prepareFieldActors: () => ({ok:true}),
-    preparedFieldNodes: (_layout,nodes) => nodes(1),
+    prepareField: () => ({ok:true}),
+    preparedFieldNodes: nodes => nodes(1),
     renderPreparedField: (_view,_scene,_layout,nodes) => {
       assert.equal(nodes(1).length,1);
       assert.equal(nodes(2)[0].image,image);

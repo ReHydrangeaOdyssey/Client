@@ -44,8 +44,8 @@ export class QuestFieldVisuals {
         if (shown.value.display.visible) await this.#load(questId, actor, shown.value.display.name, current);
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-      const field = this.presentation.prepareFieldActors(actors.map(({instance_id, ally, boss_type, state}) =>
-        ({instance_id, ally, boss_type, state})));
+      const field = this.presentation.prepareField(actors.map(({instance_id, ally, boss_type, state}) =>
+        ({instance_id, ally, boss_type, state})), this.layout);
       if (!field.ok) throw new Error(field.error);
       this.#actorById = new Map();
       for (const actor of actors) {
@@ -59,7 +59,7 @@ export class QuestFieldVisuals {
   }
 
   initialNodes() {
-    return this.presentation.preparedFieldNodes(this.layout, id => {
+    return this.presentation.preparedFieldNodes(id => {
       const resource = this.#visuals.get(id)?.resource;
       return resource?.evaluate ? this.#visualNodes(id, resource, resource.evaluate(0).nodes)
         : resource ? [resource] : [];
@@ -232,7 +232,7 @@ export class QuestFieldVisuals {
       return this.#motionFailure;
     }
     const completed = [];
-    const rendered = this.presentation.renderPreparedField(this.view, this.scene, this.layout, id => {
+    const rendered = this.presentation.renderPreparedField(this.view, this.scene, this.layout.layer, id => {
       const visual = this.#visuals.get(id);
       if (!visual) return [];
       if (!visual.resource.evaluate) {

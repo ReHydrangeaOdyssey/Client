@@ -12,7 +12,7 @@ struct FormationActor {
 }
 
 #[derive(serde::Deserialize)]
-pub(crate) struct FieldActor {
+struct FieldActor {
     instance_id: u32,
     ally: bool,
     boss_type: Option<u8>,
@@ -26,24 +26,32 @@ struct FieldLayout {
     size: Value,
 }
 
+pub(crate) struct PreparedField {
+    units: Vec<FieldActor>,
+    layout: FieldLayout,
+}
+
+impl PreparedField {
+    pub(crate) fn new(roster: &Value, layout: &Value) -> Result<Self, &'static str> {
+        let error = "Invalid Quest field layout";
+        Ok(Self {
+            units: serde::Deserialize::deserialize(roster).map_err(|_| error)?,
+            layout: serde::Deserialize::deserialize(layout).map_err(|_| error)?,
+        })
+    }
+}
+
 impl Characters {
     pub fn field_models(&self, roster: &Value, layout: &Value, camera: &Value) -> Outcome {
-        let units: Vec<FieldActor> =
-            serde::Deserialize::deserialize(roster).map_err(|_| "Invalid Quest field layout")?;
-        self.draw_field(&units, layout, camera)
+        self.draw_field(&PreparedField::new(roster, layout)?, camera)
     }
 
-    pub(crate) fn draw_field(
-        &self,
-        units: &[FieldActor],
-        layout: &Value,
-        camera: &Value,
-    ) -> Outcome {
+    pub(crate) fn draw_field(&self, field: &PreparedField, camera: &Value) -> Outcome {
         let error = "Invalid Quest field layout";
-        let layout: FieldLayout = serde::Deserialize::deserialize(layout).map_err(|_| error)?;
+        let layout = &field.layout;
         let scale = number(&camera["scale"]).ok_or(error)?;
         let mut models = Vec::new();
-        for unit in units {
+        for unit in &field.units {
             let actor = self
                 .values
                 .get(&unit.instance_id.to_string())

@@ -458,6 +458,7 @@ test("authored Quest retry carries the admission deadline into the battle Scene 
   assert.equal(runtime.active.scene, "loading");
 });
 const size = {width: 1280, height: 720};
+const fieldLayout = {parent_matrix:[1,0,0,-1,0,720], origin:{x:0,y:0}, size, layer:1};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
 test("Quest HUD draws prepared ally portraits and tracks one enemy row per instance", () => {
@@ -1879,8 +1880,8 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
   const actors = roster.map(actor => ({...actor,state:0}));
   const image = {};
   const localNodes = () => [{image, matrix:[1,0,0,1,0,0]}];
-  assert.equal(view.prepareFieldActors(actors).ok, true);
-  assert.deepEqual(view.preparedFieldNodes(layout, localNodes), view.fieldNodes(actors, layout, localNodes));
+  assert.equal(view.prepareField(actors, layout).ok, true);
+  assert.deepEqual(view.preparedFieldNodes(localNodes), view.fieldNodes(actors, layout, localNodes));
   const renderer = {setQuestField(active, layer, nodes) {
     assert.equal(active,scene);
     assert.equal(layer,1);
@@ -2584,7 +2585,7 @@ test("Quest uses the fallback after a registered model loses a dependency", asyn
   const view = {current:scene,renderer:{release() {}},
     assets:{animation:async () => { throw new Error("Referenced atlas is missing"); }}};
   let fallback = 0;
-  const field = new QuestFieldVisuals(view,scene,presentation,gameAssets,{},() => { fallback++; return {}; }, "right");
+  const field = new QuestFieldVisuals(view,scene,presentation,gameAssets,fieldLayout,() => { fallback++; return {}; }, "right");
   try {
     assert.equal((await field.prepare(7,wave,() => true)).ok,true);
     assert.equal(rosterReads, 1);
@@ -2621,7 +2622,7 @@ test("successive Quest fields borrow the admitted model without reopening its as
       frame = nodes(actor.instance_id);
       return {ok:true};
     };
-    const field = new QuestFieldVisuals(view, scene, presentation, {}, {},
+    const field = new QuestFieldVisuals(view, scene, presentation, {}, fieldLayout,
       (image, shownActor) => {
         assert.equal(image, fallback);
         assert.equal(shownActor.instance_id, actor.instance_id);
@@ -2656,7 +2657,7 @@ test("Quest fallback completes both missing damage and knockout movements", asyn
     return {ok:true};
   };
   const gameAssets = {readCharacterFallbackImage:async () => ({ok:true,value:{close(){}}})};
-  const field = new QuestFieldVisuals({current:scene},scene,presentation,gameAssets,{},() => ({}));
+  const field = new QuestFieldVisuals({current:scene},scene,presentation,gameAssets,fieldLayout,() => ({}));
   assert.equal((await field.prepare(7,wave,() => true)).ok,true);
   assert.equal(presentation.beginRequest(1,1).ok,true);
   const damage = {target_instance:1,remaining_hp:0,knocked_out:true};
