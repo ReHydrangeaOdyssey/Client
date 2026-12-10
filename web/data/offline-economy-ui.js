@@ -2,7 +2,7 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
-function showOfflineDraw(panel, economy, renderCharacters) {
+function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
   const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
   const lookupFailure = economy.ok ? economy.value.lookupFailure : null;
@@ -28,14 +28,14 @@ function showOfflineDraw(panel, economy, renderCharacters) {
     status.textContent = missing ? lookupFailure.error : userError("GACHA_RECEIPT_READ_FAILED",
       "確定済みのガチャ結果を読み込めませんでした。", lookupFailure.error);
     renderCharacters(awardsList, []);
-    panel.open = true;
+    if (allowOpen) panel.open = true;
     return;
   }
   if (syncFailure) {
     status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
       "ガチャの結果を所持データに反映できませんでした。", syncFailure.error);
     renderCharacters(awardsList, []);
-    panel.open = true;
+    if (allowOpen) panel.open = true;
     return;
   }
   if (!receipt) {
@@ -49,7 +49,7 @@ function showOfflineDraw(panel, economy, renderCharacters) {
     ? `操作 ${receipt.gacha_operation_id} の確定結果を復元しました。`
     : `操作 ${receipt.gacha_operation_id}`;
   renderCharacters(awardsList, receipt.awarded);
-  if (recovered) panel.open = true;
+  if (recovered && allowOpen) panel.open = true;
 }
 
 function characterLists(gameAssets, showError, current) {
@@ -213,11 +213,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     repair.disabled = busy;
     repair.textContent = repairMode === "revision" ? "抽選データの修正版を確認" : "抽選データを再取得";
   }
-  function renderEconomy(economy, openReceipt = false) {
+  function renderEconomy(economy, openReceipt = false, keepReceiptClosed = false) {
     renderControls(economy);
     const wasOpen = drawResult.open;
-    showOfflineDraw(drawResult, economy, renderReceipt);
-    if (openReceipt) drawResult.open = true;
+    showOfflineDraw(drawResult, economy, renderReceipt, !keepReceiptClosed);
+    if (openReceipt && !keepReceiptClosed) drawResult.open = true;
     if (drawResult.open) inventory.open = false;
     if (!wasOpen && drawResult.open) displayedDrawResult = true;
     renderMode();
@@ -249,6 +249,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     home.disabled = repair.disabled = true;
     for (const button of drawButtons) button.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
+    const resultWasOpen = drawResult.open;
     economyRefresh = (async () => {
       const initializeEconomy = source.hasPublishedCandidate ? () => source.initialEconomyState() : null;
       const economy = receiptId === null ? await boundary(viewOnly ? readOfflineDrawHistory : () => prepareOfflineEconomy(initializeEconomy))
@@ -280,7 +281,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       }
       runtime.offlineEconomy = economy;
       if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
-      if (scene === "gacha") renderEconomy(economy, receiptId !== null);
+      if (scene === "gacha") renderEconomy(economy, receiptId !== null, resultWasOpen && !drawResult.open);
     })().finally(() => {
       economyRefresh = null;
       readingDrawReceipt = null;
