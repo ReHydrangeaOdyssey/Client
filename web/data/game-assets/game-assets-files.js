@@ -1,5 +1,5 @@
 import {assetPolicy, boundary, digest, ok, opfsDirectory, readDirectoryFile, readOpfsFile} from "../../shared/io.js";
-import {corruptData, invalidPublishedData, missingData} from "../data-validation.js";
+import {corruptData, invalidPublishedData, missingData} from "../distribution/distribution-errors.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH as MANIFEST} from "./asset-source.js";
 import {openBuildFile} from "../client-build/client-build-storage.js";
 import {readBuildGameAssetsManifest} from "../distribution/distribution-manifest-projection.js";

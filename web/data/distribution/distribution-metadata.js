@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, digest, fail, fetchBytes, ok, readBoundedBody} from "../../shared/io.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
-import {corruptData, missingData} from "../data-validation.js";
+import {corruptData, missingData} from "./distribution-errors.js";
 import {buildCandidatePrefix, staticManifestPath, staticPrefix} from "./distribution-cache-names.js";
 import {manifestHashHeader, manifestPlacementInput} from "./distribution-files.js";
 

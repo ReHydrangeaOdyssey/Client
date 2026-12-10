@@ -1,7 +1,7 @@
 import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {boundary, ok, readOpfsFile} from "../../shared/io.js";
-import {corruptData} from "../data-validation.js";
+import {corruptData} from "./distribution-errors.js";
 import {cacheDistributionManifest, cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile,
   writeStaticJournalStage} from "./distribution-files.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";

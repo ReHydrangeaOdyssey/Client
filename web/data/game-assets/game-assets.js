@@ -2,7 +2,7 @@ import {QuestClock} from "../../quest/battle/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {corruptData, invalidPublishedData} from "../data-validation.js";
+import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/quest-storage.js";
 import {presentQuestRetirement} from "../../quest/quest-retirement.js";

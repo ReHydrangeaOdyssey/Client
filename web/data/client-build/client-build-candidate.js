@@ -3,7 +3,8 @@ import {rustCore} from "../../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
-import {corruptData, validateStaticSources} from "../data-validation.js";
+import {corruptData} from "../distribution/distribution-errors.js";
+import {validateStaticSources} from "../data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
   verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";

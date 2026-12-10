@@ -1,4 +1,4 @@
-import {corruptData, invalidPublishedData} from "../data-validation.js";
+import {corruptData, invalidPublishedData} from "./distribution-errors.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";

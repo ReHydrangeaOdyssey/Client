@@ -6,7 +6,7 @@ import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile}
 import {decodeFile, FEATURE_FILES} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
-import {corruptData, invalidPublishedData} from "../data-validation.js";
+import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 
 function validateFeature(wasm, manifest, files, entry) {
   const catalog = new wasm.GameAssetsCore();

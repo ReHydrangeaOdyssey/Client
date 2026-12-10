@@ -3,7 +3,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, read
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {verifiedBytes} from "../distribution/distribution-files.js";
-import {corruptData, invalidPublishedData} from "../data-validation.js";
+import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 

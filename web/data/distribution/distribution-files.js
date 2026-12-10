@@ -1,6 +1,6 @@
 import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
 import {writeAssetBlob} from "../storage/asset-blob.js";
-import {corruptData, missingData} from "../data-validation.js";
+import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
 
 export const manifestHashHeader = "X-ReORSG-Manifest-SHA256";

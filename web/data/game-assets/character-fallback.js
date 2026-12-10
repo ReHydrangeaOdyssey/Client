@@ -1,5 +1,5 @@
 import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../../shared/io.js";
-import {corruptData, missingData} from "../data-validation.js";
+import {corruptData, missingData} from "../distribution/distribution-errors.js";
 import {verifiedBytes} from "../distribution/distribution-files.js";
 import {guardedWrite, generation} from "../storage/offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";

@@ -1,6 +1,6 @@
 import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {trackDestinationWrites} from "../storage/asset-writer-state.js";
-import {corruptData, invalidPublishedData} from "../data-validation.js";
+import {corruptData, invalidPublishedData} from "./distribution-errors.js";
 import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
