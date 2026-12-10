@@ -43,7 +43,7 @@ export class GuildBattleSubscription {
     if (!id.ok) return id;
     const principal = this.api.session.capture();
     if (!principal.ok) return principal;
-    if (!Number.isSafeInteger(maxFrameBytes) || maxFrameBytes < 1) {
+    if (!rustCore().valid_protobuf_frame_budget(maxFrameBytes)) {
       return apiFailure("stream_memory_budget_required");
     }
     this.stop();

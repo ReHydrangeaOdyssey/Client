@@ -1,6 +1,13 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn valid_protobuf_frame_budget(maximum: &JsValue) -> bool {
+    maximum
+        .as_f64()
+        .is_some_and(crate::serialization::value::is_positive_safe_integer)
+}
+
+#[wasm_bindgen]
 pub struct ProtobufFrameDecoder(crate::api::framing::FrameDecoder);
 
 #[wasm_bindgen]
