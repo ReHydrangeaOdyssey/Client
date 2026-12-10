@@ -10,16 +10,11 @@ function sourceChanged() {
     {supportCode: "ASSET_IMPORT_SELECTION_CHANGED"});
 }
 
-export async function importDirectFiles({sourceKind, label, move, entries, excludedCount, signal, place, onResult,
-  priorityCount = 0, afterPriority}) {
+export async function importDirectFiles({sourceKind, label, move, entries, excludedCount, signal, place, onResult}) {
   const job = await createImportJob(sourceKind, label, move ? "move" : "copy", "immediate");
   return runAttempt(job, signal, async () => {
     const items = await registerEnumeration(job, [], entries, signal, excludedCount);
-    if (!afterPriority) return placeRegistered(job, items, signal, place, onResult);
-    const priorityIssues = await placeRegistered(job, items.slice(0, priorityCount), signal, place, onResult);
-    await afterPriority();
-    const remainingIssues = await placeRegistered(job, items.slice(priorityCount), signal, place, onResult);
-    return priorityIssues || remainingIssues;
+    return placeRegistered(job, items, signal, place, onResult);
   });
 }
 

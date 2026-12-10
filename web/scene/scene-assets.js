@@ -39,10 +39,11 @@ export class SceneAssets {
   #dictionaryGenerationId = null;
   #dictionaryPreparation = null;
   #activationCandidate = false;
-  constructor({spriteDecoder,animationDecoder,audioDecoder,localAssetSource=false}={}) {
+  constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
     this.localAssetSource=localAssetSource;
+    this.onUnavailableAsset=onUnavailableAsset;
   }
   get dictionaryGenerationId() {
     return this.#dictionaryGenerationId;
@@ -160,10 +161,15 @@ export class SceneAssets {
       spriteDecoder: this.spriteDecoder,
       animationDecoder: this.animationDecoder,
       audioDecoder: this.audioDecoder,
+      onUnavailableAsset: this.onUnavailableAsset,
     });
     candidate.#activationCandidate = true;
     await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
     return candidate;
+  }
+  // Import preview already holds the asset writer lock.
+  async forLockedDictionary() {
+    return this.forDictionaryGeneration(await this.#readActiveDictionary());
   }
   async importDictionary(extension) {
     extension = extension.toLowerCase();
@@ -249,9 +255,14 @@ export class SceneAssets {
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
     if (!this.localAssetSource && !this.#activationCandidate)
       await requireSettledAssetOperations("./assets/" + path);
-    const blob = await this.#readPhysicalAsset(file, path);
-    const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob);
-    return {blob, hash};
+    try {
+      const blob = await this.#readPhysicalAsset(file, path);
+      const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob);
+      return {blob, hash};
+    } catch (error) {
+      this.onUnavailableAsset?.(pathKey(path));
+      throw error;
+    }
   }
   async canonicalAssetPath(requested, extension, optional = false) {
     const paths = await this.paths(extension, optional);

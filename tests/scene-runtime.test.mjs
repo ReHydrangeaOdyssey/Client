@@ -21,7 +21,7 @@ import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
-import {prioritizeImportCandidates, savePlannedImports} from "../web/data/asset-import-plan.js";
+import {runPlannedImportPhases, savePlannedImports} from "../web/data/asset-import-plan.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -770,34 +770,52 @@ test("an unparseable initial progress index leaves the HTML progress available",
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {
-  const candidates = ["unrelated", "duplicate name", "direct", "another"].map(name => ({
+  const candidates = ["unrelated", "duplicate name", "direct", "another", "shared"].map(name => ({
     name, useFile:() => assert.fail("Priority discovery must not read a payload"),
   }));
-  const destinations = new Map([["duplicate name", ["first.png", "progress.png"]], ["direct", ["progress.png"]]]);
-  const ordered = await prioritizeImportCandidates(candidates, new Set(["progress.png"]),
-    source => destinations.get(source.name) ?? []);
-  assert.deepEqual(ordered.map(source => source.name), ["duplicate name", "direct", "unrelated", "another"]);
-  assert.equal(await prioritizeImportCandidates(candidates, new Set(), () => assert.fail("No priority paths")), candidates);
+  const destinations = new Map([["duplicate name", ["first.png", "progress.png"]], ["direct", ["progress.png"]],
+    ["shared", ["first.png"]]]);
+  const phases = [];
+  await runPlannedImportPhases(candidates, {needed:new Set(["progress.png"]),
+    candidatePaths:source => destinations.get(source.name) ?? [],
+    run(sources, priority) { phases.push([priority, sources.map(source => source.name)]); return true; },
+    afterPriority() {},
+  });
+  assert.deepEqual(phases, [[true, ["duplicate name", "direct", "shared"]], [false, ["unrelated", "another"]]]);
 });
 
 test("initial import commits priority destinations before displaying progress and placing the remaining assets", async () => {
   const events = [];
-  const make = name => ({
-    source:{name, useFile:work => work({name})},
-    result:{paths:[name], hash:"verified"},
-  });
-  await savePlannedImports([make("later.png"), make("progress.png")], {
-    skipped:new Set(), job:{controller:new AbortController()}, priorityPaths:new Set(["progress.png"]),
-    afterPriority:() => events.push("progress Scene"),
-    importFile:async ({file}) => ({ok:true,value:{status:"dictionary_matched",file}}),
-    onCandidateStart() {},
-    onCandidateResult(source, result) {
-      assert.equal(result.ok,true);
-      events.push(source.name);
-      return true;
+  const make = name => ({name, useFile:work => work({name})});
+  let attempts = 0;
+  await runPlannedImportPhases([make("later.png"), make("progress.png"), make("atlas.png")], {
+    needed:new Set(["progress.png"]), candidatePaths:source => [source.name],
+    afterPriority() {
+      if (attempts++ === 0) {
+        events.push("discover atlas");
+        return new Set(["atlas.png"]);
+      }
+      events.push("progress Scene");
+    },
+    run(sources) {
+      const planned = sources.map(source => {
+        events.push("plan " + source.name);
+        return {source, result:{paths:[source.name], hash:"verified"}};
+      });
+      return savePlannedImports(planned, {
+        skipped:new Set(), job:{controller:new AbortController()},
+        importFile:async ({file}) => ({ok:true,value:{status:"dictionary_matched",file}}),
+        onCandidateStart() {},
+        onCandidateResult(source, result) {
+          assert.equal(result.ok,true);
+          events.push("place " + source.name);
+          return true;
+        },
+      });
     },
   });
-  assert.deepEqual(events, ["progress.png","progress Scene","later.png"]);
+  assert.deepEqual(events, ["plan progress.png","place progress.png","discover atlas","plan atlas.png","place atlas.png",
+    "progress Scene","plan later.png","place later.png"]);
 });
 
 test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {

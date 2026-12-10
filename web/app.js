@@ -36,7 +36,7 @@ import {createImportMove} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
-import {chooseConflictingSources, planImportCandidates, prioritizeImportCandidates, savePlannedImports,
+import {chooseConflictingSources, planImportCandidates, runPlannedImportPhases, savePlannedImports,
   selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {missingInitialScenePaths} from "./data/initial-scene-import.js";
 import {createImportProgress, describeDirectImport, describeImportFailure, describeImportStop, describeSavedImport,
@@ -702,48 +702,13 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
       progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
       const needed = initialImportScene
-        ? await boundary(() => missingInitialScenePaths(initialImportScene.readScene, recoveryAssets, signal)) : null;
+        ? await boundary(async () => missingInitialScenePaths(initialImportScene.readScene,
+          await recoveryAssets.forLockedDictionary(), signal)) : null;
       signal.throwIfAborted();
-      const ordered = await prioritizeImportCandidates(candidates, needed?.value, candidatePaths);
-      const {planned, failure} = await planImportCandidates(ordered, {
-        plan, preflight, signal, progress,
-        onFailure: (source, attempt) => importEntries.push(
-          describeImportFailure(source, attempt, "素材を確認できませんでした。")),
-        chooseGroup: (name, groups) => {
-          importResult.textContent = "候補選択待ち…";
-          return chooseImportGroup(name, groups, job);
-        },
-      });
-      processed = importEntries.filter(item => item.kind !== "除外").length;
-      if (failure) {
-        ({blockedRecovery, stopped} = describeImportStop(failure,
-          importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")));
-        return;
-      }
-      const skipped = await chooseConflictingSources(planned, signal,
-        (path, choices) => chooseInputConflict(path, choices, job));
-      await savePlannedImports(planned, {
-        skipped, sourceKind: choice.kind ?? "file", label: choice.name, move,
+      const saveOptions = {
+        sourceKind: choice.kind ?? "file", label: choice.name, move,
         excludedCount: found.length - total, job, place, importFile, total,
         choosePendingAssignment, chooseImportOverwrite,
-        priorityPaths:needed?.value,
-        afterPriority:initialImportScene && (async () => {
-          signal.throwIfAborted();
-          const {readScene, index, version} = initialImportScene;
-          const scene = await readScene("scene_downloading");
-          if (!scene.ok) return;
-          const canvas = document.querySelector("#recovery-progress-scene");
-          const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
-            component:"startup", operation:"display_import_progress", detail,
-          });
-          const attempt = await boundary(() => displayInitialProgressScene(rustCore(), {
-            canvas, index, version, sceneBytes:scene.value, onError,
-          }));
-          const preview = attempt.ok ? attempt.value : attempt;
-          if (preview.ok) closeProgressScene = preview.value;
-          else onError(preview.error, preview.code);
-          signal.throwIfAborted();
-        }),
         onDirectStart: () => progress("OPFSへ直接保存中…", true),
         onDirectResult,
         onCandidateStart(source) {
@@ -765,6 +730,48 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           setCompleted(++processed);
           return true;
         },
+      };
+      await runPlannedImportPhases(candidates, {
+        needed:needed?.value, candidatePaths,
+        async run(sources, priority) {
+          const {planned, failure} = await planImportCandidates(sources, {
+            // Priority sources use the existing per-file journal; the remaining direct placements keep one batch job.
+            plan, preflight:priority ? () => null : preflight, signal, progress,
+            onFailure: (source, attempt) => importEntries.push(
+              describeImportFailure(source, attempt, "素材を確認できませんでした。")),
+            chooseGroup: (name, groups) => {
+              importResult.textContent = "候補選択待ち…";
+              return chooseImportGroup(name, groups, job);
+            },
+          });
+          setCompleted(processed = importEntries.filter(item => item.kind !== "除外").length);
+          if (failure) {
+            ({blockedRecovery, stopped} = describeImportStop(failure,
+              importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")));
+            return false;
+          }
+          const skipped = await chooseConflictingSources(planned, signal,
+            (path, choices) => chooseInputConflict(path, choices, job));
+          return savePlannedImports(planned, {...saveOptions, skipped});
+        },
+        afterPriority:initialImportScene && (async () => {
+          signal.throwIfAborted();
+          const {readScene, index, version} = initialImportScene;
+          const scene = await readScene("scene_downloading");
+          if (!scene.ok) return;
+          const canvas = document.querySelector("#recovery-progress-scene");
+          const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+            component:"startup", operation:"display_import_progress", detail,
+          });
+          const attempt = await boundary(() => displayInitialProgressScene(rustCore(), {
+            canvas, index, version, sceneBytes:scene.value, onError,
+          }));
+          const preview = attempt.ok ? attempt.value : attempt;
+          if (preview.ok) closeProgressScene = preview.value;
+          else onError(preview.error, preview.code);
+          signal.throwIfAborted();
+          return preview.missingPaths;
+        }),
       });
       if (move && !stopped && !signal.aborted)
         moveResult = await movedSources.remove(reader);

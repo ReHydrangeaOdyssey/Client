@@ -10,6 +10,7 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
   const audio = new AudioSystem(onError);
   let renderer, view;
   let displaying = false;
+  const missingPaths = new Set();
   const dispose = () => {
     try {
       if (view) view.destroy();
@@ -22,9 +23,11 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
   try {
     const attempted = await boundary(async () => {
       const sceneIndex = index ?? JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
-      const source = new SceneAssets({audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets)});
-      const assets = dictionary ? await source.forDictionaryGeneration(dictionary) : source;
-      if (!dictionary) await assets.prepareDictionaries();
+      const source = new SceneAssets({
+        audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets),
+        onUnavailableAsset:path => missingPaths.add(path),
+      });
+      const assets = dictionary ? await source.forDictionaryGeneration(dictionary) : await source.forLockedDictionary();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, onError);
       view = new SceneView(renderer, assets, {audio, onError});
@@ -35,7 +38,7 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       return runtime.transition(sceneName, version, assets.dictionaryGenerationId);
     });
     const result = attempted.ok ? attempted.value : attempted;
-    if (!result.ok) return result;
+    if (!result.ok) return {...result, missingPaths};
     displaying = true;
     return ok(dispose);
   } finally {
