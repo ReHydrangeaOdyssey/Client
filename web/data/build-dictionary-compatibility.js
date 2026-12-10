@@ -55,10 +55,6 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
   const resolver = new SceneAssets();
   const candidate = await resolver.forDictionaryGeneration(dictionary);
-  for (const extension of extensions) {
-    if (!(await candidate.paths(extension)).size)
-      return incompatible(`./assets/dict/${extension}/assets_dict.json`, "empty_asset_dictionary");
-  }
   const old = previous && await resolver.forDictionaryGeneration(previous);
   const cache = await caches.open(build.cacheName);
   const inventory = await staticInventory(cache, build.manifestHash, scope);

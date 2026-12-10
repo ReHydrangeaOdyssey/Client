@@ -794,7 +794,7 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   assert.equal(env.writes.length, writesAfterRepair);
 });
 
-test("gameplay entry rejects an empty dictionary set and checks the fallback image", async t => {
+test("gameplay entry accepts a verified empty dictionary and checks the fallback image", async t => {
   const env = browser();
   t.after(() => env.restore());
   const events = [];
@@ -825,17 +825,6 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
     navigator.locks = locks;
   }
   assert.deepEqual(events, []);
-  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "ASSET_DICTIONARY_UNAVAILABLE");
-  assert.deepEqual(events, ["dictionary"]);
-  events.length = 0;
-  assets.dictionaries.get("png").paths.add("test.png");
-  assets.dictionaries.set("hca", {paths:new Set()});
-  const incomplete = await checkGameplayEntry("home", assets, gameAssets);
-  assert.equal(incomplete.code, "ASSET_DICTIONARY_UNAVAILABLE");
-  assert.equal(incomplete.path, "./assets/dict/hca/assets_dict.json");
-  assert.deepEqual(events, ["dictionary"]);
-  events.length = 0;
-  assets.dictionaries.get("hca").paths.add("test.hca");
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
   Object.defineProperty(navigator, "onLine", {value:true, configurable:true});
@@ -869,10 +858,9 @@ test("startup reports a missing fixed Build dictionary without starting a new ac
   const empty = await prepareStartupDictionaries({
     activeBuild:{id:7},
     sceneAssets:{prepareDictionaries:async () => {}, dictionaries:new Map([["png",{paths:new Set()}]])},
-    onCancelable:() => assert.fail("An empty fixed dictionary must be reported without acquisition"),
+    onCancelable:() => assert.fail("A verified empty fixed dictionary must not trigger acquisition"),
   });
-  assert.equal(empty.startupCode, "ASSET_DICTIONARY_UNAVAILABLE");
-  assert.equal(empty.path, "./assets/dict/png/assets_dict.json");
+  assert.equal(empty.ok, true);
 });
 
 test("audio settings can be saved before any Scene or AudioContext is started", async t => {

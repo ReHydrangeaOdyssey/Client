@@ -17,12 +17,6 @@ export async function prepareStartupDictionaries(options) {
 
 export async function requireStartupDictionarySnapshot(sceneAssets) {
   await sceneAssets.prepareDictionaries();
-  const empty = [...sceneAssets.dictionaries].find(([, dictionary]) => dictionary.paths.size === 0);
-  if (empty || !sceneAssets.dictionaries.size)
-    throw Object.assign(new Error("起動に必要な素材辞書が空です。"), {
-      supportCode:"ASSET_DICTIONARY_UNAVAILABLE",
-      assetPath:empty ? `./assets/dict/${empty[0]}/assets_dict.json` : "./assets/dict/active.json",
-    });
 }
 
 async function prepareDictionaries({

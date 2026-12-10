@@ -1558,7 +1558,6 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
   assert.deepEqual([...assets.publishedDictionaryPaths()].map(([, path]) => path), ["custom/options.json"]);
   t.mock.method(SceneAssets.prototype, "forDictionaryGeneration", async () => assets);
-  t.mock.method(assets, "paths", async extension => new Set([`runtime.${extension}`]));
   const version = "collision-fixture";
   const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
   const files = [
@@ -1584,17 +1583,6 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   assert.equal(collision.kind, "deferred");
   assert.equal(collision.path, "./assets/custom/options.json");
   assert.equal(collision.diagnostic, "dictionary_managed_path_conflict");
-});
-
-test("Build activation rejects an empty runtime dictionary before checking Scene references", async t => {
-  t.mock.method(SceneAssets.prototype, "forDictionaryGeneration", async () => ({
-    paths:async extension => new Set(extension === "hca" ? [] : [`sample.${extension}`]),
-  }));
-  const result = await verifyBuildDictionaryCompatibility({generation:{supported_dictionary_schema_versions:[1]}},
-    "https://client.test/", {dictionary_schema_version:1});
-  assert.equal(result.kind, "deferred");
-  assert.equal(result.path, "./assets/dict/hca/assets_dict.json");
-  assert.equal(result.diagnostic, "empty_asset_dictionary");
 });
 
 test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {
