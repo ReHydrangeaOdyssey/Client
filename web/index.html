@@ -73,6 +73,15 @@
 <button id="recovery-import-next" type="button">次の結果</button>
 </details>
 <div id="recovery-pending-list-result" aria-live="polite" hidden></div>
+<dialog id="recovery-discard-ready" aria-labelledby="recovery-discard-ready-title">
+<form method="dialog">
+<h2 id="recovery-discard-ready-title">配置待ちデータの破棄</h2>
+<p id="recovery-discard-ready-summary"></p>
+<p>この操作は取り消せません。再度取り込むには元データが必要です。配置済みの素材は保持されます。</p>
+<button value="cancel" autofocus>取消</button>
+<button value="discard">確認したデータを破棄</button>
+</form>
+</dialog>
 <div id="recovery-retry-actions" class="recovery-actions">
 <input id="recovery-repair-file" type="file" hidden>
 <input id="recovery-repair-directory" type="file" webkitdirectory hidden>

@@ -33,6 +33,7 @@ import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStati
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
+import {previewWaitingAssetDiscard} from "../web/data/asset-ready-ui.js";
 import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/asset-verification.js";
 import {streamZipEntry} from "../web/data/asset-import-zip.js";
@@ -1227,11 +1228,12 @@ async function checkCommittedImportRepair(t, provideFile) {
   const deletion = new LocalDeletion(async () => []);
   const [choice] = await deletion.queueChoices();
   assert.equal(choice.path, payload);
-  const plan = await deletion.preview({categories:["queued_imports"], assetPaths:[payload]});
+  const waitingJob = (await listWaitingImportJobs()).find(candidate => candidate.id === job.job_id);
+  const {plan, execute} = await previewWaitingAssetDiscard(waitingJob, deletion);
   assert.equal(plan.files.length, 1);
   assert.equal(plan.files[0].size, png.length);
   env.failures.add(payload);
-  assert.equal((await deletion.execute(plan)).complete, false);
+  assert.equal((await execute()).complete, false);
   assert.equal(store.get(first.import_id).state, "ready");
   env.failures.delete(payload);
   assert.equal((await deletion.resume()).complete, true);

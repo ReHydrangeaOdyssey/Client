@@ -4,7 +4,7 @@ import {listWaitingImportJobs} from "./asset-import-records.js";
 import {listPendingAssets} from "./asset-operation-recovery.js";
 
 export async function showPendingAssets({getSource, pendingList, importResult, placeWaitingAssets,
-  selectWaitingAssets, getImportChoice, importRecoveryFiles, resolveRecoveryPendingAsset}) {
+  selectWaitingAssets, getImportChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets}) {
   pendingList.disabled = true;
   const source = getSource();
   const output = document.querySelector("#recovery-pending-list-result");
@@ -56,6 +56,13 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
           void importRecoveryFiles(job.move, job);
       };
       row.append(" ", resume);
+    }
+    if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
+      const discard = document.createElement("button");
+      discard.type = "button";
+      discard.textContent = "配置待ちデータを破棄";
+      discard.onclick = () => void discardWaitingAssets(job);
+      row.append(document.createElement("br"), discard);
     }
     return row;
   });

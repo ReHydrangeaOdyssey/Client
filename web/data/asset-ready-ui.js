@@ -3,6 +3,8 @@ import {readReadyPlacement} from "./asset-import-records.js";
 import {chooseWaitingAssets} from "./asset-ready-selection.js";
 import {placeWaitingAssetJob} from "./asset-ready-placement.js";
 import {importFailure, importPausedMessage} from "./asset-import-errors.js";
+import {importPayloadPath} from "./asset-import-payloads.js";
+import {LocalDeletion} from "./local-deletion.js";
 
 export async function selectReadyAssets(job, importDialog, importResult) {
   const listed = await boundary(() => readReadyPlacement(job.id, job.attemptId));
@@ -32,4 +34,15 @@ export async function placeReadyAssets(source, job, selectedIds, {signal, choose
         "ASSET_PLACEMENT_FAILED", "配置待ちの素材を配置できませんでした。");
     return null;
   }
+}
+
+export async function previewWaitingAssetDiscard(job, deletion = new LocalDeletion(() => [])) {
+  const saved = await readReadyPlacement(job.id, job.attemptId);
+  if (!saved.items.length) throw new Error("破棄できる配置待ち素材がありません。");
+  const assetPaths = saved.items.map(item => importPayloadPath(item.import_id).slice(2));
+  const plan = await deletion.preview({categories:["queued_imports"], assetPaths});
+  if (plan.files.length !== assetPaths.length ||
+      plan.files.some(({category}) => category !== "queued_imports"))
+    throw new Error("破棄対象の配置待ち素材が更新されました。");
+  return {plan, execute:() => deletion.execute(plan)};
 }

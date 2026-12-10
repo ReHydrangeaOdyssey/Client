@@ -34,7 +34,7 @@ import {describeImportInterruption, importFailure, importPausedMessage} from "./
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {createImportMove} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
-import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
+import {placeReadyAssets, previewWaitingAssetDiscard, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, runPlannedImportPhases, savePlannedImports,
   selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
@@ -856,7 +856,7 @@ async function showPendingAssets() {
   if (!recoveryAssets || starting || importing) return;
   return showPendingAssetsUI({
     getSource: () => recoveryAssets, pendingList, importResult, placeWaitingAssets, selectWaitingAssets,
-    getImportChoice: () => importChoice, importRecoveryFiles, resolveRecoveryPendingAsset,
+    getImportChoice: () => importChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets,
   });
 }
 
@@ -864,6 +864,42 @@ async function selectWaitingAssets(job) {
   if (starting || importing) return;
   const selected = await selectReadyAssets(job, importDialog, importResult);
   if (selected) await placeWaitingAssets(job, selected);
+}
+
+async function discardWaitingAssets(job) {
+  if (!recoveryAssets || starting || importing) return;
+  importing = true;
+  const restoreControls = disableImportControls([assetImportBack, retry, redownload, pendingList]);
+  let needsRecovery = false;
+  try {
+    const {plan, execute} = await previewWaitingAssetDiscard(job);
+    const dialog = document.querySelector("#recovery-discard-ready");
+    const bytes = plan.files.reduce((sum, file) => sum + BigInt(file.size), 0n);
+    document.querySelector("#recovery-discard-ready-summary").textContent =
+      `${job.label}の配置待ち ${plan.files.length} 件（${bytes.toLocaleString("ja-JP")} バイト）`;
+    if (await importDialog(dialog) !== "discard") return;
+    const result = await execute();
+    needsRecovery = !result.complete;
+    importResult.hidden = false;
+    importResult.textContent = result.complete ? "配置待ちデータを破棄しました。"
+      : "一部の破棄が未完了です。復旧を再試行してください。";
+  } catch (error) {
+    importResult.hidden = false;
+    importResult.textContent = importFailure({code:error.supportCode, reason:error.reason, error},
+      "ASSET_IMPORT_DISCARD_FAILED", "配置待ちデータを破棄できませんでした。");
+  } finally {
+    restoreControls();
+    importing = false;
+  }
+  if (needsRecovery) {
+    assetRecoveryControls.hidden = true;
+    assetImportBack.disabled = true;
+    recoveryRetryActions.hidden = false;
+    retry.textContent = "復旧を再試行";
+    redownload.hidden = true;
+    return;
+  }
+  await showPendingAssets();
 }
 
 async function placeWaitingAssets(job, selectedIds = null) {
