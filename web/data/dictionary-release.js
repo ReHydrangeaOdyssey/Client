@@ -3,7 +3,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, read
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
-import {corruptData} from "./data-validation.js";
+import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "./client-build-storage.js";
 
@@ -37,6 +37,22 @@ function manifestHashConflict(message, path, expected, actual, version) {
       actual_sha256:actual, expected_dictionary_version:version}};
 }
 
+function validateReleaseJson(bytes, path, extension) {
+  let text;
+  try { text = decoder.decode(bytes); }
+  catch (exception) {
+    return {...invalidPublishedData("dictionary", path, "invalid_utf8"), exception,
+      logContext:{stage:"decode_dictionary_json"}};
+  }
+  const parsed = extension === undefined
+    ? assetPolicy("dictionaryManifestV1", text)
+    : assetPolicy("dictionaryReleaseText", text, extension);
+  if (parsed.ok) return parsed;
+  return {...invalidPublishedData("dictionary", path,
+    extension === undefined ? "invalid_dictionary_manifest" : "invalid_dictionary_schema"),
+    logContext:{stage:"validate_dictionary_json"}};
+}
+
 export async function checkDictionaryRelease(signal, pinned, initialScope) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -57,7 +73,7 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
     signal?.throwIfAborted();
     if (actual !== hash)
       return manifestHashConflict("固定辞書目録が最初に確認した内容と一致しません。", path, hash, actual, version);
-    const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(fixed.value));
+    const parsed = validateReleaseJson(fixed.value, path);
     if (!parsed.ok) return parsed;
     if (parsed.value.dictionary_version !== version)
       return {...fail("固定辞書目録の世代が一致しません。"), diagnostic:"dictionary_manifest_conflict"};
@@ -65,7 +81,7 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
   }
   const latest = await fetchFile(manifestName, limit.value, signal);
   if (!latest.ok) return latest;
-  const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(latest.value));
+  const parsed = validateReleaseJson(latest.value, manifestName);
   if (!parsed.ok) return parsed;
   const manifest = parsed.value;
   const prefix = `dictionaries/${manifest.dictionary_version}/`;
@@ -139,8 +155,8 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
       verified = await verifiedBytes(result.value, entry, "dictionary");
     }
     if (!verified.ok) return {...verified, path};
-    const valid = assetPolicy("dictionaryReleaseText", decoder.decode(verified.value), entry.path.split("/")[0]);
-    if (!valid.ok) return {...valid, path};
+    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0]);
+    if (!valid.ok) return valid;
     signal?.throwIfAborted();
     if (stagedUrl && !fromStage) await initialStage.cache.put(stagedUrl, new Response(verified.value));
     files.set(entry.path, verified.value);
@@ -209,7 +225,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   if (hash !== active.manifest_sha256)
     return manifestHashConflict("保存した辞書世代と固定目録の内容が異なります。", prefix + manifestName,
       active.manifest_sha256, hash, active.dictionary_version);
-  const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(bytes.value));
+  const parsed = validateReleaseJson(bytes.value, prefix + manifestName);
   if (!parsed.ok) return parsed;
   if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
     return {...fail("保存した辞書世代と固定目録の識別情報が異なります。"), diagnostic:"dictionary_identity_conflict"};
@@ -327,7 +343,7 @@ async function readInitialDictionaryGeneration(generationId, release, signal) {
     signal?.throwIfAborted();
     const verified = await readMatchingDictionary(parts, entry);
     const extension = entry.path.split("/")[0];
-    if (!verified || !assetPolicy("dictionaryReleaseText", decoder.decode(verified.value), extension).ok) return null;
+    if (!verified || !validateReleaseJson(verified.value, entry.path, extension).ok) return null;
     if (!extraExtensions.has(extension)) files[extension] = {sha256:entry.sha256, sizeBytes:entry.size_bytes};
   }
   signal?.throwIfAborted();

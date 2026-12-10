@@ -1454,6 +1454,13 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
     actual_sha256:sha256(manifest),expected_dictionary_version:7});
   assert.equal(requested.length,2);
   assert.ok(requested.every(path => path.endsWith("dictionaries/7/asset_dictionary_manifest.json")));
+  for (const [bytes, diagnostic] of [[new Uint8Array([0xff]),"invalid_utf8"], ["{}","invalid_dictionary_manifest"]]) {
+    globalThis.fetch = async () => new Response(bytes);
+    const invalid = await checkDictionaryRelease(undefined,{version:7,hash:sha256(bytes)});
+    assert.equal(invalid.kind,"invalid_published_data");
+    assert.equal(invalid.diagnostic,diagnostic);
+    assert.equal(invalid.path,"dictionaries/7/asset_dictionary_manifest.json");
+  }
 });
 
 test("initial dictionary acquisition revalidates staged files and downloads only missing or corrupt files", async t => {
