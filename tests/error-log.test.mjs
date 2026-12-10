@@ -609,7 +609,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   assert.equal((await getModule()).type, "error");
 });
 
-test("Bootstrap requires confirmation when verification of the saved Build finishes at the deadline", async () => {
+test("Bootstrap opens the verified local Build after the update check display times out", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
@@ -617,25 +617,31 @@ test("Bootstrap requires confirmation when verification of the saved Build finis
     return nodes.get(name);
   };
   const navigations = [];
-  let now = 0;
+  let expireStartupCheck;
   const url = "https://client.test/play/";
   const registration = {scope:url, active:{postMessage(_message, [port]) {
-    now += 2500;
+    expireStartupCheck();
+    assert.equal(querySelector("#boot-status").textContent, "保存済みデータを確認中です。");
     port.postMessage({ok:true,ready:true,fixedBuildId:7});
     port.close();
   }}};
   const context = createContext({
-    URL, MessageChannel, setTimeout, clearTimeout, performance:{now:() => now},
+    URL, MessageChannel, clearTimeout,
+    setTimeout(callback, delay) {
+      if (delay === 2500) {
+        expireStartupCheck = callback;
+        return undefined;
+      }
+      return setTimeout(callback, delay);
+    },
     window:{isSecureContext:true}, document:{querySelector},
     navigator:{serviceWorker:{getRegistration:async () => registration}},
     location:{href:url,replace:path => navigations.push(path)},
   });
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
   await runInContext("boot(false)", context);
-  assert.deepEqual(navigations, []);
-  assert.equal(querySelector("#boot-retry").textContent, "タイトルへ進む");
-  await runInContext("boot(false, true)", context);
   assert.deepEqual(navigations, [url + "builds/7/index.html"]);
+  assert.equal(querySelector("#boot-retry").hidden, true);
 });
 
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
