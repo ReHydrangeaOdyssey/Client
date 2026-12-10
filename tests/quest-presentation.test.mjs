@@ -532,6 +532,41 @@ test("Stopping Quest presentation during a Wave save prevents stale display upda
   assert.equal(freed,true);
 });
 
+test("Quest defers the defeat display when graphics become unavailable during the save", async () => {
+  const ok = value => ({ok:true,value});
+  const calls = [];
+  let resume;
+  let notifyWaiting;
+  const waiting = new Promise(resolve => { notifyWaiting = resolve; });
+  const wave = {evaluate_wave_end:() => JSON.stringify(ok("defeat"))};
+  const assets = {
+    questForeground:true,
+    async finalizeQuestDefeat() {
+      calls.push("save");
+      this.questForeground = false;
+      return ok(null);
+    },
+  };
+  const display = {
+    readiness:() => ({}),
+    waitForForeground() {
+      return new Promise(resolve => {
+        resume = resolve;
+        notifyWaiting(true);
+      });
+    },
+    defeat() { calls.push("display"); },
+  };
+  const battle = new QuestBattleController(assets,{wave,storage:{}},display);
+  const update = battle.update();
+  assert.equal(await Promise.race([waiting,update.then(() => false)]),true);
+  assert.deepEqual(calls,["save"]);
+  assets.questForeground = true;
+  resume();
+  assert.deepEqual(await update,ok("defeat"));
+  assert.deepEqual(calls,["save","display"]);
+});
+
 test("Quest can finish Wave preparation without a display notification handler", async () => {
   const decisions = ["begin_preparation", "wait", "resume_battle"];
   let stopped = 0;

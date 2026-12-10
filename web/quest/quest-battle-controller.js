@@ -210,6 +210,7 @@ export class QuestBattleController {
   }
 
   async #waitForPresentation() {
+    this.signal.throwIfAborted();
     if (!this.#assets.questForeground) {
       await this.#display.waitForForeground(this.signal);
     }
@@ -295,6 +296,7 @@ export class QuestBattleController {
           if (!saved.ok) return saved;
           this.#defeatSaved = true;
         }
+        await this.#waitForPresentation();
         const choices = {
           retry: continueTransition => this.retry(continueTransition),
           decline: () => this.declineRetry(),
@@ -304,7 +306,7 @@ export class QuestBattleController {
           if (shown?.ok === false) return shown;
           this.#defeatShown = true;
         }
-        this.signal.throwIfAborted();
+        await this.#waitForPresentation();
         const displayed = await this.#results?.defeat?.(choices);
         if (displayed?.ok === false) return {...displayed, kind:"defeat_scene_pending"};
         this.signal.throwIfAborted();
@@ -336,7 +338,7 @@ export class QuestBattleController {
           this.#nextWaveSaved = true;
           this.#savedWaveIndex = this.#wave.wave_index?.();
         }
-        this.signal.throwIfAborted();
+        await this.#waitForPresentation();
         if (!this.#nextWaveDisplayReady) {
           if (!this.#display.replacesWaveField && this.#results?.wave) value(this.#results.wave(this.#wave));
           const restarted = await this.#display.restart(this.#wave);
@@ -360,7 +362,7 @@ export class QuestBattleController {
         if (!saved.ok) return saved;
         this.#finalReward = saved.value;
       }
-      this.signal.throwIfAborted();
+      await this.#waitForPresentation();
       const shown = await this.#results?.clear?.(this.#finalReward);
       if (shown?.ok !== true) {
         return {...(shown ?? fail("クエスト結果画面が接続されていません。")),
