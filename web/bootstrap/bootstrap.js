@@ -58,7 +58,7 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
     const abort = () => channel.port1.postMessage({type:"abort"});
     const timer = setTimeout(() => {
       if (signal) abort();
-      finish(null);
+      finish({ok:false, reason:"bootstrap_worker_timeout"});
     }, timeout);
     function finish(result) {
       clearTimeout(timer);
@@ -71,9 +71,9 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
       worker.postMessage({type, protocol:BOOTSTRAP_PROTOCOL}, [channel.port2]);
       signal?.addEventListener("abort", abort, {once:true});
       if (signal?.aborted) abort();
-    } catch {
+    } catch (exception) {
       channel.port2.close();
-      finish(null);
+      finish({ok:false, reason:"bootstrap_worker_message_failed", exception});
     }
   });
 }
@@ -104,7 +104,16 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
     if (activeRegistration.scope !== parent.href)
       throw new Error("起動用の Service Worker の範囲が一致しません。");
     const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
-    if (!state?.ok) throw new Error("使用中の配布データを確認できませんでした。");
+    if (!state?.ok) {
+      reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
+      status.textContent = "使用中の配布データを確認できませんでした。";
+      retry.hidden = false;
+      if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {
+        questRecovery.textContent = "クエストの保存データを確認";
+        questRecovery.hidden = false;
+      }
+      return;
+    }
     if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
     if (!state.ready || forceRecovery) {
       if (state.hasActive) {
@@ -238,6 +247,7 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
     };
     return {ok:false, path:"static_manifest.json",
       diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
+      exception:prepared?.exception,
       error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
   }
   const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
