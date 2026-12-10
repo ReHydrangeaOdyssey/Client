@@ -2727,6 +2727,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         .unwrap();
     let invalid_quest = invalid_catalog.quest_ready(&json!(1));
     assert_eq!(invalid_quest["kind"], "invalid_published_data");
+    assert_eq!(invalid_quest["path"], path);
     assert!(
         invalid_quest["diagnostic"]
             .as_str()
@@ -2757,6 +2758,7 @@ fn unresolved_skill_blocks_only_its_quest() {
         );
         let invalid = catalog.quest_ready(&json!(2));
         assert_eq!(invalid["kind"], "invalid_published_data");
+        assert_eq!(invalid["path"], path);
         assert!(
             invalid["diagnostic"]
                 .as_str()

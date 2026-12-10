@@ -87,9 +87,17 @@ impl Catalog {
                 "error":"クエストの配布データを確認できませんでした。"});
         }
         if let Some(diagnostic) = invalid_quest_input(blockers.iter().copied()) {
-            return json!({"ok":false,"kind":"invalid_published_data","code":"QUEST_PUBLISHED_DATA_INVALID",
+            let mut failure = json!({"ok":false,"kind":"invalid_published_data","code":"QUEST_PUBLISHED_DATA_INVALID",
                 "diagnostic":diagnostic,"blockers":blockers,
                 "error":"配布元のクエストデータに不正があります。配布元の修正が必要です。"});
+            if diagnostic.starts_with("invalid_quest_definition:") {
+                failure["path"] = json!(candidate.quest_paths[&id]);
+            } else if diagnostic.starts_with("invalid_quest_metadata:")
+                || diagnostic == "quest_metadata_definition_mismatch"
+            {
+                failure["path"] = json!(format!("./assets/data/quest_metadata/{id}.json"));
+            }
+            return failure;
         }
         json!({"ok":false,"kind":"unsupported","blockers":blockers,
             "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
@@ -155,7 +163,9 @@ impl Catalog {
             }
             if readiness["ok"] != true {
                 readiness["quest_id"] = json!(id);
-                readiness["path"] = json!(path);
+                if readiness["path"].is_null() {
+                    readiness["path"] = json!(path);
+                }
                 return readiness;
             }
         }
