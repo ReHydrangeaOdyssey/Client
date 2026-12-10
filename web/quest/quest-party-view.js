@@ -22,12 +22,13 @@ function options(select, choices, selected, empty) {
 export class QuestPartyView {
   #edit = null;
 
-  constructor(panel, storage, sources, onSaved, catalogRevision = () => null) {
+  constructor(panel, storage, sources, onSaved, catalogRevision = () => null, recoveryReadOnly = () => false) {
     this.panel = panel;
     this.storage = storage;
     this.sources = sources;
     this.onSaved = onSaved;
     this.catalogRevision = catalogRevision;
+    this.recoveryReadOnly = recoveryReadOnly;
     this.formation = panel.querySelector("select");
     this.members = panel.querySelector("[data-party-members]");
     this.status = panel.querySelector("[role=status]");
@@ -178,6 +179,10 @@ export class QuestPartyView {
   }
 
   async saveParty() {
+    if (this.recoveryReadOnly()) {
+      this.status.textContent = "クエストの安全な停止を確認できないため、編成を保存できません。";
+      return fail(this.status.textContent);
+    }
     const edit = this.#edit;
     if (!edit?.token || this.save.disabled) return fail("保存する編成を選んでください。");
     const conflict = this.#catalogConflict(edit);

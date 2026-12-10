@@ -453,7 +453,8 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
       : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
-    saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision);
+    saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision,
+    () => runtime.questRecoveryReadOnly?.());
   const canLeaveScene = view.canTransition;
   view.canTransition = (name, authorization) => {
     if (runtime.questRecoveryReadOnly?.())

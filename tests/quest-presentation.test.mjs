@@ -357,12 +357,13 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   };
   let saved;
   let catalogRevision = "first";
+  let recoveryReadOnly = false;
   const party = new QuestPartyView(panel,storage,() => ({ok:true,value:{
     formations:[{formation_id:1,name:"Fixture",positions:[3,4]},
       {formation_id:2,name:"Other",positions:[4]}],
     characters:[{character_id:7,attribute:1},{character_id:9,attribute:0}],
     abilities:[{ability_id:5,name:"Compatible",allowed_attributes:[1]}],
-  }}), result => { saved = result; }, () => catalogRevision);
+  }}), result => { saved = result; }, () => catalogRevision, () => recoveryReadOnly);
   const opening = party.open();
   catalogRevision = "second";
   assert.equal((await opening).code,"QUEST_PARTY_CONFLICT");
@@ -404,6 +405,10 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.equal(formation.value,"1");
   assert.equal(reload.hidden,false);
   assert.equal((await reload.onclick()).ok,true);
+  recoveryReadOnly = true;
+  assert.match((await controls.get("[data-party-save]").onclick()).error, /安全な停止/);
+  assert.equal(saved,undefined);
+  recoveryReadOnly = false;
   await controls.get("[data-party-save]").onclick();
   assert.equal(saved.value.revision,2);
   assert.equal(panel.hidden,false);
