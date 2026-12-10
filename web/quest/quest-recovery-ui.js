@@ -41,11 +41,12 @@ export function createQuestRecoveryUI(runtime, {
     const interruptedWrite = result?.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED";
     const pendingCleanup = result?.kind === "checkpoint_cleanup_pending";
     const pendingRewardScene = result?.kind === "reward_scene_pending";
+    const invalidReward = result?.kind === "reward_recovery_required";
     const defeated = result?.kind === "defeat_verified";
     const canEnter = defeated || result?.kind === "resume_verified";
-    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup && !pendingRewardScene &&
+    questRecoveryPanel.hidden = !interruptedWrite && !pendingCleanup && !pendingRewardScene && !invalidReward &&
       !canEnter && !["corrupt", "unsupported", "missing", "invalid_published_data"].includes(result?.kind);
-    questRecoveryTitle.textContent = pendingRewardScene ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
+    questRecoveryTitle.textContent = pendingRewardScene || invalidReward ? "クエスト報酬" : pendingCleanup ? "受取済み報酬の後処理"
       : interruptedWrite ? "Quest の保存を復旧"
       : defeated ? "クエスト失敗"
       : canEnter ? "Quest の保存データ" : "Quest の再開データを利用できません";
@@ -60,7 +61,10 @@ export function createQuestRecoveryUI(runtime, {
     questRecoveryDelete.textContent = defeated ? "再挑戦しない" : canEnter ? "再開しない" : "保存データを削除";
     questRecoveryStatus.textContent = "";
     if (!questRecoveryPanel.hidden) {
-      if (pendingCleanup) {
+      if (invalidReward) {
+        questRecoveryStatus.textContent = userError(result.code,
+          "保存済みの報酬を確認できません。保存データは保持しています。", result.error);
+      } else if (pendingCleanup) {
         questRecoveryStatus.textContent = userError(result.code,
           "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
       } else if (pendingRewardScene) {
@@ -119,6 +123,10 @@ export function installQuestRecoveryActions(runtime, {
   };
   questRecoveryRetry.onclick = () => runQuestRecovery(async () => {
     const recovery = runtime.questRecovery;
+    if (recovery?.kind === "reward_recovery_required") {
+      await restoreQuest();
+      return;
+    }
     if (recovery?.kind === "reward_scene_pending") {
       if (recovery.resultDownloadInvalid) return;
       if (recovery.retryScene === "result_quest" && repairResultScene) {

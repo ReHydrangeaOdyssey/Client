@@ -1592,6 +1592,13 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.ok((await readQuestRecovery()).value.result.checkpointCleanupError);
     assert.equal(env.files.has(path),true);
     env.files.set(path,'{"quest_run_id":1,"quest_id":9,"schema_version":4}');
+    const appliedState = env.records.get("state");
+    env.records.set("state", {...appliedState, applied_runs:[]});
+    const inconsistent = await readQuestRecovery();
+    assert.equal(inconsistent.kind,"reward_recovery_required");
+    assert.equal(inconsistent.code,"QUEST_REWARD_RECOVERY_REQUIRED");
+    assert.equal(env.files.has(path),true);
+    env.records.set("state",appliedState);
     assert.equal((await readQuestRecovery()).value.result.reward_applied,true);
     assert.equal((await updateQuestReward(1,false)).value.reward_applied,true);
     assert.equal(env.records.get("state").balances[2],Number.MAX_SAFE_INTEGER);

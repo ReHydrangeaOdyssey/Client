@@ -335,7 +335,7 @@ class QuestStorage {
       const state = await transaction(value => ok(structuredClone(value)), "readonly");
       if (!state.ok) return state;
       const pending = reduce(state.value, "pendingReward");
-      if (!pending.ok) return pending;
+      if (!pending.ok) return {...pending, kind:"reward_recovery_required", code:"QUEST_REWARD_RECOVERY_REQUIRED"};
       if (pending.value !== null) {
         const result = pending.value.result;
         if (result.reward_applied === true) {

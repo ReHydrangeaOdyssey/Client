@@ -22,7 +22,7 @@ export function createQuestRecovery(runtime, {current, getHomeVisit, showQuestRe
     showQuestRecovery(resumeCandidate ? null : recovery);
     if (!recovery.ok) {
       if (recovery.code !== "QUEST_CHECKPOINT_RECOVERY_REQUIRED" && recovery.kind !== "checkpoint_cleanup_pending" &&
-          !["corrupt", "unsupported"].includes(recovery.kind))
+          !["corrupt", "unsupported", "reward_recovery_required"].includes(recovery.kind))
         showError(recovery.error, "クエストの続きから再開できませんでした。", "QUEST_RESUME_FAILED");
       return false;
     }
