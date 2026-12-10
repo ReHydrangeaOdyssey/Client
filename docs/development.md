@@ -78,9 +78,9 @@ python tools/serve_https.py --build --mode local --cert /path/to/server.crt --ke
 python tools/serve_https.py --build --mode lan --host 192.168.0.10 --lan-network 192.168.0.0/24 --cert C:\certs\server.crt --key C:\certs\server.key
 ```
 
-同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は`dist/`外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
+同じLANの端末で`https://192.168.0.10:8443/`を開く。証明書にはアクセス先IPに対応するSANが必要で、各接続端末で信頼されているものを使用する。証明書・秘密鍵は `target/local-publication/` などの配信ディレクトリの外へ置く。Windows Firewallで、指定した接続元範囲からTCP 8443への受信を許可する。ポートは`--port`で変更できる。
 
-`--directory`を省略するとClient直下の`dist/`を配信する。素材の入力ディレクトリを指定する引数ではない。サーバー起動時にも配信元と接続先URLを表示する。
+`--directory` は固定Buildと独立辞書の公開先を変更する引数で、省略時は `target/local-publication/` を使う。素材入力の変更には `--managed-assets-root` を使う。サーバー起動時にも配信元と接続先URLを表示する。固定GameAssetsコミットに起動必須の `title.json` または `scene_downloading.json` がなければ、コミットと不足パスを表示して配信を開始しない。
 
 Windowsでは[test/serve_https_lan.bat](../test/serve_https_lan.bat)を実行し、PCのIPと許可範囲を対話入力してもよい。繰り返し使う場合は環境変数で指定できる。
 
