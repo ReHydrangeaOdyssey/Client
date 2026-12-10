@@ -238,6 +238,33 @@ impl Catalog {
             super::character_source::collection_name(id, collections)
         })?;
         progress["balances"] = self.item_balances(state)?;
+        let mut labels = std::collections::BTreeMap::new();
+        for result in progress["history"].as_array().into_iter().flatten() {
+            if result["outcome"] == "defeat" {
+                continue;
+            }
+            let items = [
+                &result["fixed_rewards"],
+                &result["drops"],
+                &result["recovery_reductions"]["items"],
+            ];
+            for entry in items
+                .into_iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                .chain(std::iter::once(&result["gold_reward"]))
+            {
+                if let Some(id) = entry["item_id"]
+                    .as_u64()
+                    .and_then(|id| u32::try_from(id).ok())
+                {
+                    labels
+                        .entry(id)
+                        .or_insert_with(|| self.offline_item_label(id));
+                }
+            }
+        }
+        progress["itemLabels"] = json!(labels);
         Ok(progress)
     }
     pub fn offline_item_label(&self, id: u32) -> String {

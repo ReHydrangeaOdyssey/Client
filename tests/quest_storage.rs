@@ -140,6 +140,18 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     );
     // Applied IDs for deleted history remain in the ledger.
     damaged_history["applied_runs"] = json!([11, 12]);
+    let mut labeled_history = damaged_history.clone();
+    labeled_history["results"]["12"]["fixed_rewards"] = json!([{"item_id":8,"count":2}]);
+    labeled_history["results"]["12"]["gold_reward"] = json!({"item_id":2,"count":3});
+    labeled_history["results"]["12"]["recovery_reductions"]["items"] =
+        json!([{"item_id":11,"before":5,"reduction":1}]);
+    assert_eq!(
+        catalog
+            .home_progress(&labeled_history, &Value::Null)
+            .unwrap()["itemLabels"],
+        json!({"2":catalog.offline_item_label(2),"8":catalog.offline_item_label(8),
+            "11":catalog.offline_item_label(11)})
+    );
     assert!(
         catalog
             .home_progress(&damaged_history, &Value::Null)

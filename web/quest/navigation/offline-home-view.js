@@ -63,12 +63,12 @@ export function installOfflineHomeView(runtime, {current}) {
     const result = loaded.ok ? loaded.value : loaded;
     if (!result.ok) { status.textContent = result.error; return; }
     if (!result.value) { status.textContent = "オフライン経済は未初期化です。"; return; }
-    const {balances, episode, history} = result.value;
+    const {balances, episode, history, itemLabels} = result.value;
     status.textContent = "";
     renderList(content, "アイテム残高", balances, entry => `${entry.name}：${entry.amount}`);
     renderList(content, "Episode Pt", episode, entry =>
       `${entry.name ? `${entry.name} / ID ${entry.character_id}` : `Character ID ${entry.character_id}`}：${entry.points}`);
-    renderList(content, "クエスト履歴", history, record => resultText(record, id => assets.offlineItemLabel(id)));
+    renderList(content, "クエスト履歴", history, record => resultText(record, id => itemLabels[id]));
   }
 
   const foreground = () => { if (!document.hidden) void refresh(); };
