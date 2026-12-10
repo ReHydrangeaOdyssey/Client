@@ -496,17 +496,18 @@ test("asset settings remain busy through the preference write and its readback",
   const env = browser();
   t.after(() => env.restore());
   const field = () => ({checked:false, addEventListener(name, handler) { this[name] = handler; }});
-  const allowAssetOverwrite = field();
+  const allowDictionaryUpdate = field();
   const assetSettingsStatus = {};
   const settings = installAssetSettingsUI({
-    allowAssetOverwrite, assetSettingsStatus, allowDictionaryUpdate:field(), operatorStatus:{},
+    assetSettingsStatus, allowDictionaryUpdate, operatorStatus:{},
   });
   assert.equal(settings.busy, false);
-  const saved = allowAssetOverwrite.change();
+  const saved = allowDictionaryUpdate.change();
   assert.equal(settings.busy, true);
   await saved;
   assert.equal(settings.busy, false);
-  assert.equal(env.files.get("config.cnf"), "allow_user_asset_override: false\n");
+  assert.equal(env.files.has("config.cnf"), false);
+  assert.equal(env.files.get("settings/config_cfg_override.yaml"), "update_asset_dictionary: false\n");
   assert.equal(assetSettingsStatus.textContent, "保存しました。");
 });
 

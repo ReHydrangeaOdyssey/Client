@@ -26,7 +26,6 @@ import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
 import {withAssetImportJob} from "./data/asset-operation-recovery.js";
-import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
@@ -51,7 +50,6 @@ import {QuestPartyView} from "./quest/quest-party-view.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";
 import {mountQuestRecoveryUI} from "./quest/quest-recovery-ui.js";
 import {resumeImportFiles, stageImportFiles} from "./data/asset-import-controller.js";
-import {installAssetRepairControls} from "./data/asset-repair-ui.js";
 import {QuestRewardView} from "./quest/quest-reward-view.js";
 import {installQuestResults} from "./quest/quest-results.js";
 import {QuestDefeatView} from "./quest/quest-defeat-view.js";
@@ -110,7 +108,6 @@ characterNameImport.addEventListener("change", async () => {
 const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
 let audioSettings;
-const allowAssetOverwrite = document.querySelector("#allow-asset-overwrite");
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 const recoveryFiles = document.querySelector("#recovery-asset-files");
@@ -130,7 +127,7 @@ const overwriteReset = document.querySelector("#recovery-import-overwrite-reset"
 const pendingList = document.querySelector("#recovery-pending-list");
 const importResult = document.querySelector("#recovery-import-result");
 const {importDialog, choosePendingAssignment, chooseImportGroup, chooseImportOverwrite,
-  chooseInputConflict, updateOverwritePolicy} = createAssetImportDialogs({
+  chooseInputConflict} = createAssetImportDialogs({
   importResult, overwritePolicy, overwriteReset, cancelAssetImport,
 });
 let starting = false;
@@ -979,26 +976,11 @@ async function resolveRecoveryPendingAsset(id, name) {
 }
 
 retry.addEventListener("click", () => initialize(false));
-installAssetRepairControls({
-  message, repairPickers, repairFilePicker, repairFileInput, repairFolderPicker, repairFolderInput,
-  repairZipPicker, repairZipInput,
-  canRepair: () => !starting && !importing && Boolean(repairAssets),
-  getRepairAssets: () => repairAssets,
-  setImporting: value => { importing = value; },
-  onRestored: () => initialize(false),
-});
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;
   startupDownloadCancel.disabled = true;
   startupDownload.abort();
   message.textContent = "中止処理中…";
-});
-installAssetImportInputs({
-  recoveryFilePicker, recoveryFiles, recoveryFolder, recoveryFolderInput,
-  recoveryZip, recoveryZipInput, importResult, stageAssetSelection,
-});
-assetImportScreen.installActions({
-  importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel,
 });
 function showSettings() {
   if (starting || importing || assetSettings.open || activeRuntime?.loading ||
@@ -1097,23 +1079,11 @@ async function applyDictionaryUpdate(release = null) {
   }
 }
 document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
-assetImportBack.addEventListener("click", () => {
-  if (importing) return;
-  stageAssetSelection(null);
-  document.querySelector("#startup").hidden = true;
-  showSettings();
-});
 const assetSettingsUI = installAssetSettingsUI({
-  allowAssetOverwrite, assetSettingsStatus,
+  assetSettingsStatus,
   allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
   operatorStatus: document.querySelector("#operator-dictionary-policy"),
 });
-overwriteReset.addEventListener("click", () => {
-  if (!importJob) return;
-  importJob.overwrite = "ask";
-  updateOverwritePolicy(importJob);
-});
-pendingList.addEventListener("click", () => void showPendingAssets());
 redownload.addEventListener("click", () => initialize(true));
 document.querySelector("#reload").addEventListener("click", () => location.reload());
 initialize();
