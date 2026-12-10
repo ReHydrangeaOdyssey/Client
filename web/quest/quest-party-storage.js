@@ -116,7 +116,7 @@ export class QuestPartyStorage {
       if (saved.ok && this.#replacement === replacement) {
         this.#replacement = null;
         this.#edit = {token, epoch:replacement.epoch, revision:saved.value.revision, catalog:replacement.catalog};
-      }
+      } else if (saved.kind === "recovery_required" && this.#replacement === replacement) this.#replacement = null;
       return saved;
     });
   }
@@ -139,6 +139,7 @@ export class QuestPartyStorage {
       }
       const saved = await this.#validateAndCommit(previous, edited, edit.revision, current.value, currentEdit);
       if (saved.ok && this.#edit === edit) this.#edit = {...edit, revision:saved.value.revision};
+      else if (saved.kind === "recovery_required" && this.#edit === edit) this.#edit = null;
       return saved;
     });
   }
@@ -179,7 +180,8 @@ export class QuestPartyStorage {
         throw Object.assign(new Error(changed.error), {supportCode:changed.code});
       }
     });
-    const saved = await readText();
+    const readback = await boundary(readText);
+    const saved = readback.ok ? readback.value : readback;
     if (!saved.ok || saved.value !== staged) return {...fail("編成の読戻し確認が必要です。"), kind: "recovery_required"};
     const verified = this.#validate(saved.value);
     return verified.ok ? ok(structuredClone(verified.value)) : verified;

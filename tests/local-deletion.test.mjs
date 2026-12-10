@@ -191,7 +191,8 @@ function browser() {
       return {kind:"file",async getFile(){
         if(!files.has(path))throw notFound();
         const readback = readbacks.get(path);
-        return new Blob([(typeof readback === "function" ? readback() : readback) ?? files.get(path)]);
+        const value = (typeof readback === "function" ? readback() : readback) ?? files.get(path);
+        return value instanceof Blob ? value : new Blob([value]);
       },
         ...(movePaths.has(path) ? {async move(target, filename) {
           if (refusedMoves.has(path)) throw new Error("synthetic unsupported move");
@@ -3025,6 +3026,17 @@ test("unsupported Quest party re-edit checks the confirmed file before saving re
   assert.equal((await editor.saveUnsupportedPartyEdit(edited, second.value)).ok,false);
   const next = await editor.save(edited, second.value);
   assert.deepEqual(next.value,{...edited,schema_version:3,revision:2});
+  const changedParty = {...edited,formation_id:2};
+  const unavailableReadback = new Blob();
+  unavailableReadback.text = async () => { throw new Error("synthetic OPFS readback failure"); };
+  env.beforeWrites.set(path, () => env.readbacks.set(path, unavailableReadback));
+  assert.equal((await editor.save(changedParty, second.value)).kind,"recovery_required");
+  assert.equal(JSON.parse(env.files.get(path)).revision,3);
+  env.beforeWrites.delete(path);
+  env.readbacks.delete(path);
+  assert.match((await editor.save(edited, second.value)).error,/読み直して/);
+  const reopened = await editor.beginEdit();
+  assert.deepEqual(reopened.value.party,{...changedParty,schema_version:3,revision:3});
 });
 
 test("changed confirmation and competing Quest lease do not delete anything",async()=>{
