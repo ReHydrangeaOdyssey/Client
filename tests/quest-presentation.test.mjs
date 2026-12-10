@@ -241,7 +241,8 @@ test("Quest selection disables unavailable entries and starts only the selected 
   const view = new QuestSelectionView(panel, async (id, catalogRevision) => {
     started.push([id,catalogRevision]);
     if (delayedStart) return delayedStart;
-    if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",error:"SHA-256 不一致"};
+    if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",
+      path:"./assets/quest/9.json",error:"SHA-256 不一致"};
     return {ok:true};
   }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
   async () => { downloads++; return {ok:!failOnDownload}; });
@@ -278,7 +279,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(controls.get("[role=status]").textContent,"再検証が必要");
   await start.onclick();
   assert.deepEqual(started,[]);
-  const ready = [{quest_id:7,readiness:{ok:true}},{quest_id:9,readiness:{ok:true}}];
+  const ready = [{quest_id:7,readiness:{ok:true}},{quest_id:9,wave_count:2,readiness:{ok:true}}];
   view.refresh(ready,true,"first");
   assert.equal(list.selectedIndex,0);
   list.selectedIndex = 2;
@@ -295,6 +296,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
   assert.equal(revision.textContent,"再ダウンロード");
   assert.equal(revision.hidden,false);
   assert.equal(controls.get("[role=status]").textContent,"SHA-256 不一致");
+  assert.match(list.children[2].textContent, /Wave数未取得/);
   failOnDownload = true;
   await revision.onclick();
   assert.equal(downloads,2);

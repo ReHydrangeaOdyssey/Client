@@ -124,7 +124,11 @@ export class QuestSelectionView {
       visit.busy = false;
       const failure = outcome.ok && outcome.value;
       if (questId !== null && failure?.dataType === "game_assets" && !failure.ok) {
-        const entries = visit.entries.map(entry => entry.quest_id === questId ? {...entry, readiness:failure} : entry);
+        const entries = visit.entries.map(entry => {
+          if (entry.quest_id !== questId) return entry;
+          const waveCount = failure.path === `./assets/quest/${questId}.json` ? null : entry.wave_count;
+          return {...entry, wave_count:waveCount, readiness:failure};
+        });
         this.refresh(entries, visit.canStart, visit.revision);
       }
       this.#renderSelection();

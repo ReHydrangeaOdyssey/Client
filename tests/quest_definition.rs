@@ -2655,6 +2655,13 @@ fn unresolved_skill_blocks_only_its_quest() {
         corrupt_metadata
     );
     assert_eq!(partial_catalog.quest_ready(&json!(2)), corrupt_metadata);
+    let corrupt_definition = json!({
+        "ok":false,"kind":"corrupt","path":"./assets/quest/2.json","diagnostic":"hash_mismatch"
+    });
+    assert_eq!(partial_catalog.quest_entries()[1]["wave_count"], 1);
+    partial_catalog.set_status(json!({"failures":[corrupt_definition,corrupt_metadata]}));
+    assert!(partial_catalog.quest_entries()[1]["wave_count"].is_null());
+    partial_catalog.set_status(json!({"failures":[corrupt_metadata]}));
     assert_eq!(
         partial_catalog
             .quest_checkpoint_inputs(
