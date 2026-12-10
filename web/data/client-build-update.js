@@ -27,10 +27,13 @@ function updateManifestChecks(active, manual, signal) {
   return [build, policy, dictionary];
 }
 
-async function checkForStartup(active, deadline) {
+function checkForStartup(active, deadline) {
   const completed = [null, null, null];
   const remaining = deadline - performance.now();
-  if (remaining <= 0) return completed;
+  if (remaining <= 0) {
+    const result = Promise.resolve(completed);
+    return {ready:result, discovery:result};
+  }
   const controller = new AbortController();
   let timer;
   const expired = () => performance.now() >= deadline;
@@ -38,18 +41,19 @@ async function checkForStartup(active, deadline) {
     .map((pending, index) => pending.then(result => {
       if (!controller.signal.aborted && !expired()) completed[index] = result;
     }));
-  try {
-    await Promise.race([
-      Promise.all(checks),
-      new Promise(resolve => {
-        timer = setTimeout(resolve, Math.max(0, deadline - performance.now()));
-      }),
-    ]);
-    return completed;
-  } finally {
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve();
+    }, Math.max(0, deadline - performance.now()));
+  });
+  // Optional dictionary checks may continue in the background within the same deadline.
+  const ready = Promise.race([checks[0], timeout]).then(() => completed.slice());
+  const discovery = Promise.race([Promise.all(checks), timeout]).then(() => completed).finally(() => {
     clearTimeout(timer);
     controller.abort();
-  }
+  });
+  return {ready, discovery};
 }
 
 export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRelease) {
@@ -299,8 +303,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       prepared = null;
       showActions();
     }
-    const discovery = checkForStartup(activeBuild, deadline);
+    const {ready, discovery} = checkForStartup(activeBuild, deadline);
     void check(false, discovery);
-    return discovery;
+    return ready;
   };
 }

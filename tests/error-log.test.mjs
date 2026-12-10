@@ -938,6 +938,21 @@ test("startup update discovery expires and aborts its requests without waiting f
   const requests = signals.length;
   await begin(active, performance.now() - 1);
   assert.equal(signals.length, requests);
+
+  let policySignal;
+  let finishPolicy;
+  mocks.navigator.locks.request = async () => {};
+  globalThis.fetch = async (_url, options) => {
+    if (options.headers["X-ReORSG-Update-Manifest"])
+      return new Response(null, {status:503});
+    policySignal = options.signal;
+    return new Promise(resolve => { finishPolicy = resolve; });
+  };
+  const results = await begin(active, performance.now() + 500);
+  assert.equal(results[0].value.httpStatus, 503);
+  assert.equal(results[1], null);
+  assert.equal(policySignal.aborted, false);
+  finishPolicy(new Response(null, {status:503}));
 });
 
 test("a failed peer Runtime stop cannot acknowledge a subsequent Client update freeze", t => {
