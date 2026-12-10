@@ -1,6 +1,6 @@
 import {rustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {multiplyBatch} from "../../graphics/sprite-animation.js";
+import {buildQuestFieldNodes} from "./quest-field-drawing.js";
 
 export function formationPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("formationPosition", JSON.stringify(args)));
@@ -61,17 +61,7 @@ export class QuestPresentation {
   }
   fieldNodes(actors, layout, localNodes) {
     const result = this.fieldModels(actors, layout);
-    if (!result.ok) return result;
-    const parts = result.value.flatMap(({instance_id, matrix, alpha}) =>
-      localNodes(instance_id).map((node, index) => ({node, matrix, alpha, ref:`quest.${instance_id}.${index}`})));
-    if (parts.length === 0) return ok([]);
-    const matrices = multiplyBatch(parts.map(({node, matrix}) => [matrix, node.matrix]));
-    const nodes = parts.map(({node, alpha, ref}, index) => {
-      const [r, g, b, opacity] = node.tint ?? [1, 1, 1, 1];
-      return {...node, ref, matrix:matrices[index],
-        ...(alpha === 1 ? {} : {tint:[r, g, b, opacity * alpha]}), interactive:false};
-    });
-    return ok(nodes);
+    return result.ok ? ok(buildQuestFieldNodes(result.value, localNodes)) : result;
   }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }
   beginAttack(...args) { return JSON.parse(this.#core.call("beginAttack", JSON.stringify(args))); }
