@@ -278,14 +278,17 @@ export class SceneAssets {
   trackAdmissionAssets(signal) {
     const files = new Map();
     const assetChecks = new Set();
+    const uses = new Map();
     const revision = this.#localChangeRevision;
-    const active = () => !signal.aborted && revision === this.#localChangeRevision && !tracked.changed;
+    const active = () => !signal.aborted && revision === this.#localChangeRevision && !tracked.changed && !tracked.closed;
+    const usesCurrent = () => [...uses].every(([key, use]) => this.#validation.get(key)?.state === "usable" &&
+      use.generation === this.dictionaryGenerationId && this.#contentHashes.get(use.path) === use.content);
     const failChanged = () => ({...fail("準備済みのクエスト素材が変更されました。"),
       code:"QUEST_ADMISSION_ASSETS_CHANGED"});
-    const tracked = {files, changed:false, writerHeld:false};
+    const tracked = {files, uses, changed:false, closed:false, writerHeld:false};
     this.#admissionAssets.set(signal, tracked);
     const verifyLocked = async () => {
-      if (!active()) return failChanged();
+      if (!active() || !usesCurrent()) return failChanged();
       for (const [path, expectedHash] of files) {
         let actualHash;
         try {
@@ -308,10 +311,10 @@ export class SceneAssets {
           return verified;
         }
       }
-      return active() ? ok(null) : failChanged();
+      return active() && usesCurrent() ? ok(null) : failChanged();
     };
     return {
-      active, verifyLocked,
+      active:() => active() && usesCurrent(), verifyLocked,
       registerAssetCheck:check => assetChecks.add(check),
       verify:() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, verifyLocked),
       // Retry validation runs inside the storage writer's exclusive lock.
@@ -320,7 +323,13 @@ export class SceneAssets {
         try { return await work(); }
         finally { tracked.writerHeld = false; }
       },
-      close:() => this.#admissionAssets.delete(signal),
+      close:() => {
+        tracked.closed = true;
+        this.#admissionAssets.delete(signal);
+        files.clear();
+        uses.clear();
+        assetChecks.clear();
+      },
     };
   }
   async file(file, {signal} = {}) {
@@ -370,7 +379,7 @@ export class SceneAssets {
       signal?.throwIfAborted();
       let hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
       const tracked = this.#admissionAssets.get(signal);
-      if (tracked) {
+      if (tracked && !tracked.closed) {
         hash ??= await assetHash(blob, signal);
         if (tracked.files.has(path) && tracked.files.get(path) !== hash) {
           tracked.changed = true;
@@ -415,11 +424,11 @@ export class SceneAssets {
     signal?.throwIfAborted();
     return {bytes, hash:contentHash, path, extension:extensionOf(file)};
   }
-  #useKey(path, hash, useKind) {
-    return JSON.stringify([path, hash, this.dictionaryGenerationId, useKind, PARSER_CONTRACT[useKind]]);
+  #runtimeKey(path, hash, useKind) {
+    return Object.freeze([path, hash, this.dictionaryGenerationId, useKind, PARSER_CONTRACT[useKind]]);
   }
   useValidation(path, hash, useKind) {
-    const entry = this.#validation.get(this.#useKey(path, hash, useKind));
+    const entry = this.#validation.get(JSON.stringify(this.#runtimeKey(path, hash, useKind)));
     return entry ? {...entry} : {state:"not_checked", local_change_revision:this.#localChangeRevision};
   }
   async decodeForUse(file, useKind, signal, decode, dispose) {
@@ -444,8 +453,9 @@ export class SceneAssets {
     this.#contentHashes.set(path, content);
     const startedAt = this.#localChangeRevision;
     const generation = this.dictionaryGenerationId;
-    const key = this.#useKey(path, loaded.hash, useKind);
-    const pending = {path, state:"checking", local_change_revision:startedAt};
+    const runtimeKey = this.#runtimeKey(path, loaded.hash, useKind);
+    const key = JSON.stringify(runtimeKey);
+    const pending = {path, runtime_key:runtimeKey, state:"checking", local_change_revision:startedAt};
     this.#validation.set(key, pending);
     const finish = (state, error) => {
       if (current(startedAt) && this.#validation.get(key) === pending)
@@ -459,6 +469,8 @@ export class SceneAssets {
         throw signal?.reason ?? new Error("素材の検証要求が失効しました。");
       }
       finish("usable");
+      const admission = this.#admissionAssets.get(signal);
+      if (admission && !admission.closed) admission.uses.set(key, {path, generation, content});
       return resource;
     } catch (error) {
       finish("unavailable", error?.detailCode ?? error?.supportCode ?? error?.name ?? "decode_failed");

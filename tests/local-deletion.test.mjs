@@ -367,14 +367,23 @@ test("one successful audio use does not validate another and invalidation discar
   assets.assetEvents.addEventListener("asset_invalidated", event => invalidations.push(event.detail));
   assets.bytes = async () => ({path:"audio/test.hca", hash});
   const audio = {};
-  const voice = await assets.decodeForUse(path, "voice", undefined, loaded => loaded, () => {});
+  const {signal} = new AbortController();
+  const admission = assets.trackAdmissionAssets(signal);
+  const voice = await assets.decodeForUse(path, "voice", signal, loaded => loaded, () => {});
   assert.equal(voice.isCurrentAsset(), true);
   assert.equal(assets.useValidation(path, hash, "voice").state, "usable");
+  assert.deepEqual(assets.useValidation(path, hash, "voice").runtime_key, [path, hash, null, "voice", 1]);
   assert.equal(assets.useValidation(path, hash, "bgm").state, "not_checked");
   await assert.rejects(assets.decodeForUse(path, "bgm", undefined, () => {
     throw Object.assign(new Error("Invalid header"), {supportCode:"header_invalid"});
   }, () => {}));
   assert.equal(assets.useValidation(path, hash, "bgm").error, "header_invalid");
+  assert.equal(admission.active(), true);
+  await assert.rejects(assets.decodeForUse(path, "voice", undefined, () => {
+    throw new Error("Decoder rejected the same Voice input");
+  }, () => {}));
+  assert.equal(admission.active(), false);
+  admission.close();
 
   let announce;
   const started = new Promise(resolve => { announce = resolve; });
