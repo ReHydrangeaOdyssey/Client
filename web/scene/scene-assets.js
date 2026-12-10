@@ -1,7 +1,7 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
 import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
-import {requireSettledAssetOperations} from "../data/asset-operation-recovery.js";
+import {requireSettledAssetOperations} from "../data/asset-operation-guard.js";
 import {verifyStoredAsset} from "../data/asset-verification.js";
 import {selectedClientBuild} from "../data/client-build-storage.js";
 

@@ -1,4 +1,3 @@
-import {userError} from "../shared/user-error.js";
 import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
 
 export function watchStartupPreparation(deadline, pending) {
@@ -72,7 +71,6 @@ export function showStartupDistributionStatus(outcome) {
 
 export function showStartupRecovery(outcome, {
   signal, startupPhase, retry, redownload, recoveryDescription, message, startupErrorContext,
-  repairAssets,
 }) {
   document.querySelector("#loading").hidden=true;
   if (outcome.setup) retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行" : "タイトルへ進む";
@@ -98,10 +96,5 @@ export function showStartupRecovery(outcome, {
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
-  }
-  if (repairAssets) {
-    retry.textContent = "復旧を再試行";
-    redownload.hidden = true;
-    message.textContent = userError("ASSET_IMPORT_RECOVERY_REQUIRED", outcome.error);
   }
 }

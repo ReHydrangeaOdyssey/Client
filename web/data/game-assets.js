@@ -12,7 +12,7 @@ import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, r
 import {managedAssetMarker} from "./managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readQuestInput, readQuestManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
-import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
+import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";

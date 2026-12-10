@@ -11,6 +11,7 @@ import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
+import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -322,6 +323,19 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("startup opens local storage without modifying legacy material import data", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const stagedSource = "cache/temp/user_import/source-1";
+  const placedMaterial = "assets/images/existing.png";
+  env.files.set(stagedSource, "legacy staged bytes");
+  env.files.set(placedMaterial, "legacy placed bytes");
+  assert.equal((await prepareStartupLocalAssets()).ok, true);
+  assert.equal(env.files.get(stagedSource), "legacy staged bytes");
+  assert.equal(env.files.get(placedMaterial), "legacy placed bytes");
+  assert.deepEqual(env.writes, []);
+});
 
 test("cancelling a static distribution write preserves the previous committed file", async t => {
   const env = browser();

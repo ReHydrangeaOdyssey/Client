@@ -78,7 +78,6 @@ if (initialAcquisition) {
   initialPreparationUrl.hash = "";
   history.replaceState(history.state, "", initialPreparationUrl);
 }
-let repairAssets = null;
 let startupDownload = null;
 
 export function currentRuntime() { return activeRuntime; }
@@ -110,7 +109,6 @@ async function initialize(networkOnly = false) {
   startupErrorContext.hidden = true;
   startupProgressUI.reset();
   recoveryAssets = null;
-  repairAssets = null;
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
@@ -145,7 +143,6 @@ async function initialize(networkOnly = false) {
     showStartupRecovery(outcome, {
       signal: controller.signal, startupPhase: startupProgressUI.phase,
       retry, redownload, recoveryDescription, message, startupErrorContext,
-      repairAssets,
     });
     recovery.hidden = false;
   }
@@ -202,7 +199,7 @@ async function start(networkOnly, signal, updateDeadline) {
   await syncActiveBuildDictionary(versioned);
   const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
   let updateCheck = saved ? setActiveClientBuild(saved, updateDeadline) : null;
-  const localRecovery = await prepareStartupLocalAssets(assets => { repairAssets = assets; });
+  const localRecovery = await prepareStartupLocalAssets();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
   let firstConnection = false;
