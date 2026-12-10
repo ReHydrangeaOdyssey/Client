@@ -5,15 +5,17 @@ use serde_json::json;
 fn affine_projection_round_trips_and_singular_matrix_is_not_inverted() {
     let matrix = dispatch(
         "transform",
-        &json!([{"px":13,"py":-7,"sx":2,"sy":3,"rotate":0,"flip_x":true}]),
+        &json!([{"px":13,"py":-7,"sx":2,"sy":3,
+          "rotate":std::f64::consts::FRAC_PI_2,"flip_x":true}]),
     )
     .unwrap();
     let projected = dispatch("point", &json!([matrix, 5, 9])).unwrap();
-    assert_eq!(projected, json!({"x":3.0,"y":20.0}));
-    assert_eq!(
-        dispatch("inversePoint", &json!([matrix, 3, 20])).unwrap(),
-        json!({"x":5.0,"y":9.0})
-    );
+    // F(5,9)=(-5,9), S=(-10,27), R=(-27,-10), T=(-14,-17).
+    assert!((projected["x"].as_f64().unwrap() + 14.0).abs() < 1e-9);
+    assert!((projected["y"].as_f64().unwrap() + 17.0).abs() < 1e-9);
+    let local = dispatch("inversePoint", &json!([matrix, -14, -17])).unwrap();
+    assert!((local["x"].as_f64().unwrap() - 5.0).abs() < 1e-9);
+    assert!((local["y"].as_f64().unwrap() - 9.0).abs() < 1e-9);
     assert_eq!(
         dispatch("inversePoint", &json!([[1, 2, 2, 4, 0, 0], 3, 20])).unwrap(),
         json!(null)
