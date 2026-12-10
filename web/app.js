@@ -66,7 +66,7 @@ const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
 let audioSettings;
 let questStartSettings;
-let recoveryCacheUI;
+let cacheClearUI;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
@@ -556,16 +556,18 @@ function showSettings() {
   document.querySelector("#settings-dictionary-update").hidden = !title;
   document.querySelector("#settings-dictionary-repair").hidden = !title && !selectedClientBuild();
   document.querySelector("#settings-distribution-repair").disabled = !title && (redownload.hidden || redownload.disabled);
-  if (!title && questStartSettings && !recoveryCacheUI) {
+  if (questStartSettings && !cacheClearUI) {
     const deletion = new LocalDeletion(() => {
+      activeRuntime?.questVoice?.stop();
+      activeView?.assets.invalidateRuntimeAssets("local_cache_deleted");
       if (typeof BroadcastChannel !== "function") return;
       const channel = new BroadcastChannel("reorsg-local-deletion");
       channel.postMessage({changed:true});
       channel.close();
     });
-    recoveryCacheUI = new LocalDeletionUI(deletion, {cacheOnly:true, onComplete:() => location.reload()});
+    cacheClearUI = new LocalDeletionUI(deletion, {cacheOnly:true, onComplete:() => location.reload()});
   }
-  if (recoveryCacheUI) recoveryCacheUI.button.hidden = title;
+  if (cacheClearUI) cacheClearUI.button.hidden = !questStartSettings;
   assetSettings.showModal();
   if (!title && canSaveAudio) {
     audioSettings ??= installAudioSettings(audioForm, assetSettings, () => activeAudio);
@@ -578,7 +580,7 @@ document.querySelector("#recovery-open-settings").addEventListener("click", show
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 function settingsBusy() {
-  return audioSettings?.busy || questStartSettings?.busy || recoveryCacheUI?.busy || assetSettingsUI.busy;
+  return audioSettings?.busy || questStartSettings?.busy || cacheClearUI?.busy || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
   if (starting || settingsBusy()) return;
