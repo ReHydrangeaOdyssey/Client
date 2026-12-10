@@ -1,5 +1,5 @@
 import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
-import {parseWidgets,widgetPose} from "./widget-animation.js";
+import {parseWidgets,prepareWidgetPose} from "./widget-animation.js";
 import {inspectPlistAtlas, loadPlistAtlas} from "./plist-sprite.js";
 import {assetPolicy, decodeAssetBytes, digest} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
@@ -108,13 +108,16 @@ function armatureMovement(armature,key) {
 async function widgetRuntime(root,key,deps) {
   const model=parseWidgets(root),action=model.actions.get(key);if(!action)throw new Error("Unknown widget action key");
   for(const node of model.nodes)if(node.image)node.sprite=await deps.sprite(node.image);
-  return elapsed=>{
-    const result=widgetPose(model,action,elapsed);
+  const pose = prepareWidgetPose(model, action);
+  const evaluate = elapsed=>{
+    const result=pose.evaluate(elapsed);
     return {finished:result.finished,nodes:result.draw.map(d=>{
       const image=d.node.sprite;
       return {image,...geometry(d.matrix,image,d.node.ax,d.node.ay,d.fraction),tint:d.tint,interactive:false};
     })};
   };
+  evaluate.dispose = pose.dispose;
+  return evaluate;
 }
 function readAnimation(data, loaded) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
@@ -167,9 +170,14 @@ export async function decodeAnimation(data,assets) {
 async function prepareAnimation(data, assets, loaded) {
   const {model, selected} = readAnimation(data, loaded);
   const deps = new AnimationDependencies(data.file,assets,false,data.signal);
+  let evaluate;
+  const dispose = () => {
+    try { evaluate?.dispose?.(); }
+    finally { deps.dispose(); }
+  };
   try {
     await loadDependencies(model,data.file,deps);
-    const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
+    evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
     if (data.structureSha256 !== undefined &&
         data.structureSha256 !== await structureFingerprint(data.file, model, loaded.bytes, deps)) {
       const error = new Error("Selected display model dependencies have changed");
@@ -178,8 +186,8 @@ async function prepareAnimation(data, assets, loaded) {
     }
     data.signal?.throwIfAborted();
     return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
-      images:[...deps.images.values()],dispose:()=>deps.dispose()};
-  }catch(error){deps.dispose();throw error;}
+      images:[...deps.images.values()],dispose};
+  }catch(error){dispose();throw error;}
 }
 
 export async function describeDisplayModel(file, assets) {

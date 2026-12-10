@@ -86,6 +86,33 @@ pub fn animation(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub struct WidgetPoseCore {
+    model: serde_json::Value,
+    action: serde_json::Value,
+}
+
+#[wasm_bindgen]
+impl WidgetPoseCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new(input: &str) -> Result<WidgetPoseCore, JsValue> {
+        let [model, action] = serde_json::from_str(input)
+            .map_err(|_| JsValue::from_str("Invalid animation arguments"))?;
+        Ok(Self { model, action })
+    }
+
+    pub fn evaluate(&self, elapsed: &str) -> String {
+        let result = serde_json::from_str(elapsed)
+            .map_err(|_| "Invalid animation arguments")
+            .and_then(|[value]: [serde_json::Value; 1]| {
+                let elapsed = crate::serialization::value::number(&value)
+                    .ok_or("Invalid animation number")?;
+                crate::presentation::widget::pose(&self.model, &self.action, elapsed)
+            });
+        crate::serialization::value::response(result)
+    }
+}
+
+#[wasm_bindgen]
 pub fn parse_export_json(bytes: &[u8]) -> String {
     crate::serialization::value::response(crate::presentation::animation_source::parse(bytes))
 }

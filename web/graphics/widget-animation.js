@@ -17,12 +17,34 @@ export function parseWidgets(root) {
     {...action,tracks:new Map(action.tracks.map(([index, frames]) => [nodes[index], frames]))}]));
   return model;
 }
-export function widgetPose(model, action, elapsed) {
+function poseInput(model, action) {
   const indices = new Map(model.nodes.map((node, index) => [node, index]));
   const nodes = model.nodes.map(({parent, children, sprite, ...node}) => ({...node,
     children:children.map(child => indices.get(child)),
     sprite:sprite ? {width:sprite.width,height:sprite.height} : null}));
-  const result = evaluate("widgetPose", [{nodes,tree:indices.get(model.tree),width:model.width,height:model.height},
-    {...action,tracks:Object.fromEntries([...action.tracks].map(([node, frames]) => [indices.get(node), frames]))},elapsed]);
+  return [{nodes,tree:indices.get(model.tree),width:model.width,height:model.height},
+    {...action,tracks:Object.fromEntries([...action.tracks].map(([node, frames]) => [indices.get(node), frames]))}];
+}
+
+function attachDrawNodes(result, model) {
   return {...result,draw:result.draw.map(({nodeIndex,...item}) => ({...item,node:model.nodes[nodeIndex]}))};
+}
+
+export function widgetPose(model, action, elapsed) {
+  return attachDrawNodes(evaluate("widgetPose", [...poseInput(model, action), elapsed]), model);
+}
+
+export function prepareWidgetPose(model, action) {
+  let core = new (rustCore().WidgetPoseCore)(JSON.stringify(poseInput(model, action)));
+  return {
+    evaluate(elapsed) {
+      const result = JSON.parse(core.evaluate(JSON.stringify([elapsed])));
+      if (!result.ok) throw new Error(result.error);
+      return attachDrawNodes(result.value, model);
+    },
+    dispose() {
+      core?.free();
+      core = null;
+    },
+  };
 }

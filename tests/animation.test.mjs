@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
 import {parseExportJson, pose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/sprite-animation.js";
-import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
+import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
@@ -188,6 +188,15 @@ test("Rust widgets preserve node identity, interpolation and parent opacity", ()
   assert.deepEqual(result.draw[0].matrix, [0.5,0,0,1,-80,-30]);
   assert.ok(Math.abs(result.draw[0].tint[3] - (128/255)**2) < 1e-12);
   assert.equal(result.finished, false);
+  const prepared = prepareWidgetPose(model, model.actions.get("fill"));
+  try {
+    for (const elapsed of [0, 0.1 + 0.2, 0.49999999999999994, 0.5, 1, 10]) {
+      assert.deepEqual(prepared.evaluate(elapsed), widgetPose(model, model.actions.get("fill"), elapsed));
+    }
+  } finally {
+    prepared.dispose();
+    prepared.dispose();
+  }
   root.widgetTree.children.push(structuredClone(root.widgetTree.children[0]));
   assert.throws(() => parseWidgets(root), /ambiguous/);
 });
