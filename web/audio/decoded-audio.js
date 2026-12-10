@@ -48,7 +48,10 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
     }
     return {ok: true};
   }));
-  if (saved && !saved.ok) throw new Error(saved.error);
+  if (saved && !saved.ok)
+    reportError("HCA_KEY_CACHE_WRITE_FAILED", {component:"audio", operation:"save_key_cache",
+      exception:saved.exception, detail:{diagnostic:saved.reason ?? (saved.kind === "storage_full"
+        ? "insufficient_storage" : "key_cache_write_failed")}});
 }
 
 export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true, signal} = {}) {

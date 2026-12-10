@@ -52,7 +52,7 @@ test("audio preparation evicts a cached key only after explicit key verification
   code = "key_not_found";
   const stagedPath = "cache/temp/decode/keys.pending.json";
   env.readbacks.set(stagedPath, "bad readback");
-  await assert.rejects(read(), /一時書込みを確認できません/);
+  await assert.rejects(read(), {supportCode:"key_not_found"});
   assert.equal(env.files.get(path), cache);
   assert.equal(env.files.has(stagedPath), false);
   env.readbacks.delete(stagedPath);
