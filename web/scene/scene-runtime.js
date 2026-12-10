@@ -32,6 +32,10 @@ export class SceneRuntime {
   get #index() { return new Map(this.#flag("index")); }
   get loading() { return this.#flag("loading"); }
   get active() { return this.#active; }
+  release() {
+    this.#core?.free();
+    this.#core = null;
+  }
   hasSceneAction(scene, action) {
     const id = this.#index.get(scene);
     return id !== undefined && [...this.#bindingActions].some(([key, name]) =>

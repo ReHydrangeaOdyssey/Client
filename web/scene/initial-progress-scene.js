@@ -54,10 +54,15 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       view = new SceneView(renderer, assets, {audio, onError:reportPreviewError, requireVisibleAssets:true});
       const runtime = new SceneRuntime(wasm, view, name =>
         name === sceneName ? ok(sceneBytes) : fail("初回準備用Sceneだけを読み込めます。"));
-      const indexed = runtime.setIndex(sceneIndex);
-      if (!indexed.ok) return indexed;
-      const stage = signal && Object.assign(() => ok(null), {signal});
-      return runtime.transition(sceneName, version, assets.dictionaryGenerationId, undefined, stage);
+      try {
+        const indexed = runtime.setIndex(sceneIndex);
+        if (!indexed.ok) return indexed;
+        const stage = signal && Object.assign(() => ok(null), {signal});
+        return await runtime.transition(sceneName, version, assets.dictionaryGenerationId, undefined, stage);
+      } finally {
+        // The inert preview only keeps the SceneView after its single transition.
+        runtime.release();
+      }
     });
     const result = attempted.ok ? attempted.value : attempted;
     if (!result.ok) return Object.assign(result, {missingPaths});
