@@ -14,7 +14,7 @@ import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../we
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
-import {QuestStartSettings, readQuestStartSettings} from "../web/quest/quest-start-settings.js";
+import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/storage/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -196,7 +196,7 @@ test("a Wave that reaches the deadline during clock activation leaves input lock
   assert.equal(battle.acceptsInput, false);
   assert.equal(battle.savedWaveIndex, 2);
 });
-import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
+import {enterQuestSession, questBattleEntry} from "../web/quest/admission/quest-entry.js";
 import {QuestRewardView} from "../web/quest/results/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution/distribution.js";

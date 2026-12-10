@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, prepareResources, display, fieldReadiness}) {

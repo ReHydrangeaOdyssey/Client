@@ -1,6 +1,6 @@
 import core from "./wasm-core.mjs";
 import {installOfflineSceneActions} from "../web/quest/offline-scene-actions.js";
-import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/quest-admission-loading.js";
+import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/admission/quest-admission-loading.js";
 import {installOfflineEconomyUI} from "../web/economy/offline-economy-ui.js";
 import {installOfflineHomeView} from "../web/quest/offline-home-view.js";
 import assert from "node:assert/strict";

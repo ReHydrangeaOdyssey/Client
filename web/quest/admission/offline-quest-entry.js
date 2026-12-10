@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {enterQuestSession} from "./quest-entry.js";
 import {readQuestStartSettings} from "./quest-start-settings.js";
 

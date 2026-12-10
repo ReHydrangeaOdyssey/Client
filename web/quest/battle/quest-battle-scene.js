@@ -1,5 +1,5 @@
 import {fail, ok} from "../../shared/io.js";
-import {questBattleEntry} from "../quest-entry.js";
+import {questBattleEntry} from "../admission/quest-entry.js";
 import {presentQuestSkill} from "./quest-skill-motion.js";
 
 export function installQuestBattleScene(runtime, {sceneIndex, enterScene, currentScene}) {

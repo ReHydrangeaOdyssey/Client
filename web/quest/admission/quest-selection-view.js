@@ -1,4 +1,4 @@
-import {boundary, fail} from "../shared/io.js";
+import {boundary, fail} from "../../shared/io.js";
 
 function repairOperation({kind}) {
   if (kind === "invalid_published_data") return "revision";

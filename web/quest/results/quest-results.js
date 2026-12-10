@@ -1,6 +1,6 @@
 import {fail, ok} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
-import {waitForQuestAdmissionStage} from "../quest-admission-loading.js";
+import {waitForQuestAdmissionStage} from "../admission/quest-admission-loading.js";
 
 export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {
   let enteringDefeatRetry = false;

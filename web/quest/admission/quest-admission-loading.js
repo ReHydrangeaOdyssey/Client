@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 
 const QUEST_LOADING_PREPARE_TIMEOUT_MS = 60_000;
 const QUEST_LOADING_MIN_MS = 1000;
