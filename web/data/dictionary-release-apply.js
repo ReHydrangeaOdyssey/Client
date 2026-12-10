@@ -70,9 +70,8 @@ export async function applyPublishedDictionary({
       const identity = assetPolicy("staticManifestV3", new TextDecoder("utf-8", {fatal:true}).decode(saved.bytes));
       if (!identity.ok) return identity;
       const target = {...build, generation:identity.value};
-      const preserve = new Set();
       const compatible = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
-        previous:plan.previous, preserve, checkCritical:true, fetchMissingOptionalScenes:true,
+        previous:plan.previous, fetchMissingOptionalScenes:true,
       });
       if (!compatible.ok) return compatible;
       if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");

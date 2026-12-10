@@ -7,7 +7,6 @@ import {planStaticDictionaryReplacement} from "./dictionary-staging.js";
 import {managedAssetPathKeys} from "./managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
-import {archiveBuildDictionary, recoverBuildDictionary} from "./client-build-dictionary-journal.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "./distribution-worker.js";
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
@@ -114,12 +113,10 @@ async function resolveFixedDictionary(candidate, scope, current, entries) {
     commit_sha:release.sourceCommit, release_tag:null,
   }, entries, release, current);
   if (!replacement.ok) return replacement;
-  const preserve = new Set();
-  const {plan, record} = replacement.value;
-  const verified = await verifyBuildDictionaryCompatibility(candidate, scope, record, {
-    previous:current, preserve, checkCritical:plan.obsolete.length === 0,
+  const verified = await verifyBuildDictionaryCompatibility(candidate, scope, replacement.value.record, {
+    previous:current,
   });
-  return verified.ok ? ok({...replacement.value, preserve}) : verified;
+  return verified.ok ? replacement : verified;
 }
 
 async function planDictionary(dictionary, source, entries, release, activeDictionary) {
@@ -166,12 +163,6 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
       return defer("候補のService Workerをまだ使用できません。しばらく待って再試行してください。", "worker_control_unavailable");
     if (!canApply())
       return defer("現在の画面から更新を適用できません。", "game_operation_active");
-    if (dictionary.value.plan) {
-      const policy = await fetchDictionaryPolicy();
-      if (!policy.ok || !policy.value.enabled)
-        return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
-      await saveOperatorPolicy(policy.value.text, {locked:true});
-    }
     const ownership = await requestBuildWorker("client-build-owner");
     if (ownership?.reason === "other_client_open")
       return defer("ほかのClientのタブやPWAウィンドウを閉じてから、更新を適用してください。", "other_client_open");
@@ -183,21 +174,23 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
             latestActive?.active_revision !== current.active_revision)
           return defer("使用中の配布世代が変わりました。候補Buildを再確認してください。", "active_build_changed");
       }
-      const dictionaryOperation = await archiveBuildDictionary(dictionary.value.plan, candidate.manifestHash, ownership.clientId);
-      if (dictionaryOperation !== null && candidate.generation) {
-        const repeated = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope,
-          dictionary.value.record, {preserve:dictionary.value.preserve});
-        if (!repeated.ok) return repeated;
+      if (dictionary.value.plan) {
+        if (candidate.generation) {
+          const repeated = await verifyBuildDictionaryCompatibility({...candidate, cacheName:staged.cacheName}, scope,
+            dictionary.value.record, {previous:current.dictionary});
+          if (!repeated.ok) return repeated;
+        }
         const permission = await fetchDictionaryPolicy();
         if (!permission.ok || !permission.value.enabled)
           return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
+        await saveOperatorPolicy(permission.value.text, {locked:true});
       }
       if (!canApply())
         return defer("現在の画面から更新を適用できません。", "game_operation_active");
       const result = await requestBuildWorker("client-build-begin", {
         candidate:{id:candidate.id, manifestHash:candidate.manifestHash, cacheName:staged.cacheName,
           gameAssetsHash:staged.managed.revision, dictionary:dictionary.value.record},
-        expectedRevision:active.manifestHash, expectedBuildId:active.id, dictionaryOperation,
+        expectedRevision:active.manifestHash, expectedBuildId:active.id, dictionaryOperation:null,
         expectedActiveRevision:current.active_revision,
       });
       if (result?.ok && result.trialId) return ok(result.trialId);
@@ -206,8 +199,7 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
         return ok(pending.id);
       return {...fail("Clientの更新を確定できませんでした。"), diagnostic:result?.reason ?? "worker_no_response"};
     } finally {
-      try { await recoverBuildDictionary({locked:true}); }
-      finally { await requestBuildWorker("client-build-release"); }
+      await requestBuildWorker("client-build-release");
     }
   }));
   return applied.ok ? applied.value : applied;

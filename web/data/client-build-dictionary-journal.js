@@ -9,18 +9,6 @@ async function clearJournal(id) {
   });
 }
 
-export async function archiveBuildDictionary(plan, revision, owner) {
-  if (!plan?.obsolete.length) return null;
-  const id = await allocateLocalId("operation_id");
-  const destinations = await dictionaryObsoletePaths(plan, id, true);
-  await reorsgClientBuildState(state => {
-    if (state.pending || state.dictionaryJournal) throw new Error("素材辞書の復旧を先に完了してください。");
-    return {...state, dictionaryJournal:{id, revision, owner, plan}};
-  });
-  await trackDestinationWrites(id, destinations, () => applyDictionaryObsoleteFiles(plan, id, "archive"));
-  return id;
-}
-
 export async function recoverBuildDictionary({locked = false} = {}) {
   if (typeof indexedDB === "undefined") return;
   const restore = async () => {
