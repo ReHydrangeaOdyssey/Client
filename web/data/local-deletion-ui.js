@@ -2,8 +2,20 @@ import {boundary} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {deletionPolicy} from "./offline-store.js";
 import {RETIRED_DELETION_CATEGORIES} from "./local-deletion.js";
+import {writerStopMessage} from "./game-data-diagnostics.js";
 
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
+function operationError(failure) {
+  const options = {exception:failure.exception, occurrence:failure.exception ?? failure, operation:"local_deletion"};
+  if (failure.reason === "writer_stop_unconfirmed")
+    return userError(failure.code ?? "ASSET_IMPORT_RECOVERY_REQUIRED", writerStopMessage, failure.error,
+      {...options, record:true});
+  if (failure.code === "CLIENT_BUILD_UPDATE_PENDING" || failure.code === "ASSET_IMPORT_RECOVERY_REQUIRED")
+    return userError(failure.code, "起動復旧でClientの更新や素材操作の復旧を完了してから、削除を再試行してください。",
+      failure.error, options);
+  return storageError(failure,"LOCAL_DELETION_FAILED",
+    "データの削除操作を続けられませんでした。削除状況を確認してください。",failure.error,options);
+}
 export class LocalDeletionUI {
   constructor(service,{onComplete=()=>{},onOpen=()=>{},cacheOnly=false}={}) {
     this.service=service;this.onComplete=onComplete;this.onOpen=onOpen;this.busy=false;this.changed=false;
@@ -23,8 +35,7 @@ export class LocalDeletionUI {
     this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=true);
     try{
       const result=await boundary(handler);
-      if(!result.ok)this.status.textContent=storageError(result,"LOCAL_DELETION_FAILED",
-        "データの削除操作を続けられませんでした。削除状況を確認してください。");
+      if(!result.ok)this.status.textContent=operationError(result);
     }
     finally{this.busy=false;this.dialog.querySelectorAll("button,input").forEach(node=>node.disabled=false);}
   }
