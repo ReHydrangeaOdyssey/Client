@@ -625,6 +625,7 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   let shouldConflict = true;
   let readbackUnconfirmed = false;
   let saveCalls = 0;
+  let savingPaused;
   const storage = {
     beginEdit:async () => ({ok:true,value:{party:schema,token}}),
     async save(edited, issued) {
@@ -633,6 +634,7 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
       assert.deepEqual(edited,schema);
       if (shouldConflict) return {ok:false,code:"QUEST_PARTY_CONFLICT",error:"保存済み編成が更新されました"};
       if (readbackUnconfirmed) return {ok:false,kind:"recovery_required",error:"編成の読戻し確認が必要です。"};
+      await savingPaused;
       return {ok:true,value:{...edited,revision:2}};
     },
   };
@@ -701,9 +703,16 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.match((await controls.get("[data-party-save]").onclick()).error, /安全な停止/);
   assert.equal(saved,undefined);
   recoveryReadOnly = false;
-  await controls.get("[data-party-save]").onclick();
+  let finishSave;
+  savingPaused = new Promise(resolve => { finishSave = resolve; });
+  const saving = controls.get("[data-party-save]").onclick();
+  assert.match(party.requestClose().error, /編成を保存中/);
+  assert.equal(panel.hidden,false);
+  finishSave();
+  await saving;
   assert.equal(saved.value.revision,2);
   assert.equal(panel.hidden,false);
+  assert.equal(party.requestClose().ok,true);
   assert.equal(controls.get("[data-party-discard]").hidden,true);
   readbackUnconfirmed = true;
   assert.equal((await controls.get("[data-party-save]").onclick()).kind,"recovery_required");
