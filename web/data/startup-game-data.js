@@ -68,7 +68,7 @@ export async function prepareStartupGameData({
       const publication = initiallyPrepared?.publication;
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
     }
-    const checked = await checkSavedTitle(readScene, wasm, recoveryAssets);
+    const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
     if (!checked.ok) {
       const publication = initiallyPrepared?.publication;
       const initialTitlePending = initiallyPrepared?.ok !== false &&
@@ -79,14 +79,16 @@ export async function prepareStartupGameData({
   return ok(initiallyPrepared);
 }
 
-export async function checkSavedTitle(readScene, wasm, assets) {
+export async function checkSavedTitle(readScene, wasm, assets, signal) {
+  signal?.throwIfAborted();
   const title = await readScene("title");
+  signal?.throwIfAborted();
   if (!title.ok) return {...title, startupCode:"SCENE_DATA_MISSING",
     startupMessage:"タイトルの画面データを確認できませんでした。"};
   const schema = decodeScene(wasm, title.value, "title");
   if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
     startupMessage:"タイトルの画面データに問題があります。"};
-  const checked = await confirmCriticalSceneFiles(schema.value, assets);
+  const checked = await confirmCriticalSceneFiles(schema.value, assets, signal);
   return checked.ok ? checked : {...checked, startupCode:checked.code,
     startupMessage:"タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
 }

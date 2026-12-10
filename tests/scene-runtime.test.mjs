@@ -353,6 +353,13 @@ test("title preflight checks only critical source files without a renderer", asy
   assert.equal(result.path, "./assets/music/title.hca");
   assert.equal(result.code, "SCENE_REQUIRED_ASSET_UNAVAILABLE");
   assert.deepEqual(requests, ["./assets/music/title.hca"]);
+  const controller = new AbortController();
+  await assert.rejects(confirmCriticalSceneFiles({...scene, critical:["bgm.theme", "se.extra"]}, {
+    async file(path) {
+      assert.equal(path, "./assets/music/title.hca");
+      controller.abort();
+    },
+  }, controller.signal), {name:"AbortError"});
 });
 
 test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {

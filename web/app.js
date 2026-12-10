@@ -629,7 +629,7 @@ function reportSourceDeleteFailure(source, error) {
 async function initialTitleReadyAfterImport(signal) {
   const scene = initialImportScene;
   if (!scene?.allowAutomaticTitle || signal.aborted) return false;
-  const checked = await boundary(() => checkSavedTitle(scene.readScene, rustCore(), recoveryAssets));
+  const checked = await boundary(() => checkSavedTitle(scene.readScene, rustCore(), recoveryAssets, signal));
   return checked.ok && checked.value.ok && initialImportScene === scene && !signal.aborted;
 }
 

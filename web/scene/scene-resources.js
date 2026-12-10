@@ -17,7 +17,8 @@ export function imageSource(model, state) {
   return source;
 }
 
-export async function confirmCriticalSceneFiles(scene, assets) {
+export async function confirmCriticalSceneFiles(scene, assets, signal) {
+  signal?.throwIfAborted();
   const core = new (rustCore().SceneViewCore)();
   let snapshot;
   try {
@@ -28,6 +29,7 @@ export async function confirmCriticalSceneFiles(scene, assets) {
   if (!snapshot.ok) return {...snapshot, code:"SCENE_DATA_INVALID"};
   const models = new Map(snapshot.value.models);
   for (const ref of scene.critical) {
+    signal?.throwIfAborted();
     let sources;
     const model = models.get(ref);
     try {
@@ -38,20 +40,24 @@ export async function confirmCriticalSceneFiles(scene, assets) {
         sources = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]];
       }
       for (const source of sources) {
+        signal?.throwIfAborted();
         const path = source?.source?.plist ?? source?.file;
         if (typeof path !== "string") return {...fail(ref), code:"SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         try {
-          if (model?.kind === "animation") await confirmAnimationFiles(source, assets);
-          else if (source.source) await confirmPlistSpriteFiles(source.source, assets);
+          if (model?.kind === "animation") await confirmAnimationFiles(source, assets, signal);
+          else if (source.source) await confirmPlistSpriteFiles(source.source, assets, signal);
           else await assets.file(path);
         } catch (error) {
+          signal?.throwIfAborted();
           return {...fail(error.message), path:error.assetPath ?? path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
       }
     } catch (error) {
+      signal?.throwIfAborted();
       return {...fail(error.message), path:ref, code:"SCENE_DATA_INVALID"};
     }
   }
+  signal?.throwIfAborted();
   return ok(null);
 }
 

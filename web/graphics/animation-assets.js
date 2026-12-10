@@ -27,7 +27,7 @@ export class AnimationDependencies {
     if(this.atlases.has(path))return;
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
-    try { atlas = await loader({plist:path},this.assets); }
+    try { atlas = await loader({plist:path},this.assets,this.signal); }
     catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
     this.atlases.set(path,atlas);
     this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
@@ -56,6 +56,7 @@ export class AnimationDependencies {
     throw new Error("Unresolved animation image");
   }
   async confirmFile(file) {
+    this.signal?.throwIfAborted();
     if (this.checked.has(file)) return;
     try { await this.assets.file(file); }
     catch (error) { throw Object.assign(error, {assetPath:file}); }
@@ -143,9 +144,10 @@ async function readAnimation(data, assets) {
   }
   return {model, selected, loaded};
 }
-export async function confirmAnimationFiles(data, assets) {
+export async function confirmAnimationFiles(data, assets, signal) {
+  signal?.throwIfAborted();
   const {model} = await readAnimation(data, assets);
-  const deps = new AnimationDependencies(data.file, assets, true);
+  const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
     await loadDependencies(model, data.file, deps);
     if (model.kind === "armature") await loadArmatureImages(model, deps);
@@ -154,6 +156,7 @@ export async function confirmAnimationFiles(data, assets) {
       if (!widgets.actions.has(data.key)) throw new Error("Unknown widget action key");
       for (const node of widgets.nodes) if (node.image) await deps.sprite(node.image);
     }
+    signal?.throwIfAborted();
   } finally { deps.dispose(); }
 }
 export async function decodeAnimation(data,assets) {
