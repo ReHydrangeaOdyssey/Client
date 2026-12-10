@@ -1,21 +1,21 @@
 import {importUnderWriterLock} from "./asset-import-file.js";
 import {replaceImportedAsset} from "./asset-operation-replacement.js";
-import {assetPolicy, opfsDirectory} from "../shared/io.js";
-import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "./offline-store.js";
+import {assetPolicy, opfsDirectory} from "../../shared/io.js";
+import {ASSET_STORAGE_WRITE_LOCKS, deletionPolicy, offlineTransaction, withLocks} from "../offline-store.js";
 import {confirmedImport, importReceipt, replacesExistingAsset, requireUserAssetDestinations} from "./asset-import-confirmation.js";
 import {createAssetImportPlans} from "./asset-import-plans.js";
 import {validateImportFormat} from "./asset-import-format.js";
-import {assetHash as contentHash} from "./asset-blob.js";
+import {assetHash as contentHash} from "../asset-blob.js";
 import {createAssetImportDictionaries} from "./asset-import-dictionaries.js";
-import {managedAssetPathKeys} from "./managed-asset-paths.js";
-import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "./asset-writer-state.js";
+import {managedAssetPathKeys} from "../managed-asset-paths.js";
+import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "../asset-writer-state.js";
 import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
 import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
-import {verificationMetadata} from "./asset-verification.js";
+import {verificationMetadata} from "../asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
 import {recoveryRequired, requireSettledAssetOperations, requireSettledDictionaryReplacement,
-  requireSettledImportBatches} from "./asset-operation-guard.js";
-import {operationRoot, readFile, recoverOperation} from "./asset-operation-journal.js";
+  requireSettledImportBatches} from "../asset-operation-guard.js";
+import {operationRoot, readFile, recoverOperation} from "../asset-operation-journal.js";
 
 import {assetPreferences} from "./asset-preferences.js";
 
@@ -23,7 +23,7 @@ import {readAssignmentText, removePendingAsset} from "./pending-asset-storage.js
 
 export {listPendingAssets} from "./pending-asset-storage.js";
 export {assetPreferences, saveAssetPreference} from "./asset-preferences.js";
-export {requireSettledAssetOperations} from "./asset-operation-guard.js";
+export {requireSettledAssetOperations} from "../asset-operation-guard.js";
 
 async function recoverUnderWriterLock(sceneAssets = null) {
   const root = await operationRoot();

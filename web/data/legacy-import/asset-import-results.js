@@ -1,4 +1,4 @@
-import {userError} from "../shared/user-error.js";
+import {userError} from "../../shared/user-error.js";
 import {importFailure} from "./asset-import-errors.js";
 
 export function renderImportPage(importEntries, importPage) {

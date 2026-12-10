@@ -1,4 +1,4 @@
-import {userError} from "../shared/user-error.js";
+import {userError} from "../../shared/user-error.js";
 
 export function createAssetImportDialogs({importResult, overwritePolicy, overwriteReset, cancelAssetImport}) {
   function updateOverwritePolicy(job) {

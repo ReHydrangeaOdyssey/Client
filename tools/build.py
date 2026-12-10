@@ -223,7 +223,7 @@ def copy_web_files(web_root, output):
     for source in sorted(path for path in web_root.rglob("*") if path.is_file()):
         relative = source.relative_to(web_root)
         path = relative.as_posix()
-        if RETIRED_IMPORT_MODULE.fullmatch(path):
+        if path.startswith("data/legacy-import/") or RETIRED_IMPORT_MODULE.fullmatch(path):
             continue
         root, _, name = path.partition("/")
         if root.lower() == "assets" and managed_assets.local_collection_path(name):

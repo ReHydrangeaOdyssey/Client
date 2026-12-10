@@ -1,12 +1,12 @@
-import {rustCore} from "../shared/rust-core.js";
-import {assetHash, writeAssetBlob} from "./asset-blob.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {assetHash, writeAssetBlob} from "../asset-blob.js";
 import {readDestination, restoreMissingCommittedPath, verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";
 import {pendingImportBatches, readBatchRepairs, readDirectRecoveryItems, storeBatchRepair} from "./asset-import-batches.js";
 import {validateImportFormat} from "./asset-import-format.js";
 import {importPayloadPath, verifiedPayloadHandle} from "./asset-import-payloads.js";
-import {trackDestinationWrites, verifyBatchWriterStopped} from "./asset-writer-state.js";
-import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
-import {allocateLocalId} from "./offline-store.js";
+import {trackDestinationWrites, verifyBatchWriterStopped} from "../asset-writer-state.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "../managed-asset-paths.js";
+import {allocateLocalId} from "../offline-store.js";
 
 export async function checkRecoveryDictionary(sceneAssets, batch, items) {
   const indexes = new Map();

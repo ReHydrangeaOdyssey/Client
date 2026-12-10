@@ -1,8 +1,8 @@
-import {assetPolicy, digest, opfsDirectory, writeFile} from "../shared/io.js";
-import {assetHash as contentHash, writeAssetBlob} from "./asset-blob.js";
-import {recoveryRequired} from "./asset-operation-guard.js";
-import {readFile} from "./asset-operation-journal.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
+import {assetPolicy, digest, opfsDirectory, writeFile} from "../../shared/io.js";
+import {assetHash as contentHash, writeAssetBlob} from "../asset-blob.js";
+import {recoveryRequired} from "../asset-operation-guard.js";
+import {readFile} from "../asset-operation-journal.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
 
 export async function readAssignmentText() {
   const assignments = await readFile("./cache/unknown_resource/assignments.json");

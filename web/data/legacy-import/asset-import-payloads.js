@@ -1,8 +1,8 @@
-import {opfsDirectory} from "../shared/io.js";
-import {assetMatches, writeAssetBlob, writeAssetSource} from "./asset-blob.js";
+import {opfsDirectory} from "../../shared/io.js";
+import {assetMatches, writeAssetBlob, writeAssetSource} from "../asset-blob.js";
 import {validateImportFormat} from "./asset-import-format.js";
-import {trackDestinationWrites} from "./asset-writer-state.js";
-import {allocateLocalId} from "./offline-store.js";
+import {trackDestinationWrites} from "../asset-writer-state.js";
+import {allocateLocalId} from "../offline-store.js";
 import {recordStagedImportItems} from "./asset-import-records.js";
 
 const PAYLOAD_ROOT = ["cache", "temp", "user_import"];

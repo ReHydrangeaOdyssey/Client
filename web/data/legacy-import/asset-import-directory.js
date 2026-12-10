@@ -1,4 +1,4 @@
-import {assetPolicy} from "../shared/io.js";
+import {assetPolicy} from "../../shared/io.js";
 
 export function checkImportCandidate(source) {
   return assetPolicy("assetImportCandidate", source.name, source.size);

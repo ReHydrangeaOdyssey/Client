@@ -1,6 +1,6 @@
-import {assetHash} from "./asset-blob.js";
+import {assetHash} from "../asset-blob.js";
 import {discardZipEntry, readZipEntries, withZipEntry} from "./asset-import-zip.js";
-import {reportError} from "../shared/error-log.js";
+import {reportError} from "../../shared/error-log.js";
 
 export async function createAssetReader(signal) {
   const fallback = {hash: assetHash, zip: readZipEntries, withZipEntry, close() {}};

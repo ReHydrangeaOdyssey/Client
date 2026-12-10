@@ -1,5 +1,5 @@
-import {assetPolicy} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
+import {assetPolicy} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 export function dictionaryGenerationChanged() {
   return Object.assign(new Error("Asset dictionary generation changed"),

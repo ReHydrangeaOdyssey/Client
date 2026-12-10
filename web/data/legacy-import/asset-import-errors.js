@@ -1,5 +1,5 @@
-import {userError} from "../shared/user-error.js";
-import {gameDataError} from "./game-assets/game-data-diagnostics.js";
+import {userError} from "../../shared/user-error.js";
+import {gameDataError} from "../game-assets/game-data-diagnostics.js";
 
 export const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
 export const importPausedMessage = "一時停止しました。保存済みのデータは保持されます。";

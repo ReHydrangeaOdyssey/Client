@@ -1,7 +1,7 @@
-import {assetHash as contentHash} from "./asset-blob.js";
+import {assetHash as contentHash} from "../asset-blob.js";
 import {requireUserAssetDestinations} from "./asset-import-confirmation.js";
 import {dictionaryPlan, dictionaryPreflight} from "./asset-import-dictionaries.js";
-import {readFile} from "./asset-operation-journal.js";
+import {readFile} from "../asset-operation-journal.js";
 
 export function createAssetImportPlans({readDictionary, hashAsset, generation, managed, allowOverwrite, signal}) {
   const candidatePaths = async ({name, size}) => {

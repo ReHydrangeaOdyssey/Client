@@ -4,7 +4,7 @@ import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
-  requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
+  requireSettledAssetOperations, withAssetImportJob} from "../web/data/legacy-import/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build/client-build-candidate.js";
@@ -213,13 +213,13 @@ import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDispla
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
   prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-staging.js";
 import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-generation.js";
-import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
-import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
-import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
-import {placeWaitingAssetJob} from "../web/data/asset-ready-placement.js";
-import {stageImportPayloads} from "../web/data/asset-import-payloads.js";
+import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/legacy-import/asset-import-records.js";
+import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/legacy-import/asset-import-batches.js";
+import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/legacy-import/asset-import-controller.js";
+import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placement.js";
+import {stageImportPayloads} from "../web/data/legacy-import/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/asset-verification.js";
-import {streamZipEntry} from "../web/data/asset-import-zip.js";
+import {streamZipEntry} from "../web/data/legacy-import/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";

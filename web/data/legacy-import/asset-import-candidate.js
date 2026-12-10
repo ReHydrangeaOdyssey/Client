@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 
 export async function importCandidate(file, importFile, job, count, planned, {choosePendingAssignment, chooseImportOverwrite}) {
   if (planned.hash === undefined && (file.name !== planned.name || file.size !== planned.size))

@@ -1,4 +1,4 @@
-import {boundary, ok} from "../shared/io.js";
+import {boundary, ok} from "../../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
 import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";

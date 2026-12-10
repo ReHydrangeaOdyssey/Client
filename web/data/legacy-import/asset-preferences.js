@@ -1,7 +1,7 @@
-import {assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
-import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {readFile} from "./asset-operation-journal.js";
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
+import {assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
+import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {readFile} from "../asset-operation-journal.js";
+import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../offline-store.js";
 
 export async function assetPreferences() {
   const file = await readFile("./config.cnf");

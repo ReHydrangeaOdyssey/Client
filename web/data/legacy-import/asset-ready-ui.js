@@ -1,4 +1,4 @@
-import {boundary} from "../shared/io.js";
+import {boundary} from "../../shared/io.js";
 import {readReadyPlacement, readRetryablePayloads, readRetryableSources} from "./asset-import-records.js";
 import {chooseWaitingAssets} from "./asset-ready-selection.js";
 import {placeWaitingAssetJob} from "./asset-ready-placement.js";

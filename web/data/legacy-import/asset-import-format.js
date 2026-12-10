@@ -1,6 +1,6 @@
-import {parsePlist} from "../graphics/plist.js";
-import {rustCore} from "../shared/rust-core.js";
-import {demuxUsm} from "../video/usm-demux.js";
+import {parsePlist} from "../../graphics/plist.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {demuxUsm} from "../../video/usm-demux.js";
 
 export async function validateImportFormat(file, extension) {
   if (!file.size)
