@@ -120,7 +120,8 @@ function characterLists(gameAssets, showError) {
   };
 }
 
-export function installOfflineEconomyUI(runtime, {current, showError, returnHome, repairGameData}) {
+export function installOfflineEconomyUI(runtime, {current, showError, returnHome, repairGameData,
+  readDrawReceipt = readOfflineDrawReceipt}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const drawButtons = [...controls.querySelectorAll("[data-draw-action]")];
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
@@ -212,7 +213,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
     if (operationId !== null) {
       pendingDrawReceipt = operationId;
-      if (economyRefresh) return economyRefresh.then(() => refreshOfflineEconomy());
+      if (economyRefresh) return economyRefresh.then(() => refreshOfflineEconomy(null, viewOnly));
     }
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
@@ -225,9 +226,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       const receiptId = pendingDrawReceipt;
       const economy = receiptId === null ? await boundary(viewOnly ? readOfflineDrawHistory : () => prepareOfflineEconomy(initializeEconomy))
         : await (async () => {
-          const attempt = await boundary(() => readOfflineDrawReceipt(receiptId, {includeSnapshot:true}));
+          const attempt = await boundary(() => readDrawReceipt(receiptId, {includeSnapshot:true}));
+          if (pendingDrawReceipt !== receiptId) return null;
           const receipt = attempt.ok ? attempt.value : attempt;
-          if ((receipt.ok || receipt.kind === "receipt_missing") && pendingDrawReceipt === receiptId)
+          if (receipt.ok || receipt.kind === "receipt_missing")
             pendingDrawReceipt = null;
           if (receipt.ok) {
             const {receipt: selected, repaired, ...snapshot} = receipt.value;
@@ -243,7 +245,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
             lookupFailure:receipt.kind !== "recovery_required" ? receipt : null});
         })();
-      if (!current()) return;
+      if (!current() || economy === null || (receiptId === null && pendingDrawReceipt !== null)) return;
       if (economy.ok && economy.value === null) {
         runtime.offlineEconomy = ok({latestDraw:null, recoveredDraw:null, inventory:ok(null), receiptIds:[]});
         if (scene === "gacha") renderEconomy(runtime.offlineEconomy);

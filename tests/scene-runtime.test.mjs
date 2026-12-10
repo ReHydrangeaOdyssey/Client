@@ -63,8 +63,10 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const gameAssets = new core.GameAssetsCore();
   t.after(() => gameAssets.free());
   const repairRequests = [];
+  const receiptRequests = new Map();
   let current = true;
   const ui = installOfflineEconomyUI(runtime, {current:() => current,
+    readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
     repairGameData:async redownload => {
       repairRequests.push(redownload);
       return {ok:true};
@@ -134,6 +136,15 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
   assert.equal(result.open,true);
   assert.equal(retry.hidden,false);
+  const older = ui.refreshOfflineEconomy(12, true);
+  const newer = ui.refreshOfflineEconomy(15, true);
+  const receipt = id => ({ok:true,value:{receipt:{gacha_operation_id:id,awarded:[]},receiptIds:[15,12]}});
+  receiptRequests.get(12)(receipt(12));
+  await older;
+  assert.equal(runtime.offlineEconomy.value.latestDraw,null);
+  receiptRequests.get(15)(receipt(15));
+  await newer;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
