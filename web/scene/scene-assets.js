@@ -317,6 +317,10 @@ export class SceneAssets {
       active:() => active() && usesCurrent(), verifyLocked,
       registerAssetCheck:check => assetChecks.add(check),
       verify:() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, verifyLocked),
+      commitWithin:commit => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
+        const verified = await verifyLocked();
+        return verified.ok ? commit() : verified;
+      }),
       // Retry validation runs inside the storage writer's exclusive lock.
       async withAssetWriter(work) {
         tracked.writerHeld = true;

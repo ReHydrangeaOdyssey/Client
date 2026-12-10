@@ -153,15 +153,7 @@ export function waitForQuestAdmissionStage(stage, {valid, waitMinimum, signal, r
     const prepared = stage ? await stage(target, active) : ok(null);
     if (!prepared.ok) return prepared;
     await waitMinimum();
-    if (active() && resources) {
-      const attempted = await boundary(resources.verify);
-      const verified = attempted.ok ? attempted.value : attempted;
-      if (!verified.ok) {
-        prepared.value?.dispose();
-        return verified;
-      }
-    }
-    if (active()) return {...prepared, canCommit:active};
+    if (active()) return {...prepared, canCommit:active, commitWithin:resources?.commitWithin};
     prepared.value?.dispose();
     return fail("クエストの開始操作が失効しました。");
   };

@@ -69,7 +69,7 @@ export class QuestPartyStorage {
     return ok({party_snapshot: structuredClone({formation_id, members}), party_revision: revision});
   }
 
-  // Quest Run admission already holds the economy and asset-storage writer locks.
+  // Admission holds the asset I/O lock. Party writes need it exclusively.
   async checkStartRevision(expected) {
     const saved = await this.#read();
     if (!saved.ok) return saved;

@@ -347,8 +347,13 @@ test("Quest admission rejects changed bytes even without a legacy verification r
   const tracked = assets.trackAdmissionAssets(signal);
   await assets.file(path, {signal});
   assert.equal((await tracked.verify()).ok, true);
+  assert.deepEqual(await tracked.commitWithin(() => {
+    assert.equal(env.held.has("asset-storage-io"), true);
+    return {ok:true,value:"committed"};
+  }), {ok:true,value:"committed"});
   env.files.set(path.slice(2), "modified bytes");
-  assert.equal((await tracked.verify()).code, "QUEST_ADMISSION_ASSETS_CHANGED");
+  assert.equal((await tracked.commitWithin(() => assert.fail("Changed assets must not commit"))).code,
+    "QUEST_ADMISSION_ASSETS_CHANGED");
   assert.equal(tracked.active(), false);
   tracked.close();
 

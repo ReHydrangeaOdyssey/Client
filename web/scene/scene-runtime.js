@@ -187,6 +187,7 @@ export class SceneRuntime {
     const current = () => !stage?.signal?.aborted && this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
     let staged;
     let canCommit;
+    let commitWithin;
     let committed = false;
     try {
       if (!current()) return fail("Scene準備中に配布データが変更されました");
@@ -197,19 +198,23 @@ export class SceneRuntime {
         if (!result.ok) return result;
         staged = result.value;
         canCommit = result.canCommit;
+        commitWithin = result.commitWithin;
         if (!current()) return fail("Scene準備中に配布データが変更されました");
       }
       // The Scene and its prepared Controller resources become visible in the same commit.
       const drawCurrent = stage && (() => current() && (!canCommit || canCommit()) &&
         (!stage.beforeDrawDeadline || stage.beforeDrawDeadline()));
-      if (drawCurrent && !drawCurrent()) return fail("Scene準備要求が失効しました");
-      const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
-      if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
-      if (!result.ok) return result;
-      committed = true;
-      this.#active = scene;
-      staged?.publish();
-      return ok(scene);
+      const commit = () => {
+        if (drawCurrent && !drawCurrent()) return fail("Scene準備要求が失効しました");
+        const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
+        if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
+        if (!result.ok) return result;
+        committed = true;
+        this.#active = scene;
+        staged?.publish();
+        return ok(scene);
+      };
+      return commitWithin ? await commitWithin(commit) : commit();
     } finally {
       if (!committed) {
         try { staged?.dispose(); }

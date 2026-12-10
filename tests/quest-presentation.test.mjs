@@ -155,6 +155,8 @@ test("normal attack playback borrows the admitted effect and fallback without fu
 
 test("Quest admission verifies selected models for future Waves and shares inspection of the same file", async () => {
   const calls = [];
+  let settingsCheck;
+  let characterSettings = {selections:[]};
   const model = {file:"./assets/shared.ExportJson", fingerprint:"hash", structureSha256:"structure",
     armatureName:"model", structureRef:7};
   const result = await prepareQuestDisplayModels({
@@ -163,7 +165,8 @@ test("Quest admission verifies selected models for future Waves and shares inspe
   }, {
     assets:{trackAssetReads:() => ({paths:new Set(["./assets/atlas.png"]), finish() {}})},
     allyOrientation:"right", current:() => true,
-    readCharacters:async () => ({selections:[]}), readEnemies:async () => ({selections:[]}),
+    readCharacters:async () => characterSettings, readEnemies:async () => ({selections:[]}),
+    registerAssetCheck:check => { settingsCheck = check; },
     describe:async file => {
       calls.push(file);
       return {...model, armatures:["model"], images:["bitmap"],
@@ -184,6 +187,9 @@ test("Quest admission verifies selected models for future Waves and shares inspe
     },
   });
   assert.equal(result.ok, true);
+  assert.equal((await settingsCheck()).ok, true);
+  characterSettings = {selections:[{structure_ref:8}]};
+  assert.equal((await settingsCheck()).code, "QUEST_ADMISSION_ASSETS_CHANGED");
   const future = result.value.modelFor({ally:false,id:42});
   const movement = result.value.movement({...future,key:"wait"});
   assert.deepEqual([movement.armature,movement.key,movement.isCurrentAsset()], ["model","wait",true]);

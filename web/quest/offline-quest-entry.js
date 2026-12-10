@@ -52,13 +52,17 @@ export function installOfflineQuestEntry(runtime, {
     const selected = () => runtime.gameAssets.questCatalogRevision === revision && !partyView.editing;
     const checked = await boundary(() => runtime.questParty.snapshot());
     const entrance = checked.ok ? checked.value : checked;
-    const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => runtime.gameAssets.startQuestWave(questId, async () => {
-      const settings = await readQuestStartSettings();
-      if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-      return ok({...entrance.value, settings});
-    }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
-      verifyParty:revision => runtime.questParty.checkStartRevision(revision),
-      verifyResources:admission?.resources?.verifyLocked}),
+    const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => {
+      const resources = admission?.resources;
+      const verifyParty = revision => runtime.questParty.checkStartRevision(revision);
+      resources?.registerAssetCheck(() => verifyParty(entrance.value.party_revision));
+      return runtime.gameAssets.startQuestWave(questId, async () => {
+        const settings = await readQuestStartSettings();
+        if (!canEnter()) return fail("クエストの開始操作が更新されました。");
+        return ok({...entrance.value, settings});
+      }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
+        verifyParty:resources ? undefined : verifyParty, verifyResources:resources?.verifyLocked});
+    },
     visit, scene, continueTransition, true, selected);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;

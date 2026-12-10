@@ -15,6 +15,17 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
     boundary(readCharacters), boundary(readEnemies),
   ]);
   if (!current()) return obsolete();
+  if (registerAssetCheck) {
+    const selections = [characterSettings, enemySettings].map(result =>
+      result.ok ? JSON.stringify(result.value) : null);
+    registerAssetCheck(async () => {
+      const latest = await Promise.all([boundary(readCharacters), boundary(readEnemies)]);
+      const unchanged = latest.every((result, index) =>
+        (result.ok ? JSON.stringify(result.value) : null) === selections[index]);
+      return unchanged ? ok(null) : {...fail("クエストの表示モデル設定が変更されました。"),
+        code:"QUEST_ADMISSION_ASSETS_CHANGED"};
+    });
+  }
   const selectors = [
     [characters, "character", characterSettings, (saved, id) => gameAssets.characterMovementModel(saved, id, allyOrientation)],
     [enemies, "enemy", enemySettings, (saved, id) => gameAssets.enemyMovementModel(saved, questId, id, "left")],
