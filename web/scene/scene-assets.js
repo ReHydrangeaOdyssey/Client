@@ -39,11 +39,13 @@ export class SceneAssets {
   #dictionaryGenerationId = null;
   #dictionaryPreparation = null;
   #activationCandidate = false;
-  constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,localAssetSource=false}={}) {
+  #readBuildAsset;
+  constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,readBuildAsset,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
     this.localAssetSource=localAssetSource;
     this.onUnavailableAsset=onUnavailableAsset;
+    this.#readBuildAsset = readBuildAsset;
   }
   get dictionaryGenerationId() {
     return this.#dictionaryGenerationId;
@@ -162,6 +164,7 @@ export class SceneAssets {
       animationDecoder: this.animationDecoder,
       audioDecoder: this.audioDecoder,
       onUnavailableAsset: this.onUnavailableAsset,
+      readBuildAsset: this.#readBuildAsset,
     });
     candidate.#activationCandidate = true;
     await candidate.#prepareDictionarySnapshot(dictionaryMetadata(JSON.stringify(record)));
@@ -261,6 +264,12 @@ export class SceneAssets {
       await requireSettledAssetOperations("./assets/" + path);
     signal?.throwIfAborted();
     try {
+      if (this.#readBuildAsset) {
+        const asset = await this.#readBuildAsset("assets/" + path);
+        signal?.throwIfAborted();
+        if (!asset.blob.size) throw new Error("Empty asset: " + file);
+        return asset;
+      }
       const blob = await this.#readPhysicalAsset(file, path);
       signal?.throwIfAborted();
       const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);

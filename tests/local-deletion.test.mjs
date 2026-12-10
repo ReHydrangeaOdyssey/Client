@@ -352,7 +352,7 @@ test("cancelling a static distribution write preserves the previous committed fi
   assert.deepEqual(env.writes, []);
 });
 
-test("initial distribution rebuilds a missing cache entry from a verified staged OPFS file", async t => {
+test("initial distribution verifies preview dependencies and reuses staged OPFS shell bytes", async t => {
   const env = browser();
   t.after(() => env.restore());
   const prior = Object.getOwnPropertyDescriptor(globalThis, "caches");
@@ -368,15 +368,37 @@ test("initial distribution rebuilds a missing cache entry from a verified staged
   const html = "verified shell";
   env.files.set("game/versions/7/static_manifest.json", new Blob([bytes]));
   env.files.set("game/versions/7/index.html", html);
-  const candidate = {id:7, bytes, manifestHash:hash(bytes),
-    files:[{path:"./index.html", size_bytes:html.length, sha256:hash(html)}]};
+  const previewFile = "assets/fallback_assets/preview.png";
+  const unlistedFile = "assets/loading/legacy.png";
+  env.files.set(unlistedFile, "legacy OPFS asset");
+  const filenames = ["index.html", "assets/scene/scene_index.json", "assets/scene/scene_downloading.json", previewFile];
+  const source = new Map(filenames.slice(1).map(path => [path, new TextEncoder().encode(path)]));
+  const candidate = {id:7, bytes, manifestHash:hash(bytes), files:filenames.map(path => {
+    const content = source.get(path) ?? new TextEncoder().encode(html);
+    return {path:"./" + path, size_bytes:content.length, sha256:hash(content)};
+  })};
+  const fetched = [];
+  let readPreviewAsset;
   const staged = await stageClientBuild(candidate, root, () => {}, {
-    initial:true, readSource:() => assert.fail("Verified staged bytes must be reused"),
+    initial:true, readSource(entry) {
+      fetched.push(entry.path);
+      return {ok:true, value:source.get(entry.path) ?? assert.fail("Verified staged bytes must be reused")};
+    },
+    async onInitialScene({readBuildAsset}) {
+      readPreviewAsset = readBuildAsset;
+      const reads = await Promise.all([readBuildAsset(previewFile), readBuildAsset(previewFile)]);
+      assert.equal(reads[0], reads[1]);
+      assert.equal(await reads[0].blob.text(), previewFile);
+      assert.equal(reads[0].hash, hash(source.get(previewFile)));
+      await assert.rejects(readBuildAsset(unlistedFile), /配布目録/);
+    },
   });
-  assert.equal(staged.ok, false);
+  assert.deepEqual(fetched, filenames.slice(1));
+  assert.throws(() => readPreviewAsset("index.html"), /依存範囲/);
+   assert.equal(staged.ok, false);
   assert.match(staged.error, /Service Worker/);
   assert.equal(await entries.get(root + "index.html").text(), html);
-  assert.deepEqual(env.writes, []);
+  assert.equal(env.writes.includes("game/versions/7/index.html"), false);
 });
 
 test("fixed dictionary repair downloads only files missing from the verified local generation", async t => {

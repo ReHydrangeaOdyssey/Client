@@ -9,7 +9,7 @@ const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",
 ]);
 
-export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, onError, signal}) {
+export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, readBuildAsset, onError, signal}) {
   const sceneName = "scene_downloading";
   let audio, renderer, view;
   let displaying = false;
@@ -42,12 +42,14 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
     const attempted = await boundary(async () => {
       signal?.throwIfAborted();
       const sceneIndex = index ?? JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
+      if (!dictionary || !readBuildAsset) return fail("初回準備画面の検証済み配布元がありません。");
       audio = new AudioSystem(onError);
       const source = new SceneAssets({
         audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets),
         onUnavailableAsset:path => missingPaths.add(path),
+        readBuildAsset,
       });
-      const assets = dictionary ? await source.forDictionaryGeneration(dictionary) : await source.forLockedDictionary();
+      const assets = await source.forDictionaryGeneration(dictionary);
       signal?.throwIfAborted();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, reportPreviewError);

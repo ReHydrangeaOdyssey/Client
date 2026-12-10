@@ -131,7 +131,10 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     {received:received + bytes});
   progress(0);
   const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
-  for (const index of order) {
+  const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
+  const prepared = new Map();
+  async function collect(index) {
+    if (prepared.has(index)) return prepared.get(index);
     const entry = manifest.files[index];
     let fileReceived = 0;
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, {
@@ -143,6 +146,34 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     });
     received += fileReceived;
     signal?.throwIfAborted();
+    prepared.set(index, saved);
+    if (saved.ok) {
+      contents.set(entry.path, saved.value);
+      progress(0);
+    }
+    return saved;
+  }
+  const previewAssets = new Map();
+  let previewOpen = true;
+  let previewQueue = Promise.resolve();
+  function readBuildAsset(path) {
+    if (previewAssets.has(path)) return previewAssets.get(path);
+    if (!previewOpen) throw new Error("初回準備画面の検証済み依存範囲にありません: " + path);
+    const asset = previewQueue.then(() => collectBuildAsset(path));
+    previewAssets.set(path, asset);
+    previewQueue = asset.then(() => undefined, () => undefined);
+    return asset;
+  }
+  async function collectBuildAsset(path) {
+    const index = entryIndexes.get(path);
+    if (index === undefined) throw new Error("初回準備用の素材が配布目録にありません: " + path);
+    const saved = await collect(index);
+    if (!saved.ok) throw new Error(saved.error);
+    return {blob:new Blob([saved.value]), hash:manifest.files[index].sha256};
+  }
+  for (const index of order) {
+    const entry = manifest.files[index];
+    const saved = await collect(index);
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
       if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
@@ -151,10 +182,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       unavailable.set(entry.path, saved);
       continue;
     }
-    contents.set(entry.path, saved.value);
-    progress(0);
-    if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX))
-      await onInitialScene?.({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value});
+    if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX) && onInitialScene) {
+      try {
+        await onInitialScene({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value, readBuildAsset});
+      } finally {
+        previewOpen = false;
+        await previewQueue;
+      }
+    }
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))
     return fail("起動ページまたはService Workerが配布目録にありません。");
