@@ -16,7 +16,7 @@ import {recordInitialClientBuild} from "./data/client-build-initial.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
-import {checkGameplayEntry, prepareStartupGameData} from "./data/startup-game-data.js";
+import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "./data/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
@@ -361,6 +361,7 @@ async function start(networkOnly, signal, updateDeadline) {
       });
     },
   });
+  if (initialImportScene && preparedGameData.initialTitlePending) initialImportScene.allowAutomaticTitle = true;
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
   activeRuntime?.server.destroy();
@@ -643,6 +644,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let blockedRecovery = false;
   let reader;
   let closeProgressScene;
+  let openTitle = false;
   let moveResult = "";
   const movedSources = createImportMove(move, signal, reportSourceDeleteFailure);
   const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
@@ -768,6 +770,11 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         moveResult = await movedSources.remove(reader);
       else if (move) moveResult = movedSources.retainedMessage();
     }, reader.hash);
+    if (initialImportScene?.allowAutomaticTitle && !resume && !stageOnly && !stopped && !signal.aborted &&
+        total > 0 && processed === total && !importEntries.some(entry => entry.kind === "失敗")) {
+      const checked = await boundary(() => checkSavedTitle(initialImportScene.readScene, rustCore(), recoveryAssets));
+      openTitle = checked.ok && checked.value.ok && !signal.aborted;
+    }
   } catch (error) {
     ({blockedRecovery, stopped} = describeImportInterruption(error, signal.aborted, total, discovered));
   } finally {
@@ -795,6 +802,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     importJob = null;
     importing = false;
   }
+  if (openTitle) await initialize(false);
 }
 
 async function showPendingAssets() {

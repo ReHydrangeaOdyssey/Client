@@ -160,7 +160,7 @@ async function acquire(repairing) {
       status.textContent = `使用中の Build ${replacement.previousId} は修復できません。候補 Build ${replacement.id} の配布データを検証しました。`;
       return;
     }
-    await boot(false, !repairing);
+    await boot(false, !repairing && result.value?.complete === true);
   } catch (exception) {
     reportBootFailure("acquire_build", exception, prepared);
     status.textContent = exception.message;

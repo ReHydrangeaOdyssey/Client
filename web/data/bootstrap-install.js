@@ -64,7 +64,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas}) 
         }});
         if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
         await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(record));
-        return ok(null);
+        return ok({complete:[...built.value.unavailable.keys()].every(path => path === INITIAL_PROGRESS_SCENE)});
       } finally {
         closePreview?.();
       }

@@ -52,18 +52,29 @@ export async function prepareStartupGameData({
     if (initiallyPrepared?.ok && fallback.ok) await onVerifiedInitial?.();
     startupDownloadCancel.hidden = true;
     if (firstConnection) {
-      if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup: true};
-      return {ok: false, setup: true, publication: initiallyPrepared?.publication};
+      if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
+      const publication = initiallyPrepared?.publication;
+      if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
     }
-    const title = await readScene("title");
-    if (!title.ok) return {...title, startupCode: "SCENE_DATA_MISSING",
-      startupMessage: "タイトルの画面データを確認できませんでした。"};
-    const schema = decodeScene(wasm, title.value, "title");
-    if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
-      startupMessage:"タイトルの画面データに問題があります。"};
-    const checked = await confirmCriticalSceneFiles(schema.value, recoveryAssets);
-    if (!checked.ok) return {...checked, startupCode: checked.code,
-      startupMessage: "タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
+    const checked = await checkSavedTitle(readScene, wasm, recoveryAssets);
+    if (!checked.ok) {
+      const publication = initiallyPrepared?.publication;
+      const initialTitlePending = initiallyPrepared?.ok !== false &&
+        (!publication || publication.stored === publication.total);
+      return {...checked, setup:firstConnection, initialTitlePending, publication};
+    }
   }
   return ok(initiallyPrepared);
+}
+
+export async function checkSavedTitle(readScene, wasm, assets) {
+  const title = await readScene("title");
+  if (!title.ok) return {...title, startupCode:"SCENE_DATA_MISSING",
+    startupMessage:"タイトルの画面データを確認できませんでした。"};
+  const schema = decodeScene(wasm, title.value, "title");
+  if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
+    startupMessage:"タイトルの画面データに問題があります。"};
+  const checked = await confirmCriticalSceneFiles(schema.value, assets);
+  return checked.ok ? checked : {...checked, startupCode:checked.code,
+    startupMessage:"タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
 }
