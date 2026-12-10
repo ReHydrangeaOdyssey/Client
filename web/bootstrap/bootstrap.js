@@ -349,8 +349,10 @@ async function showQuestRecovery(recovery) {
   renderQuestRewards();
   const inspected = await recovery.inspect();
   if (!inspected.ok) {
+    if (inspected.exception || inspected.diagnostic || inspected.code)
+      reportBootFailure("inspect_quest_recovery", {...inspected, exception:inspected.exception,
+        diagnostic:inspected.diagnostic ?? inspected.code});
     if (inspected.kind === "reward_recovery_required") {
-      reportBootFailure("inspect_quest_reward", {...inspected, diagnostic:inspected.code});
       status.textContent = `保存済みの報酬を確認できません。保存データは保持しています。 (${inspected.code}) ${inspected.error}`;
       return;
     }

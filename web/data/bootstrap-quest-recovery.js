@@ -40,15 +40,17 @@ export async function openBootstrapQuestRecovery({id, hash}) {
         return fail("使用中のBuildが変更されたか、更新処理中です。");
       const saved = await boundary(() => offlineTransaction((_state, control) => ({answer:control}),
         false, {existingOnly:true}));
-      if (!saved.ok)
-        return fail("保存データの形式または削除状態を確認できません。保存データは保持されています。");
+      if (!saved.ok) return Object.assign(saved, {
+        error:"保存データの形式または削除状態を確認できません。保存データは保持されています。",
+        diagnostic:"quest_recovery_save_unverified",
+      });
       if (saved.value.pending) {
         if (!allowCheckpointJournal || !checkpointOnly(deletionPolicy("resume", saved.value, [])))
           return fail("別のデータ削除が未完了です。保存データは保持されています。");
       }
       return work(saved.value);
     }));
-    return result.ok ? result.value : fail(result.error);
+    return result.ok ? result.value : result;
   }
 }
 

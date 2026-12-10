@@ -975,13 +975,23 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
     code:"QUEST_REWARD_RECOVERY_REQUIRED",error:"Invalid applied Run ledger"})};
   let confirmed = false;
   const confirmations = [];
+  const reported = [];
   const context = createContext({document,recovery,URL,location:{href:"https://example.invalid/?repair=quest"},
+    captureFailure:(...args) => reported.push(args),
     window:{confirm(text) { confirmations.push(text); return confirmed; }}});
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  runInContext("reportBootFailure = captureFailure", context);
   await runInContext("showQuestRecovery(recovery)", context);
   assert.equal(action.hidden,true);
   assert.equal(action.onclick,null);
   assert.match(document.querySelector("#boot-status").textContent,/QUEST_REWARD_RECOVERY_REQUIRED.*Invalid applied Run ledger/);
+  assert.equal(reported[0][1].diagnostic, "QUEST_REWARD_RECOVERY_REQUIRED");
+  const exception = new Error("IndexedDB read failed");
+  recovery.inspect = async () => ({ok:false, error:"保存データは保持されています。",
+    diagnostic:"quest_recovery_save_unverified", exception});
+  await runInContext("showQuestRecovery(recovery)", context);
+  assert.equal(reported[1][0], "inspect_quest_recovery");
+  assert.equal(reported[1][1].exception, exception);
   recovery.inspect = async () => ({ok:true,value:{kind:"resume_confirmation",wave_index:3}});
   await runInContext("showQuestRecovery(recovery)", context);
   assert.match(document.querySelector("#boot-status").textContent,/Wave 3 の開始時点.*未保存の進行/);
