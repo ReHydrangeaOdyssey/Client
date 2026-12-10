@@ -10,6 +10,14 @@ function inventorySyncError(failure, message) {
   });
 }
 
+function receiptReadError(failure, message) {
+  return userError("GACHA_RECEIPT_READ_FAILED", message, failure.error, {
+    component:"gacha", operation:"read_receipt", exception:failure.exception,
+    occurrence:failure.exception ?? failure,
+    detail:{diagnostic:failure.reason ?? failure.code},
+  });
+}
+
 function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
   const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
@@ -34,8 +42,8 @@ function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   retry.hidden = !syncFailure && (!lookupFailure || missing);
   retry.textContent = syncFailure ? "所持データの同期を再試行" : "結果の照会を再試行";
   if (lookupFailure) {
-    status.textContent = missing ? lookupFailure.error : userError("GACHA_RECEIPT_READ_FAILED",
-      "確定済みのガチャ結果を読み込めませんでした。", lookupFailure.error);
+    status.textContent = missing ? lookupFailure.error
+      : receiptReadError(lookupFailure, "確定済みのガチャ結果を読み込めませんでした。");
     renderCharacters(awardsList, []);
     if (allowOpen) panel.open = true;
     return;
@@ -49,7 +57,7 @@ function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   if (!receipt) {
     renderCharacters(awardsList, []);
     status.textContent = economy.ok ? "確定済みの結果はありません。"
-      : userError("GACHA_RECEIPT_READ_FAILED", "結果を読み込めませんでした。", economy.error);
+      : receiptReadError(economy, "結果を読み込めませんでした。");
     return;
   }
   const recovered = economy.value.recoveredDraw !== null;
