@@ -44,6 +44,7 @@ export class GameAssets {
   #playerId;
   #metadata;
   #clientBuild;
+  #unreadableFixedFeatures = new Map();
   static #rejectedRevision = null;
   constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null) {
     this.#wasm = wasm;
@@ -530,13 +531,21 @@ export class GameAssets {
       const entries = parsed.value.files.filter(entry => entry.kind !== "scene_json");
       const saved = await collectSavedEntries(this.#wasm, null, entries, marker, onProgress);
       if (!saved.ok) return saved;
-      const {files, failures} = saved.value;
+      const {files} = saved.value;
+      const failures = saved.value.failures.map(failure => this.#unreadableFixedFeatures.get(failure.path) ?? failure);
       signal?.throwIfAborted();
       if (redownload && failures.length) {
         const repairs = await withGameAssetsWriter(async () => {
           if (this.#questClock.wave) return deferredGameAssetsSwitch();
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
             {manifest:text, entries, failures, files, onProgress, signal, repairKinds});
+          for (const failure of outcomes) {
+            if (failure.kind !== "invalid_published_data") continue;
+            // Memoize byte or table-shape failures within this immutable Build. Missing references can become resolvable.
+            if (failure.diagnostic === "invalid_utf8" ||
+                (failure.diagnostic?.startsWith("invalid_gacha") && !failure.diagnostic.includes("unknown CharacterID")))
+              this.#unreadableFixedFeatures.set(failure.path, failure);
+          }
           return this.#validate(text, files, outcomes, marker, entries.length);
         });
         return repairs.ok ? repairs.value : repairs;
