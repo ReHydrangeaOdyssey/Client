@@ -96,7 +96,10 @@ export class QuestSelectionView {
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
     const issue = this.#repairIssue();
     this.#renderRepairs(visit, issue);
-    this.status.textContent = !available ? "利用できるクエストデータがありません。"
+    const unavailable = issue ?? visit.entries.find(candidate => !candidate.readiness.ok)?.readiness;
+    this.status.textContent = !available
+      ? ["利用できるクエストデータがありません。", unavailable?.error ?? unavailable?.diagnostic, unavailable?.path]
+        .filter(Boolean).join("\n")
       : !entry ? issue?.error ?? "クエストを選択してください。"
       : !entry.readiness.ok ? [entry.readiness.error, entry.readiness.diagnostic].filter(Boolean).join("\n")
         : !visit.canStart ? "この配布にはクエスト戦闘画面の設定がありません。" : "";

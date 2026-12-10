@@ -549,8 +549,9 @@ test("Quest selection disables unavailable entries and starts only the selected 
   await start.onclick();
   assert.deepEqual(started,[[9,"second"],[9,"second"],[9,"third"]]);
   assert.equal(panel.hidden,true);
-  view.show([{quest_id:7,readiness:{ok:false,kind:"missing"}},
+  view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"配布データ不足",path:"./assets/quest/7.json"}},
     {quest_id:9,readiness:{ok:false,kind:"invalid_published_data"}}],true,"third");
+  assert.match(controls.get("[role=status]").textContent,/利用できるクエスト.*\n配布データ不足\n.\/assets\/quest\/7\.json/);
   const alternative = controls.get("#offline-quest-repair-alternative");
   assert.equal(revision.textContent,"再ダウンロード");
   assert.equal(alternative.hidden,false);
