@@ -84,15 +84,23 @@ function characterLists(gameAssets, showError) {
       if (!names.ok) showError(names.error, "キャラクター名を読み込めませんでした。", "CHARACTER_NAME_READ_FAILED");
       if (!result.ok) showError(result.error, "キャラクター画像を読み込めませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       if (bitmap) {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 40;
-        // Fit the longest image edge to the square thumbnail without changing its aspect ratio.
-        const scale = canvas.width / Math.max(bitmap.width, bitmap.height);
-        const width = bitmap.width * scale;
-        const height = bitmap.height * scale;
-        canvas.getContext("2d").drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-        const blob = await new Promise(resolve => canvas.toBlob(resolve));
-        if (blob && session === active) active.imageUrl = imageUrl = URL.createObjectURL(blob);
+        const thumbnail = await boundary(async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 40;
+          // Fit the longest image edge to the square thumbnail without changing its aspect ratio.
+          const scale = canvas.width / Math.max(bitmap.width, bitmap.height);
+          const width = bitmap.width * scale;
+          const height = bitmap.height * scale;
+          canvas.getContext("2d").drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+          const blob = await new Promise(resolve => canvas.toBlob(resolve));
+          if (!blob) throw new Error("キャラクター画像を生成できませんでした。");
+          return session === active ? URL.createObjectURL(blob) : null;
+        });
+        if (thumbnail.ok) {
+          if (session === active) active.imageUrl = imageUrl = thumbnail.value;
+          else if (thumbnail.value) URL.revokeObjectURL(thumbnail.value);
+        }
+        else if (session === active) showError(thumbnail.error, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       }
       return {labels:names.ok ? new Map(names.value.map(entry => [entry.character_id, entry.label])) : null, imageUrl};
     } finally { bitmap?.close(); }

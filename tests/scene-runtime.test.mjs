@@ -31,7 +31,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.doesNotMatch(html, /data-gacha-code|id="offline-item-balances"/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
-  const retry = {}, status = {}, awards = {replaceChildren(){}};
+  const retry = {}, status = {}, awards = {replaceChildren(...rows){ this.rows = rows; }};
   const history = {replaceChildren(...options) { this.options = options; }};
   const lookup = {};
   const nodes = new Map([["#offline-inventory-retry", retry], ["#offline-draw-status", status],
@@ -51,11 +51,14 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
-    querySelector:selector => nodes.get(selector), createElement:() => ({}),
+    querySelector:selector => nodes.get(selector), createElement:tag => tag === "canvas"
+      ? {getContext:() => null} : {children:[], append(...children) { this.children.push(...children); }},
   }});
   const runtime = {active:{scene:"title"}, gameAssets:{
     gachaButtonDraw:code => JSON.parse(gameAssets.gacha_button_draw(code)),
     gachaReady:() => ({ok:true}),
+    characterChoices:async () => [{character_id:1001,label:"Fixture / ID 1001"}],
+    readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() { imageClosed = true; }}}),
   }, offlineEconomy:{ok:true, value:{
     latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
     owned:[null], balances:{"1":10,"3":100},
@@ -64,9 +67,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   t.after(() => gameAssets.free());
   const repairRequests = [];
   const receiptRequests = new Map();
+  let imageClosed = false;
+  const errors = [];
   let current = true;
   const ui = installOfflineEconomyUI(runtime, {current:() => current,
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
+    showError:(_detail, _message, code) => errors.push(code),
     repairGameData:async redownload => {
       repairRequests.push(redownload);
       return {ok:true};
@@ -138,7 +144,9 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(retry.hidden,false);
   const older = ui.refreshOfflineEconomy(12, true);
   const newer = ui.refreshOfflineEconomy(15, true);
-  const receipt = id => ({ok:true,value:{receipt:{gacha_operation_id:id,awarded:[]},receiptIds:[15,12]}});
+  const receipt = id => ({ok:true,value:{receipt:{gacha_operation_id:id,awarded:[
+    {character_id:1001,owned_instance_id:3}, {character_id:11001,owned_instance_id:4},
+  ]},receiptIds:[15,12]}});
   receiptRequests.get(12)(receipt(12));
   await older;
   assert.equal(runtime.offlineEconomy.value.latestDraw,null);
@@ -146,6 +154,11 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(15)(receipt(15));
   await Promise.all([newer,repeated]);
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(awards.rows.map(row => row.children[0]),
+    ["Fixture / ID 1001・所持個体 3", "Character ID 11001（Master未収録）・所持個体 4"]);
+  assert.equal(imageClosed,true);
+  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
