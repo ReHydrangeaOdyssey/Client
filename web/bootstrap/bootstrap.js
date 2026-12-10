@@ -46,9 +46,11 @@ function showAcquisitionFailure(failure, build) {
   const reported = insufficient ? {...failure, diagnostic:"insufficient_storage",
     exception:failure.exception ?? (failure instanceof Error ? failure : undefined)} : failure;
   reportBootFailure("acquire_build", reported, build);
-  status.textContent = insufficient
+  const message = insufficient
     ? "端末の空き容量が不足しています。空き容量を確保してから取得を再試行してください。"
     : failure.error ?? failure.message;
+  const path = failure.path ?? failure.logContext?.path;
+  status.textContent = [message, path].filter(Boolean).join("\n");
   retry.hidden = false;
 }
 
