@@ -165,13 +165,15 @@ export function installQuestRecoveryActions(runtime, {
     const resumed = await enterQuest(canEnter => retry
       ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter)
       : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest, canEnter), visit, runtime.active, undefined, retry);
-    if (!resumed.ok && current() && (resumed.sceneRestored || resumed.sceneRecoveryError || resumed.questCleanupError)) {
+    if (resumed.ok || !current()) return;
+    const code = resumed.code ?? "QUEST_RESUME_FAILED";
+    const message = resumed.userMessage ?? "クエストの続きを開始できませんでした。";
+    if (resumed.sceneRestored || resumed.sceneRecoveryError || resumed.questCleanupError) {
       showError(resumed.sceneRecoveryError || resumed.questCleanupError
-        ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,
-        "クエストの続きを開始できませんでした。", "QUEST_RESUME_FAILED");
-    } else if (!resumed.ok && current() && getHomeVisit() === visit) {
-      questRecoveryStatus.textContent = userError("QUEST_RESUME_FAILED",
-        "クエストの続きを開始できませんでした。", resumed.error);
+        ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError,
+          timeout:resumed.timeoutDetail} : resumed.timeoutDetail ?? resumed.error, message, code);
+    } else if (getHomeVisit() === visit) {
+      questRecoveryStatus.textContent = userError(code, message, resumed.error);
     }
   });
   questRecoveryDelete.onclick = () => runQuestRecovery(async () => {

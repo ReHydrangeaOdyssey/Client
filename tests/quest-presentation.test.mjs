@@ -1503,6 +1503,23 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   assert.deepEqual(calls.slice(-2), ["restore", [true,undefined,["quest_json","quest_metadata_json"]]]);
 });
 
+test("Home Quest resume keeps the admission timeout reason after returning to Home", async () => {
+  const runtime = {questRecovery:{kind:"resume_verified", checkpointDigest:"checkpoint"}};
+  const resume = {};
+  const errors = [];
+  const timeoutDetail = {stage:"character_resources", elapsed_ms:60_000, timeout_ms:60_000, origin_scene:"home"};
+  const userMessage = "クエストの準備が時間内に終わりませんでした。";
+  installQuestRecoveryActions(runtime, {
+    current:() => true, getHomeVisit:() => 1, getBattleEntry:() => ({}),
+    questRecoveryRetry:{}, questRecoveryDelete:{}, questResume:resume, questRecoveryStatus:{},
+    enterQuest:async () => ({ok:false, code:"QUEST_LOADING_TIMEOUT", sceneRestored:true,
+      error:userMessage, userMessage, timeoutDetail}),
+    showError:(...args) => errors.push(args),
+  });
+  await resume.onclick();
+  assert.deepEqual(errors, [[timeoutDetail, userMessage, "QUEST_LOADING_TIMEOUT"]]);
+});
+
 test("Quest Wave setup applies the saved side and primary cell once per individual", () => {
   const view = new QuestPresentation();
   const roster = [
