@@ -1441,17 +1441,19 @@ test("Quest returns from the committed battle Scene when admission fails before 
 async function checkCommittedQuestEntry(failure) {
   const ok = value => ({ok:true,value});
   const origin = {scene:"quest_select"};
-  let active = {scene:"loading"};
+  let active = origin;
+  let now = 0;
   const calls = [];
   const enterScene = async (scene, _authorization, stage) => {
     const target = {scene};
     if (stage) {
       const staged = await stage(target, () => true);
       if (!staged.ok) return staged;
-      assert.equal(staged.canCommit(), true);
+      assert.equal(staged.canCommit?.() ?? stage.beforeDrawDeadline?.(), true);
     }
     active = target;
     calls.push(scene);
+    if (scene === "quest_select" || (failure === "expired" && scene === "quest_buttle")) now = 60_000;
     if (failure === "publish" && scene === "quest_buttle")
       return {ok:false,error:"Field publication failed"};
     return ok(target);
@@ -1460,25 +1462,29 @@ async function checkCommittedQuestEntry(failure) {
     wave:{wave_index:() => 1, free:() => calls.push("free")},
     storage:{release:() => calls.push("release")},
   };
-  const result = await enterQuestSession({
+  const run = questAdmissionLoading({runtime:{get active() { return active; }},
+    enterScene:(name, stage) => enterScene(name, undefined, stage),
+    now:() => now, schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },
+    cancel() {}, setStatus() {}, reportTimeout() {},
+  });
+  const result = await run({origin, current:() => true, prepare:admission => enterQuestSession({
     acquire:() => ok(session), current:() => true, canEnter:() => true, deferAcquisition:true,
     prepare:questBattleEntry({scene:"quest_buttle", enterScene, currentScene:() => active,
       stageField:() => ok(null)}),
-    admission:{origin, valid:() => true, beforeDeadline:() => failure !== "expired",
-      setStage() {}, waitMinimum:async () => {}},
+    admission,
     activateClock:() => {
       assert.equal(failure, "clock", "Failed admission must not start the clock");
       return {ok:false,error:"Clock unavailable"};
     },
     detachClock() {},
     attach:() => assert.fail("Battle must not start"),
-  });
-  assert.equal(result.error, {expired:"クエストの準備期限を過ぎました。", clock:"Clock unavailable",
-    publish:"Field publication failed"}[failure]);
+  })});
+  if (failure === "expired") assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+  else assert.equal(result.error, {clock:"Clock unavailable", publish:"Field publication failed"}[failure]);
   assert.equal(result.savedWaveIndex, 1);
   assert.equal(result.sceneRestored, true);
   assert.equal(active.scene, origin.scene);
-  assert.deepEqual(calls, ["quest_buttle", "free", "release", "quest_select"]);
+  assert.deepEqual(calls, ["loading", "quest_buttle", "free", "release", "quest_select"]);
 }
 
 test("new Quest acquires its Run only after battle Scene preparation and keeps a saved Wave on display failure", async () => {

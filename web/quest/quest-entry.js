@@ -60,7 +60,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       : await (continueTransition ?? enterScene)(scene);
     const battle = currentScene();
     if (battle?.scene === scene && battle !== origin) admission?.trackBattle?.(battle);
-    if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
+    if (!admission && !continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
     if (!entered.ok) return entered;
