@@ -458,13 +458,14 @@ async function start(networkOnly, signal, updateDeadline) {
   };
   const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
   const checkEntry = view.checkEntry;
-  view.checkEntry = async name => {
+  view.checkEntry = async (name, signal) => {
+    signal?.throwIfAborted();
     if (runtime.active?.scene === "home" && !["home", "title", "result_quest"].includes(name)) {
       const recovery = await readQuestRecovery();
       if (!recovery.ok) return recovery;
       if (recovery.value.kind === "reward") return fail("先にクエストの確定報酬を確認してください。");
     }
-    return checkEntry(name);
+    return checkEntry(name, signal);
   };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),

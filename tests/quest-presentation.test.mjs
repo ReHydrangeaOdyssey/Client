@@ -252,6 +252,27 @@ test("Quest admission measures its deadline from the first drawn loading frame",
   assert.equal(runtime.active.scene, origin.scene);
   assert.equal(reports.length, 1);
 });
+
+test("authored Quest retry carries the admission deadline into the battle Scene transition", async () => {
+  const runtime = {active:{scene:"loading"}};
+  const authorization = {};
+  const controller = new AbortController();
+  let valid = true;
+  let disposed = false;
+  installQuestResults(runtime, {questSceneTransition:authorization});
+  const failed = await runtime.questResults.retryScene(async (name, token, stage) => {
+    assert.equal(name, "quest_buttle");
+    assert.equal(token, authorization);
+    assert.equal(stage.signal, controller.signal);
+    return stage({}, () => true);
+  }, () => ({ok:true, value:{dispose() { disposed = true; }}}), {
+    signal:controller.signal, valid:() => valid,
+    waitMinimum() { valid = false; },
+  });
+  assert.equal(failed.ok, false);
+  assert.equal(disposed, true);
+  assert.equal(runtime.active.scene, "loading");
+});
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
