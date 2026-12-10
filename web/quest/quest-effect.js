@@ -1,4 +1,4 @@
-import {fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../shared/io.js";
 
 function missingMovement(error) {
   if (error?.supportCode?.startsWith("ASSET_DICTIONARY_")) return false;
@@ -39,6 +39,57 @@ export async function prepareQuestEffect(prepare, fallback) {
   } catch (error) {
     if (missingMovement(error)) return missing();
     throw error;
+  }
+}
+
+export async function prepareQuestNormalEffects(wave, {gameAssets, assets, current}) {
+  const plan = gameAssets.questNormalEffects(wave);
+  if (!plan.ok) return plan;
+  const {primary, fallback} = plan.value;
+  const effects = new Map();
+  const stale = () => fail("クエストの攻撃エフェクト準備が失効しました。");
+  const dispose = (release = () => {}) => {
+    for (const effect of effects.values()) {
+      if (!effect) continue;
+      for (const image of effect.images) release(image);
+      effect.dispose();
+    }
+    effects.clear();
+  };
+  const load = async name => {
+    if (!current()) return stale();
+    const attempt = await boundary(() => prepareQuestEffect(async () => ok(await assets.attackEffect(name)), null));
+    const result = attempt.ok ? attempt.value : attempt;
+    if (!result.ok) return result;
+    const effect = result.value;
+    effects.set(name, effect);
+    if (!current()) return stale();
+    if (effect && typeof effect.hitTiming !== "function")
+      return fail("攻撃エフェクトのアーマチュアが必要です: " + name);
+    if (effect) return boundary(() => effect.hitTiming());
+    return ok(null);
+  };
+  let ready = false;
+  try {
+    for (const name of primary) {
+      const loaded = await load(name);
+      if (!loaded.ok) return loaded;
+    }
+    if ([...effects.values()].some(effect => !effect) && !effects.has(fallback)) {
+      const loaded = await load(fallback);
+      if (!loaded.ok) return loaded;
+    }
+    ready = true;
+    return ok({
+      borrow(name) {
+        if (!effects.has(name)) throw new Error("準備済みの攻撃エフェクトに含まれていません: " + name);
+        const effect = effects.get(name);
+        return effect ? {...effect, images:[], dispose() {}} : null;
+      },
+      dispose,
+    });
+  } finally {
+    if (!ready) dispose();
   }
 }
 

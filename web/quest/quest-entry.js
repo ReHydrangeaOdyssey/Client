@@ -6,7 +6,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     let resources;
     if (admission && prepareResources) {
       admission.setStage("全 Wave のキャラクター表示素材を検証中");
-      const checked = await prepareResources(wave, active);
+      const checked = await prepareResources(wave, active, admission.setStage);
       if (!checked.ok) return checked;
       resources = checked.value;
     }

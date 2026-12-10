@@ -2,12 +2,29 @@ import {fail, ok} from "../shared/io.js";
 import {QuestPresentation} from "./quest-presentation.js";
 import {QuestFieldVisuals} from "./quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest-normal-motion.js";
-import {startNormalEffect} from "./quest-effect.js";
+import {prepareQuestNormalEffects, startNormalEffect} from "./quest-effect.js";
 import {prepareQuestDisplayModels} from "./quest-display-preparation.js";
 
 export function installQuestFieldController(runtime, view) {
-  runtime.prepareQuestDisplayModels = (wave, allyOrientation, current) =>
-    prepareQuestDisplayModels(wave, {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current});
+  runtime.prepareQuestDisplayModels = async (wave, allyOrientation, current, prepareNormalEffects, setStage) => {
+    const options = {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current};
+    const models = await prepareQuestDisplayModels(wave, options);
+    if (!models.ok || !prepareNormalEffects) return models;
+    let effects;
+    try {
+      setStage("全 Wave の通常攻撃エフェクトを準備中");
+      effects = await prepareQuestNormalEffects(wave, options);
+      if (!effects.ok) return effects;
+      return ok({...models.value, normalEffects:effects.value,
+        dispose(release) {
+          try { effects.value.dispose(release); }
+          finally { models.value.dispose(release); }
+        },
+      });
+    } finally {
+      if (!effects?.ok) models.value.dispose();
+    }
+  };
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
@@ -21,9 +38,11 @@ export function installQuestFieldController(runtime, view) {
       !battle.signal.aborted && runtime.questPresentation.movementCurrent(movement));
     if (!current()) return fail("Questの演出先が更新されました。");
     const selection = runtime.gameAssets.questAttackEffect(field.questId, actor.id, actor.ally, {
-      hasTarget:false,bossType:motion.bossType,trayType:motion.trayType,side:actor.ally ? "RIGHT" : "LEFT",
+      hasTarget:false,bossType:actor.boss_type ?? 0,trayType:motion.trayType,side:actor.ally ? "RIGHT" : "LEFT",
     });
-    const prepared = await startNormalEffect({selection,current,start,load:name => view.assets.attackEffect(name)});
+    const effects = displayResources?.normalEffects;
+    const prepared = await startNormalEffect({selection,current,start,
+      load:name => effects ? effects.borrow(name) : view.assets.attackEffect(name)});
     return prepared.ok ? ok({type:motion.type,...prepared.value}) : prepared;
   };
   let fieldRequest = 0;

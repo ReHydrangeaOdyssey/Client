@@ -4,7 +4,7 @@ import test from "node:test";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
-import {startNormalEffect} from "../web/quest/quest-effect.js";
+import {prepareQuestNormalEffects, startNormalEffect} from "../web/quest/quest-effect.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
@@ -27,6 +27,40 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
+
+test("normal attack playback borrows the admitted effect and fallback without further reads", async () => {
+  const events = [];
+  const loaded = await prepareQuestNormalEffects({}, {
+    current:() => true,
+    gameAssets:{questNormalEffects:() => ({ok:true,value:{primary:["normal", "boss"],fallback:"default"}})},
+    assets:{async attackEffect(name) {
+      events.push(name);
+      return name === "boss" ? null : {
+        images:[name],
+        hitTiming:() => ({start:1,span:2,spanFlip:3}),
+        dispose:() => events.push("dispose " + name),
+      };
+    }},
+  });
+  assert.equal(loaded.ok, true);
+  assert.deepEqual(events, ["normal","boss","default"]);
+  const borrowed = loaded.value;
+  const played = await startNormalEffect({
+    selection:{ok:true,value:{effect:"boss",fallback:"default"}},
+    load:name => borrowed.borrow(name),
+    current:() => true,
+    start(effect, name) {
+      assert.equal(name, "default");
+      effect.dispose();
+      return {ok:true};
+    },
+  });
+  assert.equal(played.value.attackEffect.effect, "default");
+  assert.deepEqual(events, ["normal","boss","default"]);
+  borrowed.dispose(image => events.push("release " + image));
+  assert.deepEqual(events, ["normal","boss","default","release normal","dispose normal",
+    "release default","dispose default"]);
+});
 
 test("Quest admission verifies selected models for future Waves and shares inspection of the same file", async () => {
   const calls = [];

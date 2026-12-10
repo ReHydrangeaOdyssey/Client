@@ -115,6 +115,7 @@ export class GameAssets {
       questId, actorId, ally, JSON.stringify(display), JSON.stringify(available),
     ));
   }
+  questNormalEffects(wave) { return JSON.parse(this.#core.quest_normal_effects(wave)); }
   questSkillTiming(skillId) { return JSON.parse(this.#core.quest_skill_timing(skillId)); }
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }

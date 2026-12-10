@@ -331,6 +331,9 @@ impl GameAssetsCore {
     pub fn quest_battle_view(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.quest_battle_view(&wave.wave))
     }
+    pub fn quest_normal_effects(&self, wave: &QuestWaveCore) -> String {
+        crate::platform::response(self.0.quest_normal_effects(&wave.wave))
+    }
     pub fn quest_battle_hud(&self, wave: &QuestWaveCore) -> Result<String, JsValue> {
         self.0
             .quest_battle_hud(&wave.wave)

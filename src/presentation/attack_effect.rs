@@ -1,7 +1,18 @@
 use super::Outcome;
 use serde_json::{Value, json};
 
-const FALLBACK: &str = "effect_xx_xx";
+pub(crate) const FALLBACK: &str = "effect_xx_xx";
+
+pub(crate) fn candidate_name(effect: Option<i32>, special: bool, side: &str) -> String {
+    let effect = effect.filter(|value| *value > 0);
+    let suffix = if effect.is_some() && special {
+        "b"
+    } else {
+        side
+    };
+    let effect = effect.unwrap_or(11);
+    format!("effect_hit_{effect:02}_{suffix}")
+}
 
 pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
     let error = "Resolved attack effect inputs required";
@@ -27,14 +38,7 @@ pub fn select(input: &Value, resolved: Option<&Value>) -> Outcome {
         _ => return Err(error),
     };
     let special = boss > 1 && tray > 4;
-    let effect = effect.filter(|value| *value > 0);
-    let suffix = if effect.is_some() && special {
-        "b"
-    } else {
-        side
-    };
-    let effect = effect.unwrap_or(11);
-    let name = format!("effect_hit_{effect:02}_{suffix}");
+    let name = candidate_name(effect, special, side);
     let motion = if special { "attack2" } else { "attack" };
     let Some(resolved) = resolved else {
         return Ok(json!({"reuse":false,"motion":motion,"effect":name,"fallback":FALLBACK}));
