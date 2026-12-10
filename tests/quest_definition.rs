@@ -2643,6 +2643,17 @@ fn unresolved_skill_blocks_only_its_quest() {
         unavailable["blockers"],
         json!(["unavailable_quest_metadata"])
     );
+    let corrupt_metadata =
+        json!({"ok":false,"kind":"corrupt","path":metadata_path,"diagnostic":"hash_mismatch"});
+    partial_catalog.set_status(json!({"failures":[corrupt_metadata]}));
+    assert_eq!(
+        partial_catalog.quest_entries()[1]["readiness"],
+        corrupt_metadata
+    );
+    assert_ne!(
+        partial_catalog.quest_entries()[0]["readiness"],
+        corrupt_metadata
+    );
     let available_entries = complete_entries
         .iter()
         .filter(|entry| entry["path"] != "./assets/quest/1.json")

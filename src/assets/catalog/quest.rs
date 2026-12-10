@@ -78,12 +78,25 @@ impl Catalog {
         let Some(candidate) = &self.candidate else {
             return json!([]);
         };
+        let failures: std::collections::BTreeMap<_, _> = self.status["failures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|failure| Some((failure["path"].as_str()?, failure)))
+            .collect();
         Value::Array(
             candidate
                 .quest_paths
-                .keys()
-                .map(|&id| {
-                    let readiness = Self::known_quest_readiness(candidate, id);
+                .iter()
+                .map(|(&id, path)| {
+                    let metadata = format!("./assets/data/quest_metadata/{id}.json");
+                    let failure = [path.as_str(), metadata.as_str()]
+                        .into_iter()
+                        .filter_map(|path| failures.get(path).copied())
+                        .min_by_key(|failure| failure["kind"] != "invalid_published_data");
+                    let readiness = failure
+                        .cloned()
+                        .unwrap_or_else(|| Self::known_quest_readiness(candidate, id));
                     let wave_count = candidate.quest_waves.get(&id).map(Vec::len);
                     json!({"quest_id":id,"wave_count":wave_count,"readiness":readiness})
                 })
