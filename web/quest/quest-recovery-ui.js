@@ -153,9 +153,10 @@ export function installQuestRecoveryActions(runtime, {
     const visit = getHomeVisit();
     const candidate = runtime.questRecovery;
     if (!["resume_verified", "defeat_verified"].includes(candidate?.kind) || !getBattleEntry()) return;
-    const resumed = await enterQuest(() => candidate.kind === "defeat_verified"
-      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest)
-      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit);
+    const retry = candidate.kind === "defeat_verified";
+    const resumed = await enterQuest(canEnter => retry
+      ? runtime.gameAssets.retrySavedQuest(candidate.checkpointDigest, canEnter)
+      : runtime.gameAssets.resumeQuestWave(candidate.checkpointDigest), visit, runtime.active, undefined, retry);
     if (!resumed.ok && current() && (resumed.sceneRestored || resumed.sceneRecoveryError)) {
       showError(resumed.sceneRecoveryError || resumed.questCleanupError
         ? {start:resumed.error, restore:resumed.sceneRecoveryError, cleanup:resumed.questCleanupError} : resumed.error,

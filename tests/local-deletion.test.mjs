@@ -2518,6 +2518,20 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(recoveredDefeat.value.kind,"defeat_confirmation");
       assert.equal(recoveredDefeat.value.result.quest_run_id,retried.quest_run_id);
       assert.equal((await newBuild.resumeQuestWave(recoveredDefeat.checkpointDigest)).ok,false);
+      const nextRetryId = env.records.get("state").next_run_id;
+      const prepareRetry = questBattleEntry({
+        scene:"quest_buttle", currentScene:() => ({scene:"home"}),
+        enterScene:async () => ({ok:false,error:"BGM preparation failed"}),
+        stageField:() => assert.fail("Unprepared Scene must not stage the field"),
+      });
+      const rejectedRetry = await enterQuestSession({
+        acquire:current => newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest, current),
+        prepare:prepareRetry, canEnter:() => true, deferAcquisition:true,
+      });
+      assert.equal(rejectedRetry.error,"BGM preparation failed");
+      assert.equal((await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest, () => false)).ok,false);
+      assert.equal(env.records.get("state").next_run_id,nextRetryId);
+      assert.deepEqual(await readQuestRecovery(),recoveredDefeat);
       env.failures.add(".cache/quest.json");
       assert.equal((await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest)).ok,false);
       env.failures.delete(".cache/quest.json");

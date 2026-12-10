@@ -398,7 +398,7 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
-  async retrySavedQuest(expectedDigest) {
+  async retrySavedQuest(expectedDigest, current = () => true) {
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
@@ -408,7 +408,7 @@ export class GameAssets {
       if (!saved.ok) return saved;
       if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
         return fail("再挑戦する保存データが更新されました。");
-      retried = await this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party}, this.#published);
+      retried = await this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party}, this.#published, current);
       return retried.ok ? ok({wave:retried.value, storage}) : retried;
     } finally {
       if (!retried?.ok) await storage.release();
