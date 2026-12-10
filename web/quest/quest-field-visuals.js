@@ -1,4 +1,5 @@
 import {boundary, fail, ok} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {readCharacterMovementModel} from "./character-display-settings.js";
 import {readEnemyMovementModel} from "./enemy-display-settings.js";
 
@@ -10,6 +11,7 @@ export class QuestFieldVisuals {
   #retired = new Set();
   #retirement = null;
   #questId;
+  #waveIndex;
   #fallback = null;
   #closed = false;
   #mounted = false;
@@ -30,6 +32,7 @@ export class QuestFieldVisuals {
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
       const initialized = this.presentation.ensureWave(wave);
       if (!initialized.ok) throw new Error(initialized.error);
+      this.#waveIndex = wave.wave_index?.();
       const actors = JSON.parse(wave.presentation_roster()).map(actor => ({...actor,state:0}));
       for (const actor of actors) {
         if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
@@ -64,7 +67,9 @@ export class QuestFieldVisuals {
         : ok(null);
     });
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-    const model = resolved.ok && resolved.value.ok ? resolved.value.value : null;
+    const selection = resolved.ok ? resolved.value : resolved;
+    if (!selection.ok) this.#reportModelFailure("resolve_selection", selection, questId, actor);
+    const model = selection.ok ? selection.value : null;
     this.#models.set(actor.instance_id, model);
     return model;
   }
@@ -83,6 +88,7 @@ export class QuestFieldVisuals {
     }
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
     if (animation && animation.exception?.name !== "MissingMovementError") {
+      this.#reportModelFailure("load_animation", animation, questId, actor, model);
       this.gameAssets.invalidateDisplayModel(model.structureRef, model);
       for (const [id, cached] of this.#models) {
         if (cached?.structureRef === model.structureRef && cached.fingerprint === model.fingerprint)
@@ -106,6 +112,17 @@ export class QuestFieldVisuals {
     }
     const followUp = movement?.serial != null && movement.complete !== false ? movement : null;
     this.#replace(actor.instance_id, {resource:fallback, movement:followUp, completed:false});
+  }
+
+  #reportModelFailure(stage, failure, questId, actor, model = null) {
+    reportError(failure.code ?? "QUEST_DISPLAY_MODEL_FAILED", {
+      component:"quest", operation:"display_model", exception:failure.exception,
+      occurrence:failure.exception ?? failure,
+      detail:{stage, path:model?.file, quest_id:questId, wave:this.#waveIndex, id:actor.id,
+        master_kind:actor.ally ? "character" : "enemy",
+        diagnostic:failure.exception?.name === "StaleDisplayModelError" ? "display_model_fingerprint_changed"
+          : stage === "load_animation" ? "display_model_animation_unavailable" : "display_model_selection_unreadable"},
+    });
   }
 
   #replace(id, next) {

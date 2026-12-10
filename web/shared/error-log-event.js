@@ -25,6 +25,9 @@ const messages = {
   size_or_hash_mismatch:"The size or SHA-256 of the file differs from its published metadata.",
   json_size_limit_exceeded:"The static manifest exceeds the permitted size.",
   duplicate_id:"A Master record ID occurs more than once.",
+  display_model_fingerprint_changed:"The selected display model no longer matches the verified structure fingerprint.",
+  display_model_animation_unavailable:"The selected display model or one of its animation dependencies could not be loaded.",
+  display_model_selection_unreadable:"The saved display model selection could not be read or validated.",
 };
 
 function safePath(value) {
