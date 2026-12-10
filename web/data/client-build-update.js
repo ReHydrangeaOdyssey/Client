@@ -23,7 +23,8 @@ function updateManifestChecks(active, manual, signal) {
   const policy = boundary(() => fetchDictionaryPolicy(signal));
   const dictionary = boundary(async () => {
     const settings = await policy;
-    if (!settings.ok || !settings.value.ok) return {reason:"運営の辞書更新設定を確認できません。"};
+    if (!settings.ok || !settings.value.ok) return {reason:"運営の辞書更新設定を確認できません。",
+      failure:settings.ok ? settings.value : settings};
     if (!settings.value.value.enabled) return {reason:"運営が辞書更新を停止しています。"};
     if (!manual && !await readDictionaryUpdatePreference()) return {reason:"辞書の自動更新はオフです。"};
     signal?.throwIfAborted();
@@ -171,7 +172,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     const dictionaryFailure = dictionary?.ok ? dictionary.value.failure : dictionary;
     if (dictionaryFailure && (dictionaryFailure.httpStatus || navigator.onLine))
       reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
-        component:"distribution", operation:"check_dictionary_manifest", exception:dictionaryFailure.exception,
+        component:"distribution",
+        operation:dictionaryFailure.path === "config.cfg" ? "read_operator_policy" : "check_dictionary_manifest",
+        exception:dictionaryFailure.exception,
         detail:{...dictionaryFailure.logContext, path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
           diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
       });

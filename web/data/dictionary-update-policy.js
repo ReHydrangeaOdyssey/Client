@@ -1,4 +1,4 @@
-import {assetPolicy, fail, fetchBytes, ok} from "../shared/io.js";
+import {assetPolicy, boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, guardedWrite, withLocks} from "./offline-store.js";
 import {readSettingText, writeValidatedSetting} from "./settings-file.js";
 
@@ -30,9 +30,12 @@ export async function fetchDictionaryPolicy(signal) {
   if (!limit.ok) return limit;
   const received = await fetchBytes("config.cfg", {updatePolicy:true, limit:limit.value, signal});
   if (!received.ok) return received;
-  const text = decoder.decode(received.value);
+  const decoded = await boundary(() => decoder.decode(received.value));
+  if (!decoded.ok) return Object.assign(decoded, {path:received.path, diagnostic:"invalid_operator_policy"});
+  const text = decoded.value;
   const parsed = assetPolicy("operatorDictionarySettings", text);
-  if (!parsed.ok) return {...fail("運営の辞書更新設定が不正です。"), diagnostic:"invalid_operator_policy"};
+  if (!parsed.ok) return {...fail("運営の辞書更新設定が不正です。"), path:received.path,
+    diagnostic:"invalid_operator_policy"};
   return ok({enabled:parsed.value.update_asset_dictionary, text});
 }
 
