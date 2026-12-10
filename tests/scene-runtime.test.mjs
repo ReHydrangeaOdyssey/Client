@@ -13,6 +13,7 @@ import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
+import {createGameDataPreparation} from "../web/data/game-data-preparation.js";
 import {watchStartupPreparation} from "../web/data/startup-recovery-ui.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
@@ -182,6 +183,32 @@ test("Home navigation supplies only missing fixed Scene links", async t => {
     await obsolete;
     assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：4");
   } finally { view.dispose(); }
+});
+
+test("only the latest game-data preparation updates progress and saved party", async () => {
+  const reports = [];
+  const pending = [];
+  const retry = {};
+  const runtime = {gameAssets:{prepare:options => new Promise(resolve => pending.push({options, resolve}))},
+    questParty:{read:async () => ({ok:true,value:"party"})}};
+  const prepare = createGameDataPreparation(runtime, {
+    current:() => true, dataRetry:retry,
+    dataStatus:{onProgress:task => reports.push(task), showDataStatus:result => reports.push(result.value),
+      finish() { reports.push("finished"); retry.disabled = false; }},
+    refreshQuestSelection() {}, verifyQuestResume:async () => {},
+  });
+  const older = prepare(false);
+  const newest = prepare(true);
+  pending[0].options.onProgress("old progress");
+  pending[0].resolve({ok:true,value:"old"});
+  await older;
+  assert.deepEqual(reports,[]);
+  assert.equal(retry.disabled,true);
+  pending[1].options.onProgress("new progress");
+  pending[1].resolve({ok:true,value:"new"});
+  await newest;
+  assert.deepEqual(reports,["new progress","new","finished"]);
+  assert.equal(runtime.questPartyState.value,"party");
 });
 
 test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {

@@ -4,35 +4,41 @@ export function createGameDataPreparation(runtime, {
   dataRetry, dataStatus, current, refreshQuestSelection, verifyQuestResume,
   refreshRewardItems, refreshOfflineEconomy, questPartyMessages, showError,
 }) {
+  let latest = 0;
   return async (redownload, alreadyPrepared, repairKinds) => {
+    const request = ++latest;
+    const stillCurrent = () => request === latest && current();
     dataRetry.disabled = true;
     try {
       const result = alreadyPrepared ?? await runtime.gameAssets.prepare({
-        redownload, onProgress: dataStatus.onProgress, repairKinds,
+        redownload, repairKinds,
+        onProgress(...progress) { if (stillCurrent()) dataStatus.onProgress(...progress); },
       });
+      if (!stillCurrent()) return result;
       dataStatus.showDataStatus(result);
-      if (current() && (result.ok || result.publication))
-        refreshQuestSelection();
-      if (current()) await verifyQuestResume();
-      if (current() && runtime.gameAssets.hasPublishedCandidate) {
+      if (result.ok || result.publication) refreshQuestSelection();
+      await verifyQuestResume();
+      if (stillCurrent() && runtime.gameAssets.hasPublishedCandidate) {
         refreshRewardItems();
         await refreshOfflineEconomy();
       }
-      if (!current()) return result;
-      runtime.questPartyState = await runtime.questParty.read();
-      if (!runtime.questPartyState.ok) {
-        const {error, code} = runtime.questPartyState;
+      if (!stillCurrent()) return result;
+      const party = await runtime.questParty.read();
+      if (!stillCurrent()) return result;
+      runtime.questPartyState = party;
+      if (!party.ok) {
+        const {error, code} = party;
         if (Object.hasOwn(questPartyMessages, code)) showError(error, questPartyMessages[code], code);
         else showError(error, "保存したクエストの編成を読み込めませんでした。", "QUEST_PARTY_READ_FAILED");
       }
       return result;
     } catch (error) {
       const result = fail(error?.message ?? error);
-      dataStatus.showDataStatus(result);
+      if (stillCurrent()) dataStatus.showDataStatus(result);
       return result;
     }
     finally {
-      dataStatus.finish();
+      if (stillCurrent()) dataStatus.finish();
     }
   };
 }
