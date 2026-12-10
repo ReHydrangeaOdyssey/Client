@@ -26,7 +26,7 @@ export async function inspectDeletionFiles(categories) {
       if(handle.kind==="directory") {
         // Only these user-data roots can contain deletable files; protected roots are never opened.
         if(!prefix&&!["cache","settings",".cache"].includes(name))continue;
-        if(["cache/game_assets","settings/gacha"].includes(path))continue;
+        if(["cache/game_assets","cache/unknown_resource","settings/gacha"].includes(path))continue;
         await visit(handle,path+'/');
       }else{
         const category=deletionPolicy("category",path,[]);

@@ -10,11 +10,12 @@ const SETTINGS: [&str; 6] = [
     "settings/enemy_display_selections.json",
 ];
 
-const RECOVERY_CACHE_PREFIXES: [&str; 4] = [
+const PROTECTED_CACHE_PREFIXES: [&str; 5] = [
     "cache/game_assets/",
     "cache/obsolete_assets/",
     "cache/temp/asset_ops/",
     "cache/temp/asset_repair/",
+    "cache/unknown_resource/",
 ];
 
 fn user_asset(path: &str, allowed: &BTreeSet<String>) -> bool {
@@ -50,7 +51,7 @@ pub(super) fn category(path: &str, allowed: &BTreeSet<String>) -> Option<&'stati
     } else if SETTINGS.contains(&path) {
         Some("settings")
     } else if path.starts_with("cache/")
-        && !RECOVERY_CACHE_PREFIXES
+        && !PROTECTED_CACHE_PREFIXES
             .iter()
             .any(|prefix| path.starts_with(prefix))
     {
@@ -82,13 +83,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ordinary_cache_deletion_preserves_distribution_recovery_files() {
+    fn ordinary_cache_deletion_preserves_recovery_and_retired_asset_files() {
         let allowed = BTreeSet::new();
         for protected in [
             "cache/game_assets/active.json",
             "cache/obsolete_assets/1/portraits/original.png",
             "cache/temp/asset_ops/1/journal.json",
             "cache/temp/asset_repair/1/evidence/0",
+            "cache/unknown_resource/assignments.json",
+            "cache/unknown_resource/1/source",
         ] {
             assert_eq!(category(protected, &allowed), None, "{protected}");
         }
