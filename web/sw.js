@@ -334,9 +334,25 @@ async function downloadBootstrap(cache) {
       throw new Error("Bootstrap file integrity check failed");
     files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
   }
-  for (const [path, response] of files) await cache.put(bootstrapCacheUrl(hash, path), response);
-  // Publish the reference only after the entire recovery set has been written.
-  await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+  const marker = await cache.match(manifestUrl().href);
+  const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
+  const staged = [];
+  try {
+    for (const [path, response] of files) {
+      const url = bootstrapCacheUrl(hash, path);
+      await cache.put(url, response);
+      staged.push(url);
+    }
+    // Publish the reference only after the entire recovery set has been written.
+    await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+  } catch (error) {
+    if (current !== hash) {
+      const cleanup = await Promise.allSettled(staged.map(url => cache.delete(url)));
+      if (cleanup.some(result => result.status === "rejected"))
+        console.warn("BOOTSTRAP_STAGE_CLEANUP_FAILED");
+    }
+    throw error;
+  }
 }
 
 async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", signal) {

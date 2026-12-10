@@ -339,11 +339,15 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     entry.path === "./bootstrap/index.html" ? {...entry, size_bytes:Buffer.byteLength(nextHtml),
       sha256:createHash("sha256").update(nextHtml).digest("hex")} : entry)});
   const recoveryCache = cache("reorsg-bootstrap");
-  context.interruptedRecoveryCache = {...recoveryCache, async put(url, value) {
+  const recoveryKeys = [...stores.get("reorsg-bootstrap").keys()];
+  context.interruptedRecoveryCache = {...recoveryCache, async delete(url) {
+    return stores.get("reorsg-bootstrap").delete(url);
+  }, async put(url, value) {
     if (url.endsWith("/bootstrap.js")) throw new DOMException("Cache full", "QuotaExceededError");
     return recoveryCache.put(url, value);
   }};
   await assert.rejects(runInContext("downloadBootstrap(interruptedRecoveryCache)", context), {name:"QuotaExceededError"});
+  assert.deepEqual([...stores.get("reorsg-bootstrap").keys()], recoveryKeys);
   assert.equal(await (await runInContext('readBootstrapFile("index.html")', context)).text(), oldHtml);
   files.set("bootstrap/index.html", oldHtml);
   networkManifest = manifest;
