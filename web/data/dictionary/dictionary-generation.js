@@ -24,13 +24,13 @@ async function downloadDictionary(path, limit, signal) {
   return response.value;
 }
 
-export async function stageDictionaryGeneration({validationLevel, digestListText, signal, onProgress = () => {},
+export async function stageDictionaryGeneration({validationLevel, digestListText, expectedDigests, signal, onProgress = () => {},
   readSource = downloadDictionary}) {
 
   let expected;
   switch (validationLevel) {
     case "digest_verified":
-      expected = policy("dictionaryDigests", digestListText);
+      expected = expectedDigests ?? policy("dictionaryDigests", digestListText);
       break;
     case "schema_only":
       break;

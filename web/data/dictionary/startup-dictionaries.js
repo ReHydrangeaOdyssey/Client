@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {activateDictionaryGeneration, prepareDictionaryGeneration, repairActiveDictionaryGeneration} from "./dictionary-staging.js";
 import {DECODER} from "../game-assets/game-assets-files.js";
@@ -77,13 +77,9 @@ async function activateInitialDictionary(sceneAssets, generation, identity) {
 function verifiedDictionaryOptions(metadata) {
   if (!metadata.dictionaryDigests)
     return {...fail("素材辞書の検証情報が見つかりません。"), code:"ASSET_DICTIONARY_DIGESTS_MISSING"};
-  const digestListText = DECODER.decode(metadata.dictionaryDigests);
-  const manifest = metadata.manifest && JSON.parse(rustCore().validate_game_assets_manifest(
-    DECODER.decode(metadata.manifest)));
-  const digests = assetPolicy("dictionaryDigests", digestListText);
-  const entries = manifest?.value?.files.filter(entry => entry.kind === "asset_dictionary") ?? [];
-  if (!manifest?.ok || !digests.ok || entries.length !== Object.keys(digests.value).length ||
-      entries.some(entry => digests.value[entry.path.split("/")[3]] !== entry.sha256))
+  const digests = metadata.manifest && JSON.parse(rustCore().validate_startup_dictionary_digests(
+    DECODER.decode(metadata.manifest), DECODER.decode(metadata.dictionaryDigests)));
+  if (!digests?.ok)
     return {...fail("素材辞書の検証情報が一致しません。"), code:"ASSET_DICTIONARY_DIGESTS_MISMATCH"};
-  return ok({validationLevel: "digest_verified", digestListText});
+  return ok({validationLevel: "digest_verified", expectedDigests: digests.value});
 }

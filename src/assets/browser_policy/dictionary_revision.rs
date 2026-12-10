@@ -193,6 +193,32 @@ pub(super) fn dictionary_matches_manifest(
     dictionary_files_match(&active["files"], manifest, "size_bytes").map(Value::Bool)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn startup_dictionary_digests(
+    manifest: &str,
+    digest_list: &str,
+) -> Result<Value, &'static str> {
+    let manifest = crate::assets::game_assets::manifest(manifest)
+        .map_err(|_| "invalid_dictionary_manifest")?;
+    let digests = dictionary_digests(digest_list)?;
+    let mut entries = manifest
+        .files
+        .iter()
+        .filter(|entry| entry.kind == "asset_dictionary");
+    if entries.clone().count() != DICTIONARY_EXTENSIONS.len()
+        || !entries.all(|entry| {
+            entry
+                .path
+                .split('/')
+                .nth(3)
+                .is_some_and(|extension| digests[extension] == entry.sha256)
+        })
+    {
+        return Err("dictionary_digests_mismatch");
+    }
+    Ok(digests)
+}
+
 pub(super) fn staged_dictionary_matches_manifest(
     staged: &Value,
     manifest: &Value,

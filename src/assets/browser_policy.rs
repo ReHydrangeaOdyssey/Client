@@ -14,6 +14,8 @@ mod settings;
 pub use dependency::resolve;
 use dictionary::{audio_reference, export_json_dictionary};
 pub use dictionary::{dictionary, voice_reference};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use dictionary_revision::startup_dictionary_digests;
 use dictionary_revision::{
     dictionary_digests, dictionary_generation, dictionary_matches_manifest,
     dictionary_publication_revision, dictionary_relocation_evidence, dictionary_replacement,

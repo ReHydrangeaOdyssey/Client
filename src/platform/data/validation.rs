@@ -20,6 +20,13 @@ pub fn validate_game_assets_manifest(text: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn validate_startup_dictionary_digests(manifest: &str, digests: &str) -> String {
+    crate::serialization::value::response(
+        crate::assets::browser_policy::startup_dictionary_digests(manifest, digests),
+    )
+}
+
+#[wasm_bindgen]
 pub fn validate_game_assets_sources(manifest: &str, files: &str) -> String {
     response((|| {
         let manifest = crate::assets::game_assets::manifest(manifest)?;
