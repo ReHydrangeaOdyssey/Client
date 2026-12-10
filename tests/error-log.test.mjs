@@ -218,6 +218,8 @@ test("a fixed Build is read from its verified Active cache and projects only man
   fixedBytes = raw + "\n";
   const mismatch = await checkPublishedClientBuild(null);
   assert.equal(mismatch.diagnostic,"fixed_build_manifest_conflict");
+  const invalidCorrection = await checkDistributionRevision({id:buildId - 1, manifestHash:hash});
+  assert.equal(invalidCorrection.diagnostic, "fixed_build_manifest_conflict");
   assert.equal(mismatch.logContext.expected_sha256,hash);
   assert.equal(mismatch.logContext.actual_sha256,createHash("sha256").update(fixedBytes).digest("hex"));
   const logged = createErrorEvent("CLIENT_BUILD_UPDATE_FAILED",{detail:{path:mismatch.path,...mismatch.logContext}});

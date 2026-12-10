@@ -100,19 +100,11 @@ function clientBuildUpdateRequired(path, currentId, publishedId) {
 }
 
 export async function checkDistributionRevision(activeBuild) {
-  const path = staticManifestPath;
-  const limit = assetPolicy("jsonByteLimit");
-  if (!limit.ok) return limit;
-  const received = await fetchBytes(path, {networkOnly:true, limit:limit.value});
-  if (!received.ok) return received;
-  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
-  if (!decoded.ok) return corruptData("manifest", path, "invalid_json");
-  const identity = assetPolicy("staticManifestV3", decoded.value);
-  if (!identity.ok) return corruptData("manifest", path, identity.error);
-  if (activeBuild?.id !== identity.value.client_build_id)
-    return clientBuildUpdateRequired(path, activeBuild?.id, identity.value.client_build_id);
-  return await digest(received.value) === activeBuild.manifestHash ? ok({changed:false})
-    : corruptData("manifest", path, "client_build_manifest_conflict");
+  const published = await checkPublishedClientBuild(activeBuild);
+  if (!published.ok) return published;
+  if (published.value.changed)
+    return clientBuildUpdateRequired(staticManifestPath, activeBuild?.id, published.value.id);
+  return ok({changed:false});
 }
 
 export async function readDistributionManifest({
