@@ -1235,8 +1235,9 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
   let stopped = 0;
   const displayed = [];
   installQuestResults(runtime, {
-    async enterQuestScene(name) {
+    async enterQuestScene(name, stage) {
       assert.equal(name,"result_quest");
+      assert.equal(stage().canCommit(),true);
       return ++transitions === 1 ? resultFailure : {ok:true};
     },
     rewardView:{show:result => displayed.push(result)},
@@ -1250,6 +1251,7 @@ test("a finalized Quest clear retries only the result Scene and preserves the di
     clear(outcome) { assert.equal(outcome,"quest_clear"); finalPresentations++; },
     waitForForeground:async () => {},
   }, runtime.questResults);
+  runtime.questBattle = controller;
   assert.deepEqual(await controller.update(), {...resultFailure,kind:"reward_scene_pending"});
   assert.equal(controller.canRetryWaveEnd,true);
   assert.deepEqual(displayed,[]);

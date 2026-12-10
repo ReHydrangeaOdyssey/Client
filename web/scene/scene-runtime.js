@@ -117,6 +117,14 @@ export class SceneRuntime {
     const previous = this.#active;
     const questAuthorized = this.#questAuthorization !== null && authorization === this.#questAuthorization;
     const inQuestLoading = questAuthorized && previous?.scene === "loading";
+    if (this.#questAuthorization !== null) {
+      const permitted = name === "loading" ? questAuthorized && stage?.signal && stage.beforeDrawDeadline
+        : name === "quest_buttle" ? inQuestLoading && stage?.signal
+        : name === "result_quest" ? questAuthorized && previous?.scene === "quest_buttle" && stage
+        : true;
+      if (!permitted) return {...fail("この画面を開くためのクエスト状態を確認できません。"),
+        code:"QUEST_SCENE_ENTRY_REQUIRED"};
+    }
     if (previous?.scene === "loading" && this.#questLoadingOrigin &&
         !(inQuestLoading && [this.#questLoadingOrigin, "quest_buttle"].includes(name)))
       return fail("クエストの準備中は画面を切り替えられません。");
@@ -130,9 +138,9 @@ export class SceneRuntime {
     if (!started.ok) return started;
     const ticket = started.value;
     this.#adapters.setLoading(true, previous?.scene !== "loading");
-    const result = questAuthorized || stage || this.#trial
+    const result = (name !== "result_quest" && (questAuthorized || stage)) || this.#trial
       ? await this.#prepareResult(ticket, stage, stage?.signal)
-      : await this.#prepareWithDeadline(ticket, acceptedAt);
+      : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
     const finished = this.#call("finishTransition", ticket, result.ok);
     if (!finished.ok) return finished;
     if (result.ok && !enteringBattle)
@@ -144,7 +152,7 @@ export class SceneRuntime {
     const prepared = await boundary(() => this.#prepare(ticket, stage, signal, beforeDeadline));
     return prepared.ok ? prepared.value : prepared;
   }
-  async #prepareWithDeadline(ticket, acceptedAt) {
+  async #prepareWithDeadline(ticket, acceptedAt, stage) {
     const deadline = acceptedAt + SCENE_TRANSITION_TIMEOUT_MS;
     const controller = new AbortController();
     const timeout = {...fail("画面の準備が制限時間内に完了しませんでした。"),
@@ -159,7 +167,7 @@ export class SceneRuntime {
           resolve(timeout);
         }, Math.max(0, deadline - performance.now()));
       });
-      const prepared = this.#prepareResult(ticket, undefined, controller.signal, beforeDeadline)
+      const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline)
         .then(result => {
           if (result.ok || beforeDeadline()) return result;
           controller.abort();

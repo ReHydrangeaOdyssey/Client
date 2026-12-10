@@ -172,6 +172,10 @@ export class QuestBattleController {
   }
   get stoppingWaveInput() { return this.#endingPreparation || this.waveTransitionPending; }
   get savedWaveIndex() { return this.#savedWaveIndex; }
+  hasSavedResult(kind) {
+    if (this.signal.aborted || this.#outcome !== kind) return false;
+    return kind === "defeat" ? this.#defeatSaved : kind === "quest_clear" && this.#finalReward !== null;
+  }
   get canRetryWaveEnd() {
     return !this.#failure && !this.#finished && !this.signal.aborted &&
       (this.#outcome === "next_wave" || this.#outcome === "quest_clear" || this.#outcome === "defeat");

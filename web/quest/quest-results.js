@@ -1,10 +1,16 @@
-import {ok} from "../shared/io.js";
+import {fail, ok} from "../shared/io.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {
   let enteringDefeatRetry = false;
   const playConfirmedMotion = motion =>
     motion.ok && motion.value ? runtime.playQuestMovement(motion.value) : motion;
+  const enterSavedResult = kind => {
+    const battle = runtime.questBattle;
+    const current = () => runtime.questBattle === battle && battle?.hasSavedResult(kind);
+    if (!current()) return fail("確定済みのクエスト結果を確認できません。");
+    return enterQuestScene("result_quest", () => ({...ok(null), canCommit:current}));
+  };
   runtime.questResults = {
     async retryAdmission(continueTransition, current, prepare) {
       enteringDefeatRetry = true;
@@ -15,12 +21,12 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       }
     },
     async defeat(choices) {
-      const entered = await enterQuestScene("result_quest");
+      const entered = await enterSavedResult("defeat");
       if (entered.ok) defeatView.show(choices);
       return entered;
     },
     async clear(reward) {
-      const entered = await enterQuestScene("result_quest");
+      const entered = await enterSavedResult("quest_clear");
       if (entered.ok) rewardView.show(reward);
       return entered;
     },
