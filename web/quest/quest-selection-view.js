@@ -85,7 +85,8 @@ export class QuestSelectionView {
   startSelected(start) {
     const entry = this.#selected();
     if (!this.#visit?.canStart || !entry?.readiness.ok) return fail("開始できるクエストを選んでください。");
-    return this.#run(() => start(entry.quest_id), undefined, true, entry.quest_id);
+    const revision = this.#visit.revision;
+    return this.#run(() => start(entry.quest_id, revision), undefined, true, entry.quest_id);
   }
 
   #renderSelection() {

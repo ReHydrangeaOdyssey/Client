@@ -447,7 +447,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     }),
   });
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
-    id => runRepairableSceneAction(() => runtime.startOfflineQuest(id)),
+    (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
     returnHome, checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
       : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));

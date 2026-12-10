@@ -6,7 +6,8 @@ export function installOfflineQuestEntry(runtime, {
   partyView, current, getHomeVisit, getGeneration, checkReady, getBattleEntry,
   questPartyMessages, sceneErrors, showError,
 }) {
-  const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false) => {
+  const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false,
+    selectionCurrent = () => true) => {
     if (runtime.questEntryRecoveryPending?.()) {
       const message = "先に保存済みデータの復旧案内を確認してください。";
       return {...fail(message), userMessage:message};
@@ -22,7 +23,7 @@ export function installOfflineQuestEntry(runtime, {
       prepare: getBattleEntry(),
       attach: runtime.attachQuestBattle,
       current,
-      canEnter: () => current() && runtime.active === from && getHomeVisit() === visit,
+      canEnter: () => current() && runtime.active === from && getHomeVisit() === visit && selectionCurrent(),
       activateClock: wave => {
         const layout = runtime.questPresentation.ensureWave(wave);
         return layout.ok ? runtime.gameAssets.activateQuestClock(wave) : layout;
@@ -36,7 +37,7 @@ export function installOfflineQuestEntry(runtime, {
       runtime.offerQuestEntryRecovery?.(result);
     return result;
   };
-  runtime.startOfflineQuest = async (questId, continueTransition) => {
+  runtime.startOfflineQuest = async (questId, revision, continueTransition) => {
     if (partyView.editing) return {...fail("編成の編集中です。"), userMessage:"先に編成を保存するか、編成画面を閉じてください。"};
     const scene = runtime.active;
     const visit = getHomeVisit();
@@ -47,7 +48,7 @@ export function installOfflineQuestEntry(runtime, {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       return ok({...snapshot.value, settings});
     }, {current:canEnter, verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
-    visit, scene, continueTransition, true);
+    visit, scene, continueTransition, true, () => runtime.gameAssets.questCatalogRevision === revision);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && current() &&

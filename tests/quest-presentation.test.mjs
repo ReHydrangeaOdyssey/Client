@@ -232,8 +232,8 @@ test("Quest selection disables unavailable entries and starts only the selected 
   let failOnStart = true;
   let failOnDownload = false;
   let delayedStart = null;
-  const view = new QuestSelectionView(panel, async id => {
-    started.push(id);
+  const view = new QuestSelectionView(panel, async (id, catalogRevision) => {
+    started.push([id,catalogRevision]);
     if (delayedStart) return delayedStart;
     if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",error:"SHA-256 不一致"};
     return {ok:true};
@@ -313,7 +313,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
   list.selectedIndex = 2;
   list.onchange();
   await start.onclick();
-  assert.deepEqual(started,[9,9,9]);
+  assert.deepEqual(started,[[9,"second"],[9,"second"],[9,"third"]]);
   assert.equal(panel.hidden,true);
   view.show([{quest_id:7,readiness:{ok:false,kind:"missing"}},
     {quest_id:9,readiness:{ok:false,kind:"invalid_published_data"}}],true,"third");
@@ -927,6 +927,28 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   rejectField = false;
   assert.equal((await attempt()).value,"attached");
   assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","commit scene"]);
+});
+
+test("Quest admission rejects a selection if the catalog changes during Scene readiness", async () => {
+  const gameAssets = {questCatalogRevision:"chosen"};
+  const runtime = {gameAssets, active:{scene:"quest_select"}};
+  const reports = [];
+  const prepare = Object.assign(() => assert.fail("Obsolete selection must not prepare a battle"), {
+    supportsDeferredAcquisition:true,
+  });
+  installOfflineQuestEntry(runtime, {
+    partyView:{editing:false}, current:() => true, getHomeVisit:() => null,
+    getGeneration:() => 1, getBattleEntry:() => prepare, questPartyMessages:{}, sceneErrors:{},
+    checkReady:async () => {
+      gameAssets.questCatalogRevision = "current";
+      return {ok:true};
+    },
+    showError:detail => reports.push(detail),
+  });
+  const result = await runtime.startOfflineQuest(9, "chosen");
+  assert.equal(result.ok,false);
+  assert.match(result.error,/開始操作が更新されました/);
+  assert.deepEqual(reports,[result.error]);
 });
 
 test("Quest entry recovery returns Home only after the saved state can be checked", async t => {

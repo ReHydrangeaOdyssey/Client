@@ -65,7 +65,7 @@ export function installOfflineSceneActions(runtime, {
       ["open_quest_party", "quest_select", () => partyView.open(), true],
       ["save_quest_party", "quest_select", () => partyView.saveParty(), true],
       ["start_quest", "quest_select", ({continueTransition}) =>
-        questSelection.startSelected(questId => runtime.startOfflineQuest(questId, continueTransition))],
+        questSelection.startSelected((questId, revision) => runtime.startOfflineQuest(questId, revision, continueTransition))],
       ["return_home", "quest_select", navigate("home")],
       ["receive_quest_rewards", "result_quest", receiveRewards, true],
       ["close_quest_result", "result_quest", ({continueTransition}) => closeResult(continueTransition)],
