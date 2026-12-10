@@ -43,18 +43,17 @@ export async function readMatchingDictionary(parts, entry) {
 }
 
 export async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null) {
-  const limit = assetPolicy("jsonByteLimit");
-  if (!limit.ok) return limit;
-  const oversized = release.manifest.files.find(entry => entry.size_bytes > limit.value);
+  const sizes = assetPolicy("dictionaryTransferSize", release.manifest.files);
+  if (!sizes.ok) return sizes;
+  const {oversized, limit, total:totalBytes} = sizes.value;
   if (oversized)
     return {...invalidPublishedData("dictionary", release.prefix + oversized.path, "dictionary_size_limit_exceeded"),
-      logContext:{stage:"validate_dictionary_file_size", expected_size:limit.value, actual_size:oversized.size_bytes}};
+      logContext:{stage:"validate_dictionary_file_size", expected_size:limit, actual_size:oversized.size_bytes}};
   const files = new Map();
   const total = release.manifest.files.length;
-  const totalBytes = release.manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
   let received = 0;
   const report = () => progress("素材辞書を取得・検証中", files.size, total,
-    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
+    {received, total:totalBytes});
   report();
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();

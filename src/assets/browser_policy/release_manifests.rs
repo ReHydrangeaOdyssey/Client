@@ -117,6 +117,25 @@ pub(super) fn runtime_dictionary_digests(files: &Value) -> Result<Value, &'stati
     Ok(json!(digests))
 }
 
+pub(super) fn dictionary_transfer_size(files: &Value) -> Result<Value, &'static str> {
+    let files = files.as_array().ok_or("Invalid dictionary files")?;
+    let limit = strict_json::MAX_JSON_BYTES as u64;
+    let mut total = Some(0_u64);
+    for entry in files {
+        let size = entry["size_bytes"]
+            .as_u64()
+            .ok_or("Invalid dictionary file size")?;
+        if size > limit {
+            return Ok(json!({"oversized":entry,"limit":limit}));
+        }
+        // Transfer size = sum of the declared byte sizes, bounded by the JavaScript safe integer.
+        total = total
+            .and_then(|sum| sum.checked_add(size))
+            .filter(|value| *value <= MAX_SAFE_INTEGER);
+    }
+    Ok(json!({"total":total}))
+}
+
 #[test]
 fn dictionary_manifest_rejects_files_over_the_parser_limit() {
     let mut manifest = json!({
