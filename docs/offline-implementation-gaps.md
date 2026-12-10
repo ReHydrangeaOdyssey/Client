@@ -12,6 +12,7 @@
 | 旧保留素材と割当記録 | 通常キャッシュの対象は派生物と通常一時ファイルです。旧版が `cache/unknown_resource/` に残した素材本体と `assignments.json` の明示的な処理方法は確認できません。 [通常キャッシュ](../../Specifications/design/client/local_asset_storage.md#通常キャッシュクリア) |
 | 更新URLのリダイレクト | 同一Originかつ許可Pathの検証が必要ですが、ブラウザーが転送先を公開しない応答を受けた場合の配信運用は未確定です。公開URLが直接応答する運用とするか、転送先を事前検証できる配布契約を設けるかを確認する必要があります。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 空の拡張子別辞書と準備判定 | 開発ツールの出力契約では該当素材がない拡張子にも `{}` を出力して10種を配布・検証します。Scene遷移仕様では空辞書を無効としています。検証済みの `{}` を、Sceneから参照されない拡張子でもBuild・辞書の適用やClientReadyを止める理由とするか確認が必要です。 [開発ツールの出力契約](../../Specifications/design/game/development_tool_output_contract.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
 
 ## 本番データまたは受入資料で確認する事項
 
