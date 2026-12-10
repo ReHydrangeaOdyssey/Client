@@ -19,6 +19,11 @@ SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 ENTRY_SCENE = "title"
 INITIAL_PROGRESS_SCENE = "scene_downloading"
 SCENE_INDEX = "assets/scene/scene_index.json"
+RETIRED_IMPORT_MODULE = re.compile(
+    r"data/(?:asset-(?:import|ready|repair|direct-placement)[\w-]*|pending-assets?[\w-]*"
+    r"|asset-operation-(?:recovery|replacement)|asset-preferences|character-name-import)\.js",
+    re.ASCII,
+)
 
 class SceneInputError(ValueError):
     def __init__(self, code, message):
@@ -253,6 +258,8 @@ def copy_web_files(web_root, output):
     for source in sorted(path for path in web_root.rglob("*") if path.is_file()):
         relative = source.relative_to(web_root)
         path = relative.as_posix()
+        if RETIRED_IMPORT_MODULE.fullmatch(path):
+            continue
         root, _, name = path.partition("/")
         if root.lower() == "assets" and managed_assets.local_collection_path(name):
             raise ValueError("Character collection files must be imported locally: " + path)

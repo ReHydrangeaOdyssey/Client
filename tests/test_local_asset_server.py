@@ -24,6 +24,18 @@ import publish_dictionary
 
 
 class AssetRouting(unittest.TestCase):
+    def test_web_copy_omits_retired_import_modules_and_keeps_read_only_inspection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            web, output = root / "web", root / "output"
+            (web / "data").mkdir(parents=True)
+            for name in ("asset-import-worker", "asset-direct-placement", "asset-operation-recovery",
+                         "asset-operation-guard", "legacy-import-journal"):
+                (web / "data" / (name + ".js")).write_text("// fixture", encoding="utf-8")
+            published = build.copy_web_files(web, output)
+            self.assertEqual(published, ["data/asset-operation-guard.js", "data/legacy-import-journal.js"])
+            self.assertFalse((output / "data/asset-import-worker.js").exists())
+
     def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
         path = "Memorial/Json/Collection/CUT.json"
         tree = f"100644 blob {'b' * 40}\t{path}\0".encode()

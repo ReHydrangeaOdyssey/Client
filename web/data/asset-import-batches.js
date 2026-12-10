@@ -1,11 +1,7 @@
 import {assetPolicy} from "../shared/io.js";
 import {assetImportTransaction} from "./offline-store.js";
-
-function checkedBatch(batch) {
-  const checked = assetPolicy("assetImportBatch", batch);
-  if (!checked.ok) throw new Error(checked.error);
-  return checked.value;
-}
+import {checkedBatch} from "./legacy-import-journal.js";
+export {pendingImportBatches} from "./legacy-import-journal.js";
 
 function readPlacementItems(items, planned, handle, loaded) {
   let remaining = planned.length;
@@ -175,13 +171,6 @@ export function commitDirectImportBatch(operationId, attemptId, outcomes) {
       });
     });
   }, true);
-}
-
-export function pendingImportBatches() {
-  return assetImportTransaction(({batches, handle, complete}) => {
-    const request = batches.getAll();
-    request.onsuccess = handle(() => complete(request.result.map(checkedBatch)));
-  });
 }
 
 export function readDirectRecoveryItems(batch) {

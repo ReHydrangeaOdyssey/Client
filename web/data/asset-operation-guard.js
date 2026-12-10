@@ -1,4 +1,4 @@
-import {pendingImportBatches} from "./asset-import-batches.js";
+import {pendingImportBatches} from "./legacy-import-journal.js";
 import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {operationRoot, readOperationJournal} from "./asset-operation-journal.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
