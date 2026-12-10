@@ -695,6 +695,11 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   assert.deepEqual(requests,[[9,false],[9,false],[9,false,plan]]);
   assert.equal(Boolean(retry.disabled),false);
   assert.equal(action.hidden,true);
+  recovery.inspect = async () => ({ok:true,value:{kind:"home"}});
+  runInContext("replacement = {id:10}", context);
+  await runInContext("showQuestRecovery(recovery)", context);
+  assert.match(document.querySelector("#boot-status").textContent,/候補Buildの適用条件を再確認できます/);
+  assert.equal(rewards.hidden,true);
 });
 
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {

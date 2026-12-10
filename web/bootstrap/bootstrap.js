@@ -126,6 +126,7 @@ async function acquire(repairing) {
   repair.disabled = true;
   questRecovery.disabled = true;
   questAction.hidden = true;
+  renderQuestRewards();
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
   let prepared;
@@ -280,7 +281,8 @@ async function showQuestRecovery(recovery) {
     renderQuestRewards(result);
     action = () => recoverQuestReward(recovery, result.quest_run_id, received);
   } else {
-    status.textContent = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
+    const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
+    status.textContent = replacement ? `${cleared} 候補Buildの適用条件を再確認できます。` : cleared;
     return;
   }
   status.textContent = summary;
