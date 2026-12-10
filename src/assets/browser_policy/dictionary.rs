@@ -15,7 +15,7 @@ fn independent_dictionary_entries_match_the_published_shape() {
         entries[&name]["sha256"] = json!("a".repeat(64));
         assert_eq!(
             distribution_dictionary(&entries, extension),
-            Err("Unexpected AssetDictionary entry fields")
+            Err("unexpected_dictionary_entry_fields")
         );
     }
 }
@@ -76,16 +76,16 @@ pub(super) fn distribution_dictionary(
     data: &Value,
     extension: &str,
 ) -> Result<Value, &'static str> {
-    let entries = data.as_object().ok_or("Invalid AssetDictionary")?;
+    let entries = data.as_object().ok_or("invalid_dictionary_object")?;
     if entries.values().any(|entry| {
         !entry.as_object().is_some_and(|fields| {
             fields.len() == 2 && fields.contains_key("path") && fields.contains_key("paths")
         })
     }) {
-        return Err("Unexpected AssetDictionary entry fields");
+        return Err("unexpected_dictionary_entry_fields");
     }
     if !["css", "html", "js", "json"].contains(&extension) {
-        return dictionary(data, extension);
+        return dictionary(data, extension).map_err(distribution_entry_diagnostic);
     }
     let matches_extension = |path: &str| {
         path.rsplit_once('.')
@@ -98,18 +98,29 @@ pub(super) fn distribution_dictionary(
             || !matches_extension(name)
             || !names.insert(dictionary_name_key(name))
         {
-            return Err("Invalid AssetDictionary entry");
+            return Err("invalid_dictionary_entry");
         }
-        for path in entry_paths(entry)? {
+        for path in entry_paths(entry).map_err(distribution_entry_diagnostic)? {
             if !safe_asset(path)
                 || !matches_extension(path)
                 || !destinations.insert(asset_path_key(path))
             {
-                return Err("Invalid or duplicate AssetDictionary path");
+                return Err("invalid_or_duplicate_dictionary_path");
             }
         }
     }
     Ok(Value::Null)
+}
+
+fn distribution_entry_diagnostic(error: &'static str) -> &'static str {
+    match error {
+        "Invalid AssetDictionary group" => "invalid_dictionary_hash_group",
+        "Ambiguous AssetDictionary path" | "Empty AssetDictionary paths" => {
+            "invalid_dictionary_path_choice"
+        }
+        "Invalid or duplicate AssetDictionary path" => "invalid_or_duplicate_dictionary_path",
+        _ => "invalid_dictionary_entry",
+    }
 }
 
 fn dictionary_paths<'a>(
