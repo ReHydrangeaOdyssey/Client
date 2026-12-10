@@ -196,6 +196,8 @@ export class SceneView {
   refresh(pendingEffects) {
     const state=this.current;if(!state||state.disposed)return;
     const visible=this.presentation(state),nodes=[];let running=false;
+    const pointer = this.pointer;
+    const pressedReference = pointer?.ref;
     const background=state.models.get("background.main");
     for(const model of [background,...state.order].filter(Boolean)) {
       if (!visible.get(model.ref)) continue;
@@ -213,7 +215,7 @@ export class SceneView {
           this.applyScroll(state,model,node);nodes.push(node);}
         continue;
       }
-      const display=this.logic(state,"sprite",model.ref,this.pointer?.ref);
+      const display=this.logic(state,"sprite",model.ref,pressedReference);
       const sprite=model.states.get(display.key);if(!sprite)continue;
       const node={...sprite,ref:model.ref,matrix:[...model.matrix],
         button:model.kind === "button" || model.kind === "toggle button",
@@ -225,7 +227,8 @@ export class SceneView {
     if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
     this.renderer.setNodes(nodes);
     if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
-    if(this.pointer&&this.pointer.ref!=="start_game"&&!nodes.some(n=>n.ref===this.pointer.ref&&n.interactive))this.cancelPointer();
+    if (pointer && pressedReference !== "start_game" &&
+        !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
   }
   applyScroll(state,model,node) {
     Object.assign(node,this.logic(state,"scrollNode",model.ref,{matrix:node.matrix,clip:node.clip}));
