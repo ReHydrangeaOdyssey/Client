@@ -1,13 +1,13 @@
 use crate::serialization::valid_sha256;
 use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
-use std::borrow::Cow;
 
 mod dependency;
 mod dictionary;
 mod dictionary_revision;
 mod distribution;
 mod import;
+mod paths;
 mod release_manifests;
 mod settings;
 
@@ -25,69 +25,12 @@ pub use import::DictionaryImportIndex;
 pub(super) use import::import_candidate;
 use import::{dictionary_import_plan, import_directory_entries, import_relative_order};
 
-const DICTIONARY_EXTENSIONS: [&str; 6] = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
-
-pub fn local_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.chars().any(char::is_control)
-        && !path.contains(['\\', '?', '#', ':', '%'])
-        && path
-            .split('/')
-            .all(|p| !p.is_empty() && p != "." && p != "..")
-}
+pub(super) use paths::import_extension;
+use paths::{DICTIONARY_EXTENSIONS, asset_path_key, valid_asset_basename};
+pub use paths::{local_path, safe_asset};
 
 pub fn hash(value: &Value) -> bool {
     value.as_str().is_some_and(valid_sha256)
-}
-
-pub fn safe_asset(path: &str) -> bool {
-    let root = path.split('/').next().unwrap_or_default();
-    local_path(path)
-        && ![
-            "assets",
-            "scene",
-            "dict",
-            "asset_dictionary",
-            "data",
-            "formation",
-            "gacha",
-            "quest",
-            "master_data",
-            "fallback_assets",
-            ".scene_generated",
-            ".versions",
-        ]
-        .iter()
-        .any(|reserved| root.eq_ignore_ascii_case(reserved))
-}
-
-fn valid_asset_basename(name: &str) -> bool {
-    name.rsplit_once('.').is_some_and(|(stem, _)| {
-        !stem.is_empty()
-            && stem.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'(' | b')' | b' ')
-            })
-    })
-}
-fn asset_path_key(path: &str) -> Cow<'_, str> {
-    let filename_start = path.rfind('/').map_or(0, |index| index + 1);
-    if path[filename_start..]
-        .bytes()
-        .any(|byte| byte.is_ascii_uppercase())
-    {
-        let mut normalized = path.to_owned();
-        normalized[filename_start..].make_ascii_lowercase();
-        Cow::Owned(normalized)
-    } else {
-        Cow::Borrowed(path)
-    }
-}
-
-pub(super) fn import_extension(name: &str) -> Option<&'static str> {
-    let (_, extension) = name.rsplit_once('.')?;
-    DICTIONARY_EXTENSIONS
-        .into_iter()
-        .find(|allowed| extension.eq_ignore_ascii_case(allowed))
 }
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
