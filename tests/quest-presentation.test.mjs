@@ -1462,6 +1462,24 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
+test("a Quest admission accepts only one acquisition even while it is pending", async () => {
+  const session = {wave:{},storage:{}};
+  const prepare = async acquire => {
+    const pending = acquire();
+    assert.equal((await acquire()).ok,false);
+    assert.deepEqual(await pending,{ok:true,value:session});
+    return {ok:true,value:{}};
+  };
+  prepare.supportsDeferredAcquisition = true;
+  let acquisitions = 0;
+  const result = await enterQuestSession({prepare,deferAcquisition:true,
+    acquire:async () => { acquisitions++; return {ok:true,value:session}; },
+    current:() => true,canEnter:() => true,activateClock:() => ({ok:true}),
+    attach:() => "controller"});
+  assert.equal(result.value,"controller");
+  assert.equal(acquisitions,1);
+});
+
 test("Quest returns from the committed battle Scene when admission fails before combat", async () => {
   for (const failure of ["clock", "expired", "publish"]) await checkCommittedQuestEntry(failure);
 });

@@ -107,12 +107,19 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     if (!ready.ok) return ready;
   }
   let session;
-  const acquireSession = async (stillCurrent = canEnter, beforeAllocation) => {
-    if (session || !stillCurrent()) return fail("クエストの開始操作が更新されました。");
-    const outcome = await boundary(() => acquire(stillCurrent, admission, beforeAllocation));
-    const acquired = outcome.ok ? outcome.value : outcome;
-    if (acquired.ok) session = acquired.value;
-    return acquired;
+  let acquisition;
+  let accepting = true;
+  const acquireSession = (stillCurrent = canEnter, beforeAllocation) => {
+    const valid = () => accepting && stillCurrent();
+    if (acquisition || !valid()) return fail("クエストの開始操作が更新されました。");
+    acquisition = Promise.resolve().then(async () => {
+      if (!valid()) return fail("クエストの開始操作が更新されました。");
+      const outcome = await boundary(() => acquire(valid, admission, beforeAllocation));
+      const acquired = outcome.ok ? outcome.value : outcome;
+      if (acquired.ok) session = acquired.value;
+      return acquired;
+    });
+    return acquisition;
   };
   if (!deferAcquisition) {
     const acquired = await acquireSession();
@@ -140,6 +147,8 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       return ok(controller);
     });
   } finally {
+    accepting = false;
+    if (acquisition && !session) await acquisition;
     if (!entered && session) {
       cleanup = await boundary(async () => {
         try {
