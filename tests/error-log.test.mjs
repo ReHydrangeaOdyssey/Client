@@ -301,6 +301,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     return {match:async url => stored.get(String(url))?.clone(), put:async (url, response) => stored.set(String(url), response)};
   };
   let online = true;
+  let networkManifest = manifest;
   let active = null;
   let initialState = {};
   const context = createContext({
@@ -316,7 +317,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     fetch:async url => {
       assert.equal(online, true);
       const path = new URL(url).pathname;
-      const body = path.endsWith("/static_manifest.json") ? manifest : files.get(path.replace("/builds/123/", ""));
+      const body = path.endsWith("/static_manifest.json") ? networkManifest : files.get(path.replace("/builds/123/", ""));
       assert.notEqual(body, undefined);
       return new Response(body);
     },
@@ -325,6 +326,13 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   await runInContext("rememberBootstrap()", context);
   const install = await runInContext('prepareBootstrapInstall("owner")', context);
   assert.equal(install.id, 123);
+  const incomplete = JSON.parse(manifest);
+  incomplete.files = incomplete.files.filter(entry => entry.path !== "./bootstrap/bootstrap.css");
+  networkManifest = JSON.stringify(incomplete);
+  await assert.rejects(runInContext('caches.open("reorsg-bootstrap").then(downloadBootstrap)', context),
+    /Bootstrap file is absent/);
+  assert.equal(await (await cache("reorsg-bootstrap").match(root + "static_manifest.json")).text(), manifest);
+  networkManifest = manifest;
   const installerUrl = `${root}__bootstrap_install/${install.hash}/data/bootstrap-install.js`;
   context.installerRequest = {url:installerUrl, headers:new Map()};
   const unowned = await runInContext('fetchDistributionFile(installerRequest, {clientId:"other"})', context);

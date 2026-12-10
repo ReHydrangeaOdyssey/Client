@@ -323,7 +323,6 @@ async function downloadBootstrap(cache) {
   const files = new Map();
   for (const [path, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
-    if (!entry && path === BOOTSTRAP_STYLE) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) throw new Error("Bootstrap file is absent or exceeds the size limit");
     const response = await fetch(new URL(relative, base), options);
     const bytes = await readBootstrapBytes(response, entry.size_bytes);
