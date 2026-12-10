@@ -23,6 +23,7 @@ import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-data-preparation.js";
 import {watchStartupPreparation} from "../web/data/startup-recovery-ui.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
+import {verifyBuildDictionaryCompatibility} from "../web/data/build-dictionary-compatibility.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
@@ -1467,6 +1468,17 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   await assets.prepareDictionaries();
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+});
+
+test("Build activation rejects an empty runtime dictionary before checking Scene references", async t => {
+  t.mock.method(SceneAssets.prototype, "forDictionaryGeneration", async () => ({
+    paths:async extension => new Set(extension === "hca" ? [] : [`sample.${extension}`]),
+  }));
+  const result = await verifyBuildDictionaryCompatibility({generation:{supported_dictionary_schema_versions:[1]}},
+    "https://client.test/", {dictionary_schema_version:1});
+  assert.equal(result.kind, "deferred");
+  assert.equal(result.path, "./assets/dict/hca/assets_dict.json");
+  assert.equal(result.diagnostic, "empty_asset_dictionary");
 });
 
 test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {
