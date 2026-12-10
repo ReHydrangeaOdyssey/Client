@@ -79,6 +79,8 @@ export class AudioSystem {
       if (this.context) {
         node = pcmNode(this.context, first.pcm, resource.sampleRate);
         gain = this.context.createGain();
+        // A prepared gain has no input until playback starts, so connecting it keeps the old BGM intact.
+        gain.connect(this.context.destination);
       }
       return {worker, first: first.pcm, node, gain, dispose() {
         node?.disconnect();
@@ -116,7 +118,11 @@ export class AudioSystem {
     }
     if(decision.dropped)return {ok:true,dropped:true};
     const context=this.context;let gain;
-    try{gain=prepared?.gain ?? context.createGain();gain.gain.value=decision.volume;gain.connect(context.destination);}
+    try {
+      gain = prepared?.gain ?? context.createGain();
+      gain.gain.value = decision.volume;
+      if (!prepared?.gain) gain.connect(context.destination);
+    }
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
       stop: () => this.#stopPlayback(playback, gain)};

@@ -133,6 +133,20 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     assert.deepEqual(calls, ["open","pull"]);
     assert.equal((await audio.unlock()).ok, true);
     assert.deepEqual(calls, ["open","pull","start"]);
+    const active = audio.bgm;
+    const createGain = audio.context.createGain;
+    audio.context.createGain = () => ({
+      connect() { throw new Error("BGM gain connection failed"); }, disconnect(){},
+    });
+    let replacementClosed = false;
+    await assert.rejects(audio.prepareBgmPlayback({hash:"next",sampleRate:22050,open:async () => ({
+      async request() { return {pcm:new Float32Array([0,0]),eof:false}; },
+      close() { replacementClosed = true; },
+    })}),/BGM gain connection failed/);
+    assert.equal(replacementClosed,true);
+    assert.equal(audio.bgm,active);
+    assert.equal(active.stopped,false);
+    audio.context.createGain = createGain;
     audio.transition("next");
     audio.context.state = "suspended";
     const pending = await audio.prepareBgmPlayback(resource);
