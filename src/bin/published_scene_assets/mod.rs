@@ -44,6 +44,7 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<Runtime, String
         return Err(format!("{SCENE_INDEX}: scene_index_manifest_mismatch"));
     }
 
+    let mut missing = Vec::new();
     for (feature, required) in [
         ("gacha_json", &["gacha"][..]),
         ("quest_json", &["quest_buttle", "result_quest"][..]),
@@ -51,12 +52,15 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<Runtime, String
         if entries.iter().any(|entry| entry["kind"] == feature) {
             for name in required {
                 if !published.contains(name) {
-                    return Err(format!(
+                    missing.push(format!(
                         "./assets/scene/{name}.json: {feature}_required_scene_missing"
                     ));
                 }
             }
         }
+    }
+    if !missing.is_empty() {
+        return Err(missing.join("\n"));
     }
     Ok(runtime)
 }
@@ -243,16 +247,15 @@ mod tests {
         wrong_scene["scene"] = json!("gacha");
         let wrong_scene_name = check_events(&wrong_scene);
         fs::write(&scene_path, &scene).unwrap();
-        let feature_failure = |feature| {
+        let feature_failure = |features: &[&str]| {
             let mut feature_manifest = manifest.clone();
             feature_manifest["files"]
                 .as_array_mut()
                 .unwrap()
-                .push(json!({"kind":feature}));
+                .extend(features.iter().map(|feature| json!({"kind":feature})));
             verify(&root, &feature_manifest, &root).unwrap_err()
         };
-        let gacha_missing = feature_failure("gacha_json");
-        let quest_missing = feature_failure("quest_json");
+        let missing_scenes = feature_failure(&["gacha_json", "quest_json"]);
         let mut wrong_scene_kind = manifest.clone();
         wrong_scene_kind["files"][1]["kind"] = json!("quest_json");
         let wrong_scene_kind = verify(&root, &wrong_scene_kind, &root);
@@ -290,8 +293,9 @@ mod tests {
                 .unwrap_err()
                 .contains("scene_index_manifest_mismatch")
         );
-        assert!(gacha_missing.contains("gacha.json"));
-        assert!(quest_missing.contains("quest_buttle.json"));
+        assert!(missing_scenes.contains("gacha.json: gacha_json_required_scene_missing"));
+        assert!(missing_scenes.contains("quest_buttle.json: quest_json_required_scene_missing"));
+        assert!(missing_scenes.contains("result_quest.json: quest_json_required_scene_missing"));
         assert!(invalid_id.unwrap_err().contains("invalid SceneID"));
     }
 }
