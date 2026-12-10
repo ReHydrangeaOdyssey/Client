@@ -20,6 +20,7 @@ BOOTSTRAP_FILES = {
     "shared/error-log-export.js": "shared/error-log-export.js",
     "shared/error-log-storage.js": "shared/error-log-storage.js",
 }
+QUEST_RECOVERY_MODULE = "data/bootstrap-quest-recovery.js"
 
 
 def check_artifact_size(path, size):
@@ -100,7 +101,7 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             target = candidate / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
-        for artifact in (*BOOTSTRAP_FILES.values(), "sw.js", "build-state.js"):
+        for artifact in (*BOOTSTRAP_FILES.values(), "sw.js", "build-state.js", QUEST_RECOVERY_MODULE):
             if not (candidate / artifact).is_file():
                 raise ValueError("Build is missing a required publication artifact: " + artifact)
         if validate_assets is not None:

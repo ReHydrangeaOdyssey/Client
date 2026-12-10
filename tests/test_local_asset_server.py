@@ -94,13 +94,14 @@ class AssetRouting(unittest.TestCase):
                 write(f"builds/7/{artifact}", artifact)
             write("config.cfg", "")
             local_files = {"sw.js":"worker", "build-state.js":"build state",
+                           server.QUEST_RECOVERY_MODULE:"export {};",
                            "index.html":'<meta name="client-build-id" content="7">'}
             fixed_files = [{"path": f"./{artifact}", "size_bytes": len(artifact.encode()),
                             "sha256": hashlib.sha256(artifact.encode()).hexdigest()}
                            for artifact in server.BOOTSTRAP_FILES.values()]
             for path, content in local_files.items():
                 write(f"builds/7/{path}", content)
-                if path != "index.html":
+                if path in ("sw.js", "build-state.js"):
                     write(path, content)
                 fixed_files.append({"path":f"./{path}", "size_bytes":len(content.encode()),
                                     "sha256":hashlib.sha256(content.encode()).hexdigest()})
@@ -124,6 +125,14 @@ class AssetRouting(unittest.TestCase):
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            omitted = [entry for entry in fixed_files if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]
+            without_recovery = json.dumps({**json.loads(build_manifest), "files":omitted})
+            write("static_manifest.json", without_recovery)
+            write("builds/7/static_manifest.json", without_recovery)
+            with self.assertRaisesRegex(ValueError, r"bootstrap-quest-recovery\.js.*目録にありません"):
+                server.required_distribution_manifest(root)
+            write("static_manifest.json", build_manifest)
+            write("builds/7/static_manifest.json", build_manifest)
             for path in ("sw.js", "build-state.js"):
                 write(path, "x" * len(local_files[path]))
                 with self.assertRaisesRegex(ValueError, rf"{re.escape(path)} の SHA-256"):
@@ -367,7 +376,8 @@ class AssetRouting(unittest.TestCase):
             source, root = base / "input", base / "public"
             inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "manifest.webmanifest",
                       "shared/error-log.js", "shared/error-log-event.js", "shared/error-log-export.js",
-                      "shared/error-log-storage.js", "sw.js", "build-state.js", "config.cfg"]
+                      "shared/error-log-storage.js", "sw.js", "build-state.js",
+                      server.QUEST_RECOVERY_MODULE, "config.cfg"]
             for path in inputs:
                 destination = source / path
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -378,6 +388,10 @@ class AssetRouting(unittest.TestCase):
             incomplete = {**document, "files":[entry for entry in document["files"]
                                                  if entry["path"] != "./build-state.js"]}
             with self.assertRaisesRegex(ValueError, r"required publication artifact: build-state\.js"):
+                build.publish_build(root, source, incomplete, lambda _: None, reserve_identity=reservations.append)
+            incomplete = {**document, "files":[entry for entry in document["files"]
+                                                 if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]}
+            with self.assertRaisesRegex(ValueError, r"required publication artifact: data/bootstrap-quest-recovery\.js"):
                 build.publish_build(root, source, incomplete, lambda _: None, reserve_identity=reservations.append)
             self.assertEqual(reservations, [])
             self.assertFalse((root / "builds/7").exists())

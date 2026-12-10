@@ -12,7 +12,7 @@ import subprocess
 import sys
 import urllib.parse
 
-from publish_build import BOOTSTRAP_FILES
+from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
@@ -101,7 +101,7 @@ def verify_fixed_distribution(root, latest, raw):
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     required_file(root, "config.cfg")
     entries = verify_manifest_entries(root, build, latest.get("files"), BUILD_MANIFEST, "固定 Build")
-    for path in ("index.html", "sw.js", "build-state.js", *BOOTSTRAP_FILES.values()):
+    for path in ("index.html", "sw.js", "build-state.js", QUEST_RECOVERY_MODULE, *BOOTSTRAP_FILES.values()):
         if path not in entries:
             raise ValueError(f"{build}/{path} が固定 Build の目録にありません。")
     for path in ("sw.js", "build-state.js"):
