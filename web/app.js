@@ -21,8 +21,7 @@ import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/ga
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
-import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release-repair.js";
-import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
+import {showDictionaryRepair, showDictionaryUpdate} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
@@ -576,29 +575,8 @@ async function repairCurrentDictionary() {
   const status = document.querySelector("#dictionary-repair-status");
   starting = true;
   assetSettings.inert = true;
-  status.textContent = "使用中の辞書を確認しています…";
   try {
-    const attempt = await boundary(() => repairSavedDictionaryRelease({
-      onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
-    }));
-    const result = attempt.ok ? attempt.value : attempt;
-    if (result?.ok) status.textContent = "使用中の辞書を確認し、再取得しました。";
-    else if (!result) status.textContent = "固定世代が記録されていないため、使用中の辞書を再取得できません。";
-    else {
-      const explanation = result.kind === "storage_full"
-        ? "端末の空き容量を確保してから辞書の再取得をお試しください。"
-        : result.error ?? "使用中の辞書を再取得できませんでした。";
-      status.textContent = result.candidateDiagnostic === "candidate_files_verified"
-        ? explanation + "「素材辞書を更新」から適用条件を確認できます。"
-        : explanation;
-      reportError("ASSET_DICTIONARY_REPAIR_FAILED", {
-        component:"distribution", operation:"repair_dictionary_generation", exception:result.exception,
-        detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic ?? result.reason
-          ?? (result.kind === "storage_full" ? "insufficient_storage" : undefined), http_status:result.httpStatus,
-          expected_dictionary_version:result.dictionaryVersion, actual_dictionary_version:result.candidateVersion,
-          candidate_diagnostic:result.candidateDiagnostic, candidate_path:result.candidatePath},
-      });
-    }
+    await showDictionaryRepair(status);
   } finally {
     assetSettings.inert = false;
     starting = false;
@@ -615,9 +593,8 @@ async function applyDictionaryUpdate(release = null) {
   let stopped = false;
   applyingDictionary = true;
   if (manual) assetSettings.inert = true;
-  status.textContent = "素材辞書の更新を確認しています…";
   try {
-    const attempt = await boundary(() => applyPublishedDictionary({
+    await showDictionaryUpdate(status, {
       manual, release,
       canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
         !runtime.loading && !starting && !settingsBusy() && assetSettings.open === manual,
@@ -627,17 +604,7 @@ async function applyDictionaryUpdate(release = null) {
         document.body.inert = true;
         stopActiveRuntime();
       },
-      onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
-    }));
-    const result = attempt.ok ? attempt.value : attempt;
-    status.textContent = result.ok
-      ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
-      : [result.error, result.path].filter(Boolean).join("\n");
-    if (!result.ok && (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility"))
-      reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
-        component:"distribution", operation:"apply_dictionary_generation", exception:result.exception,
-        detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
-      });
+    });
   } finally {
     if (manual) assetSettings.inert = false;
     applyingDictionary = false;
