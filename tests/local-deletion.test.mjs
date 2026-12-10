@@ -2206,7 +2206,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,false);
     env.files.delete(enemySettings);
     assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true,expectedHash:"b".repeat(64)})).ok,false);
-    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true,
+      expectedSelection:{...selection,orientation:"left"}})).ok,false);
+    assert.equal((await restarted.loadDisplayModel(17,modelFile,modelAssets,{restore:true,expectedSelection:selection})).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(restarted,1001,"right")).value,selection);
     assert.equal((await resumed.loadDisplayModel(17,modelFile,modelAssets,{restore:true})).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);

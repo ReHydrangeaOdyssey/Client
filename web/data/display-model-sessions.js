@@ -16,7 +16,7 @@ export class DisplayModelSessions {
     return this.#displayModels.active();
   }
 
-  async load(id, file, assets, {restore = false, expectedHash, current = () => true} = {}) {
+  async load(id, file, assets, {restore = false, expectedHash, expectedSelection, current = () => true} = {}) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
     const attempt = Symbol();
     this.#modelLoads.set(id, attempt);
@@ -36,7 +36,7 @@ export class DisplayModelSessions {
         const registered = JSON.parse(this.#displayModels.register_session(id,
           JSON.stringify({structure_sha256:structureSha256, armatures}),
           characters ?? '{"schema_version":2,"selections":[]}',
-          enemies ?? '{"schema_version":1,"selections":[]}', restore));
+          enemies ?? '{"schema_version":1,"selections":[]}', restore, JSON.stringify(expectedSelection ?? undefined)));
         if (registered.ok) this.#modelFiles.set(id, {file, fingerprint, structureSha256});
         return registered;
       }));

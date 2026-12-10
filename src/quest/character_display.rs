@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod registry;
 
-pub use registry::{ModelRegistry, RegisteredModel};
+pub use registry::{ModelRegistry, RegisteredModel, RestoreSelection};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     pub character_id: u32,

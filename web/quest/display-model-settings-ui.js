@@ -20,6 +20,10 @@ function actorKey(entry) {
   return entry.character_id === undefined ? [entry.quest_id, entry.enemy_id] : [entry.character_id];
 }
 
+function restoreKey(entry) {
+  return JSON.stringify([entry.structure_ref, entry.structure_sha256, actorKey(entry), entry.orientation]);
+}
+
 export function installDisplayModelSettings(panel, {gameAssets, assets, current}) {
   const file = panel.querySelector("[data-model-file]");
   const registration = panel.querySelector("[data-model-registration]");
@@ -85,7 +89,7 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     }
     replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : []);
     replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
-      JSON.stringify([entry.structure_ref, entry.structure_sha256, actorKey(entry), entry.orientation]),
+      restoreKey(entry),
       `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}・${entry.armature_name}`,
     ])]);
     replaceChoices(target, [...indexed]);
@@ -128,13 +132,17 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     const path = file.value;
     if (!path) return fail("構造モデルを選択してください。");
     const restore = registration.value !== "new";
-    let [id, expectedHash] = restore ? JSON.parse(registration.value) : [];
+    const selected = restore ? saved.find(entry => restoreKey(entry) === registration.value) : null;
+    if (restore && !selected) return fail("再供給する表示設定を選択してください。");
+    let id = selected?.structure_ref;
     if (!restore) {
       const used = new Set([...Object.keys(models).map(Number), ...saved.map(entry => entry.structure_ref)]);
       while (used.has(nextId)) nextId++;
       id = nextId++;
     }
-    return gameAssets().loadDisplayModel(id, "./assets/" + path, assets, {restore, expectedHash, current:stillCurrent});
+    return gameAssets().loadDisplayModel(id, "./assets/" + path, assets, {
+      restore, expectedHash:selected?.structure_sha256, expectedSelection:selected, current:stillCurrent,
+    });
   });
   save.onclick = () => changed(async stillCurrent => {
     if (!target.value || !armature.value) return fail("対象と Armature を選択してください。");

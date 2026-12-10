@@ -16,6 +16,13 @@ pub struct RegisteredModel {
     pub armatures: BTreeSet<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum RestoreSelection {
+    Character(super::Selection),
+    Enemy(crate::quest::enemy_display::Selection),
+}
+
 impl RegisteredModel {
     pub(in crate::quest) fn matches(&self, fingerprint: &str, armature: &str) -> bool {
         self.structure_sha256 == fingerprint && self.armatures.contains(armature)
@@ -30,6 +37,7 @@ impl ModelRegistry {
         characters: &Selections,
         enemies: &crate::quest::enemy_display::Selections,
         restore: bool,
+        selection: Option<RestoreSelection>,
     ) -> Result<(), String> {
         let mut saved = characters
             .selections
@@ -44,6 +52,16 @@ impl ModelRegistry {
             .chain(enemies.model_references(id))
             .peekable();
         if restore {
+            if selection.as_ref().is_some_and(|selected| match selected {
+                RestoreSelection::Character(entry) => {
+                    entry.structure_ref != id || !characters.selections.contains(entry)
+                }
+                RestoreSelection::Enemy(entry) => {
+                    entry.structure_ref != id || !enemies.contains(entry)
+                }
+            }) {
+                return Err("選択した表示設定が更新されました。".into());
+            }
             if saved.peek().is_none()
                 || saved.any(|(hash, armature)| !model.matches(hash, armature))
             {

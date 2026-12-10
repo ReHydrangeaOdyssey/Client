@@ -112,14 +112,19 @@ impl DisplayModelRegistry {
         characters: &str,
         enemies: &str,
         restore: bool,
+        selection: Option<String>,
     ) -> String {
         use crate::quest::{character_display, enemy_display};
         crate::platform::response((|| {
             let model = crate::serialization::json::parse(model)?;
             let characters = character_display::Selections::parse(characters)?;
             let enemies = enemy_display::Selections::parse(enemies)?;
+            let selection = selection
+                .as_deref()
+                .map(crate::serialization::json::parse)
+                .transpose()?;
             self.0
-                .register_session(id, model, &characters, &enemies, restore)?;
+                .register_session(id, model, &characters, &enemies, restore, selection)?;
             Ok(serde_json::Value::Null)
         })())
     }

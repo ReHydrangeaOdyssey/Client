@@ -11,7 +11,7 @@ pub enum Orientation {
     Right,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     pub quest_id: u32,
@@ -30,6 +30,10 @@ pub struct Selections {
 }
 
 impl Selections {
+    pub(super) fn contains(&self, selection: &Selection) -> bool {
+        self.selections.contains(selection)
+    }
+
     pub(super) fn model_references(&self, id: u32) -> impl Iterator<Item = (&str, &str)> {
         self.selections
             .iter()
