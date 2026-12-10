@@ -1,11 +1,18 @@
 # オフライン版の確認事項
 
+## Specifications `5b5a6d7` の残作業と検証状況
+
+- Client が参照する GameAssets `2f9a292` には `scene/loading.json` があります。`scene/scene_downloading.json` と `scene/quest_buttle.json` は存在確認で見つからず、初回専用 Scene の描画と Quest の戦闘入場を実配布データで検証できていません。
+- Quest の画面結線には、戦闘フィールドの配置・レイヤー、固定 UI の業務 Action 対応、Skill エフェクトと SE の実素材対応が残っています。通常攻撃エフェクト、通常 Quest の番号指定 Voice、表示モデルは、入場準備で解決した素材を戦闘で再利用します。 [Quest 画面仕様](../../Specifications/design/client/quest_scene.md) [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
+- 初回取得の中止、固定世代からの再開、部分利用の明示操作、素材取り込みの優先順は自動テストで確認しました。実機 PWA の再起動、WebGL 描画、素材配置からタイトルまでの結合試験は未確認です。 [ローディング仕様](../../Specifications/design/client/loading.md)
+- 標準ビルドでは WASM のリリースコンパイルが通過し、既存の `dist/static_manifest.json` の置換時に Windows のアクセス拒否（WinError 5）が発生しました。配信用 `dist` の生成完了は未確認です。
+
 ## PWA継続更新の確認事項
 
 - OF-AUDIT-79～86 の個別判定を照合するため、ローカルの仕様ツリーにないオフライン受入試験台帳の配置先または対象コミットを確認したいです。 [受入台帳](../../Specifications/design/test/offline_acceptance_matrix.md)
 - 更新用URLの同一Originリダイレクトで、Fetchの手動リダイレクト応答から転送先を検査できない場合の配信契約を確認したいです。対象の公開URLが直接応答する運用に固定できるか、許可された転送先を事前に確認できる配布方法を用意するかを指定してください。 [Web配布](../../Specifications/design/programming/client/web_delivery.md)
 
-対象は Client と GameLogic のオフライン機能。参照した仕様は Specifications `25d8596`。
+対象は Client と GameLogic のオフライン機能です。以下の確認事項には、以前の仕様差分を調査した際の記録を含みます。
 
 - BGMを複数登録する本番Sceneについて、遷移時に選ぶ登録名と、同一Scene内で明示的に切り替える契機・登録名を確認したいです。 [シーン遷移仕様](../../Specifications/design/client/scene_transition.md)
 
@@ -22,10 +29,6 @@
 | モデル・演出素材 | 同梱するモデルがある場合のみ、再配布可能な構造入力と既存の登録 ID。実データでの確認には、利用者供給モデルと採用済み Movement・Voice・SE の対応が必要。 |
 | 同一 Origin 配信・数値 Master | 本番公開先での取得・照合を確認するため、対象 Origin と配布対象の固定コミットの指定。 |
 | 常設オフラインガチャ | 聖王石・騎士ポイントの ID 0 の本番排出テーブルと、それぞれを含む固定 GameAssets コミット。 |
-
-## タイトルからのアセット追加画面
-
-- タイトルの `open_asset_import` に対応する、実 Scene の固定ボタン登録名を確認したいです。 [シーン遷移仕様](../../Specifications/design/client/scene_transition.md)
 
 ## 取り込みの受入項目
 
