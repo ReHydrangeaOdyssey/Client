@@ -105,7 +105,8 @@ async function resolveFixedDictionary(candidate, scope, current, entries) {
   const incoming = published.value.manifest;
   if (incoming.dictionary_version <= (current.dictionary_version ?? 0) ||
       !candidate.generation.supported_dictionary_schema_versions.includes(incoming.dictionary_schema_version))
-    return defer("更新するBuildに対応する新しい辞書が見つかりません。", "compatible_dictionary_release_unavailable");
+    return {...defer("更新するBuildに対応する新しい辞書が見つかりません。", "compatible_dictionary_release_unavailable"),
+      path:compatible.path, logContext:{...compatible.logContext, candidate_diagnostic:compatible.diagnostic}};
   const staged = await stageDictionaryRelease(published.value, {locked:true});
   if (!staged.ok) return staged;
   const release = staged.value;

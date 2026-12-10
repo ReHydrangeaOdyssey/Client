@@ -266,8 +266,9 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
           prepared = null;
           showActions();
         }
-        show(result.error);
-        if (result.kind !== "deferred") logFailure(result, "apply_candidate", selection.active, selection.candidate);
+        show([result.error, result.path].filter(Boolean).join("\n"));
+        if (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility")
+          logFailure(result, "apply_candidate", selection.active, selection.candidate);
         return;
       }
       reloading = true;
