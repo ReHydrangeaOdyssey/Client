@@ -3,14 +3,23 @@ import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, prepareResources, display, fieldReadiness}) {
   const stageAdmissionField = async (wave, target, active, admission) => {
+    let resources;
     if (admission && prepareResources) {
       admission.setStage("全 Wave のキャラクター表示素材を検証中");
       const checked = await prepareResources(wave, active);
       if (!checked.ok) return checked;
+      resources = checked.value;
     }
-    if (!active()) return fail("クエストの開始操作が更新されました。");
-    admission?.setStage("現在の Wave の表示を準備中");
-    return stageField(wave, target, active);
+    let installed = false;
+    try {
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      admission?.setStage("現在の Wave の表示を準備中");
+      const staged = await stageField(wave, target, active, resources);
+      installed = staged.ok;
+      return staged;
+    } finally {
+      if (!installed) resources?.dispose();
+    }
   };
   async function prepareField(wave) {
     const target = currentScene();

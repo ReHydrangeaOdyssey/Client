@@ -40,7 +40,8 @@ test("Quest admission verifies selected models for future Waves and shares inspe
     readCharacters:async () => ({selections:[]}), readEnemies:async () => ({selections:[]}),
     describe:async file => {
       calls.push(file);
-      return {...model, armatures:["model"]};
+      return {...model, armatures:["model"], images:["bitmap"],
+        movement:(armature, key) => ({armature, key}), dispose:() => calls.push("model disposed")};
     },
     gameAssets:{
       characterMovementModel(_saved, id, side) {
@@ -57,8 +58,12 @@ test("Quest admission verifies selected models for future Waves and shares inspe
     },
   });
   assert.equal(result.ok, true);
+  const future = result.value.modelFor({ally:false,id:42});
+  assert.deepEqual(result.value.movement({...future,key:"wait"}), {armature:"model",key:"wait"});
+  result.value.dispose(image => { if (typeof image === "string") calls.push(image); });
+  result.value.dispose();
   assert.deepEqual(calls, [[11, "right"], model.file, [18, 30, "left"], [18, 42, "left"],
-    "fallback decoded and released"]);
+    "bitmap", "model disposed", "fallback decoded and released"]);
 });
 
 test("Quest admission waits for the loading Scene and invalidates late prepared resources", async () => {
@@ -1977,6 +1982,37 @@ test("Quest uses the fallback after a registered model loses a dependency", asyn
   } finally {
     field.destroy();
   }
+});
+
+test("successive Quest fields borrow the admitted model without reopening its assets", async () => {
+  const scene = {};
+  const actor = {instance_id:1,id:42,formation_slot:5,ally:false,
+    conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}};
+  const movements = [];
+  const model = {file:"verified model"};
+  const resources = {
+    modelFor:() => model,
+    movement(input) {
+      movements.push(input);
+      return {evaluate:() => ({nodes:[]})};
+    },
+    dispose:() => assert.fail("The field does not own the admitted visuals"),
+  };
+  const view = {current:scene, assets:{animation:() => assert.fail("Unexpected animation read")}};
+  for (const index of [1, 2]) {
+    const presentation = new QuestPresentation();
+    const field = new QuestFieldVisuals(view, scene, presentation, {}, {},
+      () => assert.fail("Unexpected fallback"), "right", resources);
+    try {
+      const wave = {wave_index:() => index, presentation_roster:() => JSON.stringify([actor])};
+      assert.equal((await field.prepare(7,wave,() => true)).ok, true);
+    } finally {
+      field.destroy();
+      presentation.dispose();
+    }
+  }
+  assert.equal(movements.length, 2);
+  assert.deepEqual(movements[0], movements[1]);
 });
 
 test("Quest fallback completes both missing damage and knockout movements", async () => {

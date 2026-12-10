@@ -17,7 +17,7 @@ export class QuestFieldVisuals {
   #mounted = false;
   #motionFailure = null;
 
-  constructor(view, scene, presentation, gameAssets, layout, fallbackNode, allyOrientation) {
+  constructor(view, scene, presentation, gameAssets, layout, fallbackNode, allyOrientation, resources) {
     this.view = view;
     this.scene = scene;
     this.presentation = presentation;
@@ -25,6 +25,7 @@ export class QuestFieldVisuals {
     this.layout = layout;
     this.fallbackNode = fallbackNode;
     this.allyOrientation = allyOrientation;
+    this.resources = resources;
   }
 
   async prepare(questId, wave, current) {
@@ -57,6 +58,7 @@ export class QuestFieldVisuals {
   }
 
   async #resolve(questId, actor, current) {
+    if (this.resources) return this.resources.modelFor(actor);
     if (this.#models.has(actor.instance_id)) return this.#models.get(actor.instance_id);
     const resolved = await boundary(() => {
       if (!actor.ally) return readEnemyMovementModel(this.gameAssets, questId, actor.id, "left");
@@ -77,7 +79,13 @@ export class QuestFieldVisuals {
   async #load(questId, actor, name, current, movement = null) {
     const model = await this.#resolve(questId, actor, current);
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-    const animation = model ? await boundary(() => this.view.assets.animation({...model,key:name})) : null;
+    const request = model && {...model, key:name};
+    const borrowed = this.resources && request && this.resources.movement(request);
+    if (borrowed) {
+      this.#replace(actor.instance_id, {resource:borrowed, movement, start:null, completed:false});
+      return;
+    }
+    const animation = request && !this.resources ? await boundary(() => this.view.assets.animation(request)) : null;
     if (animation?.ok) {
       if (!current() || this.#closed) {
         animation.value.dispose();
@@ -95,7 +103,7 @@ export class QuestFieldVisuals {
           this.#models.set(id, null);
       }
     }
-    if (!this.#fallback) {
+    if (!this.#fallback && !this.resources) {
       const image = await this.gameAssets.readCharacterFallbackImage();
       if (!image.ok) throw new Error(image.error);
       if (!current() || this.#closed) {
@@ -105,7 +113,7 @@ export class QuestFieldVisuals {
       if (this.#fallback) image.value.close();
       else this.#fallback = image.value;
     }
-    const fallback = this.fallbackNode(this.#fallback, actor);
+    const fallback = this.fallbackNode(this.resources?.fallback ?? this.#fallback, actor);
     if (movement && movement.complete !== false) {
       const skipped = this.presentation.markMissingMovement(movement);
       if (!skipped.ok) throw new Error(skipped.error);

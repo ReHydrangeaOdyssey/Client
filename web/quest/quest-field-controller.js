@@ -11,6 +11,8 @@ export function installQuestFieldController(runtime, view) {
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
     runtime.questPresentation.renderField(view, scene, actors, layout, localNodes);
   let questField = null;
+  let displayResources = null;
+  const releaseImage = image => view.renderer.release(image);
   runtime.questFieldActor = instance => questField?.actor(instance);
   runtime.prepareNormalAttackEffect = async (actor, motion, movement, start) => {
     const field = questField;
@@ -113,15 +115,18 @@ export function installQuestFieldController(runtime, view) {
       if (!published) prepared.value.dispose();
     }
   };
-  runtime.stageQuestField = async (wave, target, current, layout, fallbackNode, allyOrientation, sceneEntry = false) => {
+  runtime.stageQuestField = async (wave, target, current, layout, fallbackNode, allyOrientation, sceneEntry = false, resources) => {
     if (!Number.isSafeInteger(layout.layer) || layout.layer < 0)
       return fail("Questの描画レイヤーが不正です。");
     const presentation = new QuestPresentation();
     const field = new QuestFieldVisuals(view, target, presentation, runtime.gameAssets,
-      layout, fallbackNode, allyOrientation);
+      layout, fallbackNode, allyOrientation, resources ?? displayResources);
     const dispose = () => {
       try { field.destroy(); }
-      finally { presentation.dispose(); }
+      finally {
+        presentation.dispose();
+        resources?.dispose(releaseImage);
+      }
     };
     let ready = false;
     try {
@@ -137,6 +142,10 @@ export function installQuestFieldController(runtime, view) {
         publish() {
           if (sceneEntry) delete target.questField;
           questField?.destroy(false);
+          if (resources) {
+            displayResources?.dispose(releaseImage);
+            displayResources = resources;
+          }
           runtime.questPresentation.adopt(presentation);
           field.presentation = runtime.questPresentation;
           runtime.questPresentation.setForeground(!document.hidden);
@@ -148,7 +157,13 @@ export function installQuestFieldController(runtime, view) {
     }
   };
   return {
-    dispose: disposeQuestField,
+    dispose() {
+      try { disposeQuestField(); }
+      finally {
+        displayResources?.dispose(releaseImage);
+        displayResources = null;
+      }
+    },
     clearDamage() { questDamage = null; },
     get hasField() { return questField !== null; },
     renderFrame() {

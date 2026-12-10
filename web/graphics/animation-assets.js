@@ -84,7 +84,11 @@ async function loadDependencies(model,file,deps) {
 }
 async function armatureRuntime(model,key,deps,selected) {
   await loadArmatureImages(model,deps);
-  const armature=model.armatures.get(selected),movement=armature.movements.get(key);
+  return armatureMovement(model.armatures.get(selected),key);
+}
+function armatureMovement(armature,key) {
+  const movement=armature?.movements.get(key);
+  if (!movement) return null;
   const evaluate=elapsed=>{
     const result=pose(armature,movement,elapsed);
     return {finished:result.finished,loopCompleted:result.loopCompleted,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
@@ -164,6 +168,16 @@ export async function decodeAnimation(data,assets) {
 }
 
 export async function describeDisplayModel(file, assets) {
+  const prepared = await prepareDisplayModel(file, assets);
+  try {
+    const {fingerprint, structureSha256, armatures} = prepared;
+    return {fingerprint, structureSha256, armatures};
+  } finally {
+    prepared.dispose();
+  }
+}
+
+export async function prepareDisplayModel(file, assets) {
   const {bytes, hash} = await assets.bytes(file);
   const model = parseExportJson(bytes);
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
@@ -172,9 +186,15 @@ export async function describeDisplayModel(file, assets) {
     await loadDependencies(model,file,deps);
     await loadArmatureImages(model,deps);
     return {fingerprint:hash, structureSha256:await structureFingerprint(file,model,bytes,deps),
-      armatures:[...model.armatures.keys()]};
-  } finally {
+      armatures:[...model.armatures.keys()], images:[...deps.images.values()],
+      movement(armature, key) {
+        const evaluate = armatureMovement(model.armatures.get(armature), key);
+        return evaluate ? {evaluate, hitTiming:evaluate.hitTiming, hitMovements:evaluate.hitMovements} : null;
+      },
+      dispose:() => deps.dispose()};
+  } catch (error) {
     deps.dispose();
+    throw error;
   }
 }
 
