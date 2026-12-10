@@ -70,12 +70,17 @@ export class WebGLRenderer {
     const rect=this.canvas.getBoundingClientRect();
     const inset = safeInsets(this.canvas);
     const view = viewport(rect.width, rect.height, inset);
-    // The bottom margin is canvas height minus the visible game's lower edge.
+    // Right and bottom margins = canvas extent − far edge of the visible game area.
+    const gameRight = view ? rect.width - (view.left + view.width) : 0;
     const gameBottom = view ? rect.height - (view.top + view.height) : 0;
-    if (view?.left !== this.view?.left || gameBottom !== this.gameBottom) {
+    if (view?.left !== this.view?.left || view?.top !== this.view?.top ||
+        gameRight !== this.gameRight || gameBottom !== this.gameBottom) {
       const overlay = this.canvas.parentElement?.style;
       overlay?.setProperty("--game-left", `${view?.left ?? 0}px`);
+      overlay?.setProperty("--game-top", `${view?.top ?? 0}px`);
+      overlay?.setProperty("--game-right", `${gameRight}px`);
       overlay?.setProperty("--game-bottom", `${gameBottom}px`);
+      this.gameRight = gameRight;
       this.gameBottom = gameBottom;
     }
     this.view=view;this.rect=rect;this.insets=inset;
