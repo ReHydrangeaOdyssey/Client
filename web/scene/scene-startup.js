@@ -63,6 +63,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const questSceneTransition = Symbol();
   const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition);
   view.canTransition = (name, authorization) => {
+    if (name === "scene_downloading") return fail("この画面は初回準備中に表示されます。");
     const questController = authorization === questSceneTransition;
     if (["loading", "quest_buttle"].includes(name) && !questController)
       return fail("クエストの開始処理が必要です。");
