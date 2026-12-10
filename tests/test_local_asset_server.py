@@ -77,34 +77,17 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaises(ValueError):
                 managed.add_character_fallback(source, files, manifest)
 
-    def test_server_requires_the_manifest_selected_by_the_served_index(self):
+    def test_server_rejects_the_legacy_flat_distribution(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             index = root / "index.html"
             index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Client Build ID"):
-                server.required_distribution_manifest(root)
-            dictionary = root / "assets/dict/png/assets_dict.json"
-            dictionary.parent.mkdir(parents=True)
-            dictionary.write_bytes(b"{}")
-            managed = build.static_file_entries(root, ["assets/dict/png/assets_dict.json"])
-            managed[0]["path"] = "./" + managed[0]["path"]
-            build.write_json(server.MANAGED_MANIFEST, {"schema_version":1,"files":managed}, root)
-            files = build.static_file_entries(root, ["index.html", server.MANAGED_MANIFEST])
-            version, manifest = build.finalize_static_manifest(None, files, root)
-            self.assertEqual(manifest["client_build_id"], build.client_build_id(version))
-            index_entry = next(entry for entry in manifest["files"] if entry["path"] == "./index.html")
-            self.assertEqual(index_entry["sha256"], hashlib.sha256(index.read_bytes()).hexdigest())
             with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
                 server.required_distribution_manifest(root)
+            files = build.static_file_entries(root, ["index.html"])
+            _, manifest = build.finalize_static_manifest(None, files, root)
             build.write_json("static_manifest.json", manifest, root)
-            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
-            dictionary.write_bytes(b"[]")
-            with self.assertRaisesRegex(ValueError, r"assets_dict\.json の SHA-256"):
-                server.required_distribution_manifest(root)
-            dictionary.write_bytes(b"{}")
-            index.write_bytes(index.read_bytes() + b"\n")
-            with self.assertRaisesRegex(ValueError, r"index\.html のサイズ"):
+            with self.assertRaisesRegex(ValueError, "固定Build用 Schema 3"):
                 server.required_distribution_manifest(root)
 
     def test_server_accepts_bootstrap_with_fixed_build_and_dictionary(self):

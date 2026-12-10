@@ -20,7 +20,6 @@ LOOPBACK_HOST = "127.0.0.1"
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(network) for network in
                          ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 BUILD_MANIFEST = "static_manifest.json"
-MANAGED_MANIFEST = "game_assets_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
@@ -133,37 +132,20 @@ def verify_fixed_distribution(root, latest, raw):
     verify_dictionary_files(root, directory, dictionary)
 
 
-def verify_build_entry(index, build_id=None):
+def verify_build_entry(index, build_id):
     marker = re.search(r'<meta name="client-build-id" content="([1-9][0-9]*)">', index.read_text(encoding="utf-8"))
     if not marker:
         raise ValueError(f"{index.name} に Client Build ID がありません。")
-    if build_id is not None and marker.group(1) != str(build_id):
+    if marker.group(1) != str(build_id):
         raise ValueError(f"{index.name} の Client Build ID が配布目録と一致しません。")
 
 
 def required_distribution_manifest(root):
-    index = required_file(root, "index.html")
-    if not (root / BUILD_MANIFEST).is_file() and not (root / "bootstrap.js").is_file():
-        verify_build_entry(index)
     raw = required_file(root, BUILD_MANIFEST).read_bytes()
     manifest = read_manifest(raw, BUILD_MANIFEST)
-    if manifest.get("schema_version") == 3:
-        verify_fixed_distribution(root, manifest, raw)
-    elif manifest.get("schema_version") == 2:
-        build_id = manifest.get("client_build_id")
-        if type(build_id) is not int or not 1 <= build_id < 1 << 48:
-            raise ValueError(f"{BUILD_MANIFEST} の Client Build ID が不正です。")
-        verify_build_entry(index, build_id)
-        entries = verify_manifest_entries(root, "", manifest.get("files"), BUILD_MANIFEST, "Client Build")
-        if "index.html" not in entries:
-            raise ValueError("index.html が Client Build の目録にありません。")
-        if MANAGED_MANIFEST in entries:
-            managed = read_manifest(required_file(root, MANAGED_MANIFEST).read_bytes(), MANAGED_MANIFEST)
-            if managed.get("schema_version") != 1:
-                raise ValueError(f"{MANAGED_MANIFEST} の Schema に対応していません。")
-            verify_manifest_entries(root, "", managed.get("files"), MANAGED_MANIFEST, "GameAssets")
-    else:
-        raise ValueError(f"{BUILD_MANIFEST} の Schema に対応していません。")
+    if type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 3:
+        raise ValueError(f"{BUILD_MANIFEST} は現行の固定Build用 Schema 3 が必要です。")
+    verify_fixed_distribution(root, manifest, raw)
     return BUILD_MANIFEST
 
 
@@ -270,25 +252,22 @@ def prepare_build(args, root):
         value = getattr(args, name)
         if value is not None:
             command.extend(["--" + name.replace("_", "-"), str(value)])
-    if root != (CLIENT_ROOT / "dist").resolve():
-        version = dictionary_version_for_build(root, args.dictionary_version)
-        repository = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
-        commit = subprocess.check_output(
-            ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
-        ).strip()
-        subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
-                        "--output", str(root), "--game-assets", str(repository), "--commit", commit,
-                        "--dictionary-version", str(version)], check=True)
-        command.extend(["--publication-root", str(root)])
+    version = dictionary_version_for_build(root, args.dictionary_version)
+    repository = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
+    commit = subprocess.check_output(
+        ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
+    ).strip()
+    subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
+                    "--output", str(root), "--game-assets", str(repository), "--commit", commit,
+                    "--dictionary-version", str(version)], check=True)
+    command.extend(["--publication-root", str(root)])
     subprocess.run(command, check=True)
 
 
 def verify_build_destination(args, root):
     dist = (CLIENT_ROOT / "dist").resolve()
-    if root == dist:
-        if args.dictionary_version is not None:
-            raise ValueError("固定世代を作成する場合は dist と別の --directory を指定してください。")
-        return
+    if root == dist or dist in root.parents:
+        raise ValueError("固定世代を作成する場合は dist の外の --directory を指定してください。")
     dictionary_version_for_build(root, args.dictionary_version)
     asset_root = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
     for source in (dist, (CLIENT_ROOT / "assets").resolve(), asset_root):
@@ -317,9 +296,9 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--host", help="Development machine IPv4 address; required in LAN mode")
     parser.add_argument("--lan-network", help="Allowed client subnet, for example 192.168.0.0/24")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
-    parser.add_argument("--build", action="store_true", help="Build local dist or a fixed publication before serving")
+    parser.add_argument("--build", action="store_true", help="Build a fixed publication before serving")
     parser.add_argument("--no-build", action="store_false", dest="build",
-                        help="Serve existing dist without rebuilding (overrides launcher default)")
+                        help="Serve an existing fixed publication without rebuilding (overrides launcher default)")
     parser.set_defaults(build=False)
     parser.add_argument("--scenes", type=pathlib.Path, help="Scene input directory passed to --build")
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
@@ -375,10 +354,8 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     try:
         manifest = required_distribution_manifest(root)
     except (OSError, ValueError) as error:
-        recovery = ("--build を指定して起動し直してください。" if root == (CLIENT_ROOT / "dist").resolve()
-                    else "指定した公開用フォルダーに Build と辞書を出力してから起動してください。")
         report_startup_error("HTTPS_DISTRIBUTION_INCOMPLETE",
-                             "配信に必要なファイルを確認できませんでした。" + recovery, error)
+                             "配信に必要な固定Buildと辞書を確認できませんでした。", error)
         if isinstance(error, ValueError):
             print(str(error), file=sys.stderr)
         return 1
