@@ -2186,6 +2186,39 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal((await captured("quest_buttle")).ok,false);
 });
 
+test("normal Scene navigation uses the authored destination without a business binding", async () => {
+  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]}};
+  const scenes = ["edit_quest_formation", "home"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+  }));
+  let permitted = true;
+  const requests = [];
+  const runtime = new SceneRuntime(core, {
+    canTransition(name) {
+      requests.push(name);
+      return permitted ? {ok:true} : {ok:false, error:"Unsaved changes"};
+    },
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    prepare:() => ({ok:true, value:{ready:new Set()}}), commit:() => ({ok:true}),
+    applyEvents:() => ({ok:true}),
+  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+    version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
+      image:{}, button:scene === "home" ? {navigate:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:scene === "home" ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes}).ok, true);
+  assert.equal(runtime.registerCondition("ready", () => true).ok, true);
+  assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  permitted = false;
+  const activate = activationId => runtime.activate("ui.button.navigate", {activationId, version:"version", generation:1});
+  assert.equal((await activate(1)).error, "Unsaved changes");
+  assert.equal(runtime.active.scene, "home");
+  permitted = true;
+  assert.equal((await activate(2)).ok, true);
+  assert.equal(runtime.active.scene, "edit_quest_formation");
+  assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
+});
+
 test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
   const authorization = Symbol();
   const names = ["loading", "quest_buttle", "quest_select"];
