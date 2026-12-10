@@ -1,6 +1,7 @@
 import {prepareDisplayModel} from "../../graphics/animation-assets.js";
 import {reportError} from "../../shared/error-log.js";
 import {boundary, fail, ok} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {readCharacterDisplaySettings} from "../display-settings/character-display-settings.js";
 import {readEnemyDisplaySettings} from "../display-settings/enemy-display-settings.js";
 
@@ -21,10 +22,16 @@ async function inspectModel(file, {assets, describe, inspected, references, sign
 function checkModel(model, inspected) {
   if (!inspected.ok) return {result:inspected, diagnostic:"display_model_animation_unavailable"};
   const {fingerprint, structureSha256, armatures} = inspected.value;
-  if (fingerprint !== model.fingerprint || structureSha256 !== model.structureSha256)
-    return {result:fail("登録時から表示モデルの構成が変わりました。"), diagnostic:"display_model_fingerprint_changed"};
-  if (!armatures.includes(model.armatureName))
-    return {result:fail("選択されたArmatureが表示モデルにありません。"), diagnostic:"display_model_armature_missing"};
+  const saved = {fingerprint:model.fingerprint, structureSha256:model.structureSha256,
+    armatureName:model.armatureName};
+  const check = JSON.parse(rustCore().animation_assets("displayModelCompatibility",
+    JSON.stringify([saved, {fingerprint, structureSha256, armatures}])));
+  if (!check.ok) throw new Error(check.error);
+  const diagnostic = check.value;
+  if (diagnostic === "display_model_fingerprint_changed")
+    return {result:fail("登録時から表示モデルの構成が変わりました。"), diagnostic};
+  if (diagnostic === "display_model_armature_missing")
+    return {result:fail("選択されたArmatureが表示モデルにありません。"), diagnostic};
   return {result:inspected};
 }
 
