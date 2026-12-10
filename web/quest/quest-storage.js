@@ -8,6 +8,7 @@ const checkpointDecoder = new TextDecoder("utf-8", {fatal:true});
 const checkpointName = "quest.json";
 const checkpointBackup = "quest.previous.json";
 const checkpointWriteJournal = "quest.write.json";
+const expiredCheckpointWrite = "クエストの開始操作が更新されました。";
 export const QUEST_CHECKPOINT_WRITE_PATH = ".cache/" + checkpointWriteJournal;
 
 async function readCheckpointText(file) {
@@ -471,11 +472,18 @@ class QuestStorage {
       return fail("再開データの中断記録を検証できませんでした");
     if (current && !current()) {
       const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
-      return finished.ok ? fail("クエストの開始操作が更新されました。")
+      return finished.ok ? fail(expiredCheckpointWrite)
         : {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
     }
     // createWritable keeps the prior committed file until close succeeds.
-    const written = await boundary(() => writeFile(directory, "quest.json", text));
+    let cancelled = false;
+    const written = await boundary(() => writeFile(directory, checkpointName, text, () => {
+      if (current && !current()) {
+        cancelled = true;
+        throw new Error(expiredCheckpointWrite);
+      }
+    }));
+    if (cancelled) return this.#cancelCheckpointClose(directory, previousBytes);
     if (!written.ok) return {...written, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
     const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
     if (!readback.ok || !readback.value) {
@@ -500,6 +508,22 @@ class QuestStorage {
     // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
     confirm?.(text);
     return ok(null);
+  }
+  async #cancelCheckpointClose(directory, previousBytes) {
+    const finished = await boundary(async () => {
+      if (previousBytes !== null) {
+        if (!await checkpointBytesMatch(directory, checkpointName, previousBytes))
+          throw new Error("更新前の再開データを確認できませんでした。");
+      } else {
+        const placeholder = await optionalCheckpointBytes(directory, checkpointName);
+        // Creating the handle can leave an empty file even though close was never called.
+        if (placeholder?.length === 0) await directory.removeEntry(checkpointName);
+        else if (placeholder) throw new Error("未確定の再開データを確認できませんでした。");
+      }
+      await finishCheckpointWrite(directory, previousBytes !== null);
+    });
+    return finished.ok ? fail(expiredCheckpointWrite)
+      : {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
   }
   deleteCheckpoint(expectedRunId, explicitlyDeclined = false, wave = null) {
     return this.#exclusive(async () => {

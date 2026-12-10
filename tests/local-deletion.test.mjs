@@ -1514,13 +1514,29 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal((await storage.recoveryState()).value.checkpoint,previous);
   assert.equal(confirmed,0);
   env.beforeWrites.delete(".cache/quest.write.json");
+  currentStart = true;
+  env.beforeWrites.set(path, () => { currentStart = false; });
+  const cancelledBeforeClose = await storage.savePreparedWave(wave, hash, async () => ({ok:true}), () => currentStart);
+  env.beforeWrites.delete(path);
+  assert.equal(cancelledBeforeClose.ok,false);
+  assert.equal(await new Blob([env.files.get(path)]).text(),previous);
+  assert.equal(env.files.has(".cache/quest.write.json"),false);
+  assert.equal(confirmed,0);
   validations = 0;
+  currentStart = true;
+  env.readbacks.set(path, () => {
+    const committed = env.files.get(path);
+    if (committed === next) currentStart = false;
+    return committed;
+  });
   const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();
     validations++;
     assert.equal(read, next);
     return {ok:true};
-  });
+  }, () => currentStart);
+  env.readbacks.delete(path);
+  assert.equal(currentStart,false);
   assert.equal(saved.ok, true, JSON.stringify(saved));
   assert.equal(validations, 2);
   assert.equal(confirmed, 1);
