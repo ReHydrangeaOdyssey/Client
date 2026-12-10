@@ -219,11 +219,12 @@ export class SceneRuntime {
     if (!button) return fail("unknown Scene button");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;
+    if (this.#active !== scene || this.loading) return fail("Sceneの操作が失効しました");
     const binding = this.#bindingFor(scene, reference);
     if (binding) {
       return this.#activateBinding(binding, scene, button.transition, context);
     }
-    return button.transition ? this.#followTransition(button.transition, context) : ok(null);
+    return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
   }
   async #activateBinding(binding, scene, transition, context) {
     let delegated = false;
@@ -232,7 +233,7 @@ export class SceneRuntime {
       if (!active || delegated || this.#active !== scene)
         return fail("Sceneの遷移要求が更新されました");
       delegated = true;
-      return this.#followTransition(transition, context, expectedScenes, authorization, stage,
+      return this.#followTransition(scene, transition, context, expectedScenes, authorization, stage,
         () => active && this.#active === scene);
     } : undefined;
     this.#call("setJsonOwnsTransition", Boolean(transition));
@@ -248,11 +249,13 @@ export class SceneRuntime {
     if (!action.value.ok || delegated || !transition) return action.value;
     if (action.value.allowTransition !== true)
       return fail("Controllerが画面遷移を許可していません");
-    return this.#followTransition(transition, context);
+    return this.#followTransition(scene, transition, context);
   }
-  async #followTransition(transition, context, expectedScenes, authorization, stage, pendingBinding) {
+  async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
+    const current = () => this.#active === scene && !this.loading && (!pendingBinding || pendingBinding());
     const values = Object.create(null);
     for (const route of transition.routes ?? []) {
+      if (!current()) return fail("Sceneの遷移要求が更新されました");
       const evaluate = this.#conditions.get(route.condition);
       if (!evaluate) return fail("未結線の遷移条件: " + route.condition);
       const evaluated = await boundary(() => evaluate(context));
@@ -261,11 +264,11 @@ export class SceneRuntime {
       values[route.condition] = evaluated.value;
       if (evaluated.value) break;
     }
+    if (!current()) return fail("Sceneの遷移要求が更新されました");
     const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(transition), JSON.stringify(values)));
     if (!destination.ok || destination.value === null) return destination;
     if (expectedScenes !== undefined && ![expectedScenes].flat().includes(destination.value))
       return fail("Controllerが要求したSceneと遷移先が一致しません");
-    if (pendingBinding && !pendingBinding()) return fail("Sceneの遷移要求が更新されました");
     if (pendingBinding) this.#call("setJsonOwnsTransition", false);
     try {
       return await this.transition(destination.value, context.version, context.generation, authorization, stage);

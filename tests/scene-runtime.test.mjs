@@ -1871,6 +1871,37 @@ test("Rust Scene state releases failed transitions and validates binding identit
   }
 });
 
+test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
+  const index = ["quest_select","home"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+  }));
+  let finishEvents;
+  const button = {};
+  const runtime = new SceneRuntime(core, {
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
+    buttonData:() => button,
+    applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:scene === "quest_select" ? {start:button} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  let actions = 0;
+  assert.equal(runtime.registerBinding(runtime.active,"ui.button.start", () => {
+    actions++;
+    return {ok:true};
+  }).ok,true);
+  const pending = runtime.activate("ui.button.start",{activationId:1,version:"version",generation:1});
+  assert.equal((await runtime.transition("home","version",1)).ok,true);
+  finishEvents({ok:true});
+  assert.equal((await pending).ok,false);
+  assert.equal(runtime.active.scene, "home");
+  assert.equal(actions,0);
+});
+
 test("a guarded Scene transition prepares the field before committing once", async () => {
   const events = [];
   const index = ["quest_select","quest_buttle"].map(scene_name => ({
