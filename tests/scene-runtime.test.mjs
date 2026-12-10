@@ -406,6 +406,21 @@ test("title preflight checks only critical source files without a renderer", asy
   }, controller.signal), {name:"AbortError"});
 });
 
+test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {
+  const state = {scene:{scene:"home"}, ready:new Set(), images:new Set()};
+  const model = {kind:"image", ref:"ui.image.lazy", data:{file:"./assets/ui/lazy.png"}};
+  const exception = new Error("Redraw failed");
+  const errors = [];
+  await loadSceneModel({
+    current:state, renderer:{prepareImages() {}},
+    refresh() { throw exception; },
+    onError:(...args) => errors.push(args),
+  }, state, model, {image:async () => ({width:10,height:10})});
+  assert.equal(state.ready.has(model.ref), true);
+  assert.deepEqual(errors, [["Redraw failed", "GRAPHICS_DRAW_FAILED",
+    {exception, path:model.data.file, reference:model.ref, scene:"home"}]]);
+});
+
 test("cancelled battle Scene preparation releases decoded button images without publishing them", async () => {
   const controller = new AbortController();
   const released = [];

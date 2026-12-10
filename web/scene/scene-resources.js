@@ -101,7 +101,8 @@ export async function loadSceneModel(view, state, model, assets) {
     model.error = String(error?.message ?? error);
     model.loadFailure = {exception:error, path:error?.assetPath ?? path, supportCode:error?.supportCode};
     if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
-      view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED");
+      view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
+        {...model.loadFailure, reference:model.ref, scene:state.scene.scene});
   } finally {
     reads?.finish();
     if (!committed) {
@@ -115,7 +116,14 @@ export async function loadSceneModel(view, state, model, assets) {
       }
     }
   }
-  if (view.current === state && !state.disposed) view.refresh();
+  if (view.current === state && !state.disposed) {
+    try {
+      view.refresh();
+    } catch (exception) {
+      view.onError(exception.message, "GRAPHICS_DRAW_FAILED",
+        {exception, path, reference:model.ref, scene:state.scene.scene});
+    }
+  }
 }
 
 export function invalidateSceneModel(state, model, renderer) {

@@ -264,7 +264,10 @@ export class SceneView {
     for (const reference of pendingEffects) this.playAudio(state, reference, "se");
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
-    for(const model of state.models.values())if(model.error)this.onError(model.ref+": "+model.error,"SCENE_ASSET_LOAD_FAILED");
+    for (const model of state.models.values()) {
+      if (model.error) this.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
+        {...model.loadFailure, reference:model.ref, scene:state.scene.scene});
+    }
     return ok(null);
   }
   async dispose(state) {
