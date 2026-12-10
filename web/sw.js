@@ -615,7 +615,7 @@ function trialClock() {
 
 function interruptedTrial(state, pending, diagnostic, path) {
   return {...state, active:pending.previous, pending:null, preparing:null,
-    interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
+    interrupted:{trialId:pending.id, oldId:pending.previousBuildId, oldHash:pending.previousRevision,
       newId:pending.candidate?.id ?? state.active?.id,
       newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic, ...(path ? {path} : {})}};
 }

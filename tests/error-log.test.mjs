@@ -14,6 +14,7 @@ import {distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
+import {reportError, startErrorLog} from "../web/shared/error-log.js";
 
 test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
   const document = {querySelector: () => ({content:"42"})};
@@ -386,6 +387,7 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal((await handle()).ok, true);
   assert.equal(state.active, old);
   assert.equal(state.dictionaryJournal, journal);
+  assert.equal(state.interrupted.trialId, pending.id);
   assert.equal(state.interrupted.path, "assets/scene/title.json");
   assert.equal(state.interrupted.diagnostic, "missing_cached_file");
   state = {active:old, pending, dictionaryJournal:journal};
@@ -725,4 +727,16 @@ test("OPFS log preserves committed bytes, serializes appends and exports a stabl
   failClose = false;
   await appendLogLine(first);
   assert.equal(await snapshot.blob.text(), '{"level":"ERROR"\n' + first + second);
+  const document = {querySelector:() => null, querySelectorAll:() => []};
+  for (const [key, value] of Object.entries({addEventListener() {}, document})) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  startErrorLog();
+  failClose = true;
+  assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),false);
+  failClose = false;
+  assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),true);
+  assert.match(stored,/CLIENT_BUILD_UPDATE_FAILED/);
 });

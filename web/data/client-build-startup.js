@@ -67,9 +67,11 @@ async function logInterruptedBuild(interrupted) {
       expected_sha256:interrupted.oldHash, actual_sha256:interrupted.newHash,
       sw_state:navigator.serviceWorker.controller?.state},
   });
-  if (logged) await logged;
+  if (!await logged) return;
   await reorsgClientBuildState(state => {
-    if (state.interrupted?.newHash === interrupted.newHash) return {...state, interrupted:null};
+    const recorded = state.interrupted;
+    if (recorded?.trialId === interrupted.trialId && recorded?.newHash === interrupted.newHash)
+      return {...state, interrupted:null};
   });
 }
 

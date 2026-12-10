@@ -55,9 +55,11 @@ export function reportError(code, {
     try {
       await appendLogLine(line);
       unavailable = false;
+      return true;
     } catch {
       unavailable = true;
       dropped++;
+      return false;
     } finally {
       queued--;
       notify();
