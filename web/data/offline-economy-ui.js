@@ -141,7 +141,6 @@ function characterLists(gameAssets, showError, current) {
 export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
-  const drawButtons = [...controls.querySelectorAll("[data-draw-action]")];
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
   const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
@@ -183,11 +182,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const busy = operationInProgress();
     const issues = new Set();
     const summaries = [];
-    for (const button of drawButtons) {
-      const code = button.dataset.drawAction;
-      button.hidden = runtime.hasSceneAction?.("gacha", code) === true;
+    for (const code of ["GACHA_RARE_1", "GACHA_RARE_10", "GACHA_NORMAL_1", "GACHA_NORMAL_10"]) {
       const input = runtime.gameAssets?.gachaButtonDraw(code);
-      if (!input?.ok) { button.disabled = true; continue; }
+      if (!input?.ok) continue;
       const {kind, id, draws, item_id, cost} = input.value;
       const ready = runtime.gameAssets.gachaReady(kind, id);
       if (!ready.ok) issues.add(ready.kind);
@@ -197,13 +194,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
-      button.textContent = description;
-      if (button.hidden) {
+      if (runtime.hasSceneAction?.("gacha", code)) {
         const summary = document.createElement("li");
         summary.textContent = description;
         summaries.push(summary);
       }
-      button.disabled = busy || Boolean(reason);
     }
     fixedOptions.replaceChildren(...summaries);
     fixedOptions.hidden = summaries.length === 0;
@@ -247,7 +242,6 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     inventoryRetry.disabled = true;
     lookup.disabled = true;
     repair.disabled = true;
-    for (const button of drawButtons) button.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
     const resultWasOpen = drawResult.open;
     economyRefresh = (async () => {
@@ -391,20 +385,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       pendingDrawReceipt = null;
       scene = null;
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventoryReadRetry.onclick = null;
-      for (const button of drawButtons) button.onclick = null;
       repair.onclick = null;
       characters.reset();
     },
   };
-  async function run(action) {
-    if (scene !== "gacha" || !current()) return;
-    const attempt = await boundary(action);
-    const result = attempt.ok ? attempt.value : attempt;
-    if (!result.ok && scene === "gacha" && current())
-      showError(result.error, result.userMessage ?? "ガチャの操作を完了できませんでした。", result.code ?? "GACHA_ACTION_FAILED");
-  }
-  for (const button of drawButtons)
-    button.onclick = () => { if (!button.disabled && !button.hidden) return run(() => ui.drawFromScene(button.dataset.drawAction)); };
   repair.onclick = async () => {
     if (scene !== "gacha" || !current() || repair.disabled || !repairMode) return;
     const active = runtime.active;

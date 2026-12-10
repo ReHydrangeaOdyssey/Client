@@ -29,7 +29,7 @@ import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-s
 
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
-  assert.doesNotMatch(html, /data-gacha-code|id="offline-item-balances"/);
+  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const retry = {}, status = {}, awards = {replaceChildren(...rows){ this.rows = rows; }};
@@ -46,14 +46,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   nodes.set("#offline-gacha-inventory", inventory);
   const enhancement = {};
   nodes.set("#offline-unit-enhancement-status", enhancement);
-  const fallbackDraw = {dataset:{drawAction:"GACHA_RARE_1"}};
   const balances = {}, dataRepair = {}, repairStatus = {};
   const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
   const gachaNodes = new Map([["[data-gacha-balances]", balances],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
     ["[data-gacha-fixed-options]", fixedOptions]]);
-  const gachaControls = {querySelectorAll:() => [fallbackDraw],
-    querySelector:selector => gachaNodes.get(selector)};
+  const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:selector => nodes.get(selector), createElement:tag => tag === "canvas"
@@ -102,20 +100,16 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   result.ontoggle();
   assert.equal(gachaControls.hidden, false);
   current = true;
-  assert.match(fallbackDraw.textContent, /聖王石で1連（5）/);
-  assert.equal(fallbackDraw.disabled, true);
   assert.equal(fixedOptions.hidden,true);
   assert.match(status.textContent, /確認しています/);
   runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
   ui.setScene("gacha");
-  assert.equal(fallbackDraw.hidden, true);
   assert.equal(fixedOptions.hidden,false);
   assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
   assert.deepEqual(history.options, []);
   assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
   ui.setScene("gacha");
-  assert.equal(fallbackDraw.disabled, true);
   assert.equal(dataRepair.hidden, false);
   const repairing = dataRepair.onclick();
   assert.equal(ui.canLeave().ok, false);
