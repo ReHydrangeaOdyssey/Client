@@ -2118,6 +2118,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   let repair;
   let rejectDictionaries;
   let activations = 0;
+  const repairErrors = [];
   const view = {current:{},onCommit() {}};
   const sceneAssets = {dictionaryGenerationId:null,
     prepareDictionaries:() => new Promise((_resolve, reject) => { rejectDictionaries = reject; })};
@@ -2132,7 +2133,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
     },
     sceneAssets,
     current:() => true,
-    showError:() => assert.fail("Unexpected repair failure"),
+    showError:(...args) => repairErrors.push(args),
   });
   const retry = element("#scene-retry");
   const status = element("#scene-repair-status");
@@ -2159,6 +2160,14 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
     return {ok:false,retryScene:"quest_buttle"};
   });
   assert.equal(retry.hidden,false);
+  const failed = retry.onclick();
+  const failure = {ok:false, error:"size mismatch", diagnostic:"size_mismatch",
+    logContext:{expected_size:10, actual_size:11, http_status:200}};
+  repair(failure);
+  await failed;
+  assert.equal(repairErrors.length, 1);
+  assert.equal(repairErrors[0][2], "SCENE_DOWNLOAD_FAILED");
+  assert.equal(repairErrors[0][3], failure);
   const next = retry.onclick();
   repair({ok:true});
   await next;

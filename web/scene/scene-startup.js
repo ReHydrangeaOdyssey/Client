@@ -19,7 +19,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
         diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
         scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
-        reference:failure.reference, http_status:failure.httpStatus} : detail,
+        reference:failure.reference, http_status:failure.httpStatus ?? failure.logContext?.http_status} : detail,
     });
     error.hidden = false;
   };
