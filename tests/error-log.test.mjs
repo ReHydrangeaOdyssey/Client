@@ -173,9 +173,11 @@ test("a fixed Build is read from its verified Active cache and projects only man
     game_assets_commit_sha:commit, supported_dictionary_schema_versions:[1], files:entries});
   const hash = createHash("sha256").update(raw).digest("hex");
   const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  let cachedManifest = raw;
+  let cachedHash = hash;
   t.after(() => previous ? Object.defineProperty(globalThis, "caches", previous) : delete globalThis.caches);
   Object.defineProperty(globalThis, "caches", {configurable:true, value:{
-    open:async () => ({match:async () => new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}})}),
+    open:async () => ({match:async () => new Response(cachedManifest, {headers:{"X-ReORSG-Manifest-SHA256":cachedHash}})}),
   }});
   const options = {activeName:"candidate", reuseActive:true,
     manifestPath:"static_manifest.json", limit:4096, clientBuildId:String(buildId)};
@@ -185,6 +187,12 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.equal(rejected.diagnostic, "missing_verified_build_reference");
   const conflicting = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:"c".repeat(64)}});
   assert.equal(conflicting.diagnostic, "active_build_manifest_conflict");
+  cachedManifest = JSON.stringify({schema_version:2,client_build_id:buildId,files:[]});
+  cachedHash = createHash("sha256").update(cachedManifest).digest("hex");
+  const obsolete = await readDistributionManifest({...options, activeBuild:{id:buildId, manifestHash:cachedHash}});
+  assert.equal(obsolete.diagnostic, "invalid_static_manifest_identity");
+  cachedManifest = raw;
+  cachedHash = hash;
   const staged = new Map();
   projectBuildMetadata(verified.value.identity, staged);
   const decode = name => JSON.parse(new TextDecoder().decode(staged.get(name)));

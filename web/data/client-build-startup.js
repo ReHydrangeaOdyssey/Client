@@ -6,12 +6,14 @@ import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "./dictionary-genera
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
-import {activeCacheKey, activeCacheName, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
-import {readActiveCacheName, staticInventory} from "./distribution-files.js";
+import {staticInventory} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 
 export async function resolveStartupBuild(pageId) {
-  if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined") return ok(null);
+  if (!navigator.serviceWorker?.controller || typeof indexedDB === "undefined")
+    return {...fail("保存済みのClient Buildを確認できません。"),
+      startupCode:"CLIENT_BUILD_CONTROL_UNAVAILABLE",
+      startupMessage:"保存済みのClient Buildを確認できません。ページを開き直してください。"};
   const state = await reorsgClientBuildState();
   const trialId = new URL(location.href).searchParams.get("client_trial");
   const trial = trialId && state.pending?.id === trialId ? state.pending : null;
@@ -20,7 +22,11 @@ export async function resolveStartupBuild(pageId) {
     return fail("Clientの試行起動を終了しました。");
   }
   const expected = trial?.candidate ?? state.active;
-  if (!expected) return ok(null);
+  if (!expected) {
+    location.replace(new URL("./", distributionBaseUrl()).href);
+    return {...fail("初回準備画面でClient Buildを取得してください。"),
+      startupCode:"CLIENT_BUILD_ACTIVE_MISSING"};
+  }
   const resolved = await requestBuildWorker("client-build-status");
   if (!resolved?.ok || resolved.active?.id !== pageId ||
       resolved.active.manifestHash !== expected.manifestHash ||
@@ -72,18 +78,6 @@ async function logInterruptedBuild(interrupted) {
     if (recorded?.trialId === interrupted.trialId && recorded?.newHash === interrupted.newHash)
       return {...state, interrupted:null};
   });
-}
-
-export async function readSavedClientBuild(pageId) {
-  const control = await caches.open(activeCacheName);
-  const base = distributionBaseUrl();
-  const name = await readActiveCacheName(control, new URL(activeCacheKey, base));
-  if (!name?.startsWith(staticPrefix)) return null;
-  const revision = name.slice(staticPrefix.length);
-  if (!revisionPattern.test(revision)) return null;
-  const inventory = await staticInventory(await caches.open(name), revision, base);
-  const {client_build_id:id} = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(inventory.bytes));
-  return id === pageId ? {id, manifestHash:revision, cacheName:name} : null;
 }
 
 export async function confirmStartupBuild(update) {

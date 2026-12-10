@@ -7,7 +7,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build-update.js";
-import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
+import {readActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
 import {selectClientBuild, selectedClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
@@ -197,7 +197,7 @@ async function start(networkOnly, signal, updateDeadline) {
   const startupBuild = await resolveStartupBuild(pageId);
   if (!startupBuild.ok) return startupBuild;
   if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
-  const versioned = startupBuild.value?.active ?? null;
+  const versioned = startupBuild.value.active;
   selectClientBuild(versioned);
   validateDistributionSources ??= (files, unavailable, scenePaths) =>
     validateStaticSources(wasm, files, unavailable, scenePaths);
@@ -212,8 +212,7 @@ async function start(networkOnly, signal, updateDeadline) {
     startupMessage:"使用中の素材辞書の参照情報を確認できませんでした。",
     logContext:{stage:"sync_active_dictionary_pointer", path:"./assets/dict/active.json"},
   };
-  const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
-  let updateCheck = saved ? setActiveClientBuild(saved, updateDeadline) : null;
+  const updateCheck = setActiveClientBuild(versioned, updateDeadline);
   const localRecovery = await prepareStartupLocalAssets();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
@@ -235,7 +234,6 @@ async function start(networkOnly, signal, updateDeadline) {
     cacheName:versioned?.cacheName,
     active_revision:versioned?.active_revision,
   };
-  if (!saved) updateCheck = setActiveClientBuild(activeBuild, updateDeadline);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {

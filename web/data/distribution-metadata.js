@@ -165,6 +165,8 @@ export async function readDistributionManifest({
   const document = await boundary(() => JSON.parse(parsed.value));
   if (!document.ok) return corrupt("invalid_json", "decode_manifest", measured);
   const versioned = document.value?.schema_version === 3;
+  if (activeBuild && !versioned)
+    return corrupt("invalid_static_manifest_identity", "validate_manifest_schema", measured);
   const identity = assetPolicy(versioned ? "staticManifestV3" : "staticManifestV2", parsed.value);
   if (!identity.ok) return corrupt(identity.error, "validate_manifest_schema", measured);
   if (versioned && (!activeBuild || !reuseActive || stageRevision))
