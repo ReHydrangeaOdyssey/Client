@@ -1,0 +1,64 @@
+import {boundary, fail, ok} from "../../shared/io.js";
+import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
+import {acquireQuestLease} from "./quest-storage.js";
+
+export async function retrySavedQuest(context, expectedDigest, current = () => true, beforeAllocation) {
+  const expired = () => fail("クエストの再挑戦操作が更新されました。");
+  if (!current()) return expired();
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  const attempt = await boundary(async () => {
+    if (!current()) return expired();
+    const saved = await storage.recoveryState();
+    if (!saved.ok) return saved;
+    if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
+      return fail("再挑戦する保存データが更新されました。");
+    if (!current()) return expired();
+    return saveQuestRetry(context, storage, {...saved.value.result, party:saved.value.party},
+      context.readMarker(), current, beforeAllocation);
+  });
+  const retried = attempt.ok ? attempt.value : attempt;
+  if (retried.ok) return ok({wave:retried.value, storage});
+  const released = await boundary(() => storage.release());
+  return released.ok ? retried : {...retried, questCleanupError:released.error};
+}
+export async function saveQuestRetry(context, storage, identity, marker, current = () => true, beforeAllocation) {
+  let prepared = null;
+  let adopted = false;
+  const active = () => current() && marker === context.readMarker();
+  try {
+    const {quest_id, party} = identity;
+    const capacity = context.questRewardCapacity(quest_id, JSON.stringify(party));
+    if (!capacity.ok) return capacity;
+    const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
+      if (marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
+      if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
+      const restored = await context.verifyQuestCheckpoint(checkpoint, {restore:true});
+      if (!restored.ok) return restored;
+      const first = prepared === null;
+      if (prepared) {
+        context.forgetWave(prepared.wave);
+        prepared.wave.free();
+      }
+      prepared = {text: checkpoint, wave: restored.value};
+      if (first && beforeAllocation) {
+        if (!active()) return fail("クエストの再挑戦操作が更新されました。");
+        const resources = await beforeAllocation(undefined, active, prepared.wave, true);
+        if (!resources.ok) return resources;
+        const verified = await beforeAllocation.verifyLocked?.();
+        if (verified && !verified.ok) return verified;
+      }
+      return ok(null);
+    }, active);
+    if (!saved.ok) return saved;
+    if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
+    adopted = true;
+    return ok(prepared.wave);
+  } finally {
+    if (!adopted && prepared) {
+      context.forgetWave(prepared.wave);
+      prepared.wave.free();
+    }
+  }
+}

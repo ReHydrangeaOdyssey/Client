@@ -4,8 +4,9 @@ import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFil
 import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
-import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
+import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {QUEST_DATA_CHANGED, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
+import {retrySavedQuest, saveQuestRetry} from "../../quest/storage/quest-retry.js";
 import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
 import {presentQuestRetirement} from "../../quest/battle/quest-retirement.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
@@ -298,7 +299,7 @@ export class GameAssets {
     try {
       const identity = JSON.parse(wave.retry_identity());
       if (!identity.ok) return identity;
-      const restored = await this.#saveQuestRetry(storage, identity.value, input.marker, current, beforeAllocation);
+      const restored = await saveQuestRetry(this.#questRetryContext(), storage, identity.value, input.marker, current, beforeAllocation);
       if (restored.ok) {
         this.detachQuestClock(wave);
         this.#questWaves.delete(wave);
@@ -308,65 +309,16 @@ export class GameAssets {
       this.#advancingQuestWaves.delete(wave);
     }
   }
-  async retrySavedQuest(expectedDigest, current = () => true, beforeAllocation) {
-    const expired = () => fail("クエストの再挑戦操作が更新されました。");
-    if (!current()) return expired();
-    const acquired = await acquireQuestLease();
-    if (!acquired.ok) return acquired;
-    const storage = acquired.value;
-    const attempt = await boundary(async () => {
-      if (!current()) return expired();
-      const saved = await storage.recoveryState();
-      if (!saved.ok) return saved;
-      if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
-        return fail("再挑戦する保存データが更新されました。");
-      if (!current()) return expired();
-      return this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party},
-        this.#published, current, beforeAllocation);
-    });
-    const retried = attempt.ok ? attempt.value : attempt;
-    if (retried.ok) return ok({wave:retried.value, storage});
-    const released = await boundary(() => storage.release());
-    return released.ok ? retried : {...retried, questCleanupError:released.error};
+  #questRetryContext() {
+    return {
+      readMarker:() => this.#published,
+      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
+      verifyQuestCheckpoint:(checkpoint, options) => this.verifyQuestCheckpoint(checkpoint, options),
+      forgetWave:wave => this.#questWaves.delete(wave),
+    };
   }
-  async #saveQuestRetry(storage, identity, marker, current = () => true, beforeAllocation) {
-    let prepared = null;
-    let adopted = false;
-    const active = () => current() && marker === this.#published;
-    try {
-      const {quest_id, party} = identity;
-      const capacity = this.questRewardCapacity(quest_id, JSON.stringify(party));
-      if (!capacity.ok) return capacity;
-      const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
-        if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-        if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
-        const restored = await this.verifyQuestCheckpoint(checkpoint, {restore:true});
-        if (!restored.ok) return restored;
-        const first = prepared === null;
-        if (prepared) {
-          this.#questWaves.delete(prepared.wave);
-          prepared.wave.free();
-        }
-        prepared = {text: checkpoint, wave: restored.value};
-        if (first && beforeAllocation) {
-          if (!active()) return fail("クエストの再挑戦操作が更新されました。");
-          const resources = await beforeAllocation(undefined, active, prepared.wave, true);
-          if (!resources.ok) return resources;
-          const verified = await beforeAllocation.verifyLocked?.();
-          if (verified && !verified.ok) return verified;
-        }
-        return ok(null);
-      }, active);
-      if (!saved.ok) return saved;
-      if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
-      adopted = true;
-      return ok(prepared.wave);
-    } finally {
-      if (!adopted && prepared) {
-        this.#questWaves.delete(prepared.wave);
-        prepared.wave.free();
-      }
-    }
+  retrySavedQuest(expectedDigest, current, beforeAllocation) {
+    return retrySavedQuest(this.#questRetryContext(), expectedDigest, current, beforeAllocation);
   }
   async abandonDefeatedQuest(wave, storage) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
