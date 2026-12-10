@@ -222,6 +222,10 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       const result = await applyClientBuild({...selection,
         canApply:() => prepared === selection && activeBuild === selection.active && canApply()});
       if (!result.ok) {
+        if (prepared === selection && ["active_build_changed", "published_build_changed"].includes(result.diagnostic)) {
+          prepared = null;
+          showActions();
+        }
         show(result.error);
         if (result.kind !== "deferred") logFailure(result, "apply_candidate", selection.active, selection.candidate);
         return;
