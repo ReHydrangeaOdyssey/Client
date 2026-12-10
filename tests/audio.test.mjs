@@ -1,9 +1,27 @@
 import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import {AudioSystem} from "../web/audio/audio-system.js";
+import {AudioSystem, HcaWorker} from "../web/audio/audio-system.js";
 import {verifyTrialAudio} from "../web/audio/trial-audio.js";
 import {setRustCore} from "../web/shared/rust-core.js";
+
+test("cancelling a pending decode closes its Worker and rejects outstanding requests", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  t.after(() => descriptor ? Object.defineProperty(globalThis,"Worker",descriptor) : delete globalThis.Worker);
+  let terminated = 0;
+  Object.defineProperty(globalThis, "Worker", {configurable:true, value:class {
+    postMessage() {}
+    terminate() { terminated++; }
+  }});
+  const decoder = new HcaWorker();
+  const controller = new AbortController();
+  const pending = decoder.request("open", {}, [], controller.signal);
+  controller.abort();
+  await assert.rejects(pending, {name:"AbortError"});
+  assert.equal(terminated,1);
+  assert.equal(decoder.pending.size,0);
+  await assert.rejects(decoder.request("pull"), /closed/);
+});
 
 test("WASM PCM channels cross the typed-array boundary in stereo order", () => {
   const pcm = new core.StereoPcm(new Float32Array([1,2,3,4]),22050);

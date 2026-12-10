@@ -17,6 +17,7 @@ export class HcaWorker {
     const request = this.pending.get(id);
     if (!request) return;
     clearTimeout(request.timer);
+    request.detachAbort();
     this.pending.delete(id);
     if (ok) request.resolve(value);
     else request.reject(Object.assign(new Error(error), {supportCode: code}));
@@ -29,13 +30,21 @@ export class HcaWorker {
     this.close(exception);
   }
 
-  request(type, fields = {}, transfer = []) {
+  request(type, fields = {}, transfer = [], signal) {
+    if (signal?.aborted) {
+      this.close(signal.reason);
+      return Promise.reject(signal.reason);
+    }
     if (this.closed) return Promise.reject(new Error("HCA worker closed"));
     const id = ++this.serial;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.workerFailure("HCA_WORKER_TIMEOUT", "HCA worker timeout"), WORKER_TIMEOUT);
-      this.pending.set(id, {resolve, reject, timer});
-      this.worker.postMessage({id, type, ...fields}, transfer);
+      const abort = () => this.close(signal.reason);
+      const detachAbort = () => signal?.removeEventListener("abort", abort);
+      this.pending.set(id, {resolve, reject, timer, detachAbort});
+      signal?.addEventListener("abort", abort, {once:true});
+      try { this.worker.postMessage({id, type, ...fields}, transfer); }
+      catch (error) { this.close(error); }
     });
   }
 
@@ -45,6 +54,7 @@ export class HcaWorker {
     this.worker.terminate();
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
+      request.detachAbort();
       request.reject(error);
     }
     this.pending.clear();

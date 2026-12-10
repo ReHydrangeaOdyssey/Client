@@ -33,6 +33,7 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
   const reads = [];
   const played = [];
   let released = 0;
+  const {signal} = new AbortController();
   const resource = {dispose() { released++; }};
   const assets = {async voice(reference, options) {
     reads.push([reference, options]);
@@ -40,7 +41,7 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
     return resource;
   }};
   const prepared = await prepareQuestVoices({quest_id:() => 7}, {
-    assets, current:() => true,
+    assets, current:() => true, signal,
     gameAssets:{questVoiceReferences:() => ({ok:true,value:["normal", "missing"]})},
   });
   assert.equal(prepared.ok, true);
@@ -54,7 +55,7 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
   voice.request({reference:"missing"});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(played, [resource]);
-  assert.deepEqual(reads, [["normal",{persistKey:false}], ["missing",{persistKey:false}]]);
+  assert.deepEqual(reads, [["normal",{persistKey:false,signal}], ["missing",{persistKey:false,signal}]]);
   voice.destroy();
   prepared.value.dispose();
   assert.equal(released, 1);
@@ -157,6 +158,7 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
     const result = await run({origin:source, current:() => true, async prepare(admission) {
       assert.equal(runtime.active.scene, "loading");
       events.push("prepare");
+      admission.signal.addEventListener("abort", () => events.push("abort"), {once:true});
       const stage = waitForQuestAdmissionStage(async () => {
         if (late) now = 60_000;
         return {ok:true, value:{dispose:() => events.push("dispose")}};
@@ -172,7 +174,7 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
       assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
       assert.equal(result.savedWaveIndex, 1);
       assert.equal(result.sceneRestored, true);
-      assert.deepEqual(events, ["loading", "prepare", "timeout", "dispose", "quest_select"]);
+      assert.deepEqual(events, ["loading", "prepare", "abort", "timeout", "dispose", "quest_select"]);
     } else {
       assert.equal(result.ok, true);
       assert.deepEqual(events, ["loading", "prepare"]);

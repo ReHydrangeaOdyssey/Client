@@ -61,8 +61,8 @@ export class SceneView {
     await this.dispose(prepared.value);
     return ok(null);
   }
-  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm}={}) {
-    const state={scene,ticket,assets,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
+  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal}={}) {
+    const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
     try {
       const selected = this.selectBgm(scene, bgm);
       if (!selected.ok) {
@@ -82,6 +82,7 @@ export class SceneView {
       }
       for (const ref of scene.critical) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
+        signal?.throwIfAborted();
         if (!state.ready.has(ref)) {
           const audioError = state.audioErrors?.get(ref);
           const detail = state.models.get(ref)?.error ?? audioError?.message ?? "resource unavailable";
@@ -91,11 +92,13 @@ export class SceneView {
       }
       if (!criticalOnly && selected.value !== null) {
         state.selectedBgm = await state.audio.get(selected.value);
+        signal?.throwIfAborted();
         state.bgmError = state.audioErrors?.get(selected.value);
         if (state.selectedBgm) {
           try {
-            state.preparedBgm = await this.audio?.prepareBgmPlayback?.(state.selectedBgm);
+            state.preparedBgm = await this.audio?.prepareBgmPlayback?.(state.selectedBgm, signal);
           } catch (error) {
+            signal?.throwIfAborted();
             if (scene.critical.includes(selected.value)) {
               await this.dispose(state);
               return {...fail(selected.value + ": " + error.message),

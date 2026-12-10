@@ -315,13 +315,17 @@ export class SceneAssets {
     if(!this.audioDecoder)throw new Error("unsupported_format: HCA decoder is not connected");
     return this.audioDecoder(data,this);
   }
-  async voice(reference, {persistKey} = {}) {
+  async voice(reference, {persistKey, signal} = {}) {
+    signal?.throwIfAborted();
     await this.paths("hca");
     const resolved=assetPolicy("voiceReferenceText",this.dictionaries.get("hca").voiceText,reference);
     if(!resolved.ok)throw new Error(resolved.error);
     let failure;
     for(const file of resolved.value){
-      try{return await this.audio({file,persistKey});}catch(error){failure=error;}
+      signal?.throwIfAborted();
+      try{return await this.audio({file,persistKey,signal});}catch(error){
+        signal?.throwIfAborted();failure=error;
+      }
     }
     throw failure??new Error("Voice resource unavailable");
   }

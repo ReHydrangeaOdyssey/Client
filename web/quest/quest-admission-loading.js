@@ -16,6 +16,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       if (!entered.ok) return entered;
       if (entered.value === null) return {...entered, noRoute:true};
       const loading = runtime.active;
+      const controller = new AbortController();
       const started = now();
       const elapsed = () => now() - started;
       let stage = "戦闘画面を検証中";
@@ -24,6 +25,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         if (timeout || elapsed() < QUEST_LOADING_TIMEOUT_MS) return timeout;
         const message = `クエストの準備が時間内に終わりませんでした（${stage}）。安全な停止を確認しています。`;
         timeout = {...fail(message), code:"QUEST_LOADING_TIMEOUT", userMessage:message};
+        controller.abort();
         if (current()) {
           setStatus(message);
           reportTimeout(timeout);
@@ -43,10 +45,14 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
           await new Promise(resolve => schedule(resolve, Math.ceil(QUEST_LOADING_MIN_MS - elapsed())));
       };
       setStage(stage);
+      let admitted = false;
       try {
-        const attempt = await boundary(() => prepare({valid, setStage, waitMinimum}));
+        const attempt = await boundary(() => prepare({valid, setStage, waitMinimum, signal:controller.signal}));
         const result = attempt.ok ? attempt.value : attempt;
-        if (result.ok && runtime.active !== loading) return result;
+        if (result.ok && runtime.active !== loading) {
+          admitted = true;
+          return result;
+        }
         await waitMinimum();
         const expired = expire();
         const failure = expired ? {...result, ...expired} : result;
@@ -59,6 +65,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         return failure;
       } finally {
         cancel(timer);
+        if (!admitted) controller.abort();
         if (current()) setStatus("");
       }
     } finally {
@@ -67,8 +74,8 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
   };
 }
 
-export function waitForQuestAdmissionStage(stage, {valid, waitMinimum}) {
-  return async (target, current) => {
+export function waitForQuestAdmissionStage(stage, {valid, waitMinimum, signal}) {
+  const staged = async (target, current) => {
     const active = () => current() && valid();
     if (!active()) return fail("クエストの開始操作が失効しました。");
     const prepared = stage ? await stage(target, active) : ok(null);
@@ -78,4 +85,5 @@ export function waitForQuestAdmissionStage(stage, {valid, waitMinimum}) {
     prepared.value?.dispose();
     return fail("クエストの開始操作が失効しました。");
   };
+  return Object.assign(staged, {signal});
 }

@@ -35,27 +35,31 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
   if (saved && !saved.ok) throw new Error(saved.error);
 }
 
-export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true} = {}) {
+export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true, signal} = {}) {
+  signal?.throwIfAborted();
   const epoch = await generation();
   const id = cachePolicy("id", filename, hash);
   const cache = await keyCache();
   const cached = cachePolicy("select", cache, id, filename, hash);
+  signal?.throwIfAborted();
   const worker = new HcaWorker();
   try {
     const copy = bytes.slice(0);
-    const info = await worker.request("open", {bytes: copy, cachedKey: cached, codec}, [copy]);
-    const first = await worker.request("pull");
+    const info = await worker.request("open", {bytes: copy, cachedKey: cached, codec}, [copy], signal);
+    const first = await worker.request("pull", {}, [], signal);
+    signal?.throwIfAborted();
     validatePcm(first.pcm, info.sampleRate);
     if (persistKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
     else if (persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     return {
       hash, sampleRate: info.sampleRate, channels: info.channels,
       dispose() { /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
-      async open() {
+      async open(openSignal) {
+        openSignal?.throwIfAborted();
         const session = new HcaWorker();
         const copy = bytes.slice(0);
         try {
-          await session.request("open", {bytes: copy, cachedKey: info.verifiedKey, codec}, [copy]);
+          await session.request("open", {bytes: copy, cachedKey: info.verifiedKey, codec}, [copy], openSignal);
           return session;
         } catch (error) {
           session.close();
@@ -64,7 +68,7 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
       },
     };
   } catch (error) {
-    if (persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (!signal?.aborted && persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     throw error;
   } finally {
     worker.close();

@@ -19,8 +19,10 @@ export class AudioSystem {
     this.context=null;this.onError=onError;this.playbacks=new Set();this.bgm=null;this.pendingBgm=null;
   }
   async prepare(data,assets) {
+    data.signal?.throwIfAborted();
     const loaded=await assets.bytes(data.file);
-    return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1), "hca", {persistKey:data.persistKey});
+    return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1), "hca",
+      {persistKey:data.persistKey, signal:data.signal});
   }
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {
     return prepareDecodedAudio(bytes, hash, filename, codec, options);
@@ -69,14 +71,16 @@ export class AudioSystem {
     this.pendingBgm = null;
     pending?.prepared?.dispose();
   }
-  async prepareBgmPlayback(resource) {
+  async prepareBgmPlayback(resource, signal) {
+    signal?.throwIfAborted();
     if (this.bgm?.hash === resource.hash || this.pendingBgm?.resource.hash === resource.hash) return null;
-    const worker = await resource.open();
+    const worker = await resource.open(signal);
     let node, gain;
     try {
-      const first = await worker.request("pull");
+      const first = await worker.request("pull", {}, [], signal);
       validatePcm(first.pcm, resource.sampleRate);
-      if (first.eof) await worker.request("reset");
+      if (first.eof) await worker.request("reset", {}, [], signal);
+      signal?.throwIfAborted();
       if (this.context) {
         node = pcmNode(this.context, first.pcm, resource.sampleRate);
         gain = this.context.createGain();

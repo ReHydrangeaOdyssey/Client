@@ -7,8 +7,8 @@ import {prepareQuestDisplayModels} from "./quest-display-preparation.js";
 import {prepareQuestVoices} from "./quest-voice-preparation.js";
 
 export function installQuestFieldController(runtime, view) {
-  runtime.prepareQuestDisplayModels = async (wave, allyOrientation, current, prepareNormalEffects, setStage) => {
-    const options = {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current};
+  runtime.prepareQuestDisplayModels = async (wave, allyOrientation, current, prepareNormalEffects, {setStage, signal}) => {
+    const options = {assets:view.assets, gameAssets:runtime.gameAssets, allyOrientation, current, signal};
     const models = await prepareQuestDisplayModels(wave, options);
     if (!models.ok) return models;
     let effects, voices;

@@ -161,12 +161,14 @@ export class SceneRuntime {
     return checked.ok ? checked.value : checked;
   }
   async #prepare(ticket, stage) {
+    stage?.signal?.throwIfAborted();
     const loaded = await this.#load(ticket.name);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
     const bgm = this.#bgmSelector?.(scene, this.#active);
     if (bgm != null && typeof bgm !== "string") return fail("Invalid Scene BGM selection");
-    const prepared = await this.#adapters.prepare(scene, ticket, {bgm});
+    stage?.signal?.throwIfAborted();
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal:stage?.signal});
     if (!prepared.ok) return prepared;
     const current = () => this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
     let staged;
