@@ -1,10 +1,10 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, fail, ok} from "../shared/io.js";
 import {readFixedClientBuild} from "./distribution-metadata.js";
 import {stageClientBuild} from "./client-build-candidate.js";
 import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary-release.js";
-import {checkedDictionaryReplacement} from "./dictionary-generation.js";
+import {checkedDictionaryReplacement, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {requestBuildWorker} from "./distribution-worker.js";
@@ -97,7 +97,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
           gameAssetsHash:built.value.managed.revision, active_revision:1,
         }});
         if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
-        await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(record));
+        await syncDictionaryPointer(record);
         const cleared = await boundary(() => clearInitialDictionaryCache(dictionary.hash));
         if (!cleared.ok) reportError("INITIAL_DICTIONARY_CACHE_CLEANUP_FAILED", {
           component:"bootstrap", operation:"clear_initial_dictionary_cache", exception:cleared.exception,

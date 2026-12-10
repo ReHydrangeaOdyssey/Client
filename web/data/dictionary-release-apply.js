@@ -1,4 +1,5 @@
-import {assetPolicy, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {assetPolicy, fail, ok} from "../shared/io.js";
+import {syncDictionaryPointer} from "./dictionary-generation.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
@@ -87,7 +88,7 @@ export async function applyPublishedDictionary({
         if (active?.manifestHash !== build.manifestHash || active.dictionary?.generation_id !== plan.next.generation_id)
           return deferred("素材辞書の切り替えを確認できませんでした。", "dictionary_commit_failed");
       }
-      await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(plan.next));
+      await syncDictionaryPointer(plan.next);
       return ok({changed:true});
     } finally {
       try { await recoverBuildDictionary({locked:true}); }

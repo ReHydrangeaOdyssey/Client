@@ -1,7 +1,9 @@
 import "../build-state.js";
 import {distributionBaseUrl} from "../shared/distribution-url.js";
 import {requestBuildWorker} from "./distribution-worker.js";
-import {assetPolicy, fail, ok, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
+import {fail, ok} from "../shared/io.js";
+import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "./dictionary-generation.js";
+import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
 import {activeCacheKey, activeCacheName, revisionPattern, staticPrefix} from "./distribution-cache-names.js";
@@ -46,15 +48,12 @@ export async function syncActiveBuildDictionary(build) {
   await withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
     const {active, pending, dictionaryJournal} = await reorsgClientBuildState();
     if (pending || dictionaryJournal || active?.manifestHash !== build.manifestHash ||
-        active.dictionary?.generation_id !== build.dictionary?.generation_id)
+        active.active_revision !== build.active_revision ||
+        active.dictionary?.generation_id !== build.dictionary?.generation_id ||
+        active.dictionary?.manifest_sha256 !== build.dictionary?.manifest_sha256)
       throw new Error("使用中の素材辞書が変更されました。");
-    const checked = assetPolicy("dictionaryGeneration", JSON.stringify(active.dictionary ?? null));
-    if (!checked.ok) throw new Error(checked.error);
-    const text = JSON.stringify(checked.value);
-    const path = ["assets", "dict", "active.json"];
-    const saved = await readOpfsFileIfPresent(path);
-    if (saved && await saved.text() === text) return;
-    await writeFile(await opfsDirectory(path.slice(0, -1)), path.at(-1), text);
+    await verifyAssetWriterStopped(ACTIVE_DICTIONARY_PATH);
+    await syncDictionaryPointer(active.dictionary ?? null);
   });
 }
 

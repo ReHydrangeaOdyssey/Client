@@ -1,5 +1,5 @@
 import {writeAssetBlob} from "./asset-blob.js";
-import {assetPolicy, digest, fetchBytes, opfsDirectory, writeFile} from "../shared/io.js";
+import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {managedAssetInventory, managedAssetMarker} from "./managed-asset-paths.js";
@@ -16,6 +16,24 @@ export function policy(method, ...args) {
   const result = assetPolicy(method, ...args);
   if (!result.ok) throw new Error(result.error);
   return result.value;
+}
+
+// The caller holds the asset writer locks and has verified the durable Active reference.
+export async function syncDictionaryPointer(record) {
+  const checked = policy("dictionaryGeneration", JSON.stringify(record));
+  const directory = ["assets", "dict"];
+  const path = [...directory, ACTIVE_RECORD_FILENAME];
+  const bytes = new TextEncoder().encode(JSON.stringify(checked));
+  const expected = await digest(bytes);
+  const matches = async () => {
+    const file = await readOpfsFileIfPresent(path);
+    return file?.size === bytes.byteLength && await digest(await file.arrayBuffer()) === expected;
+  };
+  if (await matches()) return;
+  await writeFile(await opfsDirectory(directory), ACTIVE_RECORD_FILENAME, bytes);
+  if (!await matches())
+    throw Object.assign(new Error("使用中の素材辞書の参照情報を保存後に確認できませんでした。"),
+      {supportCode:"DICTIONARY_POINTER_SYNC_FAILED", assetPath:ACTIVE_DICTIONARY_PATH});
 }
 
 async function downloadDictionary(path, limit, signal) {

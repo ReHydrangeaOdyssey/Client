@@ -33,6 +33,7 @@ import {installDisplayModelSettings} from "../web/quest/display-model-settings-u
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
   prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
+import {syncDictionaryPointer} from "../web/data/dictionary-generation.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/asset-import-controller.js";
@@ -2161,6 +2162,13 @@ test("initial dictionary publication and replacement have distinct Scene prerequ
       {...release,baseActiveRevision:null});
     assert.equal(first.active_revision,1);
     assert.equal(JSON.parse(env.files.get(path)).generation_id,1);
+    env.files.delete(path);
+    env.readbacks.set(path, "truncated");
+    await assert.rejects(syncDictionaryPointer(first), {supportCode:"DICTIONARY_POINTER_SYNC_FAILED"});
+    env.readbacks.delete(path);
+    await syncDictionaryPointer(first);
+    assert.deepEqual(JSON.parse(await new Blob([env.files.get(path)]).text()),first);
+    env.files.set(path, JSON.stringify(first));
     const entries = keys.map(key => ({kind:"asset_dictionary",path:`./assets/dict/${key}/assets_dict.json`,
       sha256,size_bytes:body.length}));
     assert.equal(await activeDictionaryMatchesManifest(entries),true);
