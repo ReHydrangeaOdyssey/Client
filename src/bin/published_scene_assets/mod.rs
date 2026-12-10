@@ -110,9 +110,6 @@ fn dictionary_paths(root: &Path) -> Result<BTreeSet<String>, String> {
             fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         let entries = dispatch("dictionaryReleaseText", &json!([text, extension]))
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        if AUXILIARY_EXTENSIONS.contains(&extension) {
-            continue;
-        }
         for entry in entries.as_array().ok_or("Invalid dictionary path result")? {
             paths.insert(asset_key(entry.as_str().ok_or("Invalid dictionary path")?)?);
         }
@@ -240,6 +237,19 @@ mod tests {
         )
         .unwrap();
         let available = verify(&root, &manifest, &root);
+        let mut with_managed_json = manifest.clone();
+        with_managed_json["files"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"path":"./assets/custom/options.json","kind":"repository_data"}));
+        let auxiliary_dictionary = root.join("json/assets_dict.json");
+        fs::write(
+            &auxiliary_dictionary,
+            r#"{"options.json":{"path":"custom/options.json","paths":{}}}"#,
+        )
+        .unwrap();
+        let collision = verify(&root, &with_managed_json, &root);
+        fs::write(auxiliary_dictionary, "{}").unwrap();
         let mut with_events: Value = serde_json::from_str(&scene).unwrap();
         let shown = |name, layer| {
             json!({"type":"show","asset":{"group":"image","name":name,
@@ -312,6 +322,10 @@ mod tests {
                 .contains("dictionary_scene_path_unavailable")
         );
         assert!(available.is_ok(), "{available:?}");
+        assert_eq!(
+            collision.unwrap_err(),
+            "./assets/custom/options.json: dictionary_managed_path_conflict"
+        );
         assert!(valid_events.is_ok(), "{valid_events:?}");
         assert!(duplicate_layer.unwrap_err().contains("Invalid child layer"));
         assert!(invalid_layer.unwrap_err().contains("Invalid child layer"));

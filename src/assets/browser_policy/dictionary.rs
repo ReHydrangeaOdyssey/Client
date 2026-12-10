@@ -92,7 +92,7 @@ pub(super) fn distribution_dictionary(
             .is_some_and(|(_, actual)| actual.eq_ignore_ascii_case(extension))
     };
     let mut names = BTreeSet::new();
-    let mut destinations = BTreeSet::new();
+    let mut destinations = BTreeMap::new();
     for (name, entry) in entries {
         if !valid_asset_basename(name)
             || !matches_extension(name)
@@ -103,13 +103,13 @@ pub(super) fn distribution_dictionary(
         for path in entry_paths(entry).map_err(distribution_entry_diagnostic)? {
             if !safe_asset(path)
                 || !matches_extension(path)
-                || !destinations.insert(asset_path_key(path))
+                || destinations.insert(asset_path_key(path), path).is_some()
             {
                 return Err("invalid_or_duplicate_dictionary_path");
             }
         }
     }
-    Ok(Value::Null)
+    Ok(json!(destinations.into_values().collect::<BTreeSet<_>>()))
 }
 
 fn distribution_entry_diagnostic(error: &'static str) -> &'static str {
