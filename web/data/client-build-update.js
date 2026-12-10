@@ -10,6 +10,14 @@ import {checkDictionaryRelease} from "./dictionary-release.js";
 
 export const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
+function suspendUpdateInput() {
+  // A modal dialog in the top layer can escape inertness inherited from the document body.
+  const elements = [document.body, ...document.querySelectorAll("dialog[open]")];
+  const previous = elements.map(element => element.inert);
+  for (const element of elements) element.inert = true;
+  return () => elements.forEach((element, index) => { element.inert = previous[index]; });
+}
+
 function updateManifestChecks(active, manual, signal) {
   const build = boundary(() => checkPublishedClientBuild(active, signal));
   const policy = boundary(() => fetchDictionaryPolicy(signal));
@@ -237,8 +245,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
     const selection = prepared;
     applying = true;
-    const previousInert = document.body.inert;
-    document.body.inert = true;
+    const restoreInput = suspendUpdateInput();
     let reloading = false;
     try {
       show("Clientの更新を適用しています…");
@@ -258,7 +265,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       trial.searchParams.set("client_trial", result.value);
       try { stopRuntime(); } finally { location.replace(trial.href); }
     } finally {
-      if (!reloading) document.body.inert = previousInert;
+      if (!reloading) restoreInput();
       applying = false;
     }
   }
@@ -295,7 +302,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       show("別の画面でClientを更新しようとしています。このタブまたはウィンドウを閉じてください。");
     if (event.data?.type === "client-build-freeze") {
       if (!peerStopped && !peerStopFailed && !checking && !applying && canApply()) {
-        document.body.inert = true;
+        suspendUpdateInput();
         try {
           stopRuntime();
           peerStopped = true;

@@ -1024,9 +1024,11 @@ test("a failed peer Runtime stop cannot acknowledge a subsequent Client update f
   let receive;
   let stops = 0;
   let reloads = 0;
+  const settings = {inert:false};
   const globals = {
     window:{isSecureContext:true,addEventListener(){}},
-    document:{body:{inert:false},querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
+    document:{body:{inert:false},querySelectorAll:selector => selector === "dialog[open]" ? [settings] : [],
+      querySelector:() => null,addEventListener(){}},
     navigator:{locks:{},serviceWorker:{addEventListener(_type, listener) { receive = listener; }}},
     location:{reload() { reloads++; }},
   };
@@ -1043,6 +1045,7 @@ test("a failed peer Runtime stop cannot acknowledge a subsequent Client update f
   assert.equal(stops,1);
   assert.deepEqual(replies,[{stopped:false},{stopped:false}]);
   assert.equal(document.body.inert,true);
+  assert.equal(settings.inert,true);
   receive({data:{type:"client-build-reload"}});
   assert.equal(reloads,1);
 });
