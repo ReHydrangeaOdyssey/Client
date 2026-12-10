@@ -900,8 +900,9 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.equal(recover.hidden,true);
   await recover.onclick();
   assert.deepEqual(events,[]);
-  runtime.offerQuestEntryRecovery({savedWaveIndex:1});
+  runtime.offerQuestEntryRecovery({code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
   assert.equal(recover.hidden,false);
+  assert.match(controls.get("#quest-wave-status").textContent, /確定結果を確認できません/);
   await recover.onclick();
   assert.deepEqual(events,["read","error"]);
   readable = true;

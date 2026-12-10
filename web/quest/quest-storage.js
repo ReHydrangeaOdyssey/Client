@@ -463,7 +463,8 @@ class QuestStorage {
     if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
       return fail("再開データの中断記録を検証できませんでした");
     // createWritable keeps the prior committed file until close succeeds.
-    await writeFile(directory, "quest.json", text);
+    const written = await boundary(() => writeFile(directory, "quest.json", text));
+    if (!written.ok) return {...written, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
     const readback = await boundary(() => checkpointBytesMatch(directory, "quest.json", expected));
     if (!readback.ok || !readback.value) {
       const rollback = await boundary(async () => {
@@ -478,10 +479,12 @@ class QuestStorage {
       if (!rollback.ok)
         return {...fail(`更新前の再開データを復元できませんでした: ${rollback.error}`),
           code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", backupPath:previousBytes === null ? null : `./.cache/${checkpointBackup}`};
-      await finishCheckpointWrite(directory, previousBytes !== null);
+      const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
+      if (!finished.ok) return {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
       return fail("再開データの読戻し検証に失敗しました");
     }
-    await finishCheckpointWrite(directory, previousBytes !== null);
+    const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
+    if (!finished.ok) return {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
     // Byte equality binds the committed checkpoint to the snapshot validated before replacement.
     confirm?.(text);
     return ok(null);

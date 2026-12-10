@@ -1445,6 +1445,12 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(interrupted.value.checkpoint,previous);
   assert.equal(env.files.has(".cache/quest.write.json"),false);
   assert.equal(env.files.has(".cache/quest.previous.json"),false);
+  env.failures.add(path);
+  const uncertainWrite = await storage.savePreparedWave(wave, hash, async () => ({ok:true}));
+  assert.equal(uncertainWrite.code,"QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+  assert.equal(confirmed,0);
+  env.failures.delete(path);
+  assert.equal((await storage.recoveryState()).value.checkpoint,previous);
   validations = 0;
   const saved = await storage.savePreparedWave(wave, hash, async read => {
     await Promise.resolve();

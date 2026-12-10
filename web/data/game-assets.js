@@ -220,13 +220,11 @@ export class GameAssets {
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
-    let started;
-    try {
-      started = await this.#startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock});
-      return started.ok ? ok({wave: started.value, storage}) : started;
-    } finally {
-      if (!started?.ok) await storage.release();
-    }
+    const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock}));
+    const started = attempt.ok ? attempt.value : attempt;
+    if (started.ok) return ok({wave: started.value, storage});
+    const released = await boundary(() => storage.release());
+    return released.ok ? started : {...started, questCleanupError:released.error};
   }
   async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock}) {
     const marker = this.#published;

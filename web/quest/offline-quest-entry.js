@@ -27,7 +27,8 @@ export function installOfflineQuestEntry(runtime, {
     });
     const recoveryScene = runtime.active === from || runtime.active?.scene === "quest_buttle" ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
-    if (!result.ok && current() && recoveryScene && result.savedWaveIndex !== undefined)
+    if (!result.ok && current() && recoveryScene && (result.savedWaveIndex !== undefined ||
+        result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))
       runtime.offerQuestEntryRecovery?.(result);
     return result;
   };
@@ -49,6 +50,7 @@ export function installOfflineQuestEntry(runtime, {
         (sameScreen || returned || started.sceneRecoveryError || started.savedWaveIndex !== undefined)) {
       const message = started.savedWaveIndex !== undefined
         ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。ホームからクエストを再開してください。`
+        : started.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" ? "保存の確定結果を確認してください。"
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",

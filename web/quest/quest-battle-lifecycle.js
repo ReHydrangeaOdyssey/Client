@@ -34,9 +34,9 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
     waveRetry.hidden = true;
     waveStatus.hidden = false;
     waveRecover.hidden = !failedEntry.canReturn;
-    waveStatus.textContent = questCleanupError
-      ? `Wave ${savedWaveIndex} は保存済みです。実行権の解放を確認できませんでした。`
+    const saved = savedWaveIndex === undefined ? "保存の確定結果を確認できませんでした。"
       : `Wave ${savedWaveIndex} の開始データから再開できます。`;
+    waveStatus.textContent = questCleanupError ? `${saved} 実行権の解放を確認できませんでした。` : saved;
   };
   let needsResultDownload = false;
   const advanceBattle = (battle, downloadResult = false) => {
