@@ -11,6 +11,7 @@ import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
+import {installQuestForeground} from "../web/quest/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-data-preparation.js";
@@ -1387,6 +1388,27 @@ test("the first tap after a canvas resize uses the redrawn button bounds", () =>
     assert.equal(renderer.hit(node,58,76),false);
     assert.equal(renderer.hitViewport(40,70),true);
   } finally { input.destroy(); }
+});
+
+test("hiding the app cancels pending Scene and Quest input before audio suspension", async t => {
+  const globals = {window:new EventTarget(), document:new EventTarget()};
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  const events = [];
+  const runtime = {
+    gameAssets:{setQuestForeground() {}}, questPresentation:{setForeground() {}},
+    questVoice:{setForeground() {}}, cancelQuestInput:() => events.push("cancel input"),
+  };
+  const dispose = installQuestForeground(runtime,{async setForeground(value) { events.push(value); }},
+    {showError:() => assert.fail("Visibility change should succeed")});
+  t.after(dispose);
+  await Promise.resolve();
+  globals.document.hidden = true;
+  globals.document.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(events,[true,"cancel input",false]);
 });
 
 test("a button activates without pointer capture or a working audio device", () => {

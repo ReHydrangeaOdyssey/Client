@@ -1,4 +1,4 @@
-export function installQuestForeground(runtime, audio, {cancelGestures, showError}) {
+export function installQuestForeground(runtime, audio, {showError}) {
   const lifecycle = new AbortController();
   let foregroundSerial = 0;
   let pagePresent = true;
@@ -8,7 +8,7 @@ export function installQuestForeground(runtime, audio, {cancelGestures, showErro
     runtime.gameAssets.setQuestForeground(value);
     runtime.questPresentation.setForeground(value);
     if (!value) {
-      cancelGestures();
+      runtime.cancelQuestInput();
       runtime.questVoice.setForeground(false);
     }
     try {

@@ -115,9 +115,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
   return {
     deletionUI,
     start() {
-      disposeForeground = installQuestForeground(runtime, audio, {
-        cancelGestures: () => questHud.cancelGestures(), showError,
-      });
+      disposeForeground = installQuestForeground(runtime, audio, {showError});
       frame = requestAnimationFrame(tick);
     },
   };
