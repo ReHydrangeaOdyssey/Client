@@ -10,7 +10,7 @@ import {storeStaticFile} from "../web/data/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
-import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
+import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
@@ -590,7 +590,7 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   assets.dictionaries.set("hca", {paths:new Set()});
   const incomplete = await checkGameplayEntry("home", assets, gameAssets);
   assert.equal(incomplete.code, "ASSET_DICTIONARY_UNAVAILABLE");
-  assert.equal(incomplete.path, "hca/assets_dict.json");
+  assert.equal(incomplete.path, "./assets/dict/hca/assets_dict.json");
   assert.deepEqual(events, ["dictionary"]);
   events.length = 0;
   assets.dictionaries.get("hca").paths.add("test.hca");
@@ -613,6 +613,24 @@ test("a displayable saved title can open with a missing gameplay fallback", asyn
     {ok:true,value:null});
   const explicitRepair = await prepareStartupGameData({...inputs, networkOnly:true});
   assert.equal(explicitRepair.startupCode, "CHARACTER_FALLBACK_LOAD_FAILED");
+});
+
+test("saved title diagnostics distinguish missing, damaged and invalid published Scenes", async () => {
+  const {signal} = new AbortController();
+  for (const [kind, startupCode] of [
+    ["missing", "SCENE_DATA_MISSING"],
+    ["corrupt", "SCENE_DATA_READ_FAILED"],
+    ["invalid_published_data", "PUBLISHED_SCENE_INVALID"],
+  ]) {
+    const path = "assets/scene/title.json";
+    const title = await checkSavedTitle((name, readSignal) => {
+      assert.equal(name, "title");
+      assert.equal(readSignal, signal);
+      return {ok:false, kind, path};
+    }, core, {}, signal);
+    assert.equal(title.startupCode, startupCode);
+    assert.equal(title.path, path);
+  }
 });
 
 test("asset settings remain busy through the preference write and its readback", async t => {

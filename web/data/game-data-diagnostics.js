@@ -39,8 +39,9 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     exception:failure.exception, occurrence:failure.exception ?? failure,
   };
   const userError = (code, message, displayDetail) => displayError(code, message, displayDetail, options);
-  if (Object.hasOwn(sceneDataMessages, failure.code))
-    return userError(failure.code, sceneDataMessages[failure.code], detail);
+  const sceneCode = failure.code ?? failure.startupCode;
+  if (Object.hasOwn(sceneDataMessages, sceneCode))
+    return userError(sceneCode, sceneDataMessages[sceneCode], detail);
   if (failure.code === "CLIENT_DISTRIBUTION_MANIFEST_MISSING")
     return userError(failure.code, failure.startupMessage, detail);
   if (["MANAGED_ASSET_DESTINATION_CONFLICT", "MANAGED_ASSET_UPDATE_DEFERRED"].includes(failure.code))

@@ -35,8 +35,8 @@ export async function checkGameplayEntry(name, sceneAssets, gameAssets, session,
     if (empty || !sceneAssets.dictionaries.size)
       return {...fail("利用できる素材辞書の項目がありません。"),
         code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true,
-        path:empty && `${empty[0]}/assets_dict.json`, diagnostic:"empty_asset_dictionary"};
-    const fallback = await gameAssets.readCharacterFallbackImage();
+        path:empty && `./assets/dict/${empty[0]}/assets_dict.json`, diagnostic:"empty_asset_dictionary"};
+    const fallback = await gameAssets.readCharacterFallbackImage({signal});
     if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
     fallback.value.close();
     signal?.throwIfAborted();
@@ -96,8 +96,11 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
   signal?.throwIfAborted();
   const title = await readScene("title", signal);
   signal?.throwIfAborted();
-  if (!title.ok) return {...title, startupCode:"SCENE_DATA_MISSING",
-    startupMessage:"タイトルの画面データを確認できませんでした。"};
+  if (!title.ok) {
+    const startupCode = title.kind === "invalid_published_data" ? "PUBLISHED_SCENE_INVALID"
+      : title.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED";
+    return {...title, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
+  }
   const schema = decodeScene(wasm, title.value, "title");
   if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
     startupMessage:"タイトルの画面データに問題があります。"};
