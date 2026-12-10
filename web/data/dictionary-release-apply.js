@@ -75,10 +75,10 @@ export async function applyPublishedDictionary({
         previous:plan.previous, fetchMissingOptionalScenes:true,
       });
       if (!compatible.ok) return compatible;
-      if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
-      stopRuntime();
       const allowed = await currentPolicy(true);
       if (!allowed.ok) return allowed;
+      if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
+      stopRuntime();
       const committed = await requestBuildWorker("dictionary-update-commit", {
         expectedRevision:build.manifestHash, baseRevision:build.active_revision ?? build.dictionary.active_revision,
         baseDictionary:build.dictionary.generation_id, dictionary:plan.next, operation:null,
