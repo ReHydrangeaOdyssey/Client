@@ -1,4 +1,4 @@
-import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
+import {assetPolicy, boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {corruptData, invalidPublishedData} from "./distribution-errors.js";
 import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
@@ -11,15 +11,15 @@ export const INITIAL_PROGRESS_SCENE = "assets/scene/scene_downloading.json";
 export const SCENE_INDEX = "assets/scene/scene_index.json";
 
 export function prioritizeInitialScenes(files) {
-  const index = files.findIndex(entry => entry.path === SCENE_INDEX);
-  const progress = files.findIndex(entry => entry.path === INITIAL_PROGRESS_SCENE);
-  const priority = [index, progress].filter(position => position !== -1);
-  return [...priority, ...[...files.keys()].filter(position => !priority.includes(position))];
+  const order = assetPolicy("initialSceneOrder", files.map(entry => entry.path));
+  if (!order.ok) throw new Error(order.error);
+  return order.value;
 }
 
 export function isOptionalScene(path) {
-  return /^assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(path) &&
-    !["assets/scene/title.json", SCENE_INDEX, INITIAL_PROGRESS_SCENE].includes(path);
+  const optional = assetPolicy("optionalDistributionScene", path);
+  if (!optional.ok) throw new Error(optional.error);
+  return optional.value;
 }
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {

@@ -3,6 +3,39 @@ use crate::assets::character_source;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+const SCENE_DIRECTORY: &str = "assets/scene/";
+const INITIAL_SCENES: [&str; 2] = [
+    "assets/scene/scene_index.json",
+    "assets/scene/scene_downloading.json",
+];
+
+pub(super) fn initial_scene_order(paths: &Value) -> Result<Value, &'static str> {
+    let paths = paths.as_array().ok_or("invalid_distribution_paths")?;
+    let priority = INITIAL_SCENES.map(|scene| paths.iter().position(|path| path == scene));
+    let remaining = (0..paths.len()).filter(|index| !priority.contains(&Some(*index)));
+    Ok(json!(
+        priority
+            .into_iter()
+            .flatten()
+            .chain(remaining)
+            .collect::<Vec<_>>()
+    ))
+}
+
+pub(super) fn is_optional_scene(path: &str) -> bool {
+    if INITIAL_SCENES.contains(&path) || path == "assets/scene/title.json" {
+        return false;
+    }
+    path.strip_prefix(SCENE_DIRECTORY)
+        .and_then(|path| path.strip_suffix(".json"))
+        .is_some_and(|name| {
+            let mut bytes = name.bytes();
+            bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+                && bytes
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        })
+}
+
 pub fn manifest(value: &Value) -> Result<Value, &'static str> {
     placement(value, false)
 }

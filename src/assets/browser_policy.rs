@@ -41,6 +41,10 @@ pub fn hash(value: &Value) -> bool {
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "initialSceneOrder" => distribution::initial_scene_order(&a[0]),
+        "optionalDistributionScene" => Ok(Value::Bool(
+            a[0].as_str().is_some_and(distribution::is_optional_scene),
+        )),
         "createQuestCheckpointWrite" => {
             crate::quest::checkpoint::write_journal::create(&a[0], &a[1])
         }
