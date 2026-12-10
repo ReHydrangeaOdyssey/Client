@@ -16,7 +16,7 @@ use dictionary::{audio_reference, export_json_dictionary};
 pub use dictionary::{dictionary, voice_reference};
 use dictionary_revision::{
     dictionary_digests, dictionary_generation, dictionary_matches_manifest,
-    dictionary_relocation_evidence, dictionary_transition,
+    dictionary_relocation_evidence, dictionary_replacement, dictionary_transition,
 };
 pub use distribution::manifest;
 use distribution::{shared_distribution_assets, static_manifest_v2};
@@ -111,6 +111,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "dictionaryGeneration" => {
             dictionary_generation(a[0].as_str().ok_or("Invalid dictionary generation text")?)
         }
+        "dictionaryReplacement" => dictionary_replacement(
+            a[0].as_str().ok_or("Invalid dictionary generation text")?,
+            a[1].as_str().ok_or("Invalid dictionary generation text")?,
+        ),
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),

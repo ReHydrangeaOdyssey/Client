@@ -69,10 +69,8 @@ export async function activateDictionaryGeneration(generation, {
 
 // The static update journal and writer ticket protect this compare-and-set.
 export async function switchStaticDictionary(replacement, useNext, verifyOnly = false) {
-  const previous = policy("dictionaryGeneration", JSON.stringify(replacement.previous));
-  const next = policy("dictionaryGeneration", JSON.stringify(replacement.next));
-  if (next.active_revision !== previous.active_revision + 1 || next.generation_id === previous.generation_id)
-    throw new Error("素材辞書の切り替え記録が不正です。");
+  const [previous, next] = policy("dictionaryReplacement",
+    JSON.stringify(replacement.previous), JSON.stringify(replacement.next));
   const directory = await opfsDirectory(["assets", "dict"]);
   const active = JSON.stringify(await readActiveRecord(directory));
   const target = JSON.stringify(useNext ? next : previous);

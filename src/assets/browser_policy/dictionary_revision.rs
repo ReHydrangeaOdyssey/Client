@@ -14,6 +14,21 @@ pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     Ok(record)
 }
 
+pub(super) fn dictionary_replacement(previous: &str, next: &str) -> Result<Value, &'static str> {
+    let previous = dictionary_generation(previous)?;
+    let next = dictionary_generation(next)?;
+    // The replacement advances the active revision by exactly one.
+    if previous["active_revision"]
+        .as_u64()
+        .and_then(|revision| revision.checked_add(1))
+        != next["active_revision"].as_u64()
+        || previous["generation_id"] == next["generation_id"]
+    {
+        return Err("素材辞書の切り替え記録が不正です。");
+    }
+    Ok(json!([previous, next]))
+}
+
 fn validate_generation_metadata(record: &Value) -> Result<(), &'static str> {
     for key in ["generation_id", "active_revision"] {
         if !record[key]
