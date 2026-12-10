@@ -1,3 +1,5 @@
+import {portraitRect} from "./quest-geometry.js";
+
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
 const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
@@ -226,12 +228,10 @@ export class QuestBattleHud {
     if (!portrait) return;
     const context = canvas.getContext("2d");
     if (!context) return;
+    const rectangle = portraitRect(portrait.width, portrait.height, portraitPixels);
+    if (!rectangle.ok) return;
     canvas.width = canvas.height = portraitPixels;
-    // Fit the longest source side to the square canvas, then center the scaled image.
-    const scale = portraitPixels / Math.max(portrait.width, portrait.height);
-    const width = portrait.width * scale;
-    const height = portrait.height * scale;
-    context.drawImage(portrait, (portraitPixels - width) / 2, (portraitPixels - height) / 2, width, height);
+    context.drawImage(portrait, ...rectangle.value);
     canvas.hidden = false;
   }
 

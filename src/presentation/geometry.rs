@@ -23,8 +23,30 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         "normalHitOptions" => normal_hit_options(&args[0]),
         "formationPosition" => formation(&args[0], &args[1], &args[2]),
         "viewOffset" => view_offset(&args[0], &args[1], &args[2]),
+        "portraitRect" => portrait_rect(&args[0], &args[1], &args[2]),
         _ => Err("unknown geometry operation"),
     }
+}
+
+fn portrait_rect(width: &Value, height: &Value, side: &Value) -> Outcome {
+    let positive = |value| {
+        number(value)
+            .filter(|v| *v > 0.0)
+            .ok_or("invalid portrait dimensions")
+    };
+    let width = positive(width)?;
+    let height = positive(height)?;
+    let side = positive(side)?;
+    // Scale both axes by side / max(width, height), then center the scaled rectangle.
+    let scale = side / width.max(height);
+    let width = width * scale;
+    let height = height * scale;
+    Ok(json!([
+        (side - width) / 2.0,
+        (side - height) / 2.0,
+        width,
+        height
+    ]))
 }
 
 fn field(args: &Value, inverse: bool) -> Outcome {

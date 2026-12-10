@@ -30,3 +30,6 @@ export function hitDelay(...args) {
 export function attackEffect(...args) {
   return JSON.parse(rustCore().quest_geometry("attackEffect", JSON.stringify(args)));
 }
+export function portraitRect(width, height, side) {
+  return JSON.parse(rustCore().quest_geometry("portraitRect", JSON.stringify([width, height, side])));
+}

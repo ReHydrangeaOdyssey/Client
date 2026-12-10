@@ -2,6 +2,20 @@ use reorsg_client::presentation::quest::QuestPresentation;
 use serde_json::json;
 
 #[test]
+fn portrait_geometry_centers_the_scaled_longest_side() {
+    use reorsg_client::presentation::geometry::dispatch;
+
+    for (size, expected) in [
+        ([64, 128, 96], json!([24.0, 0.0, 48.0, 96.0])),
+        ([128, 64, 96], json!([0.0, 24.0, 96.0, 48.0])),
+        ([40, 40, 96], json!([0.0, 0.0, 96.0, 96.0])),
+    ] {
+        assert_eq!(dispatch("portraitRect", &json!(size)), Ok(expected));
+    }
+    assert!(dispatch("portraitRect", &json!([0, 0, 96])).is_err());
+}
+
+#[test]
 fn normal_hit_options_track_reactions_per_confirmed_target_and_action() {
     use reorsg_client::presentation::geometry::dispatch;
     let hits = json!([
