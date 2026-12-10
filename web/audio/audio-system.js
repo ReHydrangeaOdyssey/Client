@@ -116,6 +116,7 @@ export class AudioSystem {
         this.pendingBgm.isCurrent = isCurrent;
       } else if (kind === "bgm" && this.bgm?.hash === resource.hash) {
         this.bgm.assetPath = resource.assetPath;
+        this.bgm.isCurrent = isCurrent;
       }
       prepared?.dispose();
       return {ok:true,state:this.bgm?.state ?? "permission_pending"};
@@ -140,12 +141,13 @@ export class AudioSystem {
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
       cancellation:new AbortController(),
+      isCurrent,
       state:prepared ? "ready" : "preparing",
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
       playback.worker=prepared?.worker ?? await resource.open(playback.cancellation.signal);
-      if (playback.stopped || !isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
+      if (playback.stopped || !playback.isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
         if (playback.stopped) playback.worker.close();
         else playback.stop();
         return {ok:false,error:"stale_audio",state:"not_requested"};
@@ -156,13 +158,13 @@ export class AudioSystem {
         schedulePcm(context, gain, playback, node, resource.sampleRate);
         playback.started = true;
       }
-      await this.#pumpPlayback(context, gain, playback, resource, kind, isCurrent);
+      await this.#pumpPlayback(context, gain, playback, resource, kind, () => playback.isCurrent());
       if (playback.state === "failed") return {ok:false,error:playback.failureCode,state:playback.state};
       if (playback.stopped && playback.state !== "ended")
         return {ok:false,error:"stale_audio",state:"not_requested"};
       return {ok:true,playback,state:playback.state};
     } catch (error) {
-      const stale = playback.stopped || (!playback.started && !isCurrent());
+      const stale = playback.stopped || (!playback.started && !playback.isCurrent());
       playback.stop();
       if (stale) return {ok:false,error:"stale_audio",state:"not_requested"};
       throw error;

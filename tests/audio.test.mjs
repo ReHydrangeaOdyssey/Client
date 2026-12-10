@@ -125,6 +125,30 @@ test("leaving a Scene aborts a transient decoder before it opens", async () => {
   audio.destroy();
 });
 
+test("matching BGM can finish its in-flight initial decode for the new Scene", async () => {
+  const audio = new AudioSystem();
+  let started = 0;
+  let finishOpen;
+  const original = new AbortController();
+  const resource = {hash:"shared-bgm", sampleRate:22_050, assetPath:"./assets/old.hca",
+    open:() => new Promise(resolve => { finishOpen = resolve; })};
+  audio.context = {state:"running", currentTime:0, destination:{}, close(){},
+    createGain:() => ({gain:{}, connect(){}, disconnect(){}}),
+    createBuffer:(_channels, length) => ({length, getChannelData:() => new Float32Array(length)}),
+    createBufferSource:() => ({connect(){}, disconnect(){}, stop(){}, start(){ started++; }})};
+  try {
+    const first = audio.play(resource,"bgm",null,() => !original.signal.aborted);
+    audio.transition(resource.hash);
+    original.abort();
+    const same = {...resource, assetPath:"./assets/new.hca", open:() => assert.fail("Same BGM must not reopen")};
+    assert.equal((await audio.play(same,"bgm")).ok,true);
+    finishOpen({request:async () => ({pcm:Float32Array.of(0.25,0.25),eof:false}),close(){}});
+    assert.equal((await first).state,"playing");
+    assert.equal(audio.bgm.assetPath,same.assetPath);
+    assert.equal(started,1);
+  } finally { audio.destroy(); }
+});
+
 test("hiding during an audio resume still leaves the audio context suspended", async () => {
   const audio = new AudioSystem();
   const calls = [];
