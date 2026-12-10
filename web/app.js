@@ -700,6 +700,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         progress("未読込みの素材を照合中…", true);
         const resumed = await resumeImportFiles({
           id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", label: choice.name, move,
+          retryIds:resume.retryIds ?? null,
           sources: found, signal, plan, preflight, place,
           onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
           onTotal(count, {ready, finished, read}) {
@@ -714,7 +715,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           },
         });
         previousIssues = resumed.hasIssues;
-        resumedPlacement = resume.placementMode !== "stage_only" && !resumed.hasIssues && !resumed.ready;
+        resumedPlacement = resume.placementMode !== "stage_only" && !resumed.hasIssues &&
+          !resumed.ready && !resumed.remainingUnread;
         if (move) moveResult = await movedSources.remove(reader);
         return;
       }
@@ -856,7 +858,7 @@ async function showPendingAssets() {
   if (!recoveryAssets || starting || importing) return;
   return showPendingAssetsUI({
     getSource: () => recoveryAssets, pendingList, importResult, placeWaitingAssets, selectWaitingAssets,
-    getImportChoice: () => importChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets,
+    getImportChoice: () => importChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets, retryImportSource,
   });
 }
 
@@ -864,6 +866,17 @@ async function selectWaitingAssets(job, retry = false) {
   if (starting || importing) return;
   const selected = await selectReadyAssets(job, importDialog, importResult, retry);
   if (selected) await placeWaitingAssets(job, selected, retry);
+}
+
+async function retryImportSource(job) {
+  if (starting || importing) return;
+  if (!importChoice || (importChoice.kind ?? "file") !== job.sourceKind) {
+    importResult.hidden = false;
+    importResult.textContent = "取り込み元と同じ種類のファイル・フォルダー・ZIPを選択してください。";
+    return;
+  }
+  const selected = await selectReadyAssets(job, importDialog, importResult, "source");
+  if (selected) await importRecoveryFiles(job.move, {...job, retryIds:selected});
 }
 
 async function discardWaitingAssets(job) {

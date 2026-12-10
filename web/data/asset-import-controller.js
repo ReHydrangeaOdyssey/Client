@@ -110,8 +110,8 @@ async function runAttempt(job, signal, work, status = completedStatus) {
 }
 
 export async function resumeImportFiles({id, attemptId, sourceKind, label, move, sources,
-  signal, plan, preflight, place, onResult, onTotal = () => {}}) {
-  const saved = await readResumableImport(id, attemptId);
+  signal, plan, preflight, place, onResult, onTotal = () => {}, retryIds = null}) {
+  const saved = await readResumableImport(id, attemptId, retryIds);
   const staging = saved.job.placement_mode === "stage_only";
   if (saved.job.source_kind !== sourceKind || (saved.job.external_mode === "move") !== move)
     throw sourceChanged();
@@ -121,17 +121,18 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
     staging, reenumerate, signal, plan, preflight,
   });
   signal.throwIfAborted();
-  const job = await startImportAttempt(saved.job);
+  const job = await startImportAttempt(saved.job, retryIds === null ? null : saved.items);
   return runAttempt(job, signal, async () => {
     if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
     onTotal(saved.total + additions.length, {finished:saved.finished, ready:saved.ready, read:saved.read});
     if (staging) {
       const staged = await stageRegistered(job, entries, signal, onResult);
-      return {ready: saved.ready > 0 || staged.ready, hasIssues: staged.hasIssues || saved.hasIssues};
+      return {ready: saved.ready > 0 || staged.ready, hasIssues: staged.hasIssues || saved.hasIssues,
+        remainingUnread:saved.remainingUnread};
     }
     const issues = await placeRegistered(job, entries, signal, place, onResult);
-    return {ready: false, hasIssues: issues || saved.hasIssues};
-  }, stagedStatus);
+    return {ready: false, hasIssues: issues || saved.hasIssues, remainingUnread:saved.remainingUnread};
+  }, outcome => outcome.remainingUnread ? "paused" : stagedStatus(outcome));
 }
 
 async function prepareResumedEntries(items, sources, {staging, reenumerate, signal, plan, preflight}) {

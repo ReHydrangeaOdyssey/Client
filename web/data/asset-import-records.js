@@ -193,14 +193,15 @@ export function listWaitingImportJobs() {
 }
 
 function finishWaitingSummary(jobs, items, handle, complete) {
-  jobs.sort((left, right) => left.job_id - right.job_id);
+  jobs.sort((left, right) => Number(left.status === "completed_with_issues") -
+    Number(right.status === "completed_with_issues") || left.job_id - right.job_id);
   let remaining = jobs.length;
   if (!remaining) return complete([]);
   const summary = jobs.map(job => ({
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
     attemptId: job.attempt_id, sourceKind: job.source_kind, move: job.external_mode === "move",
     placementMode: job.placement_mode,
-    unread:0, ready:0, finished:0, read:0, readyBytes:0, placed:0, issues:0, retryable:0,
+    unread:0, ready:0, finished:0, read:0, readyBytes:0, placed:0, issues:0, retryable:0, sourceRetry:0,
   }));
   for (const job of summary) {
     const request = items.openCursor(job.id);
@@ -209,7 +210,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
       if (!cursor) {
         if (--remaining === 0)
           complete(summary.filter(row => row.status !== "completed_with_issues" ||
-            row.placementMode === "stage_only" && row.retryable > 0));
+            row.placementMode === "stage_only" && row.retryable > 0 || row.sourceRetry > 0));
         return;
       }
       const item = cursor.value;
@@ -225,6 +226,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
       if (["new_saved", "identical", "overwritten"].includes(item.result)) job.placed++;
       if (["failed", "skipped"].includes(item.result)) job.issues++;
       if (canRetryPayload(item)) job.retryable++;
+      if (canRetrySource(item)) job.sourceRetry++;
       cursor.continue();
     });
   }
@@ -238,27 +240,39 @@ function checkResumable(job, id, attemptId) {
     throw new Error("この素材取込は現在の状態から再開できません。");
 }
 
-export function readResumableImport(id, attemptId) {
-  return readImportAttemptItems(id, attemptId, checkResumable, (job, items) => {
+export function readResumableImport(id, attemptId, retryIds = null) {
+  const selected = retryIds === null ? null : new Set(retryIds);
+  return readImportAttemptItems(id, attemptId, selected ? checkSourceRetryJob : checkResumable, (job, items) => {
     const records = items.sort((left, right) => left.source_index - right.source_index);
     const unread = [];
     let hasIssues = false;
     let finished = 0;
     let ready = 0;
     let read = 0;
+    let remainingUnread = false;
     for (const [index, item] of records.entries()) {
       if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
           !ITEM_STATES.includes(item.state) ||
           (item.state === "ready" && job.placement_mode !== "stage_only") ||
           (!job.enumeration_complete && item.state !== "unread"))
         throw new Error("再開する素材の記録を確認できません。");
-      if (item.state === "unread") unread.push(item);
+      if (selected?.has(item.import_id)) {
+        if (!canRetrySource(item)) throw new Error("再試行する素材の記録が更新されました。");
+        unread.push(item);
+        continue;
+      }
+      if (item.state === "unread") {
+        if (selected) remainingUnread = true;
+        else unread.push(item);
+      }
       if (item.state === "finished") finished++;
       if (item.state === "ready") ready++;
       if (item.read_complete === true) read++;
       hasIssues ||= item.result === "failed";
     }
-    return {job, items:unread, hasIssues, finished, ready, read, total:records.length};
+    if (selected && (!selected.size || unread.length !== selected.size || selected.size !== retryIds.length))
+      throw new Error("再試行する素材の記録が更新されました。");
+    return {job, items:unread, hasIssues, finished, ready, read, total:records.length, remainingUnread};
   });
 }
 
@@ -274,16 +288,27 @@ function readImportAttemptItems(id, attemptId, validate, summarize) {
   });
 }
 
-export function startImportAttempt(job) {
-  return startValidatedAttempt(job, checkResumable);
+export function startImportAttempt(job, retryItems = null) {
+  return startValidatedAttempt(job, retryItems ? checkSourceRetryJob : checkResumable, retryItems);
 }
 
-function startValidatedAttempt(job, validate) {
-  return assetImportTransaction(({jobs, handle, complete}) => {
+function startValidatedAttempt(job, validate, retryItems = null) {
+  return assetImportTransaction(({jobs, items, handle, complete}) => {
     const request = jobs.get(job.job_id);
     request.onsuccess = handle(() => {
       const current = request.result;
       validate(current, job.job_id, job.attempt_id);
+      for (const expected of retryItems ?? []) {
+        const read = items.get(expected.import_id);
+        read.onsuccess = handle(() => {
+          const item = read.result;
+          if (!canRetrySource(item) || item.job_id !== current.job_id || item.result !== expected.result ||
+              item.content_sha256 !== expected.content_sha256 || item.size_bytes !== expected.size_bytes ||
+              item.source_relative_path !== expected.source_relative_path || item.original_filename !== expected.original_filename)
+            throw new Error("再試行する素材の記録が更新されました。");
+          items.put({...item, state:"unread", result:null, reason:null}, item.import_id);
+        });
+      }
       // The next attempt ID is the validated current ID plus one.
       const next = {...current, attempt_id: current.attempt_id + 1,
         status: current.enumeration_complete ? "planning" : "scanning"};
@@ -343,6 +368,22 @@ function canDiscardPayload(item, id, alreadyDiscarded = false) {
 function canRetryPayload(item) {
   return item?.state === "finished" && ["failed", "skipped"].includes(item.result) &&
     canDiscardPayload({...item, state:"ready", result:null}, item.import_id);
+}
+
+function canRetrySource(item) {
+  return item?.schema_version === 1 && item.state === "finished" && item.read_complete === false &&
+    item.operation_id === null && item.reason !== "user_discarded" && ["failed", "skipped"].includes(item.result);
+}
+
+function checkSourceRetryJob(job, id, attemptId) {
+  if (!matchesJobAttempt(job, id, attemptId) || !canAdvanceAttempt(attemptId) || !job.enumeration_complete ||
+      !["immediate", "stage_only"].includes(job.placement_mode) ||
+      !["completed_with_issues", "awaiting_placement", ...RESUMABLE].includes(job.status))
+    throw new Error("この素材取込は現在の状態から再試行できません。");
+}
+
+export function readRetryableSources(id, attemptId) {
+  return readImportAttemptItems(id, attemptId, checkSourceRetryJob, (_job, items) => items.filter(canRetrySource));
 }
 
 function checkRetryJob(job, id, attemptId) {

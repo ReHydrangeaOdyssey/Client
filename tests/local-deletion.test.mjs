@@ -1006,6 +1006,27 @@ test("a selected failed placement retries a verified payload without rereading i
   assert.deepEqual(placed, {placed:1, waiting:0, complete:true, failed:0});
   assert.deepEqual(Buffer.from(env.files.get("assets/images/retry.png")), png);
   assert.equal(items.get(item.import_id).result, "new_saved");
+  await withAssetImportJob(assets, await generation(), signal, () => stageImportFiles({
+    sourceKind:"file", label:"external retry", sources:[source], excludedCount:0, signal, onResult() {},
+  }));
+  const [external] = await listWaitingImportJobs();
+  const failed = [...items.values()].find(record => record.job_id === external.id);
+  items.set(failed.import_id, {...failed, state:"finished", result:"failed", reason:"read_failed",
+    read_complete:false, content_sha256:null});
+  env.files.delete(`cache/temp/user_import/${failed.import_id}/payload`);
+  jobs.set(external.id, {...jobs.get(external.id), status:"completed_with_issues"});
+  assert.equal((await listWaitingImportJobs())[0].sourceRetry, 1);
+  const options = {id:external.id, attemptId:external.attemptId, sourceKind:"file", label:"external retry",
+    move:false, retryIds:[failed.import_id], signal, onResult() {}};
+  await withAssetImportJob(assets, await generation(), signal, async () => {
+    await assert.rejects(resumeImportFiles({...options, sources:[{...source, size:source.size + 1}]}),
+      {supportCode:"ASSET_IMPORT_SELECTION_CHANGED"});
+    assert.equal(items.get(failed.import_id).state, "finished");
+    assert.deepEqual(await resumeImportFiles({...options, sources:[source]}),
+      {ready:true, hasIssues:false, remainingUnread:false});
+  });
+  assert.equal(items.get(failed.import_id).state, "ready");
+  assert.equal(items.get(item.import_id).result, "new_saved");
 });
 
 test("startup rolls back an uncommitted direct batch only with matching stop evidence", async t => {
@@ -1035,7 +1056,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.deepEqual(await listWaitingImportJobs(), [{
     id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
     attemptId:1, sourceKind:"file", move:false, placementMode:"immediate",
-    read:0, readyBytes:0, placed:0, issues:0, retryable:0,
+    read:0, readyBytes:0, placed:0, issues:0, retryable:0, sourceRetry:0,
   }]);
   await recoverAssetOperations(dictionaries);
   const input = Object.assign(new Blob(["invalid data"]), {name:source.name});
@@ -1047,7 +1068,8 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
     const selected = {...source, useFile: use => use(input)};
     await assert.rejects(resumeImportFiles({...options, sources:[{...selected, size:13}]}));
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 1);
-    assert.deepEqual(await resumeImportFiles({...options, sources:[selected]}), {ready:false, hasIssues:true});
+    assert.deepEqual(await resumeImportFiles({...options, sources:[selected]}),
+      {ready:false, hasIssues:true, remainingUnread:false});
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 2);
     assert.equal(env.imports.get("asset_import_items").get(item.import_id).result, "failed");
     await assert.rejects(resumeImportFiles({...options, sources:[selected]}));
@@ -1125,7 +1147,7 @@ async function checkCommittedImportRepair(t, provideFile) {
       assert.deepEqual(counts, {finished:0, ready:1, read:1});
     },
   }));
-  assert.deepEqual(resumed, {ready:true, hasIssues:false});
+  assert.deepEqual(resumed, {ready:true, hasIssues:false, remainingUnread:false});
   assert.deepEqual(results.map(result => [result.importId, result.state]), [[last.import_id, "ready"]]);
   assert.deepEqual(store.get(first.import_id), firstRecorded);
   assert.equal(env.writes.some(path => path.includes(`/${first.import_id}/`)), false);

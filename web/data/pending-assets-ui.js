@@ -4,7 +4,7 @@ import {listWaitingImportJobs} from "./asset-import-records.js";
 import {listPendingAssets} from "./asset-operation-recovery.js";
 
 export async function showPendingAssets({getSource, pendingList, importResult, placeWaitingAssets,
-  selectWaitingAssets, getImportChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets}) {
+  selectWaitingAssets, getImportChoice, importRecoveryFiles, resolveRecoveryPendingAsset, discardWaitingAssets, retryImportSource}) {
   pendingList.disabled = true;
   const source = getSource();
   const output = document.querySelector("#recovery-pending-list-result");
@@ -47,6 +47,13 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
       retry.textContent = "失敗・スキップを選択して再試行";
       retry.onclick = () => void selectWaitingAssets(job, true);
       row.append(" ", retry);
+    }
+    if (job.sourceRetry > 0 && job.enumerated && job.status !== "recovery_required") {
+      const retrySource = document.createElement("button");
+      retrySource.type = "button";
+      retrySource.textContent = "元データで失敗・スキップを再試行";
+      retrySource.onclick = () => void retryImportSource(job);
+      row.append(" ", retrySource);
     }
     if ((!job.enumerated || job.unread > 0) &&
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
