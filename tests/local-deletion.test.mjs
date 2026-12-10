@@ -285,7 +285,20 @@ function browser() {
           if (indexName === "job_state")
             return {count: ([job, state]) => read([...store.values()].filter(item => item.job_id === job && item.state === state).length)};
           if (indexName === "job")
-            return {getAll: job => read([...store.values()].filter(item => item.job_id === job))};
+            return {
+              getAll: job => read([...store.values()].filter(item => item.job_id === job)),
+              openCursor(job) {
+                const items = [...store.values()].filter(item => item.job_id === job).values();
+                const request = {};
+                const advance = () => queueMicrotask(() => {
+                  const {done, value} = items.next();
+                  request.result = done ? null : {value:structuredClone(value), continue:advance};
+                  request.onsuccess?.();
+                });
+                advance();
+                return request;
+              },
+            };
           if (indexName === "operation")
             return {getAll: operation => read([...store.values()].filter(plan => plan.operation_id === operation))};
           const find = (job, source) => [...store.values()].find(item => item.job_id === job && item.source_index === source);
@@ -981,6 +994,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
   assert.deepEqual(await listWaitingImportJobs(), [{
     id:job.job_id, label:"fixture", status:"paused", enumerated:true, unread:1, ready:0, finished:0,
     attemptId:1, sourceKind:"file", move:false, placementMode:"immediate",
+    read:0, readyBytes:0, placed:0, issues:0,
   }]);
   await recoverAssetOperations(dictionaries);
   const input = Object.assign(new Blob(["invalid data"]), {name:source.name});
@@ -1078,6 +1092,10 @@ async function checkCommittedImportRepair(t, provideFile) {
   assert.equal(waiting.attemptId, 2);
   assert.equal(waiting.status, "awaiting_placement");
   assert.equal(waiting.ready, 2);
+  assert.equal(waiting.read, 2);
+  assert.equal(waiting.readyBytes, sources[0].size + sources[1].size);
+  assert.equal(waiting.placed, 0);
+  assert.equal(waiting.issues, 0);
   const dictionary = {
     assetImportDictionaryGeneration:async () => 3,
     importDictionary:async () => ({generationId:3, text:JSON.stringify({

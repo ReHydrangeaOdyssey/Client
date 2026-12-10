@@ -26,7 +26,9 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
     }[job.status];
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
     const reselect = job.unread || !job.enumerated ? "。元データの再選択が必要です" : "";
-    row.textContent = `${job.label} — ${status}。配置待ち ${job.ready} 件、${unread}、処理済み ${job.finished} 件${reselect}。`;
+    row.textContent = `${job.label} — ${status}。読込み済み ${job.read} 件、` +
+      `配置待ち ${job.ready} 件（${job.readyBytes.toLocaleString("ja-JP")} バイト）、` +
+      `配置完了 ${job.placed} 件、${unread}、問題 ${job.issues} 件${reselect}。`;
     if (job.ready > 0 && job.enumerated && job.status !== "recovery_required") {
       const place = document.createElement("button");
       place.type = "button";

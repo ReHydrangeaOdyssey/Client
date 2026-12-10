@@ -186,7 +186,7 @@ export function listWaitingImportJobs() {
       const request = jobs.index("status").getAll(status);
       request.onsuccess = handle(() => {
         waiting.push(...request.result);
-        if (--remainingJobs === 0) finishWaitingSummary(waiting, items.index("job_state"), handle, complete);
+        if (--remainingJobs === 0) finishWaitingSummary(waiting, items.index("job"), handle, complete);
       });
     }
   });
@@ -194,22 +194,36 @@ export function listWaitingImportJobs() {
 
 function finishWaitingSummary(jobs, items, handle, complete) {
   jobs.sort((left, right) => left.job_id - right.job_id);
-  // Each job has one count request per item state.
-  let remaining = jobs.length * ITEM_STATES.length;
+  let remaining = jobs.length;
   if (!remaining) return complete([]);
   const summary = jobs.map(job => ({
     id: job.job_id, label: job.source_label, status: job.status, enumerated: job.enumeration_complete,
     attemptId: job.attempt_id, sourceKind: job.source_kind, move: job.external_mode === "move",
     placementMode: job.placement_mode,
+    unread:0, ready:0, finished:0, read:0, readyBytes:0, placed:0, issues:0,
   }));
   for (const job of summary) {
-    for (const state of ITEM_STATES) {
-      const count = items.count([job.id, state]);
-      count.onsuccess = handle(() => {
-        job[state] = count.result;
+    const request = items.openCursor(job.id);
+    request.onsuccess = handle(() => {
+      const cursor = request.result;
+      if (!cursor) {
         if (--remaining === 0) complete(summary);
-      });
-    }
+        return;
+      }
+      const item = cursor.value;
+      if (!ITEM_STATES.includes(item.state)) throw new Error("素材取込の記録が不正です。");
+      job[item.state]++;
+      if (item.read_complete === true) job.read++;
+      if (item.state === "ready") {
+        if (!Number.isSafeInteger(item.size_bytes) || item.size_bytes < 1 ||
+            !Number.isSafeInteger(job.readyBytes + item.size_bytes))
+          throw new Error("配置待ち素材の容量記録が不正です。");
+        job.readyBytes += item.size_bytes;
+      }
+      if (["new_saved", "identical", "overwritten"].includes(item.result)) job.placed++;
+      if (["failed", "skipped"].includes(item.result)) job.issues++;
+      cursor.continue();
+    });
   }
 }
 
