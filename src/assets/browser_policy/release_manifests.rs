@@ -225,18 +225,24 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
     let common = [
         "bootstrap/bootstrap.js",
         "bootstrap/index.html",
+        "build-state.js",
         "data/bootstrap-install.js",
         "index.html",
         "sw.js",
         "manifest.webmanifest",
-        "license",
+        "LICENSE",
         "pkg/reorsg_client.js",
         "pkg/reorsg_client_bg.wasm",
         "assets/scene/title.json",
         "assets/scene/scene_index.json",
         "assets/fallback_assets/character.png",
     ];
-    if common.iter().any(|path| !names.contains(*path)) {
+    if common.iter().any(|path| {
+        !manifest
+            .files
+            .iter()
+            .any(|entry| entry.path.strip_prefix("./") == Some(*path))
+    }) {
         return Err("missing_required_static_manifest_entry");
     }
     let projected = json!({"schema_version":1, "files":assets}).to_string();

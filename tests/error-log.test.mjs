@@ -117,6 +117,7 @@ test("a fixed Build is read from its verified Active cache and projects only man
     ["assets/fallback_assets/character.png", "fallback_asset"],
     ["assets/scene/scene_index.json", "scene_index"], ["assets/scene/title.json", "scene_json"],
     ["bootstrap/bootstrap.js", "javascript"], ["bootstrap/index.html", "html"],
+    ["build-state.js", "javascript"],
     ["data/bootstrap-install.js", "javascript"],
     ["index.html", "html"], ["manifest.webmanifest", "web_app_manifest"],
     ["pkg/reorsg_client.js", "javascript"], ["pkg/reorsg_client_bg.wasm", "wasm"], ["sw.js", "service_worker"],
