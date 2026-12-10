@@ -54,6 +54,7 @@ export class SceneInput {
     const background = hits.length === 0 && this.onTitleBackground(event);
     if (!this.policy("press",event.pointerId,hits.filter(node => node.interactive).map(node=>node.ref),background)) return;
     this.pressedState = view.current;
+    this.pressedLayout = view.renderer.pointerLayoutRevision;
     try {
       this.canvas.setPointerCapture?.(event.pointerId);
     } catch (error) {
@@ -93,7 +94,9 @@ export class SceneInput {
   }
 
   stayedInside(event) {
-    return this.view.renderer.pointerLayoutCurrent?.() !== false && Boolean(this.isInside(event)) &&
+    const renderer = this.view.renderer;
+    return this.pressedLayout === renderer.pointerLayoutRevision &&
+      renderer.pointerLayoutCurrent?.() !== false && Boolean(this.isInside(event)) &&
       (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample));
   }
 
@@ -147,6 +150,7 @@ export class SceneInput {
 
   releaseCapture(pointer) {
     this.pressedState = null;
+    this.pressedLayout = undefined;
     if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
       try {
         this.canvas.releasePointerCapture(pointer.id);

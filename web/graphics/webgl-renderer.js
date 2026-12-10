@@ -69,6 +69,10 @@ export class WebGLRenderer {
   layout() {
     const rect=this.canvas.getBoundingClientRect();
     const inset = safeInsets(this.canvas);
+    if (!this.rect || rect.width !== this.rect.width || rect.height !== this.rect.height ||
+        Object.entries(inset).some(([side, value]) => this.insets?.[side] !== value)) {
+      this.pointerLayoutRevision = Symbol();
+    }
     const view = viewport(rect.width, rect.height, inset);
     // Right and bottom margins = canvas extent − far edge of the visible game area.
     const gameRight = view ? rect.width - (view.left + view.width) : 0;

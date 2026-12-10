@@ -1616,6 +1616,37 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   } finally { input.destroy(); }
 });
 
+test("a redrawn layout cancels the held tap even if the release is inside the new bounds", t => {
+  const globals = {window:{devicePixelRatio:1}, getComputedStyle:() => ({getPropertyValue:() => "0px"})};
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  let width = 480;
+  const renderer = Object.create(WebGLRenderer.prototype);
+  renderer.canvas = {getBoundingClientRect:() => ({left:0,top:0,width,height:300}),
+    addEventListener(){}, removeEventListener(){}};
+  const node = {ref:"ui.button.start",interactive:true,matrix:[1,0,0,1,0,0],geometry:{width:200,height:100}};
+  renderer.nodes = [node];
+  renderer.layout();
+  let activations = 0;
+  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
+    activate() {activations++;}});
+  try {
+    const tap = {pointerId:1, button:0, clientX:240, clientY:150};
+    input.press(tap);
+    width = 500;
+    renderer.layout();
+    assert.equal(renderer.hit(node, tap.clientX, tap.clientY),true);
+    input.release(tap);
+    assert.equal(activations,0);
+    input.press(tap);
+    input.release(tap);
+    assert.equal(activations,1);
+  } finally { input.destroy(); }
+});
+
 test("page visibility and WebGL availability gate Quest input and progression", async t => {
   const globals = {window:new EventTarget(), document:new EventTarget()};
   for (const [key, value] of Object.entries(globals)) {
