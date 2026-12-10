@@ -935,7 +935,7 @@ installAssetImportInputs({
   recoveryZip, recoveryZipInput, importResult, stageAssetSelection,
 });
 assetImportScreen.installActions({
-  importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries: () => importEntries,
+  importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel,
 });
 function openSettingsAssetImport() {
   if (starting || importing || audioSettings?.busy || assetSettingsUI.busy || !recoveryAssets || !assetSettings.open ||

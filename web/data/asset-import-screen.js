@@ -12,8 +12,12 @@ export function createAssetImportScreen({
   assetImportBack, importSource, importStartActions, importMove,
 }) {
   let page = 0;
+  let results = [];
+  let visibleResults = results;
+  const filter = document.querySelector("#recovery-import-filter");
+  const render = index => { page = renderImportPage(visibleResults, index); };
   return {
-    installActions({importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel, getEntries}) {
+    installActions({importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel}) {
       document.querySelector("#recovery-import-start").addEventListener("click", () => void importRecoveryFiles());
       document.querySelector("#recovery-import-stage").addEventListener("click", () => void importRecoveryFiles(false, null, true));
       importMove.addEventListener("click", () => {
@@ -21,14 +25,19 @@ export function createAssetImportScreen({
           void importRecoveryFiles(true);
       });
       document.querySelector("#recovery-import-selection-cancel").addEventListener("click", () => stageAssetSelection(null));
-      document.querySelector("#recovery-import-prev").addEventListener("click", () => renderImportPage(getEntries(), --page));
-      document.querySelector("#recovery-import-next").addEventListener("click", () => renderImportPage(getEntries(), ++page));
+      filter.addEventListener("change", () => {
+        visibleResults = filter.value ? results.filter(result => result.kind === filter.value) : results;
+        render(0);
+      });
+      document.querySelector("#recovery-import-prev").addEventListener("click", () => render(page - 1));
+      document.querySelector("#recovery-import-next").addEventListener("click", () => render(page + 1));
       importCancel.addEventListener("click", cancelAssetImport);
     },
     showResults(entries, details) {
-      page = 0;
+      filter.value = "";
+      results = visibleResults = entries;
       details.hidden = entries.length === 0;
-      renderImportPage(entries, page);
+      render(0);
     },
     show(fromTitle, canImport) {
       assetRecoveryControls.hidden = assetRecoveryHelp.hidden = !canImport;

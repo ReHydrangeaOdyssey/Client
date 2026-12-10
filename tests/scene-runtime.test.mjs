@@ -10,6 +10,7 @@ import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
 import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/asset-import-results.js";
+import {createAssetImportScreen} from "../web/data/asset-import-screen.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
@@ -846,6 +847,34 @@ test("material import results distinguish queued payloads from successful placem
   const placed = ["overwritten", "identical"].map(result => describeDirectImport(source, {result}));
   assert.match(importSummary(placed, 2), /^配置完了\n.*上書き 1件.*同一内容 1件/);
   assert.match(importSummary(placed, 2, undefined, {previousIssues:true}), /^確認が必要な項目があります/);
+});
+
+test("material import result filtering resets pagination and handles empty categories", t => {
+  const nodes = new Map();
+  const node = id => {
+    if (!nodes.has(id)) nodes.set(id, {addEventListener(event, handle) { this[event] = handle; }});
+    return nodes.get(id);
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{querySelector:node}});
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  const screen = createAssetImportScreen({importMove:node("move")});
+  screen.installActions({importCancel:node("cancel")});
+  const entries = Array.from({length:26}, (_, i) =>
+    ({kind:i === 0 ? "失敗" : "新規", path:`${i}.png`, description:"fixture"}));
+  screen.showResults(entries, {});
+  const text = node("#recovery-import-detail-list");
+  node("#recovery-import-next").click();
+  assert.equal(text.textContent, "25.png：fixture");
+  const filter = node("#recovery-import-filter");
+  filter.value = "失敗";
+  filter.change();
+  assert.equal(text.textContent, "0.png：fixture");
+  assert.equal(node("#recovery-import-prev").disabled, true);
+  assert.equal(node("#recovery-import-next").disabled, true);
+  filter.value = "保留";
+  filter.change();
+  assert.equal(text.textContent, "該当する項目がありません。");
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {

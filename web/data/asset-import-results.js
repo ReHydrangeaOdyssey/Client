@@ -3,12 +3,14 @@ import {importFailure} from "./asset-import-errors.js";
 
 export function renderImportPage(importEntries, importPage) {
   const pageSize = 25;
-  const start = importPage * pageSize;
+  const page = Math.max(0, Math.min(importPage, Math.ceil(importEntries.length / pageSize) - 1));
+  const start = page * pageSize;
   const lines = importEntries.slice(start, start + pageSize);
   document.querySelector("#recovery-import-detail-list").textContent = lines
-    .map(({path, description}) => `${path}：${description}`).join("\n");
-  document.querySelector("#recovery-import-prev").disabled = importPage === 0;
+    .map(({path, description}) => `${path}：${description}`).join("\n") || "該当する項目がありません。";
+  document.querySelector("#recovery-import-prev").disabled = page === 0;
   document.querySelector("#recovery-import-next").disabled = start + pageSize >= importEntries.length;
+  return page;
 }
 
 export const importOutcomes = {
