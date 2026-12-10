@@ -1853,6 +1853,10 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
   renderer.nodes = [node];
   assert.equal(renderer.hit(node,60,50),true);
   assert.equal(renderer.hitViewport(60,50),true);
+  renderer.pointerFrameReady = false;
+  assert.equal(renderer.hit(node,60,50),false);
+  assert.equal(renderer.hitViewport(60,50),false);
+  renderer.pointerFrameReady = true;
   currentRect.width = 60;
   currentRect.height = 100;
   assert.equal(renderer.hit(node,60,50),false);

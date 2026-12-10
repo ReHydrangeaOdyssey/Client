@@ -96,6 +96,7 @@ export class WebGLRenderer {
   clip(node) { return renderGeometry("clip", {clip:node.clip}, this.view); }
   draw(propagate=false) {
     if(this.lost)return;
+    this.pointerFrameReady = false;
     try {
       this.layout();const gl=this.gl;gl.viewport(0,0,this.canvas.width,this.canvas.height);
       gl.disable(gl.SCISSOR_TEST);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -103,6 +104,7 @@ export class WebGLRenderer {
       gl.useProgram(this.program);gl.bindVertexArray(this.vao);gl.activeTexture(gl.TEXTURE0);
       for(const node of this.nodes)if(node.visible!==false)this.drawNode(node);
       if(gl.getError()!==gl.NO_ERROR)throw new Error("WebGL draw failed");
+      this.pointerFrameReady = true;
     } catch(error){if(propagate)throw error;this.onError(error.message,"GRAPHICS_DRAW_FAILED");}
   }
   drawNode(node) {
@@ -132,7 +134,7 @@ export class WebGLRenderer {
     return origin !== null && renderGeometry("viewportHit", this.view, origin, clientX, clientY);
   }
   pointerOrigin() {
-    if (this.lost || !this.view) return null;
+    if (this.lost || this.pointerFrameReady === false || !this.view) return null;
     const rect = this.canvas.getBoundingClientRect();
     // Rotation and resize can deliver PointerEvents before the ResizeObserver redraw.
     if (rect.width !== this.rect.width || rect.height !== this.rect.height) return null;
