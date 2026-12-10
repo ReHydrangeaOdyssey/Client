@@ -11,8 +11,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
   runtime.attachQuestBattle = (session, display) => {
     const controller = new QuestBattleController(runtime.gameAssets, session, display, runtime.questResults);
     disposeQuestBattle();
-    waveRetry.hidden = true;
-    waveRecover.hidden = true;
+    waveRetry.hidden = waveRecover.hidden = waveStatus.hidden = true;
     failedEntry = null;
     runtime.questBattle = controller;
     return controller;
@@ -137,6 +136,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       const result = recovered.ok ? recovered.value : recovered;
       if (battle ? failedBattle !== battle : failedEntry !== entry) return;
       if (!result.ok) {
+        if (!sameRecovery()) return;
         if (releaseUnconfirmed) {
           waveRecover.hidden = waveRetry.hidden = true;
           waveStatus.textContent = `${savedWaveStatus(battle)} 実行権の解放を確認できませんでした。`;

@@ -1021,6 +1021,24 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.deepEqual(events, ["release failed", "error"]);
   assert.equal(recover.hidden, true);
   assert.match(controls.get("#quest-wave-status").textContent, /実行権の解放を確認できません/);
+  runtime.attachQuestBattle({wave:{wave_index:() => 1, free() {}},
+    storage:{async release() { events.push("release"); }}}, {});
+  assert.equal(controls.get("#quest-wave-status").hidden,true);
+  assert.equal(lifecycle.stopForPresentationFailure(),true);
+  let markTransition;
+  const transitioning = new Promise(resolve => { markTransition = resolve; });
+  let failTransition;
+  runtime.returnHomeForQuestRecovery = () => {
+    markTransition();
+    return new Promise(resolve => { failTransition = resolve; });
+  };
+  events.length = 0;
+  const recovery = recover.onclick();
+  await transitioning;
+  runtime.active = {scene:"title"};
+  failTransition({ok:false,error:"Obsolete transition"});
+  await recovery;
+  assert.deepEqual(events,["release","read"]);
   lifecycle.disposeRetry();
 });
 
