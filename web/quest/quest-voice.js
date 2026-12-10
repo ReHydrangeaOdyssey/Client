@@ -80,13 +80,16 @@ export class QuestVoiceController {
     const ready = borrowed ? Promise.resolve(this.#preparedVoices.get(reference))
       : this.assets.voice(reference, {signal:decode.signal});
     void ready.then(async resource=>{
-      if (!resource) return;
+      if (!resource || resource.isCurrentAsset?.() === false) return;
       const sameRequest = () => !this.closed && epoch === this.epoch && serial === this.serial;
-      const current = () => sameRequest() && wave === this.waveGeneration;
+      const resourceCurrent = () => resource.isCurrentAsset?.() !== false;
+      const current = () => sameRequest() && wave === this.waveGeneration && resourceCurrent();
       await this.#waitForForeground(current);
       if (!current()) return;
       const result=await this.audio.play(resource,"voice",null,current);
-      if(!sameRequest() || (!current() && !result.playback?.started)){result.playback?.stop();return;}
+      if(!sameRequest() || !resourceCurrent() || (!current() && !result.playback?.started)){
+        result.playback?.stop();return;
+      }
       this.voice=result.playback??null;
       if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
         this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);

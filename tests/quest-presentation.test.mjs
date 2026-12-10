@@ -30,12 +30,13 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
 
 const origin = {x: 0, y: 0};
 
-test("admitted Quest Voice reuses prepared audio and preserves silence for missing audio", async () => {
+test("admitted Quest Voice reuses prepared audio and stays silent for missing or invalidated inputs", async () => {
   const reads = [];
   const played = [];
   let released = 0;
+  let assetCurrent = true;
   const {signal} = new AbortController();
-  const resource = {dispose() { released++; }};
+  const resource = {isCurrentAsset:() => assetCurrent, dispose() { released++; }};
   const assets = {async voice(reference, options) {
     reads.push([reference, options]);
     if (reference === "missing") throw new DOMException("Missing Voice", "NotFoundError");
@@ -54,6 +55,14 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
   voice.request({reference:"normal"});
   await new Promise(resolve => setImmediate(resolve));
   voice.request({reference:"missing"});
+  await new Promise(resolve => setImmediate(resolve));
+  voice.setForeground(false);
+  voice.request({reference:"normal"});
+  await new Promise(resolve => setImmediate(resolve));
+  assetCurrent = false;
+  voice.setForeground(true);
+  await new Promise(resolve => setImmediate(resolve));
+  voice.request({reference:"normal"});
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(played, [resource]);
   assert.deepEqual(reads, [["normal",{persistKey:false,signal}], ["missing",{persistKey:false,signal}]]);
