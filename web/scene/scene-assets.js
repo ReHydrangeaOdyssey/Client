@@ -455,7 +455,7 @@ export class SceneAssets {
   async voice(reference, {persistKey, signal} = {}) {
     signal?.throwIfAborted();
     await this.paths("hca");
-    const resolved=assetPolicy("voiceReferenceText",this.dictionaries.get("hca").voiceText,reference);
+    const resolved = JSON.parse(this.dictionaries.get("hca").audio.resolve(reference, true));
     if (!resolved.ok) throw Object.assign(new Error(resolved.error), {
       supportCode:resolved.error === "Voice reference is missing" ? "VOICE_REFERENCE_MISSING" : "VOICE_DICTIONARY_INVALID",
     });
@@ -470,7 +470,7 @@ export class SceneAssets {
   }
   async soundEffect(reference) {
     await this.paths("hca");
-    const resolved=assetPolicy("effectReferenceText",this.dictionaries.get("hca").voiceText,reference);
+    const resolved = JSON.parse(this.dictionaries.get("hca").audio.resolve(reference, false));
     if(!resolved.ok)throw new Error(resolved.error);
     for(const file of resolved.value){
       try{return await this.audio({file,useKind:"se"});}catch(error){

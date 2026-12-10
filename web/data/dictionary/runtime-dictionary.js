@@ -1,4 +1,5 @@
 import {assetPolicy} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {dictionaryText, FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 
 export async function readRuntimeDictionary(readFile, extension, {optional = false, active = null, localAssetSource = false} = {}) {
@@ -20,11 +21,15 @@ export async function readRuntimeDictionary(readFile, extension, {optional = fal
   }
   try {
     const text = await dictionaryText(dictionary, active?.files[key]);
+    if (key === "hca") {
+      const audio = new (rustCore().AudioDictionaryIndex)(text);
+      return {paths:new Set(JSON.parse(audio.paths())), effects:null, audio};
+    }
     const result = assetPolicy(key === "exportjson" ? "exportJsonDictionaryText" : "dictionaryText", text, extension);
     if (!result.ok) throw new Error(result.error);
     return {paths:new Set(key === "exportjson" ? result.value.paths : result.value),
       effects:key === "exportjson" ? new Map(Object.entries(result.value.effects)) : null,
-      voiceText:key === "hca" ? text : null};
+      audio:null};
   }
   catch(error){
     throw Object.assign(new Error("素材辞書の内容が不正です: " + path.join("/") + "（" + error.message + "）",

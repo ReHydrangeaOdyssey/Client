@@ -1,3 +1,6 @@
+mod audio;
+pub use audio::AudioDictionary;
+
 use super::{
     asset_path_key, hash, import_extension, safe_asset, valid_asset_basename, valid_sha256,
 };
@@ -183,38 +186,5 @@ pub(super) fn audio_reference(
     data: &Value,
     voice: bool,
 ) -> Result<Value, &'static str> {
-    let paths = dictionary_paths(data, "hca")?;
-    let mut candidates = BTreeSet::new();
-    if !voice && let Some(path) = reference.strip_prefix("./assets/") {
-        let key = asset_path_key(path);
-        if let Some(canonical) = paths
-            .into_iter()
-            .find(|candidate| asset_path_key(candidate) == key)
-        {
-            candidates.insert(canonical);
-        }
-    }
-    for (name, entry) in data.as_object().ok_or("Invalid audio dictionary")? {
-        let key = dictionary_name_key(name);
-        let logical = key.strip_suffix("_hca.hca").unwrap_or(&key);
-        let matched_name = reference.eq_ignore_ascii_case(name)
-            || reference.eq_ignore_ascii_case(logical)
-            || (voice
-                && reference
-                    .strip_prefix("voice/")
-                    .is_some_and(|name| name.eq_ignore_ascii_case(&key)));
-        if !matched_name {
-            continue;
-        }
-        candidates.extend(entry_paths(entry)?);
-    }
-    if candidates.is_empty() && voice {
-        return Err("Voice reference is missing");
-    }
-    Ok(json!(
-        candidates
-            .into_iter()
-            .map(|path| format!("./assets/{path}"))
-            .collect::<Vec<_>>()
-    ))
+    AudioDictionary::from_value(data)?.resolve(reference, voice)
 }
