@@ -483,15 +483,28 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   assert.deepEqual(fetched, [...filenames.slice(1), retriedFile]);
   assert.deepEqual(progress.at(-1), {done:filenames.length, total:filenames.length,
     bytes:{received:0, total:candidate.files.reduce((sum, entry) => sum + entry.size_bytes, 0)}});
-  assert.equal(await entries.get(root + retriedFile).text(), retriedFile);
+  assert.equal(await entries.get(root + retriedFile).clone().text(), retriedFile);
   assert.throws(() => readPreviewAsset("index.html"), /依存範囲/);
   assert.equal((await readPreviewAsset(previewFile)).hash, hash(source.get(previewFile)));
   closePreviewAssets();
   assert.throws(() => readPreviewAsset(previewFile), /依存範囲/);
   assert.equal(staged.ok, false);
   assert.match(staged.error, /Service Worker/);
-  assert.equal(await entries.get(root + "index.html").text(), html);
+  assert.equal(await entries.get(root + "index.html").clone().text(), html);
   assert.equal(env.writes.includes("game/versions/7/index.html"), false);
+
+  const optional = "./assets/scene/gacha.json";
+  const oversized = await stageClientBuild({...candidate, files:[...candidate.files,
+    {path:optional, kind:"scene_json", size_bytes:1, sha256:hash("x")}]}, root, () => {}, {
+    initial:true, allowUnavailableFeatures:true,
+    readSource(entry) {
+      assert.equal(entry.path, optional.slice(2));
+      return {ok:false, kind:"network", diagnostic:"size_mismatch", actualSize:2, httpStatus:200};
+    },
+  });
+  assert.equal(oversized.kind, "corrupt");
+  assert.equal(oversized.path, optional.slice(2));
+  assert.equal(oversized.logContext.actual_size, 2);
 });
 
 test("fixed dictionary repair downloads only files missing from the verified local generation", async t => {

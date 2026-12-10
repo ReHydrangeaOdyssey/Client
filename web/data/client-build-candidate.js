@@ -3,7 +3,7 @@ import {rustCore} from "../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "./game-assets-files.js";
-import {validateStaticSources} from "./data-validation.js";
+import {corruptData, validateStaticSources} from "./data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
   verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
@@ -25,6 +25,10 @@ async function prepareFile(cache, candidate, entry, scope, contentType, {readSou
       const downloaded = readSource ? await readSource(entry)
         : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal, onBytes});
       signal?.throwIfAborted();
+      if (downloaded.diagnostic === "size_mismatch")
+        return {...corruptData("static", entry.path, downloaded.diagnostic),
+          logContext:{stage:"read_file", expected_size:entry.size_bytes, actual_size:downloaded.actualSize,
+            expected_sha256:entry.sha256, http_status:downloaded.httpStatus}};
       if (!downloaded.ok) return downloaded;
       collected = await verifiedBytes(downloaded.value, entry, "static");
       if (!collected.ok) return collected;
