@@ -640,9 +640,10 @@ async function handleBuildMessage(event) {
     if (manifest?.client_build_id !== candidate.id ||
         manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
       return {ok:false, reason:"invalid_candidate_cache"};
-    if (!FIXED_BUILD_STARTUP_SCENES.every(([path, kind]) =>
-      manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0)))
-      return {ok:false, reason:"invalid_candidate_cache"};
+    const missingScene = FIXED_BUILD_STARTUP_SCENES.find(([path, kind]) =>
+      !manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+    if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
+      logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
     if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
         candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
         candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
@@ -657,7 +658,9 @@ async function handleBuildMessage(event) {
         (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
       if ((optionalScene || gacha || quest) &&
           !await cache.match(new URL(entry.path, self.location).href)) continue;
-      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
+      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache", path:entry.path,
+        logContext:{stage:"verify_initial_build_cache", diagnostic:"missing_or_invalid_cached_file",
+          expected_sha256:entry.sha256, expected_size:entry.size_bytes}};
     }
     const state = await self.reorsgClientBuildState(current => {
       const stage = current.initialStage;

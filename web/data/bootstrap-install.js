@@ -115,7 +115,8 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
               active.dictionary?.generation_id !== record.generation_id ||
               active.dictionary?.manifest_sha256 !== record.manifest_sha256)
             return {...fail("初回取得した配布データを確定できませんでした。"),
-              diagnostic:request?.reason ?? "worker_no_response"};
+              path:request?.path, logContext:request?.logContext,
+              diagnostic:request?.logContext?.diagnostic ?? request?.reason ?? "worker_no_response"};
         }
         await syncDictionaryPointer(record);
         const cleared = await boundary(() => clearInitialDictionaryCache(dictionary.hash));

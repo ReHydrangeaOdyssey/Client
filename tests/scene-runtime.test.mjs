@@ -859,7 +859,10 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
     generation_id:candidate.dictionary.generation_id};
   await cache.put(new URL(indexPath, scope), new Response(title));
-  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  const missingProgress = await adopt();
+  assert.equal(missingProgress.reason,"invalid_candidate_cache");
+  assert.equal(missingProgress.path,progressPath);
+  assert.equal(missingProgress.logContext.diagnostic,"missing_or_invalid_cached_file");
   assert.equal(state.active,undefined);
   await cache.put(new URL(progressPath, scope), new Response(title));
   assert.equal((await adopt()).ok,true);
