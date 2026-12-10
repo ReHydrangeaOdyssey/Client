@@ -104,6 +104,7 @@ export class QuestBattleController {
     if (restarted?.ok === false) return restarted;
     this.signal.throwIfAborted();
     if (expired()) return fail("クエストの準備期限を過ぎました。");
+    if (admission?.stillCurrent?.() === false) return fail("クエストの再挑戦操作が失効しました。");
     return this.#assets.activateQuestClock(this.#wave);
   }
 

@@ -56,6 +56,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       ? await (continueTransition ?? enterScene)(scene, undefined, stage)
       : await (continueTransition ?? enterScene)(scene);
     const battle = currentScene();
+    if (battle?.scene === scene && battle !== origin) admission?.trackBattle?.(battle);
     if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
@@ -127,6 +128,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       if (display.noRoute) return ok(null);
       if (!current()) return fail("クエストの画面が更新されました。");
       if (admission?.beforeDeadline?.() === false) return fail("クエストの準備期限を過ぎました。");
+      if (admission?.stillCurrent?.() === false) return fail("クエストの開始操作が更新されました。");
       const clock = activateClock(session.wave);
       if (!clock.ok) return clock;
       const controller = attach(session, display.value);

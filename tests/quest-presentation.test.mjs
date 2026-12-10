@@ -277,10 +277,11 @@ test("Quest admission measures its deadline from the first drawn loading frame",
   const origin = {scene:"quest_select"};
   const runtime = {active:origin};
   let now = 0;
+  const delays = [];
   const reports = [];
   const run = questAdmissionLoading({
     runtime, now:() => now, firstFrameTime:() => 10,
-    schedule(_callback, remaining) { assert.equal(remaining, 0); return 1; },
+    schedule(_callback, remaining) { delays.push(remaining); return delays.length; },
     cancel() {}, setStatus() {}, reportTimeout:failure => reports.push(failure),
     enterScene(scene) {
       runtime.active = {scene};
@@ -294,9 +295,36 @@ test("Quest admission measures its deadline from the first drawn loading frame",
   assert.equal(expired.timeoutDetail.elapsed_ms, 60_000);
   assert.equal(expired.sceneRestored, true);
   assert.equal(runtime.active.scene, origin.scene);
+  assert.deepEqual(delays, [60_000, 0]);
   assert.equal(reports.length, 1);
 });
 
+test("Quest admission abandons a prepared battle if its distribution identity changes", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  let revision = 1;
+  let now = 0;
+  const run = questAdmissionLoading({
+    runtime, now:() => now, setStatus() {}, schedule() {}, cancel() {},
+    reportTimeout:() => assert.fail("A stale distribution is not a timeout"),
+    captureIdentity() {
+      const captured = revision;
+      return () => revision === captured;
+    },
+    enterScene(scene) { return {ok:true, value:runtime.active = {scene}}; },
+  });
+  const result = await run({origin, current:() => true, prepare(admission) {
+    now = 1000;
+    assert.equal(admission.valid(), true);
+    runtime.active = {scene:"quest_buttle"};
+    admission.trackBattle(runtime.active);
+    revision++;
+    assert.equal(admission.stillCurrent(), false);
+    return {ok:false, error:"Distribution changed"};
+  }});
+  assert.deepEqual(result, {ok:false, error:"Distribution changed", sceneRestored:true});
+  assert.equal(runtime.active.scene, origin.scene);
+});
 test("Quest preparation expires on foreground return before a delayed timer runs", async () => {
   const origin = {scene:"quest_select"};
   const runtime = {active:origin};

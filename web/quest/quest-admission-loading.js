@@ -36,7 +36,7 @@ async function enterLoading({enter, origin, current, now, schedule, cancel, visi
     page?.removeEventListener("pageshow", expire);
   }
 }
-export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout,
+export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout, captureIdentity = () => () => true,
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now,
   visibility = globalThis.document, page = globalThis.window}) {
   let busy = false;
@@ -44,9 +44,10 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
     if (busy || !current() || runtime.active !== origin) return fail("クエストの開始処理中です。");
     busy = true;
     try {
+      const identityCurrent = captureIdentity();
       const entered = await enterLoading({
         enter:stage => continueTransition ? continueTransition("loading", authorization, stage) : enterScene("loading", stage),
-        origin, current, now, schedule, cancel, visibility, page, reportTimeout,
+        origin, current:() => current() && identityCurrent(), now, schedule, cancel, visibility, page, reportTimeout,
       });
       if (!entered.ok) return entered;
       if (entered.value === null) return {...entered, noRoute:true};
@@ -82,7 +83,8 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         }
         return timeout;
       };
-      const valid = () => !expire() && current() && runtime.active === loading;
+      const stillCurrent = () => !expire() && current() && identityCurrent();
+      const valid = () => stillCurrent() && runtime.active === loading;
       // Remaining deadline = allowed duration minus time since the first committed draw.
       const timer = schedule(expire, Math.max(0, Math.ceil(QUEST_LOADING_TIMEOUT_MS - elapsed())));
       visibility?.addEventListener("visibilitychange", expire);
@@ -112,7 +114,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         setStage(stage, stageCode);
         const beforeDeadline = () => !expire();
         const attempt = await boundary(() => expire() ?? prepare({
-          origin, valid, beforeDeadline, setStage, waitMinimum, signal:controller.signal,
+          origin, valid, beforeDeadline, stillCurrent, setStage, waitMinimum, signal:controller.signal,
           trackBattle: scene => { battle = scene; },
         }));
         const result = attempt.ok ? attempt.value : attempt;

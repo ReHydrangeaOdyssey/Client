@@ -8,7 +8,7 @@ import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build-update.js";
 import {readActiveClientVersion, readSavedClientBuild, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
-import {selectClientBuild} from "./data/client-build-storage.js";
+import {selectClientBuild, selectedClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
@@ -338,6 +338,13 @@ async function start(networkOnly, signal, updateDeadline) {
   const questLoadingStatus = document.querySelector("#quest-loading-status");
   const runAdmission = questAdmissionLoading({
     runtime, enterScene:enterQuestScene, authorization:questSceneTransition,
+    captureIdentity() {
+      const build = selectedClientBuild();
+      const dictionary = sceneAssets.dictionaryGenerationId;
+      const catalog = runtime.gameAssets.questCatalogRevision;
+      return () => selectedClientBuild() === build && sceneAssets.dictionaryGenerationId === dictionary &&
+        runtime.gameAssets.questCatalogRevision === catalog;
+    },
     firstFrameTime:loading => view.current?.scene === loading ? view.current.firstDrawAt : undefined,
     setStatus(message) {
       questLoadingStatus.textContent = message;
