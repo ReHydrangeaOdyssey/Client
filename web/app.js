@@ -42,7 +42,7 @@ import {questAdmissionLoading} from "./quest/quest-admission-loading.js";
 import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/offline-home-view.js";
 import {readQuestRecovery} from "./quest/quest-storage.js";
-import {installQuestBattleScene} from "./quest/quest-battle-scene.js";
+import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/offline-scene-actions.js";
 import {setRustCore} from "./shared/rust-core.js";

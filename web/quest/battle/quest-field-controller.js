@@ -1,4 +1,4 @@
-import {fail, ok} from "../shared/io.js";
+import {fail, ok} from "../../shared/io.js";
 import {QuestPresentation} from "./quest-presentation.js";
 import {QuestFieldVisuals} from "./quest-field-visuals.js";
 import {presentNormalAction, presentNormalMotion} from "./quest-normal-motion.js";

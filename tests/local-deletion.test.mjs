@@ -20,9 +20,9 @@ import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
-import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
-import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
-import {QuestClock} from "../web/quest/quest-clock.js";
+import {QuestFieldVisuals} from "../web/quest/battle/quest-field-visuals.js";
+import {QuestBattleController} from "../web/quest/battle/quest-battle-controller.js";
+import {QuestClock} from "../web/quest/battle/quest-clock.js";
 import {prepareDecodedAudio} from "../web/audio/decoded-audio.js";
 
 test("audio preparation evicts a cached key only after explicit key verification failure", async t => {

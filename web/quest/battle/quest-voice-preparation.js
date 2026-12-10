@@ -1,5 +1,5 @@
-import {reportError} from "../shared/error-log.js";
-import {boundary, fail, ok} from "../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 
 function voiceFailureStage(error, code) {
   if (code === "VOICE_REFERENCE_MISSING") return "voice_reference_missing";

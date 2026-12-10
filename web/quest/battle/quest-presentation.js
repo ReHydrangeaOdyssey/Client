@@ -1,6 +1,6 @@
-import {rustCore} from "../shared/rust-core.js";
-import {fail, ok} from "../shared/io.js";
-import {multiply} from "../graphics/sprite-animation.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {fail, ok} from "../../shared/io.js";
+import {multiply} from "../../graphics/sprite-animation.js";
 
 export function formationPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("formationPosition", JSON.stringify(args)));

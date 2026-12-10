@@ -1,4 +1,4 @@
-import {fail} from "../shared/io.js";
+import {fail} from "../../shared/io.js";
 import {prepareQuestEffect} from "./quest-effect.js";
 
 export async function presentQuestSkill(skill, {prepareEffect, scheduleHits, finish, current, waitForForeground}) {

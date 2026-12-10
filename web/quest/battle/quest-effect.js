@@ -1,5 +1,5 @@
-import {boundary, fail, ok} from "../shared/io.js";
-import {reportError} from "../shared/error-log.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
 
 function missingMovement(error) {
   if (error?.supportCode?.startsWith("ASSET_DICTIONARY_")) return false;

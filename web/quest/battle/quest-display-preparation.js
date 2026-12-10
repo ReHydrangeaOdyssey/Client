@@ -1,8 +1,8 @@
-import {prepareDisplayModel} from "../graphics/animation-assets.js";
-import {reportError} from "../shared/error-log.js";
-import {boundary, fail, ok} from "../shared/io.js";
-import {readCharacterDisplaySettings} from "./character-display-settings.js";
-import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
+import {prepareDisplayModel} from "../../graphics/animation-assets.js";
+import {reportError} from "../../shared/error-log.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {readCharacterDisplaySettings} from "../character-display-settings.js";
+import {readEnemyDisplaySettings} from "../enemy-display-settings.js";
 
 export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan, registerAssetCheck,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,

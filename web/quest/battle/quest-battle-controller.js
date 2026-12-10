@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 
 export const QUEST_WAVE_TRANSITION_TIMEOUT_MS = 30_000;
 

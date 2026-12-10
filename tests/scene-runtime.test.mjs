@@ -17,7 +17,7 @@ import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {invalidateSceneAudio, loadSceneModel, prepareSceneAudio} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
-import {installQuestForeground} from "../web/quest/quest-foreground.js";
+import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-assets/game-data-preparation.js";

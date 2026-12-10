@@ -1,10 +1,10 @@
 import {audioErrorMessages} from "../data/game-assets/game-data-diagnostics.js";
-import {QuestPresentation} from "./quest-presentation.js";
-import {QuestBattleHud} from "./quest-battle-hud.js";
-import {installQuestFieldController} from "./quest-field-controller.js";
-import {installQuestBattleLifecycle} from "./quest-battle-lifecycle.js";
-import {QuestVoiceController} from "./quest-voice.js";
-import {installQuestForeground} from "./quest-foreground.js";
+import {QuestPresentation} from "./battle/quest-presentation.js";
+import {QuestBattleHud} from "./battle/quest-battle-hud.js";
+import {installQuestFieldController} from "./battle/quest-field-controller.js";
+import {installQuestBattleLifecycle} from "./battle/quest-battle-lifecycle.js";
+import {QuestVoiceController} from "./battle/quest-voice.js";
+import {installQuestForeground} from "./battle/quest-foreground.js";
 import {installDisplayModelSettings} from "./display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-deletion/local-data-ui.js";
 

@@ -1,4 +1,4 @@
-import {boundary, ok} from "../shared/io.js";
+import {boundary, ok} from "../../shared/io.js";
 import {prepareNormalEffect} from "./quest-effect.js";
 
 const movements = new Set(["attack_in", "attack", "attack2", "attack_out", "landing"]);

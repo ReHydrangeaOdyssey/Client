@@ -1,4 +1,4 @@
-import {QuestClock} from "../../quest/quest-clock.js";
+import {QuestClock} from "../../quest/battle/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";

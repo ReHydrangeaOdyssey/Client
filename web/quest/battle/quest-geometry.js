@@ -1,4 +1,4 @@
-import {rustCore} from "../shared/rust-core.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 export function fieldPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("fieldPosition", JSON.stringify(args)));
