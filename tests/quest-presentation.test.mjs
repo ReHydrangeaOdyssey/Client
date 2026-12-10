@@ -1163,11 +1163,11 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
-test("Quest returns from the committed battle Scene if clock setup fails or the deadline expires", async () => {
-  for (const expired of [false, true]) await checkCommittedQuestEntry(expired);
+test("Quest returns from the committed battle Scene when admission fails before combat", async () => {
+  for (const failure of ["clock", "expired", "publish"]) await checkCommittedQuestEntry(failure);
 });
 
-async function checkCommittedQuestEntry(expired) {
+async function checkCommittedQuestEntry(failure) {
   const ok = value => ({ok:true,value});
   const origin = {scene:"quest_select"};
   let active = {scene:"loading"};
@@ -1181,6 +1181,8 @@ async function checkCommittedQuestEntry(expired) {
     }
     active = target;
     calls.push(scene);
+    if (failure === "publish" && scene === "quest_buttle")
+      return {ok:false,error:"Field publication failed"};
     return ok(target);
   };
   const session = {
@@ -1191,16 +1193,17 @@ async function checkCommittedQuestEntry(expired) {
     acquire:() => ok(session), current:() => true, canEnter:() => true, deferAcquisition:true,
     prepare:questBattleEntry({scene:"quest_buttle", enterScene, currentScene:() => active,
       stageField:() => ok(null)}),
-    admission:{origin, valid:() => true, beforeDeadline:() => active.scene !== "quest_buttle" || !expired,
+    admission:{origin, valid:() => true, beforeDeadline:() => failure !== "expired",
       setStage() {}, waitMinimum:async () => {}},
     activateClock:() => {
-      assert.equal(expired, false, "Expired admission must not start the clock");
+      assert.equal(failure, "clock", "Failed admission must not start the clock");
       return {ok:false,error:"Clock unavailable"};
     },
     detachClock() {},
     attach:() => assert.fail("Battle must not start"),
   });
-  assert.equal(result.error, expired ? "クエストの準備期限を過ぎました。" : "Clock unavailable");
+  assert.equal(result.error, {expired:"クエストの準備期限を過ぎました。", clock:"Clock unavailable",
+    publish:"Field publication failed"}[failure]);
   assert.equal(result.savedWaveIndex, 1);
   assert.equal(result.sceneRestored, true);
   assert.equal(active.scene, origin.scene);

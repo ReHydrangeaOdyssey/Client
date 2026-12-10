@@ -44,12 +44,12 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     const entered = stage
       ? await (continueTransition ?? enterScene)(scene, undefined, stage)
       : await (continueTransition ?? enterScene)(scene);
-    if (!entered.ok) return entered;
-    if (continueTransition && entered.value === null) return {...ok(null), noRoute:true};
     const battle = currentScene();
     if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
+    if (!entered.ok) return entered;
+    if (continueTransition && entered.value === null) return {...ok(null), noRoute:true};
     if (!stage) {
       const prepared = await prepareField(session.wave);
       if (!prepared.ok) return prepared;
