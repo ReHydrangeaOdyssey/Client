@@ -309,8 +309,12 @@ impl GameAssetsCore {
         })())
     }
 
-    pub fn apply_quest_normal_hit(&self, wave: &mut QuestWaveCore, index: u32) -> String {
+    pub fn apply_quest_normal_hit(&self, wave: &mut QuestWaveCore, index: &JsValue) -> String {
         crate::platform::response((|| {
+            let index = index
+                .as_f64()
+                .filter(|value| value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(value))
+                .ok_or("通常攻撃のヒット番号が不正です。")? as u32;
             let action = wave
                 .normal_action
                 .as_ref()

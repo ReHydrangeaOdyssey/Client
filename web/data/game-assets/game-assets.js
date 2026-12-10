@@ -193,7 +193,6 @@ export class GameAssets {
   }
   applyQuestNormalHit(wave, index) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) return fail("通常攻撃のヒット番号が不正です。");
     return JSON.parse(this.#core.apply_quest_normal_hit(wave, index));
   }
   reserveQuestAllySkill(wave, instanceId) {
