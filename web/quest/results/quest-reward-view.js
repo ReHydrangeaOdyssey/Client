@@ -1,7 +1,7 @@
-import {boundary, fail} from "../shared/io.js";
-import {storageError, userError} from "../shared/user-error.js";
-import {reportError} from "../shared/error-log.js";
-import {updateQuestReward} from "./quest-storage.js";
+import {boundary, fail} from "../../shared/io.js";
+import {storageError, userError} from "../../shared/user-error.js";
+import {reportError} from "../../shared/error-log.js";
+import {updateQuestReward} from "../quest-storage.js";
 
 function renderLines(list, lines) {
   list.replaceChildren(...lines.map(text => {

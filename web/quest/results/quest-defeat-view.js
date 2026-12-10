@@ -1,5 +1,5 @@
-import {boundary, fail} from "../shared/io.js";
-import {storageError} from "../shared/user-error.js";
+import {boundary, fail} from "../../shared/io.js";
+import {storageError} from "../../shared/user-error.js";
 
 export class QuestDefeatView {
   #choice = null;

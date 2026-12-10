@@ -9,9 +9,9 @@ import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from 
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/battle/quest-battle-controller.js";
-import {installQuestResults} from "../web/quest/quest-results.js";
-import {QuestDefeatView} from "../web/quest/quest-defeat-view.js";
-import {QuestRewardView} from "../web/quest/quest-reward-view.js";
+import {installQuestResults} from "../web/quest/results/quest-results.js";
+import {QuestDefeatView} from "../web/quest/results/quest-defeat-view.js";
+import {QuestRewardView} from "../web/quest/results/quest-reward-view.js";
 import {QuestPartyView} from "../web/quest/quest-party-view.js";
 import {QuestSelectionView} from "../web/quest/quest-selection-view.js";
 import {QuestBattleHud} from "../web/quest/battle/quest-battle-hud.js";
@@ -21,8 +21,8 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/quest-admission-loading.js";
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/battle/quest-battle-lifecycle.js";
-import {createQuestRecovery} from "../web/quest/quest-recovery.js";
-import {createQuestRecoveryUI, installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
+import {createQuestRecovery} from "../web/quest/results/quest-recovery.js";
+import {createQuestRecoveryUI, installQuestRecoveryActions} from "../web/quest/results/quest-recovery-ui.js";
 import {QuestVoiceController} from "../web/quest/battle/quest-voice.js";
 import {prepareQuestVoices} from "../web/quest/battle/quest-voice-preparation.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
