@@ -95,9 +95,7 @@ class AssetRouting(unittest.TestCase):
             index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
                 server.required_distribution_manifest(root)
-            files = build.static_file_entries(root, ["index.html"])
-            _, manifest = build.finalize_static_manifest(None, files, root)
-            build.write_json("static_manifest.json", manifest, root)
+            build.write_json("static_manifest.json", {"schema_version":2,"client_build_id":7,"files":[]}, root)
             with self.assertRaisesRegex(ValueError, "固定Build用 Schema 3"):
                 server.required_distribution_manifest(root)
 
@@ -280,21 +278,17 @@ class AssetRouting(unittest.TestCase):
                 managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
                                                   "plist/assets_dict.json", build.unique_object)
 
-    def test_versioned_distribution_does_not_serve_leftovers_from_previous_build(self):
+    def test_build_identity_is_embedded_in_html_and_worker_before_hashing(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            source, destination, history = (root / name for name in ("new", "dist", "history"))
-            for path in (source, destination, history):
-                path.mkdir()
-            (source / "static_manifest.json").write_text("new", encoding="utf-8")
-            (destination / "obsolete.json").write_text("old", encoding="utf-8")
-            build.replace_distribution(source, destination, history)
-            self.assertFalse((destination / "obsolete.json").exists())
-            self.assertEqual((destination / "static_manifest.json").read_text(encoding="utf-8"), "new")
-            self.assertEqual(len(list(history.glob("previous-dist-*/dist/obsolete.json"))), 1)
-            with self.assertRaises(OSError):
-                build.replace_distribution(source, destination, history)
-            self.assertTrue((destination / "static_manifest.json").is_file())
+            (root / "index.html").write_text('<meta name="client-build-id" content="">', encoding="utf-8")
+            (root / "sw.js").write_bytes(b"const CLIENT_BUILD_ID = 0;")
+            files = build.static_file_entries(root, ["index.html", "sw.js"])
+            identifier = build.embed_build_identity("abc", files, root)
+            self.assertEqual(identifier, build.client_build_id("abc"))
+            self.assertIn(str(identifier), (root / "index.html").read_text(encoding="utf-8"))
+            self.assertIn(str(identifier).encode("ascii"), (root / "sw.js").read_bytes())
+            self.assertEqual(files, build.static_file_entries(root, ["index.html", "sw.js"]))
 
     def test_distribution_requires_the_initial_progress_scene_definition(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -316,15 +310,14 @@ class AssetRouting(unittest.TestCase):
         paths = ["assets/scene/home.json", "assets/scene/scene_downloading.json",
                  "assets/scene/scene_index.json", "assets/scene/title.json"]
         files = [{"path": path, "size_bytes": 0, "sha256": "a" * 64} for path in paths]
-        manifest = build.static_manifest(7, files)
-        self.assertEqual(manifest["schema_version"], 2)
+        managed_scenes = [{**entry, "path":"./" + entry["path"], "kind":"scene_json"}
+                          for entry in files if entry["path"] != build.SCENE_INDEX]
+        manifest = build.build_manifest("version-a", 7, "c" * 40, files, {"files":managed_scenes})
+        self.assertEqual(manifest["schema_version"], 3)
         self.assertEqual(manifest["client_build_id"], 7)
         self.assertEqual([entry["path"] for entry in manifest["files"]], ["./" + path for path in paths])
-        self.assertEqual([entry["required_for"] for entry in manifest["files"]], ["scene", "client", "client", "client"])
-        build.verify_existing_build(manifest, build.static_manifest(7, files))
-        files[0]["sha256"] = "b" * 64
-        with self.assertRaisesRegex(ValueError, "different static content"):
-            build.verify_existing_build(manifest, build.static_manifest(7, files))
+        self.assertEqual([entry["kind"] for entry in manifest["files"]],
+                         ["scene_json", "scene_json", "scene_index", "scene_json"])
         with tempfile.TemporaryDirectory() as temporary:
             history = pathlib.Path(temporary)
             build.reserve_build_identity(history, "version-a", manifest)
@@ -332,7 +325,8 @@ class AssetRouting(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "another version or content"):
                 build.reserve_build_identity(history, "version-b", manifest)
             with self.assertRaisesRegex(ValueError, "another version or content"):
-                build.reserve_build_identity(history, "version-a", build.static_manifest(7, files))
+                build.reserve_build_identity(history, "version-a",
+                    {**manifest, "game_assets_commit_sha":"d" * 40})
 
     def test_publication_version_depends_on_all_build_files_and_excludes_dictionaries(self):
         commit = "a" * 40

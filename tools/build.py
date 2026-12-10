@@ -165,22 +165,7 @@ def static_file_entries(output, paths):
     return entries
 
 
-def static_manifest(identifier, files):
-    entries = []
-    for entry in files:
-        path = entry["path"]
-        scene = path.startswith("assets/scene/") and path not in {
-            "assets/scene/title.json", f"assets/scene/{INITIAL_PROGRESS_SCENE}.json", SCENE_INDEX,
-        }
-        required = "optional" if path == "asset_dictionary_sha256.json" else "scene" if scene else "client"
-        entries.append({**entry, "path": "./" + path, "required_for": required})
-    return {"schema_version": 2, "client_build_id": identifier, "files": entries}
-
-
-def finalize_static_manifest(version, files, output):
-    if version is None:
-        # Derive the local test version from the output before inserting its own ID.
-        version = "local-" + hashlib.sha256(json.dumps(files, separators=(",", ":")).encode()).hexdigest()
+def embed_build_identity(version, files, output):
     identifier = client_build_id(version)
     index = output / "index.html"
     html = index.read_text(encoding="utf-8")
@@ -201,14 +186,7 @@ def finalize_static_manifest(version, files, output):
         script = script.replace(marker, f"const CLIENT_BUILD_ID = {identifier};".encode("ascii"))
         worker.write_bytes(script)
         worker_entry.update(size_bytes=len(script), sha256=hashlib.sha256(script).hexdigest())
-    return version, static_manifest(identifier, files)
-
-
-def verify_existing_build(existing, candidate):
-    if existing is None:
-        return
-    if existing["client_build_id"] == candidate["client_build_id"] and existing != candidate:
-        raise ValueError("Client Build ID already identifies different static content")
+    return identifier
 
 
 def reserve_build_identity(history, version, candidate):
@@ -222,19 +200,6 @@ def reserve_build_identity(history, version, candidate):
         existing = read_json(path)
         if existing != record:
             raise ValueError("Client Build ID is already reserved for another version or content") from None
-
-
-def replace_distribution(source, destination, history):
-    backup = None
-    if destination.exists():
-        backup = pathlib.Path(tempfile.mkdtemp(prefix="previous-dist-", dir=history)) / "dist"
-        destination.rename(backup)
-    try:
-        source.rename(destination)
-    except OSError:
-        if backup is not None:
-            backup.rename(destination)
-        raise
 
 
 def stage_scenes(managed, extra_scenes, scene_source):
@@ -369,12 +334,12 @@ def main():
         version = args.client_version
         if version is None:
             version = publication_version(source["commit_sha"], files, inventory)
-        version, candidate = finalize_static_manifest(version, files, output)
+        identifier = embed_build_identity(version, files, output)
         history = ROOT / ".build-history"
         managed_paths = {item["path"] for item in inventory["files"]}
         if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
             raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
-        generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
+        generation = build_manifest(version, identifier, source["commit_sha"], files, inventory)
         publish_build(args.publication_root, output, generation, validate_publication_manifest,
                       lambda path: validate_publication_manifest(path, dictionary),
                       lambda document: reserve_build_identity(history / "publications", version, document))
