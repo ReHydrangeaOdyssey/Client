@@ -368,7 +368,11 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
   if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
   if (!repair) return prepareInitialBootstrapInstall(clientId, signal);
-  let release = request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
+  const activeCacheName = state.active.cacheName;
+  const cached = request !== "bootstrap-replacement-prepare" && activeCacheName && await caches.has(activeCacheName)
+    ? await cachedManifest(await caches.open(activeCacheName), state.active.manifestHash) : null;
+  const legacy = cached?.schema_version === 2 && cached.client_build_id === state.active.id;
+  let release = legacy || request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
     : await fixedActiveBootstrapRelease(state.active);
   const replacing = release.reason === "fixed_build_unavailable";
   if (replacing) {

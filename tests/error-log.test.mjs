@@ -733,7 +733,8 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   const root = "https://client.test/";
   const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[]});
   const hash = createHash("sha256").update(raw).digest("hex");
-  const active = {id:42, manifestHash:hash};
+  let active = {id:42, manifestHash:hash};
+  const legacy = JSON.stringify({schema_version:2,client_build_id:41,files:[]});
   let published = raw;
   const requested = [];
   const stored = [];
@@ -745,7 +746,9 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
       requested.push(url);
       return new Response(published);
     },
-    caches:{open:async name => ({put:async (url, response) => {
+    caches:{has:async name => name === "legacy", open:async name => ({
+      match:async () => name === "legacy" ? new Response(legacy) : undefined,
+      put:async (url, response) => {
       stored.push({name, url, body:await response.text()});
     }})},
   });
@@ -758,6 +761,13 @@ test("Bootstrap repair prepares only the persisted fixed Build with its recorded
   assert.equal((await prepare()).hash, hash);
   assert.deepEqual(requested, Array(2).fill(root + "builds/42/static_manifest.json"));
   assert.deepEqual(stored, [{name:"reorsg-build-candidate-" + hash, url:root+"static_manifest.json", body:raw}]);
+  active = {id:41, manifestHash:createHash("sha256").update(legacy).digest("hex"), cacheName:"legacy"};
+  requested.length = 0;
+  const replacement = await prepare();
+  assert.equal(replacement.replacing,true);
+  assert.equal(replacement.previousId,41);
+  assert.equal(replacement.hash,hash);
+  assert.deepEqual(requested.map(String), [root+"static_manifest.json", root+"builds/42/static_manifest.json"]);
 });
 
 test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache loss", async () => {
