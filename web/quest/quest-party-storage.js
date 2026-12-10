@@ -149,7 +149,7 @@ export class QuestPartyStorage {
     if (!observed.ok) return observed;
     if (observed.value !== epoch || !currentEdit()) return conflict();
     const saved = await this.#locked(() => currentEdit() ? save() : conflict(), epoch);
-    if (saved.ok || saved.code === "QUEST_PARTY_CONFLICT") return saved;
+    if (saved.ok || saved.code === "QUEST_PARTY_CONFLICT" || saved.kind === "recovery_required") return saved;
     const current = await boundary(generation);
     return current.ok && current.value !== epoch ? conflict() : saved;
   }
@@ -174,12 +174,24 @@ export class QuestPartyStorage {
     const settings = await opfsDirectory(["settings"], true);
     if (!currentEdit()) return conflict();
     // createWritable publishes on successful close; the previous committed file survives an aborted write.
-    await writeFile(settings, FILE, staged, () => {
+    const written = await boundary(() => writeFile(settings, FILE, staged, () => {
       if (!currentEdit()) {
         const changed = conflict();
         throw Object.assign(new Error(changed.error), {supportCode:changed.code});
       }
-    });
+    }));
+    if (!written.ok) {
+      if (previous !== null) return written;
+      const removed = await boundary(async () => {
+        const current = await readFile();
+        if (!current.ok || current.value?.size > 0)
+          throw new Error("初回の編成保存が確定していないことを確認できませんでした。");
+        // Opening a new OPFS file can leave an empty entry even if the write was aborted.
+        if (current.value) await this.#restorePrevious(settings, null);
+      });
+      return removed.ok ? written : {...fail("編成の読戻し確認が必要です。"), kind:"recovery_required",
+        exception:removed.exception};
+    }
     const readback = await boundary(readText);
     const saved = readback.ok ? readback.value : readback;
     if (!saved.ok || saved.value !== staged || !currentEdit()) {

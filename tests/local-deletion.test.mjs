@@ -3174,9 +3174,18 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
     assert.equal((await editor.read()).value,null);
     assert.equal((await editor.save({},staleEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
+    const party = {formation_id:1,members:[{character_id:2,position_no:1,ability_ids:[0,0]}]};
+    const firstWrite = await editor.beginEdit();
+    env.beforeWrites.set("settings/quest_party.json", () => {
+      env.files.set("settings/quest_party.json", "");
+      catalog = "after-initial-write";
+    });
+    assert.equal((await editor.save(party, firstWrite.value.token)).code, "QUEST_PARTY_CONFLICT");
+    assert.equal(env.files.has("settings/quest_party.json"), false);
+    assert.equal((await editor.read()).value, null);
+    env.beforeWrites.delete("settings/quest_party.json");
     const freshEdit = await editor.beginEdit();
     assert.equal(freshEdit.ok,true);
-    const party = {formation_id:1,members:[{character_id:2,position_no:1,ability_ids:[0,0]}]};
     const otherEditor = new QuestPartyStorage(text => ({ok:true,value:JSON.parse(text)}));
     const otherEdit = await otherEditor.beginEdit();
     assert.equal((await editor.save(party,freshEdit.value.token)).value.revision,1);
