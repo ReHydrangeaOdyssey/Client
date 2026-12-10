@@ -845,7 +845,7 @@ export class GameAssets {
     if (duplicate) failure.code = "MASTER_DUPLICATE_ID";
     const outcome = {...result, ...failure,
       commitSha: source.commit_sha, previousActive: this.#published !== null};
-    if (failures.length) outcome.failures = [failure, ...failures];
+    if (failures.length) outcome.failures = [{...outcome}, ...failures];
     else GameAssets.#rejectedRevision = {revision, build, source, failure: outcome};
     return outcome;
   }

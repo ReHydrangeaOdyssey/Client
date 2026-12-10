@@ -2708,6 +2708,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.ok(mixed.masterDiagnostics.length > 0);
     assert.deepEqual(mixed.failures.map(({kind,path}) => [kind,path]),
       [["invalid_published_data",skillPath],["missing",paths[1]]]);
+    assert.deepEqual(mixed.failures[0].masterDiagnostics, mixed.masterDiagnostics);
+    assert.equal(mixed.failures[0].commitSha, source.commit_sha);
+    assert.equal(mixed.failures[0].previousActive, false);
     assert.equal(original.hasPublishedCandidate,false);
     available.add(paths[1]);
     const invalid = await original.prepare({redownload: true});
