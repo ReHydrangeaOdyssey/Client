@@ -17,6 +17,9 @@ export async function writeValidatedSetting(name, temporary, text, validate, cur
   validate(saved);
   if (saved !== text) throw new Error("設定の読戻しが一致しません。");
   await directory.removeEntry(temporary);
-  if (!current()) throw new Error("表示設定の画面が変わりました。");
-  await writeFile(directory, name, saved);
+  const ensureCurrent = () => {
+    if (!current()) throw new Error("表示設定の画面が変わりました。");
+  };
+  ensureCurrent();
+  await writeFile(directory, name, saved, ensureCurrent);
 }

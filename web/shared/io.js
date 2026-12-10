@@ -115,12 +115,13 @@ export async function readFileIfPresent(directory, name) {
     throw error;
   }
 }
-export async function writeFile(directory, name, bytes) {
+export async function writeFile(directory, name, bytes, beforeCommit) {
   requireNormalClientStorage();
   const handle = await directory.getFileHandle(name, {create: true});
   const writer = await handle.createWritable();
   try {
     await writer.write(bytes);
+    beforeCommit?.();
     await writer.close();
   } catch (error) {
     try { await writer.abort(); } catch { /* Browser may already have aborted the stream. */ }
