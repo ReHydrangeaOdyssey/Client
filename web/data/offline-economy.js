@@ -49,9 +49,10 @@ function drawSnapshot(state, inventory = checkedInventory(state)) {
     history:economyOperation(state, "gachaReceiptHistory").answer};
 }
 
-async function finishDrawSnapshot(snapshot, copy, {repair = true} = {}) {
+async function finishDrawSnapshot(snapshot, readCopy, {repair = true} = {}) {
   if (!snapshot) return null;
   const synced = await boundary(async () => {
+    const copy = await readCopy();
     if (repair) return synchronizeInventory(snapshot.inventory, copy);
     if (copy && await (await copy.getFile()).text() === JSON.stringify(snapshot.inventory)) return false;
     throw new Error("所持データの同期が必要です。");
@@ -73,14 +74,12 @@ function requireUninitializedEconomy(initialized, copy) {
 
 export function readOfflineDrawHistory() {
   return withLocks(["offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-    const copy = await inventoryCopy();
-    const snapshot = await offlineTransaction((state, control, initialized) => {
+    const {snapshot, initialized} = await offlineTransaction((state, control, initialized) => {
       deletionPolicy("guard", control, null);
-      if (state !== undefined) return {answer:drawSnapshot(state)};
-      requireUninitializedEconomy(initialized, copy);
-      return {answer:null};
+      return {answer:{snapshot:state === undefined ? null : drawSnapshot(state), initialized}};
     });
-    return finishDrawSnapshot(snapshot, copy);
+    if (!snapshot) requireUninitializedEconomy(initialized, await inventoryCopy());
+    return finishDrawSnapshot(snapshot, inventoryCopy);
   }, {wait:true});
 }
 
@@ -110,7 +109,7 @@ export async function prepareOfflineEconomy(initialState) {
       return {state: initial.value, answer:drawSnapshot(initial.value), economyInitialized:true};
     }, true);
 
-    return finishDrawSnapshot(snapshot, copy);
+    return finishDrawSnapshot(snapshot, () => copy);
   });
 }
 
@@ -143,7 +142,7 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
     if (!snapshot || snapshot.receipt === null) {
       const missing = {...fail("確定済みの抽選結果が見つかりません。"), kind:"receipt_missing"};
       if (!snapshot) return missing;
-      return {...missing, snapshot:await finishDrawSnapshot(snapshot, await inventoryCopy(), {repair:false})};
+      return {...missing, snapshot:await finishDrawSnapshot(snapshot, inventoryCopy, {repair:false})};
     }
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
     if (!repaired.ok) return Object.assign(repaired, {kind:"recovery_required", operationId});
