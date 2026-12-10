@@ -1,4 +1,5 @@
 const status = document.querySelector("#boot-status");
+const progress = document.querySelector("#boot-progress");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const repair = document.querySelector("#boot-repair");
@@ -132,6 +133,8 @@ async function acquire(repairing) {
   renderQuestRewards();
   retry.hidden = true;
   status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
+  progress.removeAttribute("value");
+  progress.hidden = false;
   let prepared;
   try {
     const controller = navigator.serviceWorker.controller;
@@ -161,6 +164,7 @@ async function acquire(repairing) {
     status.textContent = exception.message;
     retry.hidden = false;
   } finally {
+    progress.hidden = true;
     install.disabled = false;
     repair.disabled = false;
     questRecovery.disabled = false;
@@ -182,7 +186,14 @@ async function acquirePrepared(prepared, repairing) {
   let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
   if (prepared.replacing) action = installer.prepareReplacementBuild;
   return action({...prepared, onProgress(task, done, total) {
-    status.textContent = `${task} ${done}/${total}`;
+    const determinate = Number.isSafeInteger(total) && total > 0;
+    status.textContent = determinate ? `${task} ${done} / ${total}` : task;
+    if (determinate) {
+      progress.max = total;
+      progress.value = done;
+    } else {
+      progress.removeAttribute("value");
+    }
   }});
 }
 
