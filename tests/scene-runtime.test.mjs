@@ -1808,6 +1808,8 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
     lost:false,setNodes(){},destroy(){}};
   const calls = [];
   let failPreparation = false;
+  let isInitialBgmCurrent;
+  let failInitialPlayback;
   const reads = [];
   let finishOld;
   const old = new Promise(resolve => { finishOld = resolve; });
@@ -1822,13 +1824,18 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
       if (failPreparation) throw new Error("initial PCM unavailable");
       return {hash: resource.hash, dispose() {}};
     },
-    async play(resource, kind, prepared) {
+    async play(resource, kind, prepared, isCurrent) {
       assert.equal(prepared.hash, resource.hash);
       calls.push([kind, resource.hash]);
+      if (kind === "bgm" && resource.hash === "old") {
+        isInitialBgmCurrent = isCurrent;
+        return new Promise((_resolve, reject) => { failInitialPlayback = reject; });
+      }
       return {ok:true};
     },
   };
-  const view = new SceneView(renderer, assets, {audio});
+  const errors = [];
+  const view = new SceneView(renderer, assets, {audio, onError:error => errors.push(error)});
   const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
     bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
   const implicit = await view.prepare(scene, {});
@@ -1846,6 +1853,7 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   assert.equal(explicit.ok, true, explicit.error);
   assert.deepEqual(calls, [["commit",null],["prepare","new"],["bgm","new"],["prepare","old"]]);
   assert.equal(view.commit(explicit.value).ok, true);
+  assert.equal(isInitialBgmCurrent(),true);
   assert.deepEqual(calls.slice(-2), [["commit","old"],["bgm","old"]]);
   const replacement = await view.prepare(scene, {}, {bgm:"new"});
   const current = view.current;
@@ -1871,6 +1879,10 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   const sceneWithEffect = {...scene, assets:{...scene.assets, se:{tap:{file:"tap"}}}};
   const effectScene = await view.prepare(sceneWithEffect, {});
   assert.equal(view.commit(effectScene.value).ok, true);
+  assert.equal(isInitialBgmCurrent(),false);
+  failInitialPlayback(new Error("Obsolete BGM playback failure"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors,[]);
   let startEffect;
   const admitted = new Promise(resolve => { startEffect = resolve; });
   let finishEffect;

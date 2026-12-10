@@ -186,8 +186,10 @@ export class SceneView {
     if (state.selectedBgm) {
       const prepared = state.preparedBgm;
       state.preparedBgm = null;
-      this.audio?.play(state.selectedBgm, "bgm", prepared).catch(error =>
-        this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
+      const isCurrent = () => this.current === state && !state.disposed;
+      this.audio?.play(state.selectedBgm, "bgm", prepared, isCurrent).catch(error => {
+        if (isCurrent()) this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
+      });
     } else if (state.bgmError) {
       this.onError(state.bgmError.message, state.bgmError.supportCode ?? "AUDIO_PLAYBACK_FAILED");
     }
