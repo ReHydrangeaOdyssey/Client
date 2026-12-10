@@ -93,7 +93,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
   let session;
   const acquireSession = async (stillCurrent = canEnter) => {
     if (session || !stillCurrent()) return fail("クエストの開始操作が更新されました。");
-    const outcome = await boundary(() => acquire(stillCurrent));
+    const outcome = await boundary(() => acquire(stillCurrent, admission));
     const acquired = outcome.ok ? outcome.value : outcome;
     if (acquired.ok) session = acquired.value;
     return acquired;

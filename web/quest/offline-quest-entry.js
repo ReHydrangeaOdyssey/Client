@@ -49,13 +49,13 @@ export function installOfflineQuestEntry(runtime, {
     if (partyView.editing) return {...fail("編成の編集中です。"), userMessage:"先に編成を保存するか、編成画面を閉じてください。"};
     const scene = runtime.active;
     const visit = getHomeVisit();
-    const started = await enterQuest(canEnter => runtime.gameAssets.startQuestWave(questId, async () => {
+    const started = await enterQuest((canEnter, admission) => runtime.gameAssets.startQuestWave(questId, async () => {
       const snapshot = await runtime.questParty.snapshot();
       if (!snapshot.ok) return snapshot;
       const settings = await readQuestStartSettings();
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       return ok({...snapshot.value, settings});
-    }, {current:canEnter, verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
+    }, {current:canEnter, setStage:admission?.setStage, verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
     visit, scene, continueTransition, true, () => runtime.gameAssets.questCatalogRevision === revision);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;

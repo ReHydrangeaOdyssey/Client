@@ -199,7 +199,7 @@ export class GameAssets {
   async #readQuestInputs(marker, plan, {resume = false, current = () => true} = {}) {
     let quest, metadata;
     for (const entry of plan.entries) {
-      if (!current()) return fail("クエストの再開操作が更新されました。");
+      if (!current()) return fail("クエストデータの準備要求が失効しました。");
       if (marker.unavailable.includes(entry.path)) {
         return resume
           ? {...fail("Verified Quest inputs are unavailable"), kind: "missing", path: entry.path}
@@ -245,42 +245,52 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
   }
-  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty,
+  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, setStage,
     // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
     readClock = () => BigInt(Date.now()) * 1000n} = {}) {
+    if (!current()) return fail("クエストの開始操作が更新されました。");
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
-    const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock}));
+    const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage,
+      {current, verifyParty, readClock, setStage}));
     const started = attempt.ok ? attempt.value : attempt;
     if (started.ok) return ok({wave: started.value, storage});
     const released = await boundary(() => storage.release());
     return released.ok ? started : {...started, questCleanupError:released.error};
   }
-  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock}) {
+  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock, setStage}) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
     if (!ready.ok) return ready;
     const started = await boundary(async () => {
+      const active = () => marker === this.#published && current();
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
       const manifest = await readQuestManifest(marker, "quest_manifest_missing");
       if (!manifest.ok) return manifest;
+      if (!active()) return fail("クエストの開始操作が更新されました。");
       const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));
       if (!plan.ok) return plan;
-      const input = await this.#readQuestInputs(marker, plan.value);
+      const input = await this.#readQuestInputs(marker, plan.value, {current:active});
       if (!input.ok) return input;
+      if (!active()) return fail("クエストの開始操作が更新されました。");
       const {quest, metadata} = input.value;
+      setStage?.("保存状態と編成を確認中", "quest_start_inputs");
       const recovered = await storage.recoveryState();
       if (!recovered.ok) return recovered;
       if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
+      if (!active()) return fail("クエストの開始操作が更新されました。");
       const inputs = await readStartInputs();
       if (!inputs.ok) return inputs;
+      if (!active()) return fail("クエストの開始操作が更新されました。");
       const {party_snapshot, party_revision, settings} = inputs.value;
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
       if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      const active = () => marker === this.#published && current();
+      setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
       const allocated = await storage.allocateRun(capacity.value, {
         current:active, verify:verifyParty && (() => verifyParty(party_revision)),
       });
@@ -294,6 +304,7 @@ export class GameAssets {
         party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
       }), quest, metadata);
       try {
+        setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
         const saved = await this.#saveQuestWave(wave, storage, {marker, quest}, active);
         if (!saved.ok) return saved;
         this.#questWaves.set(wave, {marker, quest});

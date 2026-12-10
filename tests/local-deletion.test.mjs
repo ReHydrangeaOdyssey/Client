@@ -2456,13 +2456,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       readClock:noClock})).code,"QUEST_PARTY_CONFLICT");
     assert.equal(env.records.get("state").next_run_id,nextRunId);
     let clockReads = 0;
-    const started = await startQuest({readClock:() => {
+    const stages = [];
+    const started = await startQuest({setStage:(_message, stage) => stages.push(stage), readClock:() => {
       clockReads++;
       assert.equal(env.records.get("state").next_run_id, nextRunId + 1);
       return 1000000n;
     }});
     assert.equal(started.ok,true,JSON.stringify(started));
     assert.equal(clockReads,1);
+    assert.deepEqual(stages, ["quest_data_validation", "quest_start_inputs",
+      "quest_wave_preparation", "quest_checkpoint_save"]);
     await started.value.storage.release();
     started.value.wave.free();
     const checkpoint = (await readQuestRecovery()).value.checkpoint;
