@@ -2,6 +2,14 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
+function inventorySyncError(failure, message) {
+  return userError("GACHA_INVENTORY_SYNC_FAILED", message, failure.error, {
+    component:"gacha", operation:"sync_inventory", exception:failure.exception,
+    occurrence:failure.exception ?? failure,
+    detail:{path:"./settings/gacha/owned_characters.json", diagnostic:failure.reason ?? failure.code},
+  });
+}
+
 function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   const receipt = economy.ok ? economy.value.latestDraw : null;
   const syncFailure = economy.ok && !economy.value.inventory.ok ? economy.value.inventory : null;
@@ -33,12 +41,7 @@ function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
     return;
   }
   if (syncFailure) {
-    status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
-      "ガチャの結果を所持データに反映できませんでした。", syncFailure.error, {
-        component:"gacha", operation:"sync_inventory", exception:syncFailure.exception,
-        occurrence:syncFailure.exception ?? syncFailure,
-        detail:{path:"./settings/gacha/owned_characters.json", diagnostic:syncFailure.reason ?? syncFailure.code},
-      });
+    status.textContent = inventorySyncError(syncFailure, "ガチャの結果を所持データに反映できませんでした。");
     renderCharacters(awardsList, []);
     if (allowOpen) panel.open = true;
     return;
@@ -238,7 +241,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     inventoryReadRetry.hidden = Boolean(snapshot);
     inventoryStatus.textContent = snapshot
       ? records.length ? `所持 ${records.length} / ${snapshot.length}` : "所持キャラクターはいません。"
-      : economy.ok && !economy.value.inventory.ok ? "所持データの同期が必要です。" : "確定済みの所持データを確認できません。";
+      : economy.ok && !economy.value.inventory.ok
+        ? inventorySyncError(economy.value.inventory, "所持データを同期できませんでした。同期を再試行してください。")
+        : "確定済みの所持データを確認できません。";
     characters.render(owned, records);
   }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
@@ -256,6 +261,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     }
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
+    if (scene === "unit_list") {
+      inventoryReadRetry.disabled = true;
+      inventoryStatus.textContent = "確定済みの所持データを確認しています。";
+    }
     lookup.disabled = true;
     repair.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
@@ -298,6 +307,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       economyRefresh = null;
       readingDrawReceipt = null;
       if (current()) inventoryRetry.disabled = false;
+      if (valid() && scene === "unit_list") inventoryReadRetry.disabled = false;
       if (scene === "gacha" && current() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
     });
     return economyRefresh;

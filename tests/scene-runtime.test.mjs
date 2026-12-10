@@ -83,9 +83,11 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   let imageClosed = false;
   const errors = [];
   let current = true;
+  let inventorySyncFailed = false;
   const ui = installOfflineEconomyUI(runtime, {current:() => current,
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
-    readDrawHistory:async () => ({owned:[null,{character_id:1001,owned_instance_id:3},null,
+    readDrawHistory:async () => inventorySyncFailed
+      ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[null,{character_id:1001,owned_instance_id:3},null,
       {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
     showError:(_detail, _message, code) => errors.push(code),
     repairGameData:async redownload => {
@@ -247,6 +249,18 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(inventoryStatus.textContent,"所持 2 / 4");
   assert.deepEqual(owned.rows.map(row => row.children[0]),
     ["Character ID 1001・所持個体 3","Character ID 1001・所持個体 4"]);
+  inventorySyncFailed = true;
+  await ui.refreshOfflineEconomy(null,true);
+  assert.match(inventoryStatus.textContent, /GACHA_INVENTORY_SYNC_FAILED/);
+  assert.equal(owned.rows.length,0);
+  assert.equal(inventoryRetry.hidden,false);
+  inventorySyncFailed = false;
+  const recoveringInventory = inventoryRetry.onclick();
+  assert.equal(inventoryRetry.disabled,true);
+  await recoveringInventory;
+  assert.equal(inventoryRetry.disabled,false);
+  assert.equal(inventoryRetry.hidden,true);
+  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
   ui.setScene("unit_enhancement");
   assert.equal(inventory.hidden,true);
   assert.equal(enhancement.hidden,false);
