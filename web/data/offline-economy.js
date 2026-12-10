@@ -48,9 +48,13 @@ function drawSnapshot(state, inventory = checkedInventory(state)) {
     history:economyOperation(state, "gachaReceiptHistory").answer};
 }
 
-async function finishDrawSnapshot(snapshot, copy) {
+async function finishDrawSnapshot(snapshot, copy, {repair = true} = {}) {
   if (!snapshot) return null;
-  const synced = await boundary(() => synchronizeInventory(snapshot.inventory, copy));
+  const synced = await boundary(async () => {
+    if (repair) return synchronizeInventory(snapshot.inventory, copy);
+    if (copy && await (await copy.getFile()).text() === JSON.stringify(snapshot.inventory)) return false;
+    throw new Error("所持データの同期が必要です。");
+  });
   return {
     state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
     receiptIds: snapshot.history.ids,
@@ -138,7 +142,7 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
     if (!snapshot || snapshot.receipt === null) {
       const missing = {...fail("確定済みの抽選結果が見つかりません。"), kind:"receipt_missing"};
       if (!snapshot) return missing;
-      return {...missing, snapshot:await finishDrawSnapshot(snapshot, await inventoryCopy())};
+      return {...missing, snapshot:await finishDrawSnapshot(snapshot, await inventoryCopy(), {repair:false})};
     }
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
     if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};

@@ -1339,6 +1339,12 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
     assert.equal(missingWithSnapshot.kind,"receipt_missing");
     assert.deepEqual(missingWithSnapshot.snapshot.receiptIds, [2]);
     assert.equal(missingWithSnapshot.snapshot.balances["3"], 100);
+    env.files.delete(copy);
+    const missingWithUnsyncedInventory = await readOfflineDrawReceipt(1, {includeSnapshot:true});
+    assert.equal(missingWithUnsyncedInventory.kind,"receipt_missing");
+    assert.equal(missingWithUnsyncedInventory.snapshot.inventory.ok,false);
+    assert.equal(env.files.has(copy),false);
+    assert.equal((await readOfflineDrawHistory()).inventory.ok,true);
     await assert.rejects(readOfflineDrawReceipt(3),/not issued/);
     assert.deepEqual(env.records.get("state"),beforeLookup);
     assert.deepEqual(replayed.value,env.records.get("state").gacha_receipts["2"]);
