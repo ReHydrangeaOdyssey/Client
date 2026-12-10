@@ -24,16 +24,26 @@ export async function checkPublishedClientBuild(activeBuild, signal) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  if (received.diagnostic === "size_mismatch")
+    return {...corruptData("manifest", path, "json_size_limit_exceeded"), logContext:{
+      stage:"fetch_published_manifest", expected_size:limit.value, actual_size:received.actualSize,
+      http_status:received.httpStatus,
+    }};
   if (!received.ok) return {...received, diagnostic:received.diagnostic ?? "manifest_request_failed"};
   const manifestHash = await digest(received.value);
-  const measured = {actual_sha256:manifestHash, expected_sha256:activeBuild?.manifestHash};
+  const measured = {actual_sha256:manifestHash, actual_size:received.value.byteLength, http_status:received.httpStatus};
   const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
-  if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), ...measured};
+  if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), exception:decoded.exception,
+    logContext:{...measured, stage:"decode_published_manifest"}};
   const identity = assetPolicy("staticManifestV3", decoded.value);
-  if (!identity.ok) return {...corruptData("manifest", path, identity.error), ...measured};
+  if (!identity.ok) return {...corruptData("manifest", path, identity.error),
+    logContext:{...measured, stage:"validate_manifest_schema"}};
   const id = identity.value.client_build_id;
   if (activeBuild?.id === id && activeBuild.manifestHash !== manifestHash)
-    return {...corruptData("manifest", path, "client_build_manifest_conflict"), ...measured, actual_build_id:id};
+    return {...corruptData("manifest", path, "client_build_manifest_conflict"), logContext:{
+      ...measured, stage:"compare_active_and_published_manifest", actual_build_id:id,
+      expected_build_id:activeBuild.id, expected_sha256:activeBuild.manifestHash,
+    }};
   const fixedPath = `builds/${id}/${path}`;
   const fixed = await fetchBytes(fixedPath, {updateManifest:true, limit:limit.value, signal});
   if (!fixed.ok) return fixed;

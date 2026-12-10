@@ -208,8 +208,11 @@ test("a fixed Build is read from its verified Active cache and projects only man
   const revision = await checkDistributionRevision({id:buildId - 1, manifestHash:hash});
   assert.equal(revision.code, "CLIENT_BUILD_UPDATE_REQUIRED");
   assert.deepEqual(revision.logContext, {expected_build_id:buildId - 1, actual_build_id:buildId});
-  assert.equal((await checkDistributionRevision({id:buildId, manifestHash:"c".repeat(64)})).diagnostic,
-    "client_build_manifest_conflict");
+  const activeConflict = await checkDistributionRevision({id:buildId, manifestHash:"c".repeat(64)});
+  assert.equal(activeConflict.diagnostic,"client_build_manifest_conflict");
+  assert.equal(activeConflict.logContext.expected_sha256,"c".repeat(64));
+  assert.equal(activeConflict.logContext.actual_sha256,hash);
+  assert.equal(activeConflict.logContext.actual_build_id,buildId);
   const repaired = await readFixedClientBuild({id:buildId, manifestHash:hash});
   assert.equal(repaired.value.generation.client_version, clientVersion);
   const wrong = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)});
