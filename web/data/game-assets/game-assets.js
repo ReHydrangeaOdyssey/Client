@@ -8,7 +8,7 @@ import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/
 import {QUEST_DATA_CHANGED, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
 import {retrySavedQuest, saveQuestRetry} from "../../quest/storage/quest-retry.js";
 import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
-import {presentQuestRetirement} from "../../quest/battle/quest-retirement.js";
+import {advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
@@ -236,60 +236,24 @@ export class GameAssets {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
     return JSON.parse(this.#core.begin_quest_step(wave));
   }
-  async advanceQuestWave(wave, storage, onRetired, current = () => true) {
-    const input = this.#currentWaveInput(wave);
-    if (!input) return fail(QUEST_DATA_CHANGED);
-    if (this.#advancingQuestWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
-    this.#advancingQuestWaves.add(wave);
-    try {
-      const advanced = await boundary(async () => {
-        if (!wave.awaiting_checkpoint()) {
-          const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, false, onRetired);
-          if (!retired.ok) return retired;
-          if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-          if (!current()) return fail("クエストの進行操作が更新されました。");
-          this.#core.prepare_next_quest_wave(wave);
-        }
-        if (!current()) return fail("クエストの進行操作が更新されました。");
-        return this.#saveQuestWave(wave, storage, input, current);
-      });
-      return advanced.ok ? advanced.value : advanced;
-    } finally {
-      this.#advancingQuestWaves.delete(wave);
-    }
+  #questWaveTransitionContext() {
+    return {
+      readWaveInput:wave => this.#currentWaveInput(wave),
+      readCatalog:() => ({core:this.#core, marker:this.#published}),
+      savingWaves:this.#advancingQuestWaves,
+      retirements:this.#pendingQuestRetirements,
+      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
+      detachClock:wave => this.detachQuestClock(wave),
+    };
   }
-  async finalizeQuest(wave, storage, onRetired) {
-    const input = this.#currentWaveInput(wave);
-    if (!input) return fail(QUEST_DATA_CHANGED);
-    if (this.#advancingQuestWaves.has(wave)) return fail("Questの終了処理を実行中です。");
-    this.#advancingQuestWaves.add(wave);
-    try {
-      const retired = await presentQuestRetirement(this.#pendingQuestRetirements, wave, true, onRetired);
-      if (!retired.ok) return retired;
-      if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      const result = JSON.parse(this.#core.final_quest_rewards(wave));
-      if (!result.ok) return result;
-      const {quest_id, quest_run_id, rewards} = result.value;
-      const saved = await storage.finalize(quest_run_id, quest_id, rewards,
-        checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
-      if (saved.ok) {
-        this.detachQuestClock(wave);
-        await storage.release();
-        return saved;
-      }
-      return saved;
-    } finally {
-      this.#advancingQuestWaves.delete(wave);
-    }
+  advanceQuestWave(wave, storage, onRetired, current) {
+    return advanceQuestWave(this.#questWaveTransitionContext(), wave, storage, onRetired, current);
   }
-  async finalizeQuestDefeat(wave, storage) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    const identity = JSON.parse(wave.retry_identity());
-    if (!identity.ok) return identity;
-    const saved = await storage.finalizeDefeat(identity.value,
-      checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
-    if (saved.ok) this.detachQuestClock(wave);
-    return saved;
+  finalizeQuest(wave, storage, onRetired) {
+    return finalizeQuest(this.#questWaveTransitionContext(), wave, storage, onRetired);
+  }
+  finalizeQuestDefeat(wave, storage) {
+    return finalizeQuestDefeat(this.#questWaveTransitionContext(), wave, storage);
   }
   async retryQuestWave(wave, storage, current, beforeAllocation) {
     const input = this.#currentWaveInput(wave);
