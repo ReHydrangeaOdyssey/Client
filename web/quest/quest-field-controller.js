@@ -28,9 +28,11 @@ export function installQuestFieldController(runtime, view) {
       if (!prepared) dispose();
     }
     function dispose(release) {
-      voices?.value?.dispose();
-      try { effects?.value?.dispose(release); }
-      finally { models.value.dispose(release); }
+      try { voices?.value?.dispose(); }
+      finally {
+        try { effects?.value?.dispose(release); }
+        finally { models.value.dispose(release); }
+      }
     }
   };
   runtime.presentQuestField = (scene, actors, layout, localNodes) =>
@@ -148,12 +150,9 @@ export function installQuestFieldController(runtime, view) {
     const presentation = new QuestPresentation();
     const field = new QuestFieldVisuals(view, target, presentation, runtime.gameAssets,
       layout, fallbackNode, allyOrientation, resources ?? displayResources);
-    const dispose = () => {
+    const disposeField = () => {
       try { field.destroy(); }
-      finally {
-        presentation.dispose();
-        resources?.dispose(releaseImage);
-      }
+      finally { presentation.dispose(); }
     };
     let ready = false;
     try {
@@ -164,7 +163,10 @@ export function installQuestFieldController(runtime, view) {
       if (sceneEntry) target.questField = {layer:layout.layer, nodes:nodes.value};
       ready = true;
       return ok({
-        dispose,
+        dispose() {
+          try { disposeField(); }
+          finally { resources?.dispose(releaseImage); }
+        },
         nodes:nodes.value,
         publish() {
           if (sceneEntry) delete target.questField;
@@ -181,7 +183,8 @@ export function installQuestFieldController(runtime, view) {
         },
       });
     } finally {
-      if (!ready) dispose();
+      // The caller owns the prepared resources until this stage succeeds.
+      if (!ready) disposeField();
     }
   };
   return {
