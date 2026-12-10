@@ -129,10 +129,13 @@ export class WebGLRenderer {
     return {left:rect.left, top:rect.top};
   }
   preparePointerDown() {
-    const changedInsets = this.insets && Object.entries(safeInsets(this.canvas))
-      .some(([side, value]) => value !== this.insets[side]);
-    if (!this.pointerOrigin() || changedInsets) this.draw(true);
-    return this.pointerOrigin() !== null;
+    if (this.pointerLayoutCurrent()) return true;
+    this.draw(true);
+    return this.pointerLayoutCurrent();
+  }
+  pointerLayoutCurrent() {
+    return this.pointerOrigin() !== null && (!this.insets || Object.entries(safeInsets(this.canvas))
+      .every(([side, value]) => value === this.insets[side]));
   }
   destroy() {
     this.observer.disconnect();this.canvas.removeEventListener("webglcontextlost",this.onLost);this.canvas.removeEventListener("webglcontextrestored",this.onRestored);

@@ -92,7 +92,7 @@ export class SceneInput {
   }
 
   stayedInside(event) {
-    return Boolean(this.isInside(event)) &&
+    return this.view.renderer.pointerLayoutCurrent?.() !== false && Boolean(this.isInside(event)) &&
       (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample));
   }
 

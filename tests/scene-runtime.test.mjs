@@ -1429,11 +1429,16 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
     assert.equal(renderer.hit(node,58,76),false);
     assert.equal(renderer.hitViewport(40,70),true);
     const previous = Object.getOwnPropertyDescriptor(globalThis,"getComputedStyle");
+    let bottomInset = "0px";
     t.after(() => previous ? Object.defineProperty(globalThis,"getComputedStyle",previous) : delete globalThis.getComputedStyle);
     Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({
-      getPropertyValue: key => key === "--safe-bottom" ? "20px" : "0px",
+      getPropertyValue: key => key === "--safe-bottom" ? bottomInset : "0px",
     })});
     renderer.insets = {left:0,right:0,top:0,bottom:0};
+    input.press(tap);
+    bottomInset = "20px";
+    input.release(tap);
+    assert.deepEqual(activations,[node.ref]);
     renderer.draw = () => {
       renderer.insets.bottom = 20;
       renderer.view = {...renderer.view,height:80,cy:40};
