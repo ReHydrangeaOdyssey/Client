@@ -8,6 +8,26 @@ function settingsText(result) {
   return result.ok ? JSON.stringify(result.value) : null;
 }
 
+async function inspectModel(file, {assets, describe, inspected, references, signal}) {
+  const reads = assets.trackAssetReads?.(signal);
+  try {
+    const result = await boundary(() => describe(file, assets, {signal:reads?.signal ?? signal}));
+    inspected.set(file, result);
+    if (reads) references.set(file, {paths:reads.paths, current:true});
+    return result;
+  } finally { reads?.finish(); }
+}
+
+function checkModel(model, inspected) {
+  if (!inspected.ok) return {result:inspected, diagnostic:"display_model_animation_unavailable"};
+  const {fingerprint, structureSha256, armatures} = inspected.value;
+  if (fingerprint !== model.fingerprint || structureSha256 !== model.structureSha256)
+    return {result:fail("登録時から表示モデルの構成が変わりました。"), diagnostic:"display_model_fingerprint_changed"};
+  if (!armatures.includes(model.armatureName))
+    return {result:fail("選択されたArmatureが表示モデルにありません。"), diagnostic:"display_model_armature_missing"};
+  return {result:inspected};
+}
+
 export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan, registerAssetCheck,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
@@ -39,6 +59,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
   const inspected = new Map();
   const models = new Map();
   const references = new Map();
+  const inspection = {assets, describe, inspected, references, signal};
   let fallback;
   const dispose = (release = () => {}) => {
     for (const entry of inspected.values()) {
@@ -66,24 +87,9 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
         let checked = selection;
         let diagnostic = "display_model_selection_unreadable";
         if (model) {
-          if (!inspected.has(model.file)) {
-            const reads = assets.trackAssetReads?.(signal);
-            try {
-              inspected.set(model.file, await boundary(() => describe(model.file, assets, {signal:reads?.signal ?? signal})));
-              if (reads) references.set(model.file, {paths:reads.paths, current:true});
-            } finally { reads?.finish(); }
-          }
+          const result = inspected.get(model.file) ?? await inspectModel(model.file, inspection);
           if (!current()) return obsolete();
-          checked = inspected.get(model.file);
-          diagnostic = "display_model_animation_unavailable";
-          if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||
-              checked.value.structureSha256 !== model.structureSha256)) {
-            diagnostic = "display_model_fingerprint_changed";
-            checked = fail("登録時から表示モデルの構成が変わりました。");
-          } else if (checked.ok && !checked.value.armatures.includes(model.armatureName)) {
-            diagnostic = "display_model_armature_missing";
-            checked = fail("選択されたArmatureが表示モデルにありません。");
-          }
+          ({result:checked, diagnostic} = checkModel(model, result));
         }
         if (!checked.ok) {
           reportError("QUEST_DISPLAY_MODEL_FAILED", {
