@@ -50,6 +50,7 @@ impl Characters {
         let error = "Invalid Quest field layout";
         let layout = &field.layout;
         let scale = number(&camera["scale"]).ok_or(error)?;
+        let transform = geometry::FieldTransform::new(&layout.origin, &layout.size, camera);
         let mut models = Vec::new();
         for unit in &field.units {
             let actor = self
@@ -74,7 +75,10 @@ impl Characters {
             ) else {
                 continue;
             };
-            let p = geometry::field_point(world, &layout.origin, &layout.size, camera, false)?;
+            let p = transform
+                .as_ref()
+                .ok_or("invalid field transform")?
+                .project(world);
             if !p.x.is_finite() || !p.y.is_finite() {
                 return Err(error);
             }

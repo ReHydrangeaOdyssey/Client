@@ -56,41 +56,50 @@ fn field(args: &Value, inverse: bool) -> Outcome {
         "invalid field transform"
     };
     let position = point(&args[0]).ok_or(error)?;
-    field_point(position, &args[1], &args[2], &args[3], inverse).map(|output| json!(output))
+    let transform = FieldTransform::new(&args[1], &args[2], &args[3]).ok_or(error)?;
+    let output = if inverse {
+        transform.unproject(position)
+    } else {
+        transform.project(position)
+    };
+    Ok(json!(output))
 }
 
-pub(crate) fn field_point(
-    p: Point,
-    origin: &Value,
-    size: &Value,
-    camera: &Value,
-    inverse: bool,
-) -> Result<Point, &'static str> {
-    let error = if inverse {
-        "invalid field inverse"
-    } else {
-        "invalid field transform"
-    };
-    let origin = point(origin).ok_or(error)?;
-    let width = number(&size["width"]).filter(|v| *v > 0.0).ok_or(error)?;
-    let height = number(&size["height"]).filter(|v| *v > 0.0).ok_or(error)?;
-    let scale = number(&camera["scale"])
-        .filter(|v| *v != 0.0)
-        .ok_or(error)?;
-    let camera = point(camera).ok_or(error)?;
-    // Forward F=T+A+scale*(P+O); inverse P=(F-T-A)/scale-O.
-    let output = if inverse {
+pub(crate) struct FieldTransform {
+    origin: Point,
+    half_width: f64,
+    half_height: f64,
+    camera: Point,
+    scale: f64,
+}
+
+impl FieldTransform {
+    pub(crate) fn new(origin: &Value, size: &Value, camera: &Value) -> Option<Self> {
+        Some(Self {
+            origin: point(origin)?,
+            // The viewport center offset is half the width and half the height.
+            half_width: number(&size["width"]).filter(|v| *v > 0.0)? / 2.0,
+            half_height: number(&size["height"]).filter(|v| *v > 0.0)? / 2.0,
+            camera: point(camera)?,
+            scale: number(&camera["scale"]).filter(|v| *v != 0.0)?,
+        })
+    }
+
+    fn unproject(&self, p: Point) -> Point {
+        // Field point = (screen point - camera translation - viewport center) / scale - origin.
         Point {
-            x: (p.x - camera.x - width / 2.0) / scale - origin.x,
-            y: (p.y - camera.y - height / 2.0) / scale - origin.y,
+            x: (p.x - self.camera.x - self.half_width) / self.scale - self.origin.x,
+            y: (p.y - self.camera.y - self.half_height) / self.scale - self.origin.y,
         }
-    } else {
+    }
+
+    pub(crate) fn project(&self, p: Point) -> Point {
+        // Screen point = camera translation + viewport center + scale * (field point + origin).
         Point {
-            x: camera.x + width / 2.0 + scale * (p.x + origin.x),
-            y: camera.y + height / 2.0 + scale * (p.y + origin.y),
+            x: self.camera.x + self.half_width + self.scale * (p.x + self.origin.x),
+            y: self.camera.y + self.half_height + self.scale * (p.y + self.origin.y),
         }
-    };
-    Ok(output)
+    }
 }
 
 pub fn offsets(options: &Value) -> Outcome {
