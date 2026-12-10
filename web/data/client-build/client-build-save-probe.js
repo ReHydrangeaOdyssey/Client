@@ -4,6 +4,14 @@ function checked(response) {
   return result.value;
 }
 
+function validateSavedCatalog(catalog, manifest, files) {
+  // The candidate can provide either generation of the catalog interface.
+  if (typeof catalog.validate_file_entries !== "function")
+    return catalog.validate(manifest, JSON.stringify(files));
+  const paths = Object.keys(files).filter(path => files[path] !== undefined);
+  return catalog.validate_file_entries(manifest, paths, paths.map(path => files[path]));
+}
+
 self.onmessage = async event => {
   if (self.origin !== "null") {
     self.postMessage({ok:false});
@@ -17,7 +25,7 @@ self.onmessage = async event => {
     checked(candidate.local_deletion("guard", JSON.stringify([saved.control, null])));
     const catalog = new candidate.GameAssetsCore();
     try {
-      checked(catalog.validate(manifest, JSON.stringify(files)));
+      checked(validateSavedCatalog(catalog, manifest, files));
       checked(catalog.revision_feature_status());
       if (saved.state !== undefined) {
         const state = JSON.stringify(saved.state);
