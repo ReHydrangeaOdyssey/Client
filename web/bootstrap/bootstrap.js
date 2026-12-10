@@ -54,7 +54,7 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
   });
 }
 
-async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery), confirmed = false) {
+async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery)) {
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
@@ -65,7 +65,6 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   questAction.hidden = true;
   renderQuestRewards();
   status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "ダウンロードチェック中";
-  const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   const timer = setTimeout(() => {
     status.textContent = "保存済みデータを確認中です。";
   }, STARTUP_UPDATE_CHECK_TIMEOUT_MS);
@@ -96,12 +95,6 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       }
       status.textContent = "この端末で初めて起動するには、配布データが必要です。";
       install.hidden = false;
-      return;
-    }
-    if (!confirmed && performance.now() >= deadline) {
-      status.textContent = "保存済みデータの確認が終わりました。";
-      retry.textContent = "タイトルへ進む";
-      retry.hidden = false;
       return;
     }
     const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
@@ -351,5 +344,5 @@ async function confirmCheckpointReset(recovery, digest) {
   if (!result.ok) status.textContent = result.error;
 }
 
-retry.addEventListener("click", () => void boot(false, true));
+retry.addEventListener("click", () => void boot(false));
 void boot();
