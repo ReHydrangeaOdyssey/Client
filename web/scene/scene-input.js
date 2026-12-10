@@ -87,14 +87,18 @@ export class SceneInput {
 
   move(event) {
     if (!this.policy("matches",event.pointerId)) return;
-    const samples = event.getCoalescedEvents?.() ?? [];
-    if (!this.isInside(event) || samples.some(sample => !this.isInside(sample))) this.cancel();
+    if (!this.stayedInside(event)) this.cancel();
+  }
+
+  stayedInside(event) {
+    return Boolean(this.isInside(event)) &&
+      (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample));
   }
 
   release(event) {
     const view = this.view;
     const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
-      this.pressedState === view.current,Boolean(this.isInside(event)));
+      this.pressedState === view.current,this.stayedInside(event));
     if(!released)return;
     const {pointer,valid}=released;
     this.releaseCapture(pointer);

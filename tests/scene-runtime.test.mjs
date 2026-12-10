@@ -1156,6 +1156,11 @@ test("pointer release activates once and releases browser capture", async () => 
     assert.equal(input.pointer,null);
     input.release(event);
     assert.deepEqual(activations,[["button.a",1]]);
+    input.press(event);
+    input.release({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    assert.deepEqual(activations,[["button.a",1]]);
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
   } finally {input.destroy();}
