@@ -1707,7 +1707,10 @@ test("Display model settings require an explicit model file, actor and Armature 
   Object.defineProperty(globalThis, "document", {configurable:true,value:{createElement:() => ({})}});
   const controls = new Map();
   const panel = {open:true, querySelector(selector) {
-    const control = {value:"", replaceChildren(...options) { this.value = options[0]?.value ?? ""; }};
+    const control = {value:"", replaceChildren(...options) {
+      this.options = options;
+      this.value = options[0]?.value ?? "";
+    }};
     controls.set(selector, control);
     return control;
   }};
@@ -1716,13 +1719,17 @@ test("Display model settings require an explicit model file, actor and Armature 
     enemyDisplayChoices:() => [[1,2]],
     activeDisplayModels:() => ({3:{structure_sha256:"a".repeat(64),armatures:["actor"]}}),
   };
-  const dispose = installDisplayModelSettings(panel, {gameAssets:() => source,
-    assets:{paths:async () => new Set(["model.ExportJson"])},current:() => true});
+  const assets = new SceneAssets();
+  assets.paths = async () => new Set(["model.ExportJson", "missing.ExportJson", "empty.ExportJson"]);
+  env.files.set("assets/model.ExportJson","{}");
+  env.files.set("assets/empty.ExportJson","");
+  const dispose = installDisplayModelSettings(panel, {gameAssets:() => source, assets,current:() => true});
   t.after(dispose);
   await panel.ontoggle();
   assert.equal(controls.get("[data-model-load]").disabled,true);
   assert.equal(controls.get("[data-model-save]").disabled,true);
   const file = controls.get("[data-model-file]");
+  assert.deepEqual(file.options.map(option => option.value),["","model.ExportJson"]);
   file.value = "model.ExportJson";
   file.onchange();
   assert.equal(controls.get("[data-model-load]").disabled,false);

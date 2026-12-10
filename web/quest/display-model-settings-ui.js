@@ -71,7 +71,7 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     const dictionary = assets.dictionaryGenerationId;
     const [characters, enemies, names, paths] = await Promise.all([
       readCharacterDisplaySettings(), readEnemyDisplaySettings(), source.characterChoices(),
-      boundary(() => assets.paths("exportjson")),
+      boundary(() => assets.installedModelPaths(stillCurrent)),
     ]);
     if (!stillCurrent()) return;
     const context = {source, revision, dictionary};
@@ -88,7 +88,8 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
       if (!indexed.has(encoded)) indexed.set(encoded, key.length === 1
         ? `Character ID ${key[0]}（設定済み）` : `Quest ${key[0]}・敵 ${key[1]}（設定済み）`);
     }
-    replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : [], "構造モデルを選択");
+    replaceChoices(file, paths.ok ? paths.value.sort().map(path => [path, path]) : [],
+      paths.ok && paths.value.length === 0 ? "取り込み済みの構造モデルがありません" : "構造モデルを選択");
     replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
       restoreKey(entry),
       `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}・${entry.armature_name}`,
