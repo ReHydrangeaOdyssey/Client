@@ -1,24 +1,10 @@
 import {ok, apiFailure} from "./api-result.js";
+import {apiPolicy, httpsOrigin} from "./api-policy.js";
 import {cancelStreamReader, protobufFrames} from "./protobuf-stream.js";
-import {stringifyApiValue} from "./protobuf-codec.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
 const HTTP_OK = 200;
-export function apiPolicy(method, ...args) {
-  return JSON.parse(rustCore().api_policy(method, stringifyApiValue(args)));
-}
-
-
-export function httpsOrigin(value) {
-  try {
-    const url = new URL(value);
-    return apiPolicy("origin", Object.fromEntries(["protocol","username","password","search","hash","pathname","origin"].map(key => [key,url[key]])));
-  } catch {
-    return apiFailure("invalid_api_origin");
-  }
-}
-
 export class PublicApi {
   constructor({origin, session, codec, fetchRpc, timeoutMs, maxResponseBytes}) {
     this.configuration = httpsOrigin(origin);

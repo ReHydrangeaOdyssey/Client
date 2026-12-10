@@ -1,5 +1,5 @@
 import {ok, apiFailure} from "./api-result.js";
-import {httpsOrigin} from "./public-api.js";
+import {httpsOrigin} from "./api-policy.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
