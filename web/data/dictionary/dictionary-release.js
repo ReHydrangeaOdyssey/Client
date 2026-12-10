@@ -8,7 +8,6 @@ import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 
 const manifestName = "asset_dictionary_manifest.json";
-const extraExtensions = new Set(["css", "html", "js", "json"]);
 const decoder = new TextDecoder("utf-8", {fatal:true});
 const initialCacheName = hash => "reorsg-initial-dictionary-" + hash;
 
@@ -281,12 +280,15 @@ export async function stageDictionaryRelease(release, {
     kind:"deferred", diagnostic:"dictionary_generation_changed"});
   if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
   const {manifest} = release;
+  const runtime = assetPolicy("runtimeDictionaryDigests", manifest.files);
+  if (!runtime.ok) return runtime;
+  const runtimePaths = new Set(runtime.value.map(({path}) => path));
   const savedRelease = generation => ok({generation, version:manifest.dictionary_version,
     schema:manifest.dictionary_schema_version, sourceCommit:manifest.source_commit_sha, hash:release.hash});
   const pinnedGeneration = initialScope && Number.isSafeInteger(initialGenerationId) && initialGenerationId > 0
     ? initialGenerationId : null;
   if (pinnedGeneration !== null) {
-    const read = () => readInitialDictionaryGeneration(pinnedGeneration, release, signal);
+    const read = () => readInitialDictionaryGeneration(pinnedGeneration, release, runtimePaths, signal);
     const generation = locked ? await read() : await withLocks(ASSET_STORAGE_WRITE_LOCKS, read);
     if (generation) {
       onProgress("保存済みの素材辞書を検証済み", manifest.files.length, manifest.files.length);
@@ -307,14 +309,12 @@ export async function stageDictionaryRelease(release, {
   const acquired = await acquireReleaseFiles(release, signal, onProgress, localParts, initialStage);
   if (!acquired.ok) return acquired;
   const files = acquired.value;
-  const runtimeDigests = manifest.files.filter(({path}) => !extraExtensions.has(path.split("/")[0]))
-    .map(({path, sha256}) => ({path, sha256}));
   const save = async () => {
     signal?.throwIfAborted();
     if (expectedActive && !await isActiveBuildWritable(expectedActive)) return changed();
     const generation = await prepareVersionedDictionary({
       validationLevel:"digest_verified",
-      digestListText:JSON.stringify({files:runtimeDigests}),
+      digestListText:JSON.stringify({files:runtime.value}),
       signal,
       readSource:path => files.get(path.slice("assets/dict/".length)),
     });
@@ -323,7 +323,7 @@ export async function stageDictionaryRelease(release, {
     for (const entry of manifest.files) {
       signal?.throwIfAborted();
       const [extension, name] = entry.path.split("/");
-      if (!extraExtensions.has(extension)) continue;
+      if (runtimePaths.has(entry.path)) continue;
       const directory = await opfsDirectory([...parts, extension], true);
       await writeFile(directory, name, files.get(entry.path));
       const checked = await verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
@@ -338,7 +338,7 @@ export async function stageDictionaryRelease(release, {
   return locked ? save() : withLocks(ASSET_STORAGE_WRITE_LOCKS, save);
 }
 
-async function readInitialDictionaryGeneration(generationId, release, signal) {
+async function readInitialDictionaryGeneration(generationId, release, runtimePaths, signal) {
   signal?.throwIfAborted();
   const parts = [...GENERATIONS_PATH, String(generationId)];
   const manifest = await readMatchingInitialManifest(generationId, release.hash, release.bytes.byteLength, signal);
@@ -349,7 +349,7 @@ async function readInitialDictionaryGeneration(generationId, release, signal) {
     const verified = await readMatchingDictionary(parts, entry);
     const extension = entry.path.split("/")[0];
     if (!verified || !validateReleaseJson(verified.value, entry.path, extension).ok) return null;
-    if (!extraExtensions.has(extension)) files[extension] = {sha256:entry.sha256, sizeBytes:entry.size_bytes};
+    if (runtimePaths.has(entry.path)) files[extension] = {sha256:entry.sha256, sizeBytes:entry.size_bytes};
   }
   signal?.throwIfAborted();
   return {generationId, validationLevel:"digest_verified", files};

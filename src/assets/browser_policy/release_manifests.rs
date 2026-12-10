@@ -100,6 +100,23 @@ pub(super) fn dictionary_manifest(text: &str) -> Result<Value, &'static str> {
     Ok(json!(manifest))
 }
 
+fn file_extension(file: &Value) -> Result<&str, &'static str> {
+    file["path"]
+        .as_str()
+        .and_then(|path| path.strip_suffix("/assets_dict.json"))
+        .ok_or("Invalid dictionary file path")
+}
+
+pub(super) fn runtime_dictionary_digests(files: &Value) -> Result<Value, &'static str> {
+    let mut digests = Vec::new();
+    for file in files.as_array().ok_or("Invalid dictionary files")? {
+        if super::DICTIONARY_EXTENSIONS.contains(&file_extension(file)?) {
+            digests.push(json!({"path":file["path"], "sha256":file["sha256"]}));
+        }
+    }
+    Ok(json!(digests))
+}
+
 #[test]
 fn dictionary_manifest_rejects_files_over_the_parser_limit() {
     let mut manifest = json!({
@@ -133,10 +150,7 @@ pub(super) fn stored_dictionary_manifest(
         .as_array()
         .ok_or("Invalid dictionary files")?
     {
-        let extension = file["path"]
-            .as_str()
-            .and_then(|path| path.strip_suffix("/assets_dict.json"))
-            .ok_or("Invalid dictionary file path")?;
+        let extension = file_extension(file)?;
         if super::DICTIONARY_EXTENSIONS.contains(&extension) {
             let entry = &active["files"][extension];
             if entry["size_bytes"] != file["size_bytes"] || entry["sha256"] != file["sha256"] {
