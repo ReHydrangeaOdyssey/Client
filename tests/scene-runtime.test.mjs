@@ -1808,6 +1808,15 @@ test("the first tap after a canvas resize or safe-area change uses the redrawn b
     input.press(afterInsetChange);
     input.release(afterInsetChange);
     assert.deepEqual(activations,[node.ref,node.ref]);
+    input.press(afterInsetChange);
+    currentRect.left += 2;
+    assert.equal(renderer.hit(node,afterInsetChange.clientX,afterInsetChange.clientY),true);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref]);
+    renderer.draw = () => { renderer.rect = {...currentRect}; };
+    input.press(afterInsetChange);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref,node.ref]);
   } finally { input.destroy(); }
 });
 

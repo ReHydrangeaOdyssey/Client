@@ -69,7 +69,8 @@ export class WebGLRenderer {
   layout() {
     const rect=this.canvas.getBoundingClientRect();
     const inset = safeInsets(this.canvas);
-    if (!this.rect || rect.width !== this.rect.width || rect.height !== this.rect.height ||
+    if (!this.rect || rect.left !== this.rect.left || rect.top !== this.rect.top ||
+        rect.width !== this.rect.width || rect.height !== this.rect.height ||
         Object.entries(inset).some(([side, value]) => this.insets?.[side] !== value)) {
       this.pointerLayoutRevision = Symbol();
     }
@@ -143,7 +144,9 @@ export class WebGLRenderer {
     return this.pointerLayoutCurrent();
   }
   pointerLayoutCurrent() {
-    return this.pointerOrigin() !== null && (!this.insets || Object.entries(safeInsets(this.canvas))
+    const origin = this.pointerOrigin();
+    return origin !== null && origin.left === this.rect.left && origin.top === this.rect.top &&
+      (!this.insets || Object.entries(safeInsets(this.canvas))
       .every(([side, value]) => value === this.insets[side]));
   }
   destroy() {
