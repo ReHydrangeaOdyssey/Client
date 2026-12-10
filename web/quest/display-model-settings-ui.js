@@ -33,11 +33,14 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
   const remove = panel.querySelector("[data-model-remove]");
   let saved = [];
   let models = {};
+  let choiceContext = null;
   let busy = false;
   let nextId = 0;
   let disposed = false;
   let visit = 0;
   const visible = () => !disposed && panel.open && current();
+  const choicesCurrent = context => context && context.source === gameAssets() &&
+    context.revision === context.source.questCatalogRevision && context.dictionary === assets.dictionaryGenerationId;
 
   function selectedSetting() {
     return saved.find(entry => JSON.stringify(actorKey(entry)) === target.value &&
@@ -66,8 +69,9 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
       boundary(() => assets.paths("exportjson")),
     ]);
     if (!stillCurrent()) return;
-    if (source !== gameAssets() || revision !== source.questCatalogRevision || dictionary !== assets.dictionaryGenerationId)
-      return readChoices(stillCurrent);
+    const context = {source, revision, dictionary};
+    if (!choicesCurrent(context)) return readChoices(stillCurrent);
+    choiceContext = context;
     saved = [...characters.selections, ...enemies.selections];
     models = source.activeDisplayModels();
     const actorTargets = [...names.map(({character_id, label}) => [[character_id], label]),
@@ -109,8 +113,15 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
 
   function changed(work) {
     return run(async stillCurrent => {
-      const result = await work(stillCurrent);
-      return result.ok && stillCurrent() ? readChoices(stillCurrent) : result;
+      const context = choiceContext;
+      const selectionCurrent = () => stillCurrent() && choicesCurrent(context);
+      const result = selectionCurrent() ? await work(selectionCurrent) : null;
+      if (!stillCurrent()) return result;
+      if (!choicesCurrent(context)) {
+        const refreshed = await readChoices(stillCurrent);
+        return refreshed?.ok === false ? refreshed : fail("配布データが切り替わりました。表示モデルの対象を選び直してください。");
+      }
+      return result.ok ? readChoices(stillCurrent) : result;
     });
   }
   load.onclick = () => changed(async stillCurrent => {
@@ -152,6 +163,7 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
   });
   panel.ontoggle = () => {
     visit++;
+    choiceContext = null;
     return run(readChoices);
   };
   file.onchange = target.onchange = orientation.onchange = armature.onchange = render;
