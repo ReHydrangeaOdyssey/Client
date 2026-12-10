@@ -70,6 +70,23 @@ pub fn quest_geometry(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn quest_field_geometry(input: &str, opacity_pairs: &[f64]) -> Result<js_sys::Array, JsValue> {
+    let matrices = serde_json::from_str(input)
+        .map_err(|_| "Invalid affine matrix batch")
+        .and_then(|args| crate::presentation::animation::dispatch("multiplyBatch", &args))
+        .map_err(js_sys::Error::new)?;
+    let (pairs, remainder) = opacity_pairs.as_chunks::<2>();
+    if !remainder.is_empty() || matrices.as_array().map(Vec::len) != Some(pairs.len()) {
+        return Err(js_sys::Error::new("Invalid quest opacity batch").into());
+    }
+    let opacity = crate::presentation::quest::field_opacities(pairs);
+    let result = js_sys::Array::new();
+    result.push(&JsValue::from_str(&matrices.to_string()));
+    result.push(&js_sys::Float64Array::from(opacity.as_slice()));
+    Ok(result)
+}
+
+#[wasm_bindgen]
 pub fn scene_geometry(method: &str, input: &str) -> String {
     let result = serde_json::from_str(input)
         .map_err(|_| "invalid geometry arguments")

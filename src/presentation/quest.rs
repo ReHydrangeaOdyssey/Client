@@ -183,3 +183,8 @@ impl QuestPresentation {
         }
     }
 }
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn field_opacities(pairs: &[[f64; 2]]) -> Vec<f64> {
+    // Effective opacity = local part opacity multiplied by actor opacity.
+    pairs.iter().map(|[local, actor]| local * actor).collect()
+}

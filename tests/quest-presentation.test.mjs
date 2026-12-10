@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {QuestPresentation} from "../web/quest/battle/quest-presentation.js";
+import {buildQuestFieldNodes} from "../web/quest/battle/quest-field-drawing.js";
 import {presentNormalAction} from "../web/quest/battle/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/battle/quest-skill-motion.js";
 import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from "../web/quest/battle/quest-effect.js";
@@ -29,6 +30,21 @@ import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrd
   bodyHit, nearestFace, attackDestination, hitDelay, attackEffect} from "../web/quest/battle/quest-geometry.js";
 
 const origin = {x: 0, y: 0};
+
+test("Quest field blends opacity without changing the browser image or unfaded tint", () => {
+  const matrix = [1, 0, 0, 1, 0, 0];
+  const image = {};
+  const tint = [0.25, 1, 0, 0.1 + 0.2];
+  const alpha = 0.7;
+  const actors = [{instance_id:4, matrix, alpha}, {instance_id:9, matrix, alpha:1}];
+  const nodes = buildQuestFieldNodes(actors, () => [{image, matrix, tint}, {image, matrix}]);
+  assert.deepEqual(nodes.map(node => node.ref), ["quest.4.0", "quest.4.1", "quest.9.0", "quest.9.1"]);
+  assert.equal(nodes[0].image, image);
+  assert.deepEqual(nodes[0].tint, [0.25, 1, 0, tint[3] * alpha]);
+  assert.deepEqual(nodes[1].tint, [1, 1, 1, alpha]);
+  assert.equal(nodes[2].tint, tint);
+  assert.equal(nodes[3].tint, undefined);
+});
 
 test("admitted Quest Voice reuses prepared audio and stays silent for missing or invalidated inputs", async () => {
   const reads = [];
