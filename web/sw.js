@@ -1015,7 +1015,10 @@ async function fetchDistributionFile(request, event) {
       return Response.error();
     return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
   }
-  if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
+  if (request.headers.get("X-ReORSG-Redownload") === "1") {
+    if (!request.url.startsWith(scope)) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
   const requested = new URL(request.url);
   if (request.mode === "navigate" && requested.pathname === new URL("client.html", scope).pathname)
     return Response.redirect(scope, 302);

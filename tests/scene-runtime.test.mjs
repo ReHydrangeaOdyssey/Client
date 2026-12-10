@@ -1327,7 +1327,12 @@ test("Service Worker refuses a missing Active file without disabling explicit re
         activePointer = await response.text();
       },
     })},
-    fetch: async request => {
+    fetch: async (request, options) => {
+      if (request.headers.get("X-ReORSG-Redownload") === "1") {
+        assert.equal(options.cache, "no-store");
+        assert.equal(options.mode, "same-origin");
+        assert.equal(options.redirect, "error");
+      }
       network.push(request.url);
       return new Response("network");
     },
