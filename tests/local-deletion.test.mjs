@@ -1062,6 +1062,10 @@ async function checkCommittedImportRepair(t, provideFile) {
   const resumed = await withAssetImportJob(assets, await generation(), signal, () => resumeImportFiles({
     id:job.job_id, attemptId:1, sourceKind:"folder", label:"fixture", move:false,
     sources:[sources[1]], signal, onResult:(_source, outcome) => results.push(outcome),
+    onTotal:(total, counts) => {
+      assert.equal(total, 2);
+      assert.deepEqual(counts, {finished:0, ready:1});
+    },
   }));
   assert.deepEqual(resumed, {ready:true, hasIssues:false});
   assert.deepEqual(results.map(result => [result.importId, result.state]), [[last.import_id, "ready"]]);

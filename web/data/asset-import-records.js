@@ -226,7 +226,8 @@ export function readResumableImport(id, attemptId) {
     const records = items.sort((left, right) => left.source_index - right.source_index);
     const unread = [];
     let hasIssues = false;
-    let hasReady = false;
+    let finished = 0;
+    let ready = 0;
     for (const [index, item] of records.entries()) {
       if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
           !ITEM_STATES.includes(item.state) ||
@@ -234,10 +235,11 @@ export function readResumableImport(id, attemptId) {
           (!job.enumeration_complete && item.state !== "unread"))
         throw new Error("再開する素材の記録を確認できません。");
       if (item.state === "unread") unread.push(item);
+      if (item.state === "finished") finished++;
+      if (item.state === "ready") ready++;
       hasIssues ||= item.result === "failed";
-      hasReady ||= item.state === "ready";
     }
-    return {job, items:unread, hasIssues, hasReady};
+    return {job, items:unread, hasIssues, finished, ready, total:records.length};
   });
 }
 

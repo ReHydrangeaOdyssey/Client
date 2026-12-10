@@ -55,14 +55,15 @@ export const excludedReasons = {
   invalid_name: "ファイル名に使用できない文字が含まれています。",
 };
 
-export function importSummary(results, total, stopped) {
+export function importSummary(results, total, stopped, previouslyProcessed = 0) {
   const counts = new Map();
   for (const result of results) counts.set(result.kind, (counts.get(result.kind) ?? 0) + 1);
   const excluded = counts.get("除外") ?? 0;
-  const finished = results.length - excluded;
+  const finished = previouslyProcessed + results.length - excluded;
   const parts = ["新規", "上書き", "同一内容", "保留", "スキップ", "失敗", "除外"]
     .map(kind => `${kind} ${counts.get(kind) ?? 0}件`);
   parts.push(total === null ? "未処理総数未確定" : `未処理 ${total - finished}件`);
+  if (previouslyProcessed) parts.push(`再開前に処理済み ${previouslyProcessed}件`);
   return [stopped ?? (total === 0 ? "取り込み対象のファイルがありません。"
     : ["保留", "スキップ", "失敗", "除外"].some(kind => counts.has(kind))
       ? "確認が必要な項目があります" : "取り込み完了"), parts.join(" ／ ")].join("\n");
