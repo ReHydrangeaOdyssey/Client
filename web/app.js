@@ -139,11 +139,7 @@ async function initialize(networkOnly = false) {
     retry.disabled = false;
     redownload.hidden = false;
     if (document.body?.inert) document.body.inert = false;
-    activeRuntime?.server?.destroy();
-    const dispose=pendingDispose??activeRuntime?.disposeLocalControllers;
-    dispose?.();pendingDispose=null;activeRuntime=null;
-    activeView?.destroy();activeView=null;
-    activeAudio?.destroy();activeAudio=null;
+    stopActiveRuntime();
     showStartupRecovery(outcome, {
       signal: controller.signal, startupPhase: startupProgressUI.phase,
       retry, redownload, recoveryDescription, message, startupErrorContext,
@@ -157,7 +153,9 @@ async function initialize(networkOnly = false) {
 let validateDistributionSources;
 function stopActiveRuntime() {
   activeRuntime?.server?.destroy();
-  activeRuntime?.disposeLocalControllers();
+  const dispose = pendingDispose ?? activeRuntime?.disposeLocalControllers;
+  dispose?.();
+  pendingDispose = null;
   activeRuntime = null;
   activeView?.destroy();
   activeView = null;
