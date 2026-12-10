@@ -40,11 +40,13 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now,
   visibility = globalThis.document, page = globalThis.window}) {
   let busy = false;
-  return async ({origin, continueTransition, current, prepare}) => {
-    if (busy || !current() || runtime.active !== origin) return fail("クエストの開始処理中です。");
+  return async ({origin, continueTransition, current, requestCurrent = current, prepare}) => {
+    if (busy || !current() || !requestCurrent() || runtime.active !== origin)
+      return fail("クエストの開始操作が更新されたか、準備中です。");
     busy = true;
     try {
-      const identityCurrent = captureIdentity();
+      const identity = captureIdentity();
+      const identityCurrent = () => requestCurrent() && identity();
       const entered = await enterLoading({
         enter:stage => continueTransition ? continueTransition("loading", authorization, stage) : enterScene("loading", stage),
         origin, current:() => current() && identityCurrent(), now, schedule, cancel, visibility, page, reportTimeout,
@@ -114,10 +116,10 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       try {
         setStage(stage, stageCode);
         const beforeDeadline = () => !expire();
-        const attempt = await boundary(() => expire() ?? prepare({
+        const attempt = await boundary(() => expire() ?? (valid() ? prepare({
           origin, valid, beforeDeadline, stillCurrent, setStage, resources, waitMinimum, signal:controller.signal,
           trackBattle: scene => { battle = scene; },
-        }));
+        }) : fail("クエストの開始操作が更新されました。")));
         const result = attempt.ok ? attempt.value : attempt;
         if (result.ok && runtime.active !== loading) {
           admitted = true;

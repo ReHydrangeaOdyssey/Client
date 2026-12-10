@@ -37,7 +37,7 @@ export function installOfflineQuestEntry(runtime, {
     });
     if (!atOrigin()) return fail("クエストの開始操作が更新されました。");
     const result = runAdmission
-      ? await runAdmission({origin:from, continueTransition, current, prepare})
+      ? await runAdmission({origin:from, continueTransition, current, requestCurrent:valid, prepare})
       : await prepare();
     const recoveryScene = runtime.active === from || ["quest_buttle", "loading"].includes(runtime.active?.scene) ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);

@@ -346,6 +346,27 @@ test("Quest admission abandons a prepared battle if its distribution identity ch
   assert.deepEqual(result, {ok:false, error:"Distribution changed", sceneRestored:true});
   assert.equal(runtime.active.scene, origin.scene);
 });
+test("Quest admission restores the origin if the selection expires as loading is shown", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  let now = 0;
+  let selected = true;
+  const run = questAdmissionLoading({
+    runtime, now:() => now, setStatus() {}, cancel() {},
+    schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },
+    reportTimeout:() => assert.fail("A stale selection is not a timeout"),
+    enterScene(scene) {
+      if (scene === "loading") selected = false;
+      return {ok:true, value:runtime.active = {scene}};
+    },
+  });
+  const result = await run({origin,current:() => true,requestCurrent:() => selected,
+    prepare:() => assert.fail("Stale selections cannot prepare a battle")});
+  assert.equal(result.ok,false);
+  assert.equal(result.sceneRestored,true);
+  assert.equal(runtime.active.scene,origin.scene);
+});
+
 test("Quest preparation expires on foreground return before a delayed timer runs", async () => {
   const origin = {scene:"quest_select"};
   const runtime = {active:origin};
