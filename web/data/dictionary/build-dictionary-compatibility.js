@@ -3,8 +3,8 @@ import {rustCore} from "../../shared/rust-core.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {decodeScene} from "../../scene/scene-schema.js";
 import {confirmCriticalSceneFiles} from "../../scene/scene-resources.js";
-import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution-files.js";
-import {isOptionalScene} from "../distribution-scenes.js";
+import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {isOptionalScene} from "../distribution/distribution-scenes.js";
 
 const extensions = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
 const decoder = new TextDecoder("utf-8", {fatal:true});

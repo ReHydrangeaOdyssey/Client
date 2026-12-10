@@ -1,6 +1,6 @@
 import "../../build-state.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
-import {requestBuildWorker} from "../distribution-worker.js";
+import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {fail, ok} from "../../shared/io.js";
 import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "../dictionary/dictionary-generation.js";
 import {verifyAssetWriterStopped} from "../asset-writer-state.js";

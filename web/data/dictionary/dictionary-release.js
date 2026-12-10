@@ -2,7 +2,7 @@ import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, read
   writeFile} from "../../shared/io.js";
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../offline-store.js";
-import {verifiedBytes} from "../distribution-files.js";
+import {verifiedBytes} from "../distribution/distribution-files.js";
 import {corruptData, invalidPublishedData} from "../data-validation.js";
 import {requireSettledAssetOperations} from "../asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";

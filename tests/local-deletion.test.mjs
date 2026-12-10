@@ -6,7 +6,7 @@ import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
-import {storeStaticFile} from "../web/data/distribution-files.js";
+import {storeStaticFile} from "../web/data/distribution/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
@@ -199,12 +199,12 @@ test("a Wave that reaches the deadline during clock activation leaves input lock
 import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
-import {activateStagedDistribution} from "../web/data/distribution.js";
+import {activateStagedDistribution} from "../web/data/distribution/distribution.js";
 import {applyClientBuild} from "../web/data/client-build/client-build-apply.js";
 import {gameDataError} from "../web/data/game-data-diagnostics.js";
-import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
+import {collectDistributionFiles} from "../web/data/distribution/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
-import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
+import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../web/economy/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";

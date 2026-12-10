@@ -1,4 +1,4 @@
-import {boundary, fail, ok} from "../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {readActiveCacheName} from "./distribution-files.js";
 
 const ACTIVATION_TIMEOUT_MS = 10000;
@@ -59,7 +59,7 @@ export async function activateInitialDistribution(control, activeUrl, journal, s
   const logContext = {stage:"activate_service_worker", api:"service_worker",
     manifest_sha256:manifestHash, operation_id:operationId, has_active:activeName !== null};
   const workerResult = await boundary(async () => {
-    const registration = await navigator.serviceWorker.register("./sw.js", {scope:"./", updateViaCache:"none"});
+    const registration = await navigator.serviceWorker.register("../sw.js", {scope:"./", updateViaCache:"none"});
     await waitForWorker(signal);
     return registration.active;
   });

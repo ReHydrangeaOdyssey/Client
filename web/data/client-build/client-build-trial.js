@@ -1,7 +1,7 @@
 import {setRustCore} from "../../shared/rust-core.js";
 import {confirmStartupBuild, rollbackStartupBuild} from "./client-build-startup.js";
-import {requestBuildWorker} from "../distribution-worker.js";
-import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "../distribution-files.js";
+import {requestBuildWorker} from "../distribution/distribution-worker.js";
+import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "../distribution/distribution-files.js";
 import {offlineTransaction} from "../offline-store.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "../asset-source.js";

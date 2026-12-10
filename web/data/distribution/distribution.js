@@ -1,14 +1,14 @@
-import {corruptData} from "./data-validation.js";
-import {distributionBaseUrl} from "../shared/distribution-url.js";
-import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
-import {boundary, fail, assetPolicy, ok} from "../shared/io.js";
+import {corruptData} from "../data-validation.js";
+import {distributionBaseUrl} from "../../shared/distribution-url.js";
+import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
+import {boundary, fail, assetPolicy, ok} from "../../shared/io.js";
 import {activateInitialDistribution} from "./distribution-worker.js";
 import {checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild, readStagedDistributionMetadata} from "./distribution-metadata.js";
 import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal} from "./distribution-persistence.js";
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
-import {stageClientBuild} from "./client-build/client-build-candidate.js";
+import {stageClientBuild} from "../client-build/client-build-candidate.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,

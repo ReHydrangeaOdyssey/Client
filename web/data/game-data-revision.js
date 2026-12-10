@@ -1,5 +1,5 @@
 import {boundary} from "../shared/io.js";
-import {checkDistributionRevision} from "./distribution-metadata.js";
+import {checkDistributionRevision} from "./distribution/distribution-metadata.js";
 import {gameDataError} from "./game-data-diagnostics.js";
 
 export async function checkGameDataRevision(activeBuild) {

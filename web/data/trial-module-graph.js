@@ -1,4 +1,4 @@
-import {cacheFile} from "./distribution-files.js";
+import {cacheFile} from "./distribution/distribution-files.js";
 
 const decoder = new TextDecoder("utf-8", {fatal:true});
 const prefix = "reorsg-trial/";

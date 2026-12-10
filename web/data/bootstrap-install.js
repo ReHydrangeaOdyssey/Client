@@ -1,13 +1,13 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {boundary, fail, ok} from "../shared/io.js";
-import {readFixedClientBuild} from "./distribution-metadata.js";
+import {readFixedClientBuild} from "./distribution/distribution-metadata.js";
 import {stageClientBuild} from "./client-build/client-build-candidate.js";
 import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary/dictionary-release.js";
 import {checkedDictionaryReplacement, syncDictionaryPointer} from "./dictionary/dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {requestBuildWorker} from "./distribution-worker.js";
+import {requestBuildWorker} from "./distribution/distribution-worker.js";
 import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
 import {applyClientBuild} from "./client-build/client-build-apply.js";
 import {reportError} from "../shared/error-log.js";

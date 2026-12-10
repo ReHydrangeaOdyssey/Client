@@ -1,5 +1,5 @@
 import {digest, opfsDirectory, readOpfsFile, readOpfsFileIfPresent} from "../../shared/io.js";
-import {buildCandidatePrefix, revisionPattern, staticManifestPath} from "../distribution-cache-names.js";
+import {buildCandidatePrefix, revisionPattern, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import "../../build-state.js";
 
 let selectedBuild = null;
