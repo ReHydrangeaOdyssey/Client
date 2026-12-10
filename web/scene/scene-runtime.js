@@ -4,11 +4,6 @@ import {decodeScene} from "./scene-schema.js";
 
 export const SCENE_TRANSITION_TIMEOUT_MS = 60_000;
 
-export function validateSceneIndex(wasm,index) {
-  const core=new wasm.SceneRuntimeCore();
-  try{return JSON.parse(core.call("setIndex",JSON.stringify([index])));}finally{core.free();}
-}
-
 export class SceneRuntime {
   #wasm;
   #core;

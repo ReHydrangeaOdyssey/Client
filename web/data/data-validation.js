@@ -1,4 +1,4 @@
-import {validateSceneIndex} from "../scene/scene-runtime.js";
+import {validateSceneIndex} from "../scene/scene-schema.js";
 import {ok} from "../shared/io.js";
 import {invalidPublishedData, missingData} from "./distribution/distribution-errors.js";
 
