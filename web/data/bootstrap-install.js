@@ -14,7 +14,7 @@ import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
 import {INITIAL_PROGRESS_SCENE} from "./distribution-scenes.js";
 
-export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart}) {
+export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart, allowPartial = false}) {
   await init();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install"], async () => {
@@ -77,6 +77,8 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         }, scope, record, {unavailableScenes:new Set([INITIAL_PROGRESS_SCENE, ...built.value.unavailable.keys()])});
         signal?.throwIfAborted();
         if (!compatible.ok) return compatible;
+        const complete = [...built.value.unavailable.keys()].every(path => path === INITIAL_PROGRESS_SCENE);
+        if (!complete && !allowPartial) return ok({requiresPartialConfirmation:true});
         // Service Worker adoption and the dictionary pointer must finish together.
         onCommitStart?.();
         const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
@@ -89,7 +91,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         if (!cleared.ok) reportError("INITIAL_DICTIONARY_CACHE_CLEANUP_FAILED", {
           component:"bootstrap", operation:"clear_initial_dictionary_cache", exception:cleared.exception,
         });
-        return ok({complete:[...built.value.unavailable.keys()].every(path => path === INITIAL_PROGRESS_SCENE)});
+        return ok({complete});
       } finally {
         closePreview?.();
       }

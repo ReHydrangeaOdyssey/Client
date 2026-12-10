@@ -3,6 +3,7 @@ const progress = document.querySelector("#boot-progress");
 const retry = document.querySelector("#boot-retry");
 const install = document.querySelector("#boot-install");
 const installCancel = document.querySelector("#boot-install-cancel");
+const usePrepared = document.querySelector("#boot-use-prepared");
 const repair = document.querySelector("#boot-repair");
 const replacementApply = document.querySelector("#boot-replacement-apply");
 const questRecovery = document.querySelector("#boot-quest-recovery");
@@ -70,6 +71,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
+  usePrepared.hidden = true;
   repair.hidden = true;
   replacementApply.hidden = true;
   replacement = null;
@@ -139,7 +141,7 @@ function startInitialAcquisition() {
   void acquire(false);
 }
 
-async function acquire(repairing) {
+async function acquire(repairing, allowPartial = false) {
   if (install.disabled) return;
   initialAcquisitionPending = false;
   const download = repairing ? null : new AbortController();
@@ -149,6 +151,7 @@ async function acquire(repairing) {
     installCancel.hidden = false;
     installCancel.disabled = false;
   }
+  usePrepared.hidden = true;
   replacement = null;
   replacementApply.hidden = true;
   install.disabled = true;
@@ -169,7 +172,7 @@ async function acquire(repairing) {
         BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal);
     if (!repairing && prepared?.ok) initialPrepared = {controller, prepared};
     signal?.throwIfAborted();
-    let result = await acquirePrepared(prepared, repairing, signal);
+    let result = await acquirePrepared(prepared, repairing, signal, allowPartial);
     if (repairing && !prepared?.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
       prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
       result = await acquirePrepared(prepared, repairing);
@@ -179,6 +182,12 @@ async function acquire(repairing) {
       reportBootFailure("acquire_build", result, prepared);
       status.textContent = result.error;
       retry.hidden = false;
+      return;
+    }
+    if (result.value?.requiresPartialConfirmation) {
+      install.textContent = "初回データの取得を再試行";
+      status.textContent = "共通の起動データを確認しました。一部の機能の配布データは取得できていません。";
+      usePrepared.hidden = false;
       return;
     }
     if (prepared.replacing) {
@@ -209,7 +218,7 @@ async function acquire(repairing) {
   }
 }
 
-async function acquirePrepared(prepared, repairing, signal) {
+async function acquirePrepared(prepared, repairing, signal, allowPartial) {
   if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash)) {
     const messages = {
       fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
@@ -225,7 +234,7 @@ async function acquirePrepared(prepared, repairing, signal) {
   signal?.throwIfAborted();
   let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
   if (prepared.replacing) action = installer.prepareReplacementBuild;
-  return action({...prepared, signal, progressCanvas:document.querySelector("#boot-progress-scene"),
+  return action({...prepared, signal, allowPartial, progressCanvas:document.querySelector("#boot-progress-scene"),
     onCommitStart() {
       installCancel.disabled = true;
       status.textContent = "検証済みの配布データを確定しています…";
@@ -243,6 +252,9 @@ async function acquirePrepared(prepared, repairing, signal) {
 }
 
 install.addEventListener("click", () => void acquire(false));
+usePrepared.addEventListener("click", () => {
+  if (!usePrepared.hidden) void acquire(false, true);
+});
 installCancel.addEventListener("click", () => {
   if (!initialDownload || installCancel.disabled) return;
   installCancel.disabled = true;

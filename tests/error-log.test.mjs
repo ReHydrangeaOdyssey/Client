@@ -722,6 +722,44 @@ test("Bootstrap leaves interrupted initial acquisition waiting after a page rest
   assert.equal(runInContext("initialAcquisitionPending", context),false);
 });
 
+test("Bootstrap offers partial use only after binding it to a separate user action", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const querySelector = name => {
+    if (!nodes.has(name)) nodes.set(name, {
+      addEventListener(_type, callback) {this.onClick = callback;},
+      removeAttribute() {},
+    });
+    return nodes.get(name);
+  };
+  const scope = "https://client.test/play/";
+  const controller = {postMessage(message, [port]) {
+    assert.equal(message.type, "bootstrap-prepare");
+    port.postMessage({ok:true, id:7, hash:"a".repeat(64)});
+    port.close();
+  }};
+  const attempts = [];
+  const context = createContext({
+    URL, MessageChannel, AbortController, clearTimeout, setTimeout, document:{querySelector},
+    location:{href:scope}, navigator:{serviceWorker:{controller}},
+    acquireCandidate(allowPartial) {
+      attempts.push(allowPartial);
+      return allowPartial ? {ok:false,error:"fixture stopped before adoption"}
+        : {ok:true,value:{requiresPartialConfirmation:true}};
+    },
+  });
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  runInContext("acquirePrepared = (_prepared, _repair, _signal, allowPartial) => acquireCandidate(allowPartial)", context);
+  await runInContext("acquire(false)", context);
+  assert.deepEqual(attempts, [false]);
+  const usePrepared = querySelector("#boot-use-prepared");
+  assert.equal(usePrepared.hidden, false);
+  usePrepared.onClick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(attempts, [false, true]);
+  assert.equal(usePrepared.hidden, true);
+});
+
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
