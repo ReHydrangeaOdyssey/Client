@@ -2243,6 +2243,11 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   assert.equal(runtime.registerCondition("ready", () => true).ok, true);
   const enterScene = (name, stage) => runtime.transition(name, "version", 1, authorization, stage);
   assert.equal((await enterScene("quest_select")).ok, true);
+  assert.equal((await enterScene("loading")).ok, true);
+  assert.equal((await runtime.transition("quest_select", "version", 1)).ok, false);
+  assert.equal((await enterScene("loading")).ok, false);
+  assert.equal((await enterScene("quest_select")).ok, true);
+  events.splice(0, events.length - 1);
   const runAdmission = questAdmissionLoading({
     runtime, enterScene, authorization, now:() => now, setStatus() {}, cancel() {},
     schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },

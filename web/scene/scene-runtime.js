@@ -108,11 +108,14 @@ export class SceneRuntime {
     return this.#adapters.switchBgm(name, signal);
   }
   async transition(name, version, generation, authorization, stage) {
-    const permitted = this.#adapters.canTransition?.(name, authorization);
-    if (permitted?.ok === false) return permitted;
     const previous = this.#active;
     const questAuthorized = this.#questAuthorization !== null && authorization === this.#questAuthorization;
     const inQuestLoading = questAuthorized && previous?.scene === "loading";
+    if (previous?.scene === "loading" && this.#questLoadingOrigin &&
+        !(inQuestLoading && [this.#questLoadingOrigin, "quest_buttle"].includes(name)))
+      return fail("クエストの準備中は画面を切り替えられません。");
+    const permitted = this.#adapters.canTransition?.(name, authorization);
+    if (permitted?.ok === false) return permitted;
     const returningToOrigin = questAuthorized && name === this.#questLoadingOrigin &&
       (inQuestLoading || previous?.scene === "quest_buttle");
     const enteringBattle = inQuestLoading && name === "quest_buttle";
