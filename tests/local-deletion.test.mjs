@@ -26,6 +26,7 @@ import {projectBuildMetadata} from "../web/data/distribution-manifest-projection
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
   saveOfflineDraw} from "../web/data/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
+import {installDisplayModelSettings} from "../web/quest/display-model-settings-ui.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
   prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary-staging.js";
@@ -1676,6 +1677,43 @@ test("enemy display selection saves preserve the previous settings on a failed s
     assert.equal((await saveEnemyDisplaySelection(gameAssets,replacement,0)).ok,true);
     assert.deepEqual((await readEnemyDisplaySettings()).selections,[replacement]);
   } finally { env.restore(); }
+});
+
+test("Display model settings require an explicit model file, actor and Armature selection", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  Object.defineProperty(globalThis, "document", {configurable:true,value:{createElement:() => ({})}});
+  const controls = new Map();
+  const panel = {open:true, querySelector(selector) {
+    const control = {value:"", replaceChildren(...options) { this.value = options[0]?.value ?? ""; }};
+    controls.set(selector, control);
+    return control;
+  }};
+  const source = {
+    characterChoices:async () => [{character_id:1001,label:"Actor"}],
+    enemyDisplayChoices:() => [[1,2]],
+    activeDisplayModels:() => ({3:{structure_sha256:"a".repeat(64),armatures:["actor"]}}),
+  };
+  const dispose = installDisplayModelSettings(panel, {gameAssets:() => source,
+    assets:{paths:async () => new Set(["model.ExportJson"])},current:() => true});
+  t.after(dispose);
+  await panel.ontoggle();
+  assert.equal(controls.get("[data-model-load]").disabled,true);
+  assert.equal(controls.get("[data-model-save]").disabled,true);
+  const file = controls.get("[data-model-file]");
+  file.value = "model.ExportJson";
+  file.onchange();
+  assert.equal(controls.get("[data-model-load]").disabled,false);
+  const target = controls.get("[data-model-target]");
+  target.value = "[1001]";
+  target.onchange();
+  assert.equal(controls.get("[data-model-save]").disabled,true);
+  const armature = controls.get("[data-model-armature]");
+  armature.value = '["3","actor"]';
+  armature.onchange();
+  assert.equal(controls.get("[data-model-save]").disabled,false);
 });
 
 test("initial dictionary publication and replacement have distinct Scene prerequisites", async () => {

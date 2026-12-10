@@ -5,8 +5,9 @@ import {readCharacterDisplaySettings, removeCharacterDisplaySelection, saveChara
 import {readEnemyDisplaySettings, removeEnemyDisplaySelection, saveEnemyDisplaySelection}
   from "./enemy-display-settings.js";
 
-function replaceChoices(select, rows) {
+function replaceChoices(select, rows, placeholder) {
   const previous = select.value;
+  if (placeholder) rows = [["", placeholder], ...rows];
   select.replaceChildren(...rows.map(([key, label]) => {
     const option = document.createElement("option");
     option.value = key;
@@ -87,14 +88,14 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
       if (!indexed.has(encoded)) indexed.set(encoded, key.length === 1
         ? `Character ID ${key[0]}（設定済み）` : `Quest ${key[0]}・敵 ${key[1]}（設定済み）`);
     }
-    replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : []);
+    replaceChoices(file, paths.ok ? [...paths.value].sort().map(path => [path, path]) : [], "構造モデルを選択");
     replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
       restoreKey(entry),
       `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}・${entry.armature_name}`,
     ])]);
-    replaceChoices(target, [...indexed]);
+    replaceChoices(target, [...indexed], "表示対象を選択");
     replaceChoices(armature, Object.entries(models).flatMap(([id, model]) =>
-      model.armatures.map(name => [JSON.stringify([id, name]), `モデル ${id}・${name}`])));
+      model.armatures.map(name => [JSON.stringify([id, name]), `モデル ${id}・${name}`])), "Armatureを選択");
     if (!paths.ok) return fail(paths.error);
   }
 
@@ -174,14 +175,15 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
   panel.ontoggle = () => {
     visit++;
     choiceContext = null;
+    if (!panel.open) file.value = registration.value = target.value = armature.value = "";
     return run(readChoices);
   };
-  file.onchange = target.onchange = orientation.onchange = armature.onchange = render;
+  file.onchange = registration.onchange = target.onchange = orientation.onchange = armature.onchange = render;
   render();
   return () => {
     disposed = true;
     panel.open = false;
     panel.ontoggle = load.onclick = save.onclick = remove.onclick = null;
-    file.onchange = target.onchange = orientation.onchange = armature.onchange = null;
+    file.onchange = registration.onchange = target.onchange = orientation.onchange = armature.onchange = null;
   };
 }
