@@ -5,7 +5,7 @@ import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {transform, imageGeometry} from "../graphics/scene-geometry.js";
-import {disposeSceneResources, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
+import {disposeSceneResources, invalidateSceneAudio, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
@@ -42,7 +42,19 @@ export class SceneView {
       // The decoder publishing this notification may still be resolving a new resource.
       queueMicrotask(() => {
         if (this.current !== state || state.disposed) return;
-        try { this.refreshInvalidatedAssets(state, detail.path); }
+        try {
+          this.refreshInvalidatedAssets(state, detail.path);
+          const invalidatedAudio = invalidateSceneAudio(state, detail.path);
+          const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
+          if (invalidatedAudio.includes(desiredBgm)) {
+            void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
+              if (!result.ok && this.current === state && result.error !== "permission_pending")
+                this.onError(result.error, "AUDIO_PLAYBACK_FAILED");
+            }).catch(error => {
+              if (this.current === state) this.onError(error.message, "AUDIO_PLAYBACK_FAILED");
+            });
+          }
+        }
         catch (error) { this.onError(error.message, "SCENE_ASSET_LOAD_FAILED"); }
       });
     };
@@ -133,6 +145,7 @@ export class SceneView {
         }
       }
       if (!criticalOnly && selected.value !== null) {
+        state.bgmReference = selected.value;
         state.selectedBgm = await state.audio.get(selected.value);
         signal?.throwIfAborted();
         state.bgmError = state.audioErrors?.get(selected.value);
@@ -323,20 +336,24 @@ export class SceneView {
     const selected = this.selectBgm(state.scene, name);
     if (!selected.ok) return selected;
     const request = state.bgmRequest = Symbol();
+    state.pendingBgmReference = selected.value;
     const isCurrent = () => this.#isCurrentBgmRequest(state, request) && !signal?.aborted;
-    const resource = await prepareSceneAudio(state, selected.value);
-    if (!isCurrent())
-      return fail("Scene BGM request is stale");
-    if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
     try {
+      const resource = await prepareSceneAudio(state, selected.value);
+      if (!isCurrent()) return fail("Scene BGM request is stale");
+      if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
       const prepared = await this.audio?.prepareBgmPlayback?.(resource);
       if (!isCurrent()) {
         prepared?.dispose();
         return fail("Scene BGM request is stale");
       }
-      return await this.audio?.play(resource, "bgm", prepared, isCurrent) ?? ok(null);
+      const playing = await this.audio?.play(resource, "bgm", prepared, isCurrent) ?? ok(null);
+      if (isCurrent() && (playing.ok || playing.error === "permission_pending")) state.bgmReference = selected.value;
+      return playing;
     } catch (error) {
       return fail(error.message ?? error);
+    } finally {
+      if (state.bgmRequest === request) state.pendingBgmReference = null;
     }
   }
 

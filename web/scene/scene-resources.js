@@ -145,11 +145,16 @@ export function prepareSceneAudio(state, reference) {
   if (kind !== "bgm" && kind !== "se") return;
   const data = state.scene.assets[kind]?.[reference.slice(dot + 1)];
   if (!data) return;
+  state.audioReads ??= new Map();
+  const reads = state.assets.trackAssetReads?.(state.signal);
+  if (reads) state.audioReads.set(reference, reads);
+  const signal = reads?.signal ?? state.signal;
+  const current = () => !state.disposed && !signal?.aborted && state.audio.get(reference) === pending;
   const pending = Promise.resolve().then(() => {
-    if (!state.disposed && !state.signal?.aborted) return state.assets.audio(state.signal
-      ? {...data, useKind:kind, signal:state.signal, persistKey:false} : {...data, useKind:kind});
+    if (current()) return state.assets.audio({...data, useKind:kind, signal,
+      ...(state.signal && {persistKey:false})});
   }).then(resource => {
-    if (state.disposed || state.signal?.aborted) {
+    if (!current()) {
       resource?.dispose?.();
       return;
     }
@@ -157,11 +162,27 @@ export function prepareSceneAudio(state, reference) {
     state.ready.add(reference);
     return resource;
   }).catch(error => {
+    if (!current()) return;
     state.audioErrors ??= new Map();
     state.audioErrors.set(reference, error);
-  });
+  }).finally(() => reads?.finish());
   state.audio.set(reference, pending);
   return pending;
+}
+
+export function invalidateSceneAudio(state, path) {
+  const invalidated = [];
+  for (const [reference, reads] of state.audioReads ?? []) {
+    if (!reads.paths.has(path)) continue;
+    reads.cancel();
+    state.audioReads.delete(reference);
+    state.audio.get(reference)?.then(resource => resource?.dispose?.());
+    state.audio.delete(reference);
+    state.audioErrors?.delete(reference);
+    state.ready.delete(reference);
+    invalidated.push(reference);
+  }
+  return invalidated;
 }
 
 export function disposeSceneResources(state, renderer) {
@@ -176,5 +197,6 @@ export function disposeSceneResources(state, renderer) {
     animation.dispose();
   }
   state.animations.clear();
+  for (const reads of state.audioReads?.values() ?? []) reads.cancel();
   for (const pending of state.audio.values()) pending.then(resource => resource?.dispose?.());
 }

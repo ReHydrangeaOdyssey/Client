@@ -15,7 +15,7 @@ import {createAssetImportScreen} from "../web/data/asset-import-screen.js";
 import {describeImportInterruption, importPausedMessage} from "../web/data/asset-import-errors.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
-import {loadSceneModel} from "../web/scene/scene-resources.js";
+import {invalidateSceneAudio, loadSceneModel, prepareSceneAudio} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installQuestForeground} from "../web/quest/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
@@ -2342,6 +2342,36 @@ test("a registered Gacha action requires the current Gacha Scene and no JSON tra
   assert.deepEqual(draws,[]);
   assert.equal((await action.execute({})).ok,true);
   assert.deepEqual(draws,["GACHA_NORMAL_10"]);
+});
+
+test("invalidated Scene audio drops a late decode and is resolved on the next request", async () => {
+  const path = "./assets/audio/tap.hca";
+  const reference = "se.tap";
+  let complete;
+  let decodes = 0;
+  let disposed = 0;
+  const assets = {
+    trackAssetReads() {
+      const controller = new AbortController();
+      return {signal:controller.signal, paths:new Set([path]), finish() {}, cancel:() => controller.abort()};
+    },
+    audio() {
+      decodes++;
+      if (decodes === 1) return new Promise(resolve => { complete = resolve; });
+      return {hash:"new"};
+    },
+  };
+  const state = {scene:{assets:{se:{tap:{file:path}}}}, assets, audio:new Map(), ready:new Set()};
+  const first = prepareSceneAudio(state, reference);
+  await Promise.resolve();
+  assert.deepEqual(invalidateSceneAudio(state, "./assets/audio/other.hca"), []);
+  assert.deepEqual(invalidateSceneAudio(state, path), [reference]);
+  const next = prepareSceneAudio(state, reference);
+  complete({hash:"old", dispose:() => disposed++});
+  assert.equal(await first, undefined);
+  assert.equal((await next).hash, "new");
+  assert.equal(state.ready.has(reference), true);
+  assert.deepEqual([decodes, disposed], [2, 1]);
 });
 
 test("Scene audio uses explicit BGM selection and invalidates old effects after commit", async () => {
