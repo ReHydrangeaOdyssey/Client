@@ -234,6 +234,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   signal?.throwIfAborted();
   if (!validated.ok) return validated;
   const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
+  signal?.throwIfAborted();
   if (!managed.ok) return managed;
   if (readSource || repairActive) return ok({cacheName, managed:managed.value});
   if (initial) return ok({cacheName, managed:managed.value, unavailable});

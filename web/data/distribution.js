@@ -19,14 +19,18 @@ let rejectedCandidate;
 async function repairActiveDistribution(activeBuild, baseUrl, onProgress, signal) {
   const fixed = await readFixedClientBuild(activeBuild, signal);
   const scope = new URL("./", baseUrl);
-  const repaired = fixed.ok ? await stageClientBuild(fixed.value, scope, onProgress, {repairActive:true}) : fixed;
+  const options = {repairActive:true, signal};
+  signal?.throwIfAborted();
+  const repaired = fixed.ok ? await stageClientBuild(fixed.value, scope, onProgress, options) : fixed;
+  signal?.throwIfAborted();
   if (repaired.ok || ![404, 410].includes(repaired.httpStatus)) return repaired;
   const published = await checkPublishedClientBuild(activeBuild, signal);
+  signal?.throwIfAborted();
   if (!published.ok) return published;
   if (published.value.changed)
     return {...fail("使用中のBuildの固定配布が終了しました。設定で公開中のBuildを確認してください。"),
       code:"CLIENT_BUILD_UPDATE_REQUIRED"};
-  return fixed.ok ? repaired : stageClientBuild(published.value, scope, onProgress, {repairActive:true});
+  return fixed.ok ? repaired : stageClientBuild(published.value, scope, onProgress, options);
 }
 
 export {activateStagedDistribution} from "./distribution-activation.js";
