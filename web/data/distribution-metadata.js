@@ -99,6 +99,12 @@ async function readInitialCandidateManifest(hash, scope, limit, signal) {
   return read.ok ? read.value : read;
 }
 
+function clientBuildUpdateRequired(path, currentId, publishedId) {
+  return {...fail("別のClient Buildが公開されています。現在のBuildを保持しました。"),
+    kind:"deferred", code:"CLIENT_BUILD_UPDATE_REQUIRED", path,
+    logContext:{expected_build_id:currentId, actual_build_id:publishedId}};
+}
+
 export async function checkDistributionRevision(currentGameData, activeBuild) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
@@ -113,8 +119,7 @@ export async function checkDistributionRevision(currentGameData, activeBuild) {
     const identity = assetPolicy("staticManifestV3", decoded.value);
     if (!identity.ok) return corruptData("manifest", path, identity.error);
     if (activeBuild?.id !== identity.value.client_build_id)
-      return {...fail("別のClient Buildが公開されています。現在のBuildを保持しました。"),
-        code:"CLIENT_BUILD_UPDATE_REQUIRED"};
+      return clientBuildUpdateRequired(path, activeBuild?.id, identity.value.client_build_id);
     return await digest(received.value) === activeBuild.manifestHash ? ok({changed:false})
       : corruptData("manifest", path, "client_build_manifest_conflict");
   }
@@ -122,8 +127,7 @@ export async function checkDistributionRevision(currentGameData, activeBuild) {
   if (!identity.ok) return corruptData("manifest", path, identity.error);
   const staticRevision = await digest(received.value);
   if (activeBuild && identity.value.client_build_id !== activeBuild.id)
-    return {...fail("別のClient Buildが公開されています。現在のBuildを保持しました。"),
-      code:"CLIENT_BUILD_UPDATE_REQUIRED"};
+    return clientBuildUpdateRequired(path, activeBuild.id, identity.value.client_build_id);
   if (activeBuild && staticRevision !== activeBuild.manifestHash)
     return corruptData("manifest", path, "client_build_manifest_conflict");
   if (!identity.value.game_data_changed) return ok({changed:false});

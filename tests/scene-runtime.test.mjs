@@ -684,6 +684,11 @@ test("initial distribution resumes only digest-matching staged files", async t =
   assert.deepEqual((await checkDistributionRevision([])).value,{changed:false});
   assert.deepEqual(requests.splice(0), ["./static_manifest.json"]);
   servedManifest = updatedManifest;
+  const buildUpdate = await checkDistributionRevision([], {id:7, manifestHash:hash(manifest)});
+  assert.equal(buildUpdate.code, "CLIENT_BUILD_UPDATE_REQUIRED");
+  assert.equal(buildUpdate.kind, "deferred");
+  assert.deepEqual(buildUpdate.logContext, {expected_build_id:7, actual_build_id:8});
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json"]);
   const sourcePath = "./game_assets_source.json";
   const sourceText = updatedFiles.get(sourcePath);
   updatedFiles.set(sourcePath,sourceText.replace("a".repeat(40),"b".repeat(40)));
