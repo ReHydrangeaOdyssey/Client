@@ -126,7 +126,9 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();
     const path = release.prefix + entry.path;
-    if (entry.size_bytes > limit.value) return {...fail("素材辞書が許容サイズを超えています。"), path};
+    if (entry.size_bytes > limit.value)
+      return {...invalidPublishedData("dictionary", path, "dictionary_size_limit_exceeded"),
+        logContext:{stage:"validate_dictionary_file_size", expected_size:limit.value, actual_size:entry.size_bytes}};
     let verified = localParts && await readMatchingDictionary(localParts, entry);
     const stagedUrl = initialStage && new URL(path, initialStage.scope);
     let fromStage = false;
@@ -151,7 +153,8 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
         return {...corruptData("dictionary", path, result.diagnostic), httpStatus:result.httpStatus,
           logContext:{stage:"read_dictionary_release", expected_size:entry.size_bytes, actual_size:result.actualSize,
             expected_sha256:entry.sha256}};
-      if (!result.ok) return result;
+      if (!result.ok) return {...result, dataType:"dictionary",
+        logContext:{stage:"fetch_dictionary_release", expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
       verified = await verifiedBytes(result.value, entry, "dictionary");
     }
     if (!verified.ok) return {...verified, path};
