@@ -1,5 +1,6 @@
 import core from "./wasm-core.mjs";
 import {installOfflineSceneActions} from "../web/quest/offline-scene-actions.js";
+import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/quest-admission-loading.js";
 import {installOfflineEconomyUI} from "../web/data/offline-economy-ui.js";
 import {installOfflineHomeView} from "../web/quest/offline-home-view.js";
 import assert from "node:assert/strict";
@@ -2179,6 +2180,51 @@ test("a guarded Scene transition prepares the field before committing once", asy
   assert.equal(runtime.active.scene,"quest_buttle");
   assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
   assert.equal((await captured("quest_buttle")).ok,false);
+});
+
+test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
+  const authorization = Symbol();
+  const names = ["loading", "quest_buttle", "quest_select"];
+  const scenes = names.map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+  }));
+  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"loading"}]}};
+  const events = [];
+  let now = 0;
+  const runtime = new SceneRuntime(core, {
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    prepare:async scene => ({ok:true, value:{scene, ready:new Set()}}),
+    dispose() {},
+    commit({scene}) { events.push(scene.scene); return {ok:true}; },
+    buttonData:() => button, applyEvents:() => ({ok:true}),
+  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+    version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
+      image:{}, button:scene === "quest_select" ? {begin:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:scene === "quest_select" ? ["ui.button.begin"] : [], critical:[], prefetch:[],
+  }))}), authorization);
+  assert.equal(runtime.setIndex({scenes}).ok, true);
+  assert.equal(runtime.registerCondition("ready", () => true).ok, true);
+  const enterScene = (name, stage) => runtime.transition(name, "version", 1, authorization, stage);
+  assert.equal((await enterScene("quest_select")).ok, true);
+  const runAdmission = questAdmissionLoading({
+    runtime, enterScene, authorization, now:() => now, setStatus() {}, cancel() {},
+    schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },
+    reportTimeout:failure => events.push(failure.code),
+  });
+  const origin = runtime.active;
+  assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
+    runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
+      assert.equal((await enterScene("quest_buttle", waitForQuestAdmissionStage(undefined, admission))).ok, true);
+      now = 60_000;
+      admission.trackBattle(runtime.active);
+      assert.equal(admission.beforeDeadline(), false);
+      return {ok:false, error:"Deadline expired before clock activation"};
+    }})).ok, true);
+  const result = await runtime.activate("ui.button.begin", {activationId:1, version:"version", generation:1});
+  assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+  assert.equal(result.sceneRestored, true);
+  assert.equal(runtime.active.scene, "quest_select");
+  assert.deepEqual(events, ["quest_select", "loading", "quest_buttle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
 });
 
 test("a registered Gacha action requires the current Gacha Scene and no JSON transition", async () => {
