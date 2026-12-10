@@ -1236,7 +1236,7 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
 });
 
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {
-  const saved = ["window", "navigator", "document", "fetch"].map(key =>
+  const saved = ["window", "navigator", "document", "fetch", "performance"].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis,key)]);
   t.after(() => {
     for (const [key, descriptor] of saved) {
@@ -1246,8 +1246,12 @@ test("startup update discovery expires and aborts its requests without waiting f
   });
   const signals = [];
   let onOnline;
+  let onPageShow;
   const mocks = {
-    window:{isSecureContext:true,addEventListener(type,callback) { if (type === "online") onOnline = callback; }},
+    window:{isSecureContext:true,addEventListener(type,callback) {
+      if (type === "online") onOnline = callback;
+      if (type === "pageshow") onPageShow = callback;
+    }, removeEventListener(type) { if (type === "pageshow") onPageShow = undefined; }},
     document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
     navigator:{serviceWorker:{addEventListener(){}}, locks:{request:() => assert.fail("expired discovery requested the lock")}},
     fetch:async (_url, options) => {
@@ -1260,6 +1264,17 @@ test("startup update discovery expires and aborts its requests without waiting f
   const active = {id:7,manifestHash:"a".repeat(64)};
   assert.deepEqual(await begin(active, performance.now() + 20), [null,null,null]);
   assert.ok(signals.length > 0 && signals.every(signal => signal.aborted));
+  const actualClock = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  let now = 10;
+  Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  const resumed = begin(active, 510);
+  now = 510;
+  onPageShow();
+  assert.deepEqual(await resumed, [null,null,null]);
+  assert.ok(signals.every(signal => signal.aborted));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(onPageShow, undefined);
+  Object.defineProperty(globalThis, "performance", actualClock);
   const requests = signals.length;
   await begin(active, performance.now() - 1);
   assert.equal(signals.length, requests);

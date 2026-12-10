@@ -45,21 +45,29 @@ function checkForStartup(active, deadline) {
   }
   const controller = new AbortController();
   let timer;
+  let reachDeadline;
+  const page = globalThis.window;
+  const visibility = globalThis.document;
   const expired = () => performance.now() >= deadline;
   const checks = updateManifestChecks(active, false, controller.signal)
     .map((pending, index) => pending.then(result => {
       if (!controller.signal.aborted && !expired()) completed[index] = result;
     }));
-  const timeout = new Promise(resolve => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve();
-    }, Math.max(0, deadline - performance.now()));
-  });
+  const timeout = new Promise(resolve => { reachDeadline = resolve; });
+  const expire = () => {
+    controller.abort();
+    reachDeadline();
+  };
+  const checkDeadline = () => { if (expired()) expire(); };
+  timer = setTimeout(expire, Math.max(0, Math.ceil(deadline - performance.now())));
+  page?.addEventListener?.("pageshow", checkDeadline);
+  visibility?.addEventListener?.("visibilitychange", checkDeadline);
   // Optional dictionary checks may continue in the background within the same deadline.
   const ready = Promise.race([checks[0], timeout]).then(() => completed.slice());
   const discovery = Promise.race([Promise.all(checks), timeout]).then(() => completed).finally(() => {
     clearTimeout(timer);
+    page?.removeEventListener?.("pageshow", checkDeadline);
+    visibility?.removeEventListener?.("visibilitychange", checkDeadline);
     controller.abort();
   });
   return {ready, discovery};
