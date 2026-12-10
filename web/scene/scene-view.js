@@ -305,7 +305,8 @@ export class SceneView {
         const child=state.models.get(reference);
         await this.load(state, child, {retry:true});
         if (this.current !== state || state.disposed || this.loading) return fail("Stale toggle activation");
-        if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED"};
+        if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
+          ...child.loadFailure, reference, scene:state.scene.scene};
       }
       if(this.current!==state||state.disposed)return fail("Stale toggle activation");
       const currentPlan = this.command(state,"togglePlan",ref);

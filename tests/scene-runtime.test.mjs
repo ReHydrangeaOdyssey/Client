@@ -2734,10 +2734,14 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
   const missing = view.toggle(refs[1]);
   await new Promise(resolve => setImmediate(resolve));
-  failHiddenImage(new Error("pressed sprite unavailable"));
+  const exception = new Error("pressed sprite unavailable");
+  failHiddenImage(exception);
   const failure = await missing;
   assert.equal(failure.code,"SCENE_ASSET_LOAD_FAILED");
   assert.match(failure.error,/ui\.button\.hidden.*pressed sprite unavailable/);
+  assert.equal(failure.reference, "ui.button.hidden");
+  assert.equal(failure.path, "./assets/ui/hidden-pressed.png");
+  assert.equal(failure.exception, exception);
   assert.equal(discardedIdle,1);
   assert.equal(view.current.models.get("ui.button.hidden").states.size,0);
   assert.equal(view.current.models.get(refs[0]).on,true);

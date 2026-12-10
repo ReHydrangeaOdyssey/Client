@@ -15,7 +15,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail, {
       record:code === "SCENE_TRANSITION_TIMEOUT" || failure?.reason === "writer_stop_unconfirmed" ? true : undefined,
-      component:"scene", operation:"display", exception:failure?.exception,
+      component:"scene", operation:"display", exception:failure?.exception, occurrence:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
         diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
         scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
