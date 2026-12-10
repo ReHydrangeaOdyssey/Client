@@ -142,8 +142,9 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(12)(receipt(12));
   await older;
   assert.equal(runtime.offlineEconomy.value.latestDraw,null);
+  const repeated = ui.refreshOfflineEconomy(15, true);
   receiptRequests.get(15)(receipt(15));
-  await newer;
+  await Promise.all([newer,repeated]);
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
   ui.setScene("title");
   assert.equal(result.hidden, true);

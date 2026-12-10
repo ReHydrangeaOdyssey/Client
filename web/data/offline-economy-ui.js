@@ -147,6 +147,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   let repairMode = null;
   let economyRefresh = null;
   let pendingDrawReceipt = null;
+  let readingDrawReceipt = null;
   let displayedDrawResult = false;
   const operationInProgress = () => drawing || repairing || economyRefresh !== null;
   const needsInventoryRecovery = economy => economy?.ok && economy.value?.inventory?.ok === false;
@@ -212,18 +213,21 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
     if (operationId !== null) {
+      if (economyRefresh && readingDrawReceipt === operationId && pendingDrawReceipt === operationId)
+        return economyRefresh;
       pendingDrawReceipt = operationId;
-      if (economyRefresh) return economyRefresh.then(() => refreshOfflineEconomy(null, viewOnly));
+      if (economyRefresh) return economyRefresh.then(() => pendingDrawReceipt === null
+        ? undefined : refreshOfflineEconomy(null, viewOnly));
     }
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
     lookup.disabled = true;
     home.disabled = repair.disabled = true;
     for (const button of drawButtons) button.disabled = true;
+    const receiptId = readingDrawReceipt = pendingDrawReceipt;
     economyRefresh = (async () => {
       const initializeEconomy = runtime.gameAssets.hasPublishedCandidate
         ? () => runtime.gameAssets.initialEconomyState() : null;
-      const receiptId = pendingDrawReceipt;
       const economy = receiptId === null ? await boundary(viewOnly ? readOfflineDrawHistory : () => prepareOfflineEconomy(initializeEconomy))
         : await (async () => {
           const attempt = await boundary(() => readDrawReceipt(receiptId, {includeSnapshot:true}));
@@ -256,6 +260,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       if (scene === "gacha") renderEconomy(economy, receiptId !== null);
     })().finally(() => {
       economyRefresh = null;
+      readingDrawReceipt = null;
       if (current()) inventoryRetry.disabled = false;
       if (scene === "gacha" && current() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
     });
