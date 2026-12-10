@@ -116,6 +116,10 @@ async function readMatchingDictionary(parts, entry) {
 async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
+  const oversized = release.manifest.files.find(entry => entry.size_bytes > limit.value);
+  if (oversized)
+    return {...invalidPublishedData("dictionary", release.prefix + oversized.path, "dictionary_size_limit_exceeded"),
+      logContext:{stage:"validate_dictionary_file_size", expected_size:limit.value, actual_size:oversized.size_bytes}};
   const files = new Map();
   const total = release.manifest.files.length;
   const totalBytes = release.manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
@@ -126,9 +130,6 @@ async function acquireReleaseFiles(release, signal, progress, localParts = null,
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();
     const path = release.prefix + entry.path;
-    if (entry.size_bytes > limit.value)
-      return {...invalidPublishedData("dictionary", path, "dictionary_size_limit_exceeded"),
-        logContext:{stage:"validate_dictionary_file_size", expected_size:limit.value, actual_size:entry.size_bytes}};
     let verified = localParts && await readMatchingDictionary(localParts, entry);
     const stagedUrl = initialStage && new URL(path, initialStage.scope);
     let fromStage = false;

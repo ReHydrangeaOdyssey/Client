@@ -1561,6 +1561,13 @@ test("initial dictionary acquisition revalidates staged files and downloads only
       path:extension + "/assets_dict.json", size_bytes:2, sha256:hash,
     })),
   }};
+  const oversized = structuredClone(release);
+  oversized.manifest.files.at(-1).size_bytes = Number.MAX_SAFE_INTEGER;
+  const rejected = await stageDictionaryRelease(oversized, {initialScope:scope});
+  assert.equal(rejected.kind,"invalid_published_data");
+  assert.equal(rejected.diagnostic,"dictionary_size_limit_exceeded");
+  assert.equal(rejected.path,prefix + "hca/assets_dict.json");
+  assert.deepEqual(requests, []);
   assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
   assert.equal(requests.filter(path => path.endsWith("/css/assets_dict.json")).length,1);
   files.set(scope + prefix + "exportjson/assets_dict.json", new Response("[]"));
