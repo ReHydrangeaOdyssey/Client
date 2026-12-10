@@ -145,6 +145,9 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
   const applied = await boundary(() => withLocks(names, async () => {
     if (!canApply() || await questBlocksDataSwitch())
       return defer("進行中のゲームや保存処理を終えてから、更新を適用してください。", "game_operation_active");
+    const deletion = await offlineTransaction((_state, control) => ({answer:control.pending}), false, {existingOnly:true});
+    if (deletion)
+      return defer("保存データの削除を完了してから、更新を適用してください。", "local_deletion_pending");
     await requireSettledAssetOperations();
     const current = candidate.generation ? (await reorsgClientBuildState()).active : active;
     if (!current || current.id !== active.id || current.manifestHash !== active.manifestHash ||

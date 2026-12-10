@@ -98,6 +98,7 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
+import {applyClientBuild} from "../web/data/client-build-apply.js";
 import {gameDataError} from "../web/data/game-data-diagnostics.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
@@ -322,7 +323,7 @@ function browser() {
   const imports = new Map(["asset_import_jobs", "asset_import_items", "asset_import_batches",
     "asset_verification", "asset_repair_operations"]
     .map(name => [name, new Map()]));
-  const db={close(){},transaction(_name,mode){
+  const db={version:9,close(){},transaction(_name,mode){
     const writes = [];
     const drafts = new Map();
     let aborted = false;
@@ -3611,6 +3612,9 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     const first=await deletion.execute(plan);assert.equal(first.complete,false);
     assert.equal(env.files.has("cache/temp/a"),false);
     assert.equal(env.records.get("deletion-control").pending.completed.length,1);
+    const update = await applyClientBuild({canApply:() => true});
+    assert.equal(update.kind,"deferred",update.error);
+    assert.equal(update.diagnostic,"local_deletion_pending");
     assert.equal((await guardedWrite(epoch,()=>{throw new Error("must not run");})).ok,false);
     env.failures.clear();
     const oldBuildState = globalThis.reorsgClientBuildState;
