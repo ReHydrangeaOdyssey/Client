@@ -45,7 +45,10 @@
 <button id="recovery-import-move" type="button" hidden>移動を開始</button>
 <button id="recovery-import-selection-cancel" type="button">選択を取り消す</button>
 </div>
-<progress id="recovery-import-progress" aria-label="素材取り込みの進捗" hidden></progress>
+<div id="recovery-import-progress" hidden>
+<label>端末への読込み済み <progress id="recovery-import-read"></progress> <span id="recovery-import-read-count"></span></label>
+<label>配置処理済み <progress id="recovery-import-placed"></progress> <span id="recovery-import-placed-count"></span></label>
+</div>
 <button id="recovery-import-cancel" type="button" hidden>取り込みを中止</button>
 <p id="recovery-import-overwrite-policy" hidden></p>
 <button id="recovery-import-overwrite-reset" type="button" hidden>以降は個別に確認</button>

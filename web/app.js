@@ -646,13 +646,14 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   assetImportBack.disabled = true;
   importDetails.hidden = true;
   importEntries = [];
-  importProgress.removeAttribute("value");
   importProgress.hidden = importCancel.hidden = false;
   importCancel.disabled = false;
   importResult.hidden = false;
   let total = null;
   let discovered = 0;
   let processed = 0;
+  let readCount = 0;
+  let placedCount = 0;
   let previouslyProcessed = 0;
   let stopped;
   let blockedRecovery = false;
@@ -663,6 +664,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let moveResult = "";
   const movedSources = createImportMove(move, signal, reportSourceDeleteFailure);
   const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
+  const refreshProgress = () => setCompleted(readCount, placedCount);
+  setTotal(null);
   try {
     if (move && (!choice.requestMove || await choice.requestMove() !== "granted"))
       throw Object.assign(new Error("The user did not grant access to remove external files"),
@@ -679,11 +682,17 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       const onDirectResult = (source, outcome) => {
         importEntries.push(describeDirectImport(source, outcome));
         if (outcome.result === "new_saved") movedSources.record(source, {hash: outcome.sha256});
-        setCompleted(++processed);
+        if (["new_saved", "overwritten", "identical"].includes(outcome.result)) readCount++;
+        processed++;
+        placedCount++;
+        refreshProgress();
       };
       const onStageResult = (source, outcome) => {
         importEntries.push(describeStagedImport(source, outcome));
-        setCompleted(++processed);
+        if (outcome.state === "ready") readCount++;
+        else placedCount++;
+        processed++;
+        refreshProgress();
       };
       if (resume) {
         progress("未読込みの素材を照合中…", true);
@@ -691,12 +700,14 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", label: choice.name, move,
           sources: found, signal, plan, preflight, place,
           onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
-          onTotal(count, {ready, finished}) {
+          onTotal(count, {ready, finished, read}) {
             total = count;
             previouslyProcessed = resume.placementMode === "stage_only" ? ready + finished : finished;
             processed = previouslyProcessed;
+            readCount = read;
+            placedCount = finished;
             setTotal(count);
-            setCompleted(processed);
+            refreshProgress();
           },
         });
         resumedPlacement = resume.placementMode !== "stage_only" && !resumed.hasIssues && !resumed.ready;
@@ -708,6 +719,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       total = candidates.length;
       const totalBytes = candidates.reduce((sum, source) => sum + source.size, 0);
       setTotal(total);
+      refreshProgress();
       if (stageOnly && total > 0) {
         progress("素材を配置待ちに保存中…", true);
         await stageImportFiles({
@@ -746,7 +758,9 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             importEntries.push(describeSavedImport(source, result.value.status));
             if (move) movedSources.record(source, result.value.receipt);
           }
-          setCompleted(++processed);
+          processed++;
+          placedCount++;
+          refreshProgress();
           return true;
         },
       };
@@ -763,7 +777,9 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
               return chooseImportGroup(name, groups, job);
             },
           });
-          setCompleted(processed = importEntries.filter(item => item.kind !== "除外").length);
+          readCount += planned.filter(item => item.result.hash !== undefined).length;
+          processed = placedCount = importEntries.filter(item => item.kind !== "除外").length;
+          refreshProgress();
           if (failure) {
             ({blockedRecovery, stopped} = describeImportStop(failure,
               importFailure(failure, "ASSET_IMPORT_FAILED", "素材を確認できませんでした。")));

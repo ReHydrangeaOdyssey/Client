@@ -9,6 +9,7 @@ import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
+import {createImportProgress} from "../web/data/asset-import-results.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
@@ -819,6 +820,22 @@ test("an unparseable initial progress index leaves the HTML progress available",
   });
   assert.equal(cleanupFailed.exception.name, "SyntaxError");
   assert.deepEqual(diagnostics, [["preview cleanup failed", "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"]]);
+});
+
+test("material import progress displays separate read and placement counts", () => {
+  const elements = new Map();
+  const panel = {querySelector(id) {
+    if (!elements.has(id)) elements.set(id, {removeAttribute(name) { delete this[name]; }});
+    return elements.get(id);
+  }};
+  const progress = createImportProgress(panel, {}, new AbortController().signal);
+  progress.setTotal(null);
+  assert.equal(elements.get("#recovery-import-read").value, undefined);
+  assert.equal(elements.get("#recovery-import-placed").value, undefined);
+  progress.setTotal(3);
+  progress.setCompleted(2, 1);
+  assert.equal(elements.get("#recovery-import-read-count").textContent, "2 / 3（66%）");
+  assert.equal(elements.get("#recovery-import-placed-count").textContent, "1 / 3（33%）");
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {

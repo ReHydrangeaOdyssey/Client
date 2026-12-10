@@ -228,6 +228,7 @@ export function readResumableImport(id, attemptId) {
     let hasIssues = false;
     let finished = 0;
     let ready = 0;
+    let read = 0;
     for (const [index, item] of records.entries()) {
       if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
           !ITEM_STATES.includes(item.state) ||
@@ -237,9 +238,10 @@ export function readResumableImport(id, attemptId) {
       if (item.state === "unread") unread.push(item);
       if (item.state === "finished") finished++;
       if (item.state === "ready") ready++;
+      if (item.read_complete === true) read++;
       hasIssues ||= item.result === "failed";
     }
-    return {job, items:unread, hasIssues, finished, ready, total:records.length};
+    return {job, items:unread, hasIssues, finished, ready, read, total:records.length};
   });
 }
 

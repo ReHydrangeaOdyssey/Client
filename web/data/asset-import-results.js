@@ -70,8 +70,13 @@ export function importSummary(results, total, stopped, previouslyProcessed = 0) 
 }
 const PROGRESS_MESSAGE_INTERVAL_MS = 100;
 
-export function createImportProgress(progressBar, output, signal) {
+export function createImportProgress(panel, output, signal) {
+  const tracks = ["read", "placed"].map(name => ({
+    bar:panel.querySelector("#recovery-import-" + name),
+    label:panel.querySelector("#recovery-import-" + name + "-count"),
+  }));
   let lastMessageAt = -Infinity;
+  let total = null;
   return {
     message(text, force = false) {
       if (signal.aborted) return;
@@ -80,15 +85,23 @@ export function createImportProgress(progressBar, output, signal) {
       lastMessageAt = now;
       output.textContent = text;
     },
-    setTotal(total) {
-      progressBar.hidden = total === 0;
-      if (total) {
-        progressBar.max = total;
-        progressBar.value = 0;
+    setTotal(count) {
+      total = count;
+      panel.hidden = count === 0;
+      for (const {bar, label} of tracks) {
+        bar.removeAttribute("value");
+        if (count > 0) bar.max = count;
+        label.textContent = "";
       }
     },
-    setCompleted(completed) {
-      progressBar.value = completed;
+    setCompleted(read, placed) {
+      if (!(total > 0)) return;
+      for (const [index, completed] of [read, placed].entries()) {
+        const {bar, label} = tracks[index];
+        bar.value = completed;
+        // Percentage = floor(completed items × 100 / total items).
+        label.textContent = `${completed} / ${total}（${Math.floor(completed * 100 / total)}%）`;
+      }
     },
   };
 }
