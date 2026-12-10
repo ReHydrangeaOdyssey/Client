@@ -8,7 +8,6 @@ import {managedAssetPathKeys} from "./managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
 import {archiveBuildDictionary, recoverBuildDictionary} from "./client-build-dictionary-journal.js";
-import {assetPreferences} from "./asset-preferences.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "./distribution-worker.js";
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
@@ -126,25 +125,7 @@ async function resolveFixedDictionary(candidate, scope, current, entries) {
 async function planDictionary(dictionary, source, entries, release, activeDictionary) {
   const plan = await planStaticDictionaryReplacement(dictionary, source, entries, {
     release, activeDictionary,
-    allowOverwrite:(await assetPreferences()).allow_user_asset_override === true,
-    async chooseRelocationGroup(name, groups) {
-      const choices = Object.entries(groups);
-      const display = choices.map(([, paths], index) => `${index + 1}. ${paths.join("、")}`).join("\n");
-      const choice = window.prompt(`「${name}」の再配置先の番号を選んでください。\n${display}`);
-      return /^[1-9][0-9]*$/.test(choice ?? "") ? choices[Number(choice) - 1]?.[0] : null;
-    },
-    confirmRelocation({sources, targets, overwrites, evidence}) {
-      return window.confirm([
-        `「${evidence.original_filename}」を候補Buildの辞書に合わせて再配置しますか？`,
-        "現在の保存先", ...sources, "変更後の保存先",
-        ...targets.map(path => overwrites.includes(path) ? `${path}（上書き）` : path),
-      ].join("\n"));
-    },
   });
-  if (!plan || plan.confirmation)
-    return defer("保存済み素材の再照合が必要です。素材を保持し、Clientの更新を保留しました。", "dictionary_relocation_required");
-  if (plan.obsolete.length && !window.confirm(`旧辞書の素材 ${plan.obsolete.length} 件を退避して更新しますか？`))
-    return defer("素材の退避を確認するまで、Clientの更新を保留します。", "dictionary_relocation_deferred");
   return ok({record:plan.next, plan});
 }
 

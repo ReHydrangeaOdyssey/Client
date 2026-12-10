@@ -6,7 +6,7 @@ import {prepareDictionaryFromRevision} from "./dictionary-staging.js";
 import {gameDataError} from "./game-data-diagnostics.js";
 
 export async function checkAndActivateGameDataRevision({
-  gameDataIdentity, activeBuild, gameAssets, current, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
+  gameDataIdentity, activeBuild, gameAssets, current, validateDistributionSources, wasm, sceneAssets,
 }) {
   const attempt = await boundary(() => checkDistributionRevision(gameDataIdentity, activeBuild));
   const revision = attempt.ok ? attempt.value : attempt;
@@ -26,7 +26,6 @@ export async function checkAndActivateGameDataRevision({
   if (!current()) return fail("配布データの確認画面が更新されました。");
   const dictionaryCandidate = dictionaries.value && {
     generation:dictionaries.value,
-    chooseRelocationGroup: (name, groups) => current() ? chooseImportGroup(name, groups) : null,
     confirmRelocation: ({sources, targets, overwrites, existing, evidence}) => {
       if (!current()) return false;
       const paths = targets.map(path => overwrites.includes(path)

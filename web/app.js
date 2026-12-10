@@ -330,7 +330,7 @@ async function start(networkOnly, signal, updateDeadline) {
   const checkGameDataRevision = () => checkAndActivateGameDataRevision({
     gameDataIdentity: distribution.value.gameDataIdentity, gameAssets: runtime.gameAssets,
     activeBuild,
-    current: isCurrentRuntime, chooseImportGroup, validateDistributionSources, wasm, sceneAssets,
+    current: isCurrentRuntime, validateDistributionSources, wasm, sceneAssets,
   });
   const sceneVersion = distribution.value.version;
   const enterQuestScene = (name, stage) => runtime.active?.scene === name ? ok(null)
@@ -597,7 +597,6 @@ async function applyDictionaryUpdate(release = null) {
         document.body.inert = true;
         stopActiveRuntime();
       },
-      chooseRelocationGroup:chooseImportGroup,
       onProgress(task, done, total) { status.textContent = `${task} ${done}/${total}`; },
     }));
     const result = attempt.ok ? attempt.value : attempt;

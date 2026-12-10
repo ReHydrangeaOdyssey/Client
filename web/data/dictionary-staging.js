@@ -1,8 +1,6 @@
-import {assetPolicy, opfsDirectory} from "../shared/io.js";
+import {opfsDirectory} from "../shared/io.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "./managed-asset-paths.js";
-import {assetHash} from "./asset-blob.js";
 import {readAssetVerification} from "./asset-verification.js";
-import {validateImportFormat} from "./asset-import-format.js";
 
 import {GENERATIONS_PATH, checkedDictionaryReplacement, policy, readActiveRecord, readVerifiedDictionary} from "./dictionary-generation.js";
 
@@ -16,118 +14,16 @@ export {ACTIVE_DICTIONARY_PATH, activateDictionaryGeneration, activeDictionaryMa
 const ASSET_PATH_PREFIX = "./assets/";
 
 export async function planStaticDictionaryReplacement(generation, source, entries, {
-  confirmRelocation, chooseRelocationGroup, allowOverwrite = false, release, activeDictionary,
+  release, activeDictionary,
 } = {}) {
   const previous = activeDictionary ?? await readActiveRecord(await opfsDirectory(["assets", "dict"]));
   if (!previous) throw new Error("使用中の素材辞書が見つかりません。");
-  const {record:next, transitions} = await checkedDictionaryReplacement(generation, {
+  const {record:next} = await checkedDictionaryReplacement(generation, {
     commitSha:source.commit_sha, releaseTag:source.release_tag, release,
   }, previous);
   if (!release && !policy("dictionaryMatchesManifest", next, entries))
     throw new Error("修正版の素材辞書が目録と一致しません。");
-  const obsolete = [];
-  const reserved = new Set();
-  const handled = new Set();
-  const managed = await managedAssetPathKeys();
-  const incoming = new Set(entries.map(entry => assetPolicy("assetPathKey", relativeAssetPath(entry.path)).value));
-  for (const [extension, {recheck, removed, added, relocated, relocation_destinations}] of Object.entries(transitions)) {
-    const removedPaths = new Set(removed);
-    for (const path of [...removed, ...recheck.filter(path => Object.hasOwn(relocated, path))]) {
-      const destination = assetPath(path);
-      if (handled.has(destination)) continue;
-      const file = await dictionaryAssetFile(destination);
-      if (!file) continue;
-      if (isManagedAssetPath(managed, destination) || isManagedAssetPath(incoming, destination)) return null;
-      if (Object.hasOwn(relocated, path)) {
-        const blocked = await planAssetRelocation({
-          previous, next, extension, destination, file, originalNameKey: relocated[path],
-          destinations: relocation_destinations[relocated[path]], removedPaths, reserved, handled,
-          managed, incoming, obsolete, confirmRelocation, chooseRelocationGroup, allowOverwrite,
-        });
-        if (blocked) return blocked;
-        continue;
-      }
-      obsolete.push({path:destination, size_bytes:file.size, sha256:await assetHash(file)});
-    }
-    for (const path of [...recheck, ...added]) {
-      const destination = assetPath(path);
-      if (!reserved.has(destination) && await dictionaryAssetFile(destination)) return null;
-    }
-  }
-  return {previous, next, obsolete};
-}
-
-async function planAssetRelocation({
-  previous, next, extension, destination, file, originalNameKey, destinations, removedPaths,
-  reserved, handled, managed, incoming, obsolete, confirmRelocation, chooseRelocationGroup, allowOverwrite,
-}) {
-  const sha256 = await assetHash(file);
-  let evidence = await relocationEvidence(previous, next, extension, destination, file.size, sha256);
-  const confirmation = {path:destination, original_name_key:originalNameKey,
-    candidates:destinations.map(assetPath),
-    evidence};
-  if (!evidence || !confirmRelocation) return {confirmation};
-  const sources = evidence.source_paths.map(assetPath);
-  if (sources.some(source => isManagedAssetPath(managed, source) ||
-      isManagedAssetPath(incoming, source) || handled.has(source)))
-    return {confirmation};
-  for (const source of sources) {
-    if (source === destination) continue;
-    if (!await matchesObsoleteFile(await dictionaryAssetFile(source), evidence) ||
-        !matchesRelocationSource(await readAssetVerification(source), source, evidence))
-      return {confirmation};
-  }
-  if (evidence.plan.status === "selection_required") {
-    const group = await chooseRelocationGroup?.(evidence.original_filename, evidence.plan.groups);
-    if (!group || !Object.hasOwn(evidence.plan.groups, group)) return {confirmation};
-    evidence = await relocationEvidence(previous, next, extension, destination, file.size, sha256, group);
-  }
-  if (evidence?.plan.status !== "matched") return {confirmation};
-  const targets = evidence.plan.paths.map(assetPath);
-  const targetSet = new Set(targets);
-  const sourceSet = new Set(sources);
-  if (sources.some(source => !targetSet.has(source) && !removedPaths.has(relativeAssetPath(source))))
-    return {confirmation};
-  const sourceKeys = new Set(evidence.source_paths.map(path => policy("assetPathKey", path)));
-  for (const target of targets) {
-    if (reserved.has(target) ||
-        (!sourceSet.has(target) && sourceKeys.has(policy("assetPathKey", relativeAssetPath(target)))) ||
-        isManagedAssetPath(managed, target) || isManagedAssetPath(incoming, target)) return {confirmation};
-  }
-  const existing = await relocationTargetSnapshots(targets, extension);
-  if (!existing) return {confirmation};
-  const overwrites = targets.filter(path => existing[path] && existing[path].sha256 !== sha256);
-  if (overwrites.length && !allowOverwrite) return {confirmation};
-  await validateImportFormat(file, extension);
-  if (!await confirmRelocation({...confirmation, evidence, sources, targets, overwrites, existing})) return {confirmation};
-  for (const target of targets) reserved.add(target);
-  const retainSource = targetSet.has(destination);
-  for (const source of sources) {
-    handled.add(source);
-    if (source !== destination && targetSet.has(source)) continue;
-    const entry = {path:source, size_bytes:evidence.size_bytes, sha256:evidence.sha256};
-    obsolete.push(source === destination ? {...entry,
-      relocation:{sources, targets, existing, retain_source:retainSource, group:evidence.plan.group ?? null,
-        original_filename:evidence.original_filename, approved_at:Date.now()}}
-      : {...entry, relocation_source:destination});
-  }
-}
-
-async function relocationTargetSnapshots(targets, extension) {
-  const existing = {};
-  for (const path of targets) {
-    const file = await dictionaryAssetFile(path);
-    const receipt = await readAssetVerification(path) ?? null;
-    if (!file) {
-      if (receipt) return null;
-      continue;
-    }
-    const snapshot = {size_bytes:file.size, sha256:await assetHash(file), receipt};
-    if (!validRelocationTargetSnapshot(path, snapshot)) return null;
-    await validateImportFormat(file, extension);
-    existing[path] = snapshot;
-  }
-  return existing;
+  return {previous, next, obsolete:[]};
 }
 
 function validRelocationTargetSnapshot(path, snapshot) {
@@ -141,10 +37,6 @@ function validRelocationTargetSnapshot(path, snapshot) {
     Number.isSafeInteger(receipt.approved_at) && receipt.approved_at >= 0 &&
     typeof receipt.original_filename === "string" &&
     (receipt.candidate_group_sha256 === null || /^[a-f0-9]{64}$/.test(receipt.candidate_group_sha256)));
-}
-
-function assetPath(relativePath) {
-  return ASSET_PATH_PREFIX + relativePath;
 }
 
 function relativeAssetPath(path) {

@@ -1,9 +1,8 @@
 import {assetPolicy, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {assetPreferences} from "./asset-preferences.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
-import {archiveBuildDictionary, recoverBuildDictionary, verifyBuildDictionary} from "./client-build-dictionary-journal.js";
+import {recoverBuildDictionary} from "./client-build-dictionary-journal.js";
 import {selectedClientBuild} from "./client-build-storage.js";
 import {staticInventory} from "./distribution-files.js";
 import {requestBuildWorker} from "./distribution-worker.js";
@@ -25,7 +24,7 @@ async function currentPolicy(locked) {
 }
 
 export async function applyPublishedDictionary({
-  canApply, stopRuntime, onProgress, chooseRelocationGroup, manual = false, release,
+  canApply, stopRuntime, onProgress, manual = false, release,
 }) {
   const build = selectedClientBuild();
   if (!build?.dictionary?.dictionary_version)
@@ -65,17 +64,7 @@ export async function applyPublishedDictionary({
         commit_sha:staged.sourceCommit, release_tag:null,
       }, [], {
         release:staged, activeDictionary:active.dictionary,
-        chooseRelocationGroup:manual ? chooseRelocationGroup : undefined,
-        allowOverwrite:manual && (await assetPreferences()).allow_user_asset_override === true,
-        confirmRelocation({sources, targets, overwrites, evidence}) {
-          if (!manual) return false;
-          return window.confirm([`「${evidence.original_filename}」の保存先を変更しますか？`,
-            "現在の保存先", ...sources, "変更後の保存先",
-            ...targets.map(path => overwrites.includes(path) ? `${path}（上書き）` : path)].join("\n"));
-        },
       });
-      if (!plan || plan.confirmation)
-        return deferred("利用者素材の再照合が必要なため、辞書の更新を保留しました。", "dictionary_relocation_required");
       const cache = await caches.open(build.cacheName);
       const saved = await staticInventory(cache, build.manifestHash, scope);
       const identity = assetPolicy("staticManifestV3", new TextDecoder("utf-8", {fatal:true}).decode(saved.bytes));
@@ -83,26 +72,16 @@ export async function applyPublishedDictionary({
       const target = {...build, generation:identity.value};
       const preserve = new Set();
       const compatible = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
-        previous:plan.previous, preserve, checkCritical:plan.obsolete.length === 0, fetchMissingOptionalScenes:true,
+        previous:plan.previous, preserve, checkCritical:true, fetchMissingOptionalScenes:true,
       });
       if (!compatible.ok) return compatible;
-      if (plan.obsolete.length && (!manual || !window.confirm(`辞書更新に伴い素材 ${plan.obsolete.length} 件を退避しますか？`)))
-        return deferred("素材の退避が確認されていません。", "dictionary_relocation_deferred");
       if (!canApply()) return deferred("画面の状態が変わりました。", "game_operation_active");
       stopRuntime();
-      const operation = await archiveBuildDictionary(plan, build.manifestHash, ownership.clientId);
-      await verifyBuildDictionary();
-      if (operation !== null) {
-        const available = await verifyBuildDictionaryCompatibility(target, scope, plan.next, {
-          preserve, fetchMissingOptionalScenes:true,
-        });
-        if (!available.ok) return available;
-      }
       const allowed = await currentPolicy(true);
       if (!allowed.ok) return allowed;
       const committed = await requestBuildWorker("dictionary-update-commit", {
         expectedRevision:build.manifestHash, baseRevision:build.active_revision ?? build.dictionary.active_revision,
-        baseDictionary:build.dictionary.generation_id, dictionary:plan.next, operation,
+        baseDictionary:build.dictionary.generation_id, dictionary:plan.next, operation:null,
       });
       if (!committed?.ok) {
         const {active} = await reorsgClientBuildState();

@@ -10,9 +10,8 @@ import {recoverStaticRevision, staticChanges} from "./distribution-recovery.js";
 import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {assetPreferences} from "./asset-preferences.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, applyDictionaryObsoleteFiles, dictionaryObsoletePaths,
+import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
   staticManifestPath} from "./distribution-cache-names.js";
@@ -38,23 +37,10 @@ async function planDistributionDictionary(staging, files, baseUrl, candidate) {
     const sourceBytes = await cacheFile(staging, files.get(GAME_ASSETS_SOURCE_PATH), baseUrl);
     const source = assetPolicy("sourceText", decoder.decode(sourceBytes));
     if (!source.ok) return invalidPublishedData("game_assets", GAME_ASSETS_SOURCE_PATH, source.error);
-    const preferences = await assetPreferences();
-    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files,
-      {...candidate, allowOverwrite:preferences.allow_user_asset_override === true});
-    if (replacement?.confirmation) {
-      const {path, original_name_key, candidates, evidence} = replacement.confirmation;
-      return {...fail("保存済み素材の保存先が変わります。変更先を確認するまで修正版の適用を保留します。"),
-        kind:"deferred", code:"ASSET_DICTIONARY_RELOCATION_REQUIRED", path,
-        diagnostic:{dictionary_name:original_name_key, candidate_paths:candidates,
-          verified_original_name:evidence?.original_filename ?? null,
-          validated_paths:evidence?.plan.status === "matched"
-            ? evidence.plan.paths.map(path => "./assets/" + path) : null}};
-    }
+    const replacement = await planStaticDictionaryReplacement(candidate.generation, source.value, metadata.value.files, candidate);
     if (replacement) {
       const scene = await readVerifiedScene(staging, files, baseUrl, "title");
       if (!scene.ok) return scene;
-      if (replacement.obsolete.some(entry => entry.relocation))
-        return ok({replacement, relocatedTitle:scene.value});
       const validated = await candidate.validateTitle(scene.value, replacement.next);
       return validated.ok ? ok({replacement}) : validated;
     }
@@ -105,19 +91,10 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   if (journal.dictionary)
     destinations.push(ACTIVE_DICTIONARY_PATH, ...await dictionaryObsoletePaths(journal.dictionary, operationId, true));
   await writeStaticJournalStage(control, journalUrl, journal, "staging");
-  let invalidTitle;
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
       for (const entry of entries) await storeCachedStaticFile(cache, entry, baseUrl);
       if (journal.dictionary) {
-        await applyDictionaryObsoleteFiles(journal.dictionary, operationId, "archive");
-        if (dictionary.value.relocatedTitle) {
-          const validated = await dictionaryCandidate.validateTitle(dictionary.value.relocatedTitle, journal.dictionary.next);
-          if (!validated.ok) {
-            invalidTitle = validated;
-            throw new Error(validated.error);
-          }
-        }
         await switchStaticDictionary(journal.dictionary, true);
       }
     });
@@ -129,7 +106,6 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     if (!activated) throw new Error("オフライン起動の更新を確定できませんでした。");
   } catch (error) {
     await recoverStaticRevision(control, baseUrl);
-    if (invalidTitle) return invalidTitle;
     throw error;
   }
   await writeStaticJournalStage(control, journalUrl, journal, "committed");
