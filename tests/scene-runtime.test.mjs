@@ -1449,6 +1449,9 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
   assert.equal(found.value.manifest.dictionary_version,7);
   const changed = await checkDictionaryRelease(undefined, {version:7,hash:"b".repeat(64)});
   assert.equal(changed.diagnostic,"dictionary_manifest_conflict");
+  assert.equal(changed.path,"dictionaries/7/asset_dictionary_manifest.json");
+  assert.deepEqual(changed.logContext,{stage:"verify_dictionary_manifest_hash",expected_sha256:"b".repeat(64),
+    actual_sha256:sha256(manifest),expected_dictionary_version:7});
   assert.equal(requested.length,2);
   assert.ok(requested.every(path => path.endsWith("dictionaries/7/asset_dictionary_manifest.json")));
 });

@@ -153,7 +153,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (dictionaryFailure && (dictionaryFailure.httpStatus || navigator.onLine))
       reportError("ASSET_DICTIONARY_UPDATE_CHECK_FAILED", {
         component:"distribution", operation:"check_dictionary_manifest", exception:dictionaryFailure.exception,
-        detail:{path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
+        detail:{...dictionaryFailure.logContext, path:dictionaryFailure.path ?? "asset_dictionary_manifest.json",
           diagnostic:dictionaryFailure.diagnostic, http_status:dictionaryFailure.httpStatus},
       });
     if (!revision) return;

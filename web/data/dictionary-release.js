@@ -31,6 +31,12 @@ async function fetchFile(path, limit, signal, onBytes) {
   return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
 }
 
+function manifestHashConflict(message, path, expected, actual, version) {
+  return {...fail(message), path, diagnostic:"dictionary_manifest_conflict",
+    logContext:{stage:"verify_dictionary_manifest_hash", expected_sha256:expected,
+      actual_sha256:actual, expected_dictionary_version:version}};
+}
+
 export async function checkDictionaryRelease(signal, pinned, initialScope) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
@@ -47,8 +53,10 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
     const verified = local ?? (cached && await digest(cached) === hash ? cached : null);
     const fixed = verified ? ok(verified) : await fetchFile(path, limit.value, signal);
     if (!fixed.ok) return fixed;
-    if (!verified && await digest(fixed.value) !== hash)
-      return {...fail("固定辞書目録が最初に確認した内容と一致しません。"), diagnostic:"dictionary_manifest_conflict"};
+    const actual = verified ? hash : await digest(fixed.value);
+    signal?.throwIfAborted();
+    if (actual !== hash)
+      return manifestHashConflict("固定辞書目録が最初に確認した内容と一致しません。", path, hash, actual, version);
     const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(fixed.value));
     if (!parsed.ok) return parsed;
     if (parsed.value.dictionary_version !== version)
@@ -64,8 +72,11 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
   const immutable = await fetchFile(prefix + manifestName, limit.value, signal);
   if (!immutable.ok) return immutable;
   const hash = await digest(latest.value);
-  if (hash !== await digest(immutable.value))
-    return {...fail("最新辞書目録と固定世代の目録が一致しません。"), diagnostic:"dictionary_manifest_conflict"};
+  const actual = await digest(immutable.value);
+  signal?.throwIfAborted();
+  if (hash !== actual)
+    return manifestHashConflict("最新辞書目録と固定世代の目録が一致しません。", prefix + manifestName,
+      hash, actual, manifest.dictionary_version);
   return ok({manifest, prefix, hash, bytes:immutable.value});
 }
 
@@ -194,8 +205,10 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
     : await fetchFile(prefix + manifestName, limit.value, signal);
   if (!bytes.ok) return checkReplacementDictionary(bytes, active, signal, onProgress);
   const hash = await digest(bytes.value);
+  signal?.throwIfAborted();
   if (hash !== active.manifest_sha256)
-    return {...fail("保存した辞書世代と固定目録の内容が異なります。"), diagnostic:"dictionary_manifest_conflict"};
+    return manifestHashConflict("保存した辞書世代と固定目録の内容が異なります。", prefix + manifestName,
+      active.manifest_sha256, hash, active.dictionary_version);
   const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(bytes.value));
   if (!parsed.ok) return parsed;
   if (parsed.value.dictionary_version !== active.dictionary_version || parsed.value.source_commit_sha !== active.commit_sha)
