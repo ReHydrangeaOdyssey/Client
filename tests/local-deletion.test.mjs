@@ -2323,6 +2323,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(confirmed.value.capacity.cost,100);
     assert.equal((await resumed.saveDraw("normal", 1, 1, confirmed.value)).code,"GACHA_QUOTE_CHANGED");
     assert.equal((await resumed.saveDraw("normal", 0, 10, confirmed.value)).code,"GACHA_QUOTE_CHANGED");
+    const expired = await resumed.saveDraw("normal", 0, 1, confirmed.value, () => false);
+    assert.match(expired.error,/操作画面が変更されました/);
     assert.equal(env.records.get("state").next_gacha_operation_id,1);
     const saved = await resumed.saveDraw("normal", 0, 1, confirmed.value);
     assert.equal(saved.ok,true,JSON.stringify(saved));

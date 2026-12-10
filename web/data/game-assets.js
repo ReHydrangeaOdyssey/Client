@@ -109,7 +109,7 @@ export class GameAssets {
     if (marker !== this.#published) return fail("抽選データが更新されました。");
     return ok({capacity:quote.value, revision:marker.revision, kind, id, draws});
   }
-  async saveDraw(kind, id, draws, quote) {
+  async saveDraw(kind, id, draws, quote, current = () => true) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");
     if (quote?.revision !== marker.revision || quote.kind !== kind || quote.id !== id || quote.draws !== draws)
@@ -117,6 +117,7 @@ export class GameAssets {
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
     if (!input.ok) return input;
     const verifyTable = () => {
+      if (!current()) throw new Error("ガチャの操作画面が変更されました。");
       if (this.#published !== marker)
         throw Object.assign(new Error("抽選データが更新されました。"), {supportCode:"GACHA_QUOTE_CHANGED"});
     };

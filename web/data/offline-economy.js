@@ -152,6 +152,7 @@ export async function saveOfflineDraw({
 }) {
   if (operationId !== undefined) return fail("確定済みの抽選結果は照会操作で取得してください。");
   return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
+    verifyTable?.();
     const inventory = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       return {answer:checkedInventory(state)};

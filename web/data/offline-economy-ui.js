@@ -340,8 +340,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
         if (!stillDisplayed()) return fail("画面が変更されました。");
-        const result = await assets.saveDraw(kind, id, draws, quoted.value);
-        if (!current()) return result;
+        const result = await assets.saveDraw(kind, id, draws, quoted.value, stillDisplayed);
+        if (!stillDisplayed()) return result;
         const operationId = result.ok ? result.value.gacha_operation_id
           : result.kind === "recovery_required" ? result.operationId ?? null : null;
         await refreshOfflineEconomy(operationId, true);
