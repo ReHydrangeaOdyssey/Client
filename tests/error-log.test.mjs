@@ -608,6 +608,25 @@ test("Bootstrap requires confirmation when verification of the saved Build finis
   assert.deepEqual(navigations, [url + "builds/7/index.html"]);
 });
 
+test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
+  const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
+  const nodes = new Map();
+  const document = {querySelector(name) {
+    if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
+    return nodes.get(name);
+  }};
+  const action = document.querySelector("#boot-quest-action");
+  action.onclick = () => assert.fail("Obsolete write action");
+  const recovery = {inspect:async () => ({ok:false,kind:"reward_recovery_required",
+    code:"QUEST_REWARD_RECOVERY_REQUIRED",error:"Invalid applied Run ledger"})};
+  const context = createContext({document,recovery});
+  runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
+  await runInContext("showQuestRecovery(recovery)", context);
+  assert.equal(action.hidden,true);
+  assert.equal(action.onclick,null);
+  assert.match(document.querySelector("#boot-status").textContent,/QUEST_REWARD_RECOVERY_REQUIRED.*Invalid applied Run ledger/);
+});
+
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {
   const saved = ["window", "navigator", "document", "fetch"].map(key =>
     [key, Object.getOwnPropertyDescriptor(globalThis,key)]);

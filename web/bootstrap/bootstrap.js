@@ -219,8 +219,14 @@ questRecovery.addEventListener("click", async () => {
 
 async function showQuestRecovery(recovery) {
   questAction.hidden = true;
+  questAction.onclick = null;
   const inspected = await recovery.inspect();
   if (!inspected.ok) {
+    if (inspected.kind === "reward_recovery_required") {
+      reportBootFailure("inspect_quest_reward", {...inspected, diagnostic:inspected.code});
+      status.textContent = `保存済みの報酬を確認できません。保存データは保持しています。 (${inspected.code}) ${inspected.error}`;
+      return;
+    }
     status.textContent = inspected.error;
     if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
       questAction.textContent = "再開データの初期化を確認";
