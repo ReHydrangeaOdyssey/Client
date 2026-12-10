@@ -66,19 +66,24 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         commitSha:dictionary.sourceCommit, releaseTag:null, release:dictionary,
       }, null);
       let closePreview;
-      const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
-        component:"bootstrap", operation:"display_initial_progress", detail,
+      const onError = (detail, code, exception) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+        component:"bootstrap", operation:"display_initial_progress", exception,
+        detail:{stage:"display_initial_progress", path:"./assets/scene/scene_downloading.json",
+          ...(typeof detail === "object" ? detail : {})},
       });
       try {
         const built = await stageClientBuild(published.value, scope, onProgress, {
           allowUnavailableFeatures:true, initial:true, signal,
           async onInitialScene(definition) {
             if (!progressCanvas) return;
-            const preview = await displayInitialProgressScene(wasm, {
+            const attempt = await boundary(() => displayInitialProgressScene(wasm, {
               ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError, signal,
-            });
+            }));
+            signal?.throwIfAborted();
+            const preview = attempt.ok ? attempt.value : attempt;
             if (preview.ok) closePreview = preview.value;
-            else onError(preview.error, preview.code);
+            else onError({path:preview.path ?? preview.exception?.assetPath ?? "./assets/scene/scene_downloading.json",
+              diagnostic:preview.diagnostic ?? "initial_progress_scene_unavailable"}, preview.code, preview.exception);
           },
         });
         signal?.throwIfAborted();
@@ -109,7 +114,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         return ok({complete});
       } finally {
         const closed = await boundary(() => closePreview?.());
-        if (!closed.ok) onError(closed.error, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED");
+        if (!closed.ok) onError(null, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED", closed.exception);
       }
     });
   });
