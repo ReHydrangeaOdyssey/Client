@@ -3,14 +3,6 @@ use wasm_bindgen::prelude::*;
 mod quest_wave;
 
 #[wasm_bindgen]
-pub fn validate_character_name_collection(name: &str, text: &str) -> String {
-    crate::platform::response(
-        crate::assets::character_source::parse_name_collection(name, text)
-            .map(|_| serde_json::Value::Null),
-    )
-}
-
-#[wasm_bindgen]
 pub struct AssetImportIndex(crate::assets::browser_policy::DictionaryImportIndex);
 
 #[wasm_bindgen]

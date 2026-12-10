@@ -223,7 +223,6 @@ import {streamZipEntry} from "../web/data/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/offline-store.js";
-import {importCharacterNames} from "../web/data/character-name-import.js";
 
 test("checkpoint-only reset journals an unreadable snapshot without deleting other save files", async t => {
   const env = browser();
@@ -243,40 +242,6 @@ test("checkpoint-only reset journals an unreadable snapshot without deleting oth
   assert.equal(env.files.get("settings/quest_party.json"), "party");
   assert.equal(env.files.get("log/error.log"), "diagnostics");
   assert.equal(env.files.get("assets/test.png"), "user asset");
-});
-
-test("character name import validates, confirms replacement and preserves the previous file on failure", async t => {
-  const env = browser();
-  t.after(() => env.restore());
-  const path = "assets/memorial/json/collection/CUT.json";
-  const collection = (name, charaName) => Object.assign(
-    new Blob([JSON.stringify({unitList:[{charaName}]})]), {name},
-  );
-  const original = collection("CUT.json", "Original");
-  const replacement = collection("CUT.json", "Replacement");
-  const noConfirmation = () => assert.fail("replacement confirmation was not expected");
-  assert.equal((await importCharacterNames(collection("../CUT.json", "Invalid"), noConfirmation)).ok, false);
-  assert.equal(env.files.has(path), false);
-  assert.equal((await importCharacterNames(original, noConfirmation)).ok, true);
-  assert.equal((await importCharacterNames(replacement, noConfirmation)).ok, false);
-  env.files.set("config.cnf", "allow_user_asset_override: true\n");
-  const oversizedPrevious = new Blob();
-  Object.defineProperty(oversizedPrevious, "size", {value:8_000_001});
-  let readOversized = false;
-  oversizedPrevious.arrayBuffer = async () => { readOversized = true; return new ArrayBuffer(0); };
-  env.readbacks.set(path, oversizedPrevious);
-  assert.match((await importCharacterNames(replacement, noConfirmation)).error,/安全に置き換えられません/);
-  assert.equal(readOversized,false);
-  env.readbacks.delete(path);
-  assert.equal(await new Blob([env.files.get(path)]).text(), await original.text());
-  assert.equal((await importCharacterNames(replacement, () => false)).cancelled, true);
-  env.failures.add(path);
-  assert.equal((await importCharacterNames(replacement, () => true)).ok, false);
-  assert.equal(await new Blob([env.files.get(path)]).text(), await original.text());
-  assert.equal(env.files.has(path + ".pending"), false);
-  env.failures.delete(path);
-  assert.equal((await importCharacterNames(replacement, () => true)).ok, true);
-  assert.equal(await new Blob([env.files.get(path)]).text(), await replacement.text());
 });
 
 test("Quest visuals resolve ally and enemy models separately and share one verified fallback", async t => {

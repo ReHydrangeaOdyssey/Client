@@ -257,7 +257,7 @@ mod tests {
     }
 
     #[test]
-    fn name_import_accepts_only_fixed_paths_and_unambiguous_name_data() {
+    fn name_collection_accepts_only_fixed_names_and_unambiguous_name_data() {
         let valid = r#"{"unitList":[{"charaName":"Name"}]}"#;
         assert!(parse_name_collection("CUT.json", valid).is_ok());
         for filename in ["../CUT.json", "cut.json", "123.json"] {

@@ -21,7 +21,7 @@ INITIAL_PROGRESS_SCENE = "scene_downloading"
 SCENE_INDEX = "assets/scene/scene_index.json"
 RETIRED_IMPORT_MODULE = re.compile(
     r"data/(?:asset-(?:import|ready|repair|direct-placement)[\w-]*|pending-assets?[\w-]*"
-    r"|asset-operation-(?:recovery|replacement)|asset-preferences|character-name-import)\.js",
+    r"|asset-operation-(?:recovery|replacement)|asset-preferences)\.js",
     re.ASCII,
 )
 
