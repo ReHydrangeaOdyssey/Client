@@ -10,6 +10,7 @@ import {projectBuildMetadata} from "../web/data/distribution-manifest-projection
 import {applyPublishedDictionary} from "../web/data/dictionary-release-apply.js";
 import {installClientBuildUpdate} from "../web/data/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build-storage.js";
+import {resolveStartupBuild} from "../web/data/client-build-startup.js";
 import {bootstrapRecoveryUrl, distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
@@ -17,6 +18,38 @@ import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
 import {SceneView} from "../web/scene/scene-view.js";
 import {createStartupProgress, showStartupRecovery} from "../web/data/startup-recovery-ui.js";
+
+test("normal Client startup requires the fixed Build selected by durable state", async t => {
+  const root = "https://client.test/play/";
+  const active = {id:42, manifestHash:"a".repeat(64)};
+  const redirects = [];
+  let persisted = {};
+  let status = {ok:true, active, pending:false};
+  const globals = {
+    location:{href:root + "builds/42/index.html", replace:url => redirects.push(url)},
+    indexedDB:{},
+    navigator:{serviceWorker:{controller:{postMessage(message, [port]) {
+      assert.equal(message.type, "client-build-status");
+      port.postMessage(status);
+      port.close();
+    }}}},
+    reorsgClientBuildState:async () => persisted,
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+  }
+  assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_ACTIVE_MISSING");
+  assert.deepEqual(redirects, [root]);
+  persisted = {active:{...active, id:41}};
+  assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_MISMATCH");
+  persisted = {active};
+  status = {...status, active:{...active, manifestHash:"b".repeat(64)}};
+  assert.equal((await resolveStartupBuild(42)).startupCode, "CLIENT_BUILD_MISMATCH");
+  status = {...status, active};
+  assert.deepEqual((await resolveStartupBuild(42)).value.active, active);
+});
 
 test("startup progress displays received bytes separately from verified files", () => {
   const progress = {removeAttribute(name) { delete this[name]; }};

@@ -28,7 +28,7 @@ export async function resolveStartupBuild(pageId) {
       startupCode:"CLIENT_BUILD_ACTIVE_MISSING"};
   }
   const resolved = await requestBuildWorker("client-build-status");
-  if (!resolved?.ok || resolved.active?.id !== pageId ||
+  if (!resolved?.ok || !resolved.active || resolved.active.id !== pageId || resolved.active.id !== expected.id ||
       resolved.active.manifestHash !== expected.manifestHash ||
       Boolean(trial) !== resolved.pending || (trial && trial.id !== resolved.trialId))
     return {...fail("起動中のページと保存済みClient Buildが一致しません。ページを再読み込みしてください。"),
