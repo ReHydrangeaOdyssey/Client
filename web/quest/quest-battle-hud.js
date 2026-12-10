@@ -68,6 +68,7 @@ export class QuestBattleHud {
   #inputAvailable = true;
   #speed = 1;
   #waveIndex = null;
+  #runId = null;
   #allies = new Map();
   #enemies = new Map();
   #queueText = null;
@@ -102,17 +103,19 @@ export class QuestBattleHud {
       this.revival.hidden = true;
       this.#speed = 1;
       this.#waveIndex = null;
+      this.#runId = null;
       this.#renderAllies([]);
       this.#renderEnemies([]);
       this.#releasePortrait();
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
-    if (this.#waveIndex !== battle.wave_index) {
+    if (this.#runId !== battle.quest_run_id || this.#waveIndex !== battle.wave_index) {
       this.cancelGestures();
       this.revival.hidden = true;
       this.#deferredHp.clear();
     }
+    this.#runId = battle.quest_run_id;
     this.#waveIndex = battle.wave_index;
     this.#speed = battle.speed_multiplier;
     this.wave.textContent = `Wave ${battle.wave_index}/${battle.wave_count}`;

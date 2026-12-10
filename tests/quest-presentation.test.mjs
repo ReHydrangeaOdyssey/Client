@@ -58,8 +58,9 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
   const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
     remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
   const second = {...first,instance_id:3,statuses:[]};
+  let quest_run_id = 1;
   const render = (wave_index, enemies, inputAvailable = true) => hud.render(JSON.stringify({
-    wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
+    quest_run_id,wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
     panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
     skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],
     allies:[{...first,instance_id:1,normal_ready:true,skill_ready:true}],enemies,
@@ -121,6 +122,11 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
   ]}]);
   assert.equal(row.children[1].value,3);
   assert.equal(controls.get("#quest-battle-revival").textContent,"HP ＋3");
+  hud.deferRevivalHp({instance_id:2,previous_hp:0});
+  quest_run_id++;
+  render(1,[first,second]);
+  assert.equal(row.children[1].value,first.hp);
+  assert.equal(controls.get("#quest-battle-revival").hidden,true);
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);

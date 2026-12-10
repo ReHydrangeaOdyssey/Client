@@ -173,6 +173,7 @@ impl RestoredWave {
             .map(|&(id, side)| json!({"instance_id":id,"ally":side == Side::Ally}))
             .collect();
         json!({
+            "quest_run_id":self.checkpoint_basis["quest_run_id"],
             "wave_index": self.wave_index, "wave_count":self.plans.len(),
             "current_turn":self.current_turn,
             "ally_hit_combo":self.combo.value(),
