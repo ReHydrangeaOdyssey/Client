@@ -154,10 +154,13 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
   };
   target.onchange = orientation.onchange = armature.onchange = render;
   render();
-  return () => {
-    disposed = true;
-    panel.open = false;
-    panel.ontoggle = save.onclick = remove.onclick = null;
-    target.onchange = orientation.onchange = armature.onchange = null;
+  return {
+    get busy() { return busy; },
+    dispose() {
+      disposed = true;
+      panel.open = false;
+      panel.ontoggle = save.onclick = remove.onclick = null;
+      target.onchange = orientation.onchange = armature.onchange = null;
+    },
   };
 }

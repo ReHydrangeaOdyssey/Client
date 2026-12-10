@@ -2291,9 +2291,12 @@ test("Display model settings list available Armatures and allow removal of stale
   env.files.set("settings/character_display_selections.json",JSON.stringify({schema_version:2,selections:[{
     character_id:1002,orientation:"left",structure_ref:3,armature_name:"actor",structure_sha256:"a".repeat(64),
   }]}));
-  const dispose = installDisplayModelSettings(panel, {gameAssets:() => source, assets,current:() => true});
-  t.after(dispose);
-  await panel.ontoggle();
+  const settings = installDisplayModelSettings(panel, {gameAssets:() => source, assets,current:() => true});
+  t.after(() => settings.dispose());
+  const opening = panel.ontoggle();
+  assert.equal(settings.busy,true);
+  await opening;
+  assert.equal(settings.busy,false);
   assert.equal(controls.has("[data-model-load]"),false);
   assert.equal(controls.has("[data-model-file]"),false);
   assert.equal(controls.get("[data-model-save]").disabled,true);

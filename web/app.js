@@ -580,7 +580,8 @@ document.querySelector("#recovery-open-settings").addEventListener("click", show
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 function settingsBusy() {
-  return audioSettings?.busy || questStartSettings?.busy || cacheClearUI?.busy || assetSettingsUI.busy;
+  return audioSettings?.busy || questStartSettings?.busy || cacheClearUI?.busy ||
+    activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
   if (starting || settingsBusy()) return;

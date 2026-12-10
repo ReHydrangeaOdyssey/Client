@@ -9,7 +9,7 @@ import {installDisplayModelSettings} from "./display-model-settings-ui.js";
 import {installLocalDataUI} from "../data/local-data-ui.js";
 
 export function installLocalControllers(runtime, view, audio, showError, {openSettings, assetSettings, repairResultScene}) {
-  const disposeDisplaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
+  const displaySettings = installDisplayModelSettings(document.querySelector("#display-model-settings"), {
     gameAssets:() => runtime.gameAssets,
     assets:view.assets,
     current:() => runtime.active?.scene === "title" && assetSettings.open && !runtime.loading,
@@ -24,6 +24,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     itemBalances: state => runtime.gameAssets.itemBalances(state),
   });
   const {deletionUI} = localDataUI;
+  runtime.localSettingsBusy = () => displaySettings.busy || deletionUI.busy;
   let presentationSpeed = 1;
   const renderQuestHud = now => {
     const speed = questHud.render(runtime.gameAssets.activeQuestBattleHud(), battleLifecycle.questInputAvailable());
@@ -93,7 +94,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     }
   };
   runtime.disposeLocalControllers = () => {
-    disposeDisplaySettings();
+    displaySettings.dispose();
     disposeForeground?.();
     if (frame !== null) cancelAnimationFrame(frame);
     runtime.questResults?.waveTransition(false);
