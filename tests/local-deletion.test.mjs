@@ -23,6 +23,36 @@ import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-s
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestClock} from "../web/quest/quest-clock.js";
+import {prepareDecodedAudio} from "../web/audio/decoded-audio.js";
+
+test("audio preparation evicts a cached key only after explicit key verification failure", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const requestLock = navigator.locks.request;
+  navigator.locks.request = (name, options, work) => typeof options === "function"
+    ? requestLock(name, {mode:"exclusive"}, options) : requestLock(name, options, work);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  t.after(() => previous ? Object.defineProperty(globalThis, "Worker", previous) : delete globalThis.Worker);
+  let code = "pcm_decode_failed";
+  Object.defineProperty(globalThis, "Worker", {configurable:true, value:class {
+    postMessage({id}) {
+      queueMicrotask(() => this.onmessage({data:{id, ok:false, error:"fixture failure", code}}));
+    }
+    terminate() {}
+  }});
+  const path = "cache/temp/decode/keys.json";
+  const filename = "fixture.hca";
+  const hash = "a".repeat(64);
+  const id = JSON.parse(core.audio_cache("id", JSON.stringify([filename, hash]))).value;
+  const cache = JSON.stringify({schema_version:1,entries:{[id]:{filename,sha256:hash,key_decimal:"41"}}});
+  env.files.set(path, cache);
+  const read = () => prepareDecodedAudio(new Uint8Array([0]), hash, filename, "hca");
+  await assert.rejects(read(), {supportCode:"pcm_decode_failed"});
+  assert.equal(env.files.get(path), cache);
+  code = "key_not_found";
+  await assert.rejects(read(), {supportCode:"key_not_found"});
+  assert.deepEqual(JSON.parse(await new Blob([env.files.get(path)]).text()), {schema_version:1,entries:{}});
+});
 
 test("a Wave with failed clock initialization is never ticked", () => {
   const clock = new QuestClock();

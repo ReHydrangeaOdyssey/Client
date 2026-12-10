@@ -68,7 +68,8 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
       },
     };
   } catch (error) {
-    if (!signal?.aborted && persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (!signal?.aborted && persistKey && cached && error?.supportCode === "key_not_found")
+      await saveKey(epoch, id, filename, hash, null, cached);
     throw error;
   } finally {
     worker.close();
