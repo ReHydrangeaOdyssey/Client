@@ -5,7 +5,8 @@ import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
-import {readCatalogQuestInputs, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
+import {QUEST_DATA_CHANGED, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
+import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
 import {presentQuestRetirement} from "../../quest/battle/quest-retirement.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
@@ -19,8 +20,6 @@ import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";
 
-
-const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
 
 function withGameAssetsWriter(write) {
   return boundary(async () => guardedWrite(await generation(),
@@ -174,86 +173,15 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
   }
-  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
-    // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
-    readClock = () => BigInt(Date.now()) * 1000n} = {}) {
-    if (!current()) return fail("クエストの開始操作が更新されました。");
-    const acquired = await acquireQuestLease();
-    if (!acquired.ok) return acquired;
-    const storage = acquired.value;
-    const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage,
-      {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
-    const started = attempt.ok ? attempt.value : attempt;
-    if (started.ok) return ok({wave: started.value, storage});
-    const released = await boundary(() => storage.release());
-    return released.ok ? started : {...started, questCleanupError:released.error};
-  }
-  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}) {
-    const marker = this.#published;
-    if (!marker) return fail("検証済みのQuestデータがありません。");
-    const ready = this.questReady(questId);
-    if (!ready.ok) return ready;
-    const started = await boundary(async () => {
-      const active = () => marker === this.#published && current();
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
-      const manifest = await readQuestManifest(marker, "quest_manifest_missing");
-      if (!manifest.ok) return manifest;
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      const plan = JSON.parse(this.#core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));
-      if (!plan.ok) return plan;
-      const input = await readCatalogQuestInputs(this.#wasm, marker, plan.value, {current:active});
-      if (!input.ok) return input;
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      const {quest, metadata} = input.value;
-      setStage?.("保存状態と編成を確認中", "quest_start_inputs");
-      const recovered = await storage.recoveryState();
-      if (!recovered.ok) return recovered;
-      if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      const inputs = await readStartInputs();
-      if (!inputs.ok) return inputs;
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      const {party_snapshot, party_revision, settings} = inputs.value;
-      const party = {schema_version:3, ...party_snapshot, revision:party_revision};
-      const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
-      if (!capacity.ok) return capacity;
-      const verify = async () => {
-        const partyCheck = verifyParty ? await verifyParty(party_revision) : ok(null);
-        return partyCheck.ok && verifyResources ? verifyResources() : partyCheck;
-      };
-      if (beforeAllocation) {
-        const candidates = JSON.parse(this.#core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
-        if (!candidates.ok) return candidates;
-        const prepared = await beforeAllocation(candidates.value, active);
-        if (!prepared.ok) return prepared;
-      }
-      if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
-      const allocated = await storage.allocateRun(capacity.value, {
-        current:active, verify,
-      });
-      if (!allocated.ok) return allocated;
-      if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      const epochMicroseconds = readClock();
-      const wave = this.#core.prepare_initial_quest_wave(JSON.stringify({
-        quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
-        auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
-        party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
-      }), quest, metadata);
-      try {
-        setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
-        const saved = await this.#saveQuestWave(wave, storage, {marker, quest, verify}, active);
-        if (!saved.ok) return saved;
-        this.#questWaves.set(wave, {marker, quest});
-        return ok(wave);
-      } finally {
-        if (!this.#questWaves.has(wave)) wave.free();
-      }
-    });
-    return started.ok ? started.value : started;
+  startQuestWave(questId, readStartInputs, options) {
+    return startCatalogQuestWave({
+      wasm:this.#wasm,
+      readCatalog:() => ({core:this.#core, marker:this.#published}),
+      questReady:id => this.questReady(id),
+      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
+      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
+      waves:this.#questWaves,
+    }, questId, readStartInputs, options);
   }
   async #saveQuestWave(wave, storage, input, current = () => true) {
     const waveDigest = await digest(this.#wasm.quest_checkpoint_wave(input.quest, wave.wave_index()));

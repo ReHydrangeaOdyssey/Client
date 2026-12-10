@@ -2,6 +2,8 @@ import {boundary, digest, fail, ok} from "../../shared/io.js";
 import {corruptData} from "../../data/distribution/distribution-errors.js";
 import {DECODER, readQuestInput, readQuestManifest} from "../../data/game-assets/game-assets-files.js";
 
+export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
+
 export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWave, checkpoint,
   {restore = false, current = () => true} = {}) {
   const {marker} = readCatalog();
