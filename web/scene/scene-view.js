@@ -3,7 +3,7 @@ import {SceneInput} from "./scene-input.js";
 import {buildSceneNodes} from "./scene-drawing.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
-import {reportError} from "../shared/error-log.js";
+import {playSceneAudio, switchSceneBgm} from "./scene-audio.js";
 import {transform, imageGeometry} from "../graphics/scene-geometry.js";
 import {disposeSceneResources, invalidateSceneAudio, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
@@ -316,54 +316,14 @@ export class SceneView {
     return JSON.parse(rustCore().select_scene_bgm(JSON.stringify(scene.assets.bgm), name));
   }
 
-  #isCurrentBgmRequest(state, request) {
-    return this.current === state && !state.disposed && state.bgmRequest === request;
-  }
-
-  async switchBgm(name, signal) {
-    const state = this.current;
-    if (!state || state.disposed || typeof name !== "string" || signal?.aborted)
-      return fail("Scene BGM request is unavailable");
-    const selected = this.selectBgm(state.scene, name);
-    if (!selected.ok) return selected;
-    const request = state.bgmRequest = Symbol();
-    state.pendingBgmReference = selected.value;
-    const isCurrent = () => this.#isCurrentBgmRequest(state, request) && !signal?.aborted;
-    try {
-      const resource = await prepareSceneAudio(state, selected.value);
-      if (!isCurrent()) return fail("Scene BGM request is stale");
-      if (!resource) return fail(state.audioErrors?.get(selected.value)?.message ?? "Scene BGM is unavailable");
-      const prepared = await this.audio?.prepareBgmPlayback?.(resource);
-      if (!isCurrent()) {
-        prepared?.dispose();
-        return fail("Scene BGM request is stale");
-      }
-      const playing = await this.audio?.play(resource, "bgm", prepared, isCurrent) ?? ok(null);
-      if (isCurrent() && (playing.ok || playing.error === "permission_pending")) state.bgmReference = selected.value;
-      return playing;
-    } catch (error) {
-      return fail(error.message ?? error);
-    } finally {
-      if (state.bgmRequest === request) state.pendingBgmReference = null;
-    }
+  switchBgm(name, signal) {
+    return switchSceneBgm(this, name, signal);
   }
 
   playAudio(state, reference, kind) {
-    const isCurrent = () => this.current === state && !state.disposed;
-    return prepareSceneAudio(state, reference)?.then(resource => {
-      if (!isCurrent()) return;
-      if (resource) return this.audio?.play(resource, kind, null, isCurrent);
-      const error = state.audioErrors?.get(reference);
-      if (error && error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError") {
-        reportError(error.supportCode ?? "SCENE_AUDIO_PREPARATION_FAILED", {
-          component:"scene", operation:"prepare_audio", exception:error, occurrence:error,
-          detail:{stage:"prepare_audio", data_type:kind, diagnostic:"scene_audio_preparation_failed"},
-        });
-      }
-    }).catch(error => {
-      if (isCurrent()) this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
-    });
+    return playSceneAudio(this, state, reference, kind);
   }
+
   async playVideo(file,placement,layer,options={}) {
     if(!this.current||!this.audio||!Number.isInteger(layer)||layer<0)throw new Error("Video placement is required");
     const state=this.current,matrix=transform(placement),ref="video."+(++this.sequence);
