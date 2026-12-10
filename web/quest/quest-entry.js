@@ -30,7 +30,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
   }
   const prepare = async (session, canEnter, onFailure, continueTransition, admission) => {
     if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-    const origin = currentScene();
+    const origin = admission?.origin ?? currentScene();
     let stage = stageField && (async (target, current) => {
       const active = () => current() && canEnter();
       if (!active()) return fail("クエストの開始操作が更新されました。");
@@ -47,7 +47,7 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     if (!entered.ok) return entered;
     if (continueTransition && entered.value === null) return {...ok(null), noRoute:true};
     const battle = currentScene();
-    if (!admission && !continueTransition && origin && battle?.scene === scene && battle !== origin) {
+    if (!continueTransition && origin && battle?.scene === scene && battle !== origin) {
       onFailure?.(() => currentScene() === battle ? enterScene(origin.scene) : ok(null));
     }
     if (!stage) {
@@ -143,7 +143,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
   }
   if (cleanup && !cleanup.ok)
     return {...outcome, ok:false, error:outcome.error ?? cleanup.error, questCleanupError:cleanup.error};
-  if (entered || !restoreScene) return outcome;
+  if (entered || !restoreScene || !current()) return outcome;
   const restored = await boundary(restoreScene);
   const recovery = restored.ok ? restored.value : restored;
   if (!recovery.ok) return {...outcome, sceneRecoveryError:recovery.error};

@@ -1106,6 +1106,42 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
+test("Quest clock setup failure returns from the committed battle Scene to its admission origin", async () => {
+  const ok = value => ({ok:true,value});
+  const origin = {scene:"quest_select"};
+  let active = {scene:"loading"};
+  const calls = [];
+  const enterScene = async (scene, _authorization, stage) => {
+    const target = {scene};
+    if (stage) {
+      const staged = await stage(target, () => true);
+      if (!staged.ok) return staged;
+      assert.equal(staged.canCommit(), true);
+    }
+    active = target;
+    calls.push(scene);
+    return ok(target);
+  };
+  const session = {
+    wave:{wave_index:() => 1, free:() => calls.push("free")},
+    storage:{release:() => calls.push("release")},
+  };
+  const result = await enterQuestSession({
+    acquire:() => ok(session), current:() => true, canEnter:() => true, deferAcquisition:true,
+    prepare:questBattleEntry({scene:"quest_buttle", enterScene, currentScene:() => active,
+      stageField:() => ok(null)}),
+    admission:{origin, valid:() => true, setStage() {}, waitMinimum:async () => {}},
+    activateClock:() => ({ok:false,error:"Clock unavailable"}),
+    detachClock() {},
+    attach:() => assert.fail("Battle must not start"),
+  });
+  assert.equal(result.error, "Clock unavailable");
+  assert.equal(result.savedWaveIndex, 1);
+  assert.equal(result.sceneRestored, true);
+  assert.equal(active.scene, origin.scene);
+  assert.deepEqual(calls, ["quest_buttle", "free", "release", "quest_select"]);
+});
+
 test("new Quest acquires its Run only after battle Scene preparation and keeps a saved Wave on display failure", async () => {
   const calls = [];
   const success = value => ({ok:true,value});

@@ -47,7 +47,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       setStage(stage);
       let admitted = false;
       try {
-        const attempt = await boundary(() => prepare({valid, setStage, waitMinimum, signal:controller.signal}));
+        const attempt = await boundary(() => prepare({origin, valid, setStage, waitMinimum, signal:controller.signal}));
         const result = attempt.ok ? attempt.value : attempt;
         if (result.ok && runtime.active !== loading) {
           admitted = true;
