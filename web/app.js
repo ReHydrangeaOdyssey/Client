@@ -454,7 +454,7 @@ async function start(networkOnly, signal, updateDeadline) {
       const restored = await restoreQuest();
       if (restored && activeRuntime === runtime) await prepareGameData(false);
       return ok(null);
-    });
+    }, () => runtime.gameAssets.characterChoices());
   const defeatView = new QuestDefeatView(document.querySelector("#offline-quest-defeat"), returnHome);
   const isEnteringDefeatRetry = installQuestResults(runtime, {
     enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission,

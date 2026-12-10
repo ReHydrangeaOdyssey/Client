@@ -1306,19 +1306,24 @@ test("Quest reward receipt retries navigation without acknowledging twice", asyn
   let acknowledged = 0;
   let visits = 0;
   const view = new QuestRewardView(panel, id => String(id), async () => ++visits === 1
-    ? {ok:false,error:"home unavailable"} : {ok:true});
+    ? {ok:false,error:"home unavailable"} : {ok:true},
+  async () => [{character_id:13,label:"Fixture / ID 13"}]);
   view.apply = async (run, received) => {
     assert.equal(run,5);
     assert.equal(received,true);
     acknowledged++;
     return {ok:true,value:{reward_receipt_acknowledged:true}};
   };
-  view.show({quest_run_id:5,reward_applied:true,recovery_reductions:{
+  view.show({quest_run_id:5,reward_applied:true,episode_pt_by_character_id:{13:125,14:100},recovery_reductions:{
     items:[{item_id:2,reduction:7}],episode:[{character_id:13,reduction:2}],
   }});
   assert.equal(controls.get("#offline-quest-reward-reductions").hidden,false);
   assert.deepEqual(controls.get("#offline-quest-reward-reductions-list").children.map(item => item.textContent),
     ["2 −7","Character ID 13 の Episode Pt −2"]);
+  const rewardLines = () => controls.get("#offline-quest-reward-items").children.map(item => item.textContent);
+  assert.deepEqual(rewardLines(),["Character ID 13 の Episode Pt ＋125","Character ID 14 の Episode Pt ＋100"]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(rewardLines(),["Fixture / ID 13 の Episode Pt ＋125","Character ID 14 の Episode Pt ＋100"]);
   const button = controls.get("#offline-quest-reward-action");
   assert.equal((await view.receive()).ok,false);
   const deferred = await view.close(async allowed => {

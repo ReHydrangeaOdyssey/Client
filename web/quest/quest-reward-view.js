@@ -1,5 +1,6 @@
 import {boundary, fail} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
+import {reportError} from "../shared/error-log.js";
 import {updateQuestReward} from "./quest-storage.js";
 
 function renderLines(list, lines) {
@@ -14,10 +15,12 @@ export class QuestRewardView {
   #display = null;
   #result = null;
   #action = null;
-  constructor(panel, itemLabel, onAcknowledged) {
+  #labelsRequest = null;
+  constructor(panel, itemLabel, onAcknowledged, characterChoices) {
     this.panel = panel;
     this.itemLabel = itemLabel;
     this.onAcknowledged = onAcknowledged;
+    this.characterChoices = characterChoices;
     this.status = panel.querySelector("#offline-quest-reward-status");
     this.items = panel.querySelector("#offline-quest-reward-items");
     this.reductions = panel.querySelector("#offline-quest-reward-reductions");
@@ -114,6 +117,22 @@ export class QuestRewardView {
   refreshItems() {
     const result = this.#result;
     if (this.destroyed || !result) return;
+    this.#renderItems(result, new Map());
+    if (!this.characterChoices || !Object.keys(result.episode_pt_by_character_id ?? {}).length) return;
+    const request = this.#labelsRequest = Symbol();
+    void boundary(this.characterChoices).then(choices => {
+      if (this.destroyed || this.#result !== result || this.#labelsRequest !== request) return;
+      if (!choices.ok) {
+        reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
+          component:"quest", operation:"label_quest_episode_rewards", exception:choices.exception,
+        });
+        return;
+      }
+      this.#renderItems(result, new Map(choices.value.map(({character_id, label}) => [character_id, label])));
+    });
+  }
+
+  #renderItems(result, labels) {
     const items = [];
     const label = reward => `${this.itemLabel(reward.item_id)} × ${reward.count}`;
     for (const reward of result.fixed_rewards ?? []) items.push(`固定報酬 ${label(reward)}`);
@@ -128,7 +147,7 @@ export class QuestRewardView {
       ? `補正後の受取額　${label(result.gold_reward)}`
       : label(result.gold_reward));
     for (const [id, points] of Object.entries(result.episode_pt_by_character_id ?? {}))
-      items.push(`Character ID ${id} の Episode Pt ＋${points}`);
+      items.push(`${labels.get(Number(id)) || `Character ID ${id}`} の Episode Pt ＋${points}`);
     renderLines(this.items, items);
     const reductions = result.reward_applied === true ? result.recovery_reductions : null;
     const changes = [
