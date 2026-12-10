@@ -1863,10 +1863,15 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
         table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
     assert.equal(draw.kind,"recovery_required");
+    assert.ok(draw.exception instanceof Error);
     await assert.rejects(checkOfflineDrawStorage(), /同期/);
     assert.equal(env.records.get("state").balances[1],0);
     const pendingLookup = await readOfflineDrawReceipt(draw.operationId);
     assert.equal(pendingLookup.kind, "recovery_required");
+    assert.ok(pendingLookup.exception instanceof Error);
+    const pendingHistory = await readOfflineDrawHistory();
+    assert.equal(pendingHistory.inventory.ok, false);
+    assert.ok(pendingHistory.inventory.exception instanceof Error);
     assert.equal((await readOfflineDrawReceipt(1)).kind, "receipt_missing");
     assert.equal(env.records.get("state").balances[1], 0);
     env.failures.delete(copy);

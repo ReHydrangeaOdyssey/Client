@@ -34,7 +34,11 @@ function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
   }
   if (syncFailure) {
     status.textContent = userError("GACHA_INVENTORY_SYNC_FAILED",
-      "ガチャの結果を所持データに反映できませんでした。", syncFailure.error);
+      "ガチャの結果を所持データに反映できませんでした。", syncFailure.error, {
+        component:"gacha", operation:"sync_inventory", exception:syncFailure.exception,
+        occurrence:syncFailure.exception ?? syncFailure,
+        detail:{path:"./settings/gacha/owned_characters.json", diagnostic:syncFailure.reason ?? syncFailure.code},
+      });
     renderCharacters(awardsList, []);
     if (allowOpen) panel.open = true;
     return;

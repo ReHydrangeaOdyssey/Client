@@ -56,7 +56,7 @@ async function finishDrawSnapshot(snapshot, copy, {repair = true} = {}) {
     throw new Error("所持データの同期が必要です。");
   });
   return {
-    state: ok(null), inventory: synced.ok ? ok(null) : fail(synced.error),
+    state: ok(null), inventory: synced.ok ? ok(null) : synced,
     receiptIds: snapshot.history.ids,
     owned: synced.ok ? snapshot.inventory : null,
     balances: synced.ok ? snapshot.balances : null,
@@ -145,7 +145,7 @@ export async function readOfflineDrawReceipt(operationId, {includeSnapshot = fal
       return {...missing, snapshot:await finishDrawSnapshot(snapshot, await inventoryCopy(), {repair:false})};
     }
     const repaired = await boundary(async () => synchronizeInventory(snapshot.inventory, await inventoryCopy()));
-    if (!repaired.ok) return {...repaired, kind: "recovery_required", operationId};
+    if (!repaired.ok) return Object.assign(repaired, {kind:"recovery_required", operationId});
     return ok(includeSnapshot ? {receipt:snapshot.receipt, receiptIds:snapshot.history.ids,
       owned:snapshot.inventory, balances:snapshot.balances, repaired:repaired.value} : snapshot.receipt);
   }, {wait:true});
@@ -162,7 +162,7 @@ export async function saveOfflineDraw({
       return {answer:checkedInventory(state)};
     });
     const repaired = await boundary(async () => synchronizeInventory(inventory, await inventoryCopy()));
-    if (!repaired.ok) return {...repaired, kind:"recovery_required"};
+    if (!repaired.ok) return Object.assign(repaired, {kind:"recovery_required"});
     const admitted = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       verifyTable?.();
@@ -188,7 +188,7 @@ export async function saveOfflineDraw({
       return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
     }, true);
     const synced = await boundary(() => synchronizeInventory(committed.inventory, null));
-    if (!synced.ok) return {...synced, kind: "recovery_required", operationId: admitted.id};
+    if (!synced.ok) return Object.assign(synced, {kind:"recovery_required", operationId:admitted.id});
     return ok(committed.receipt);
   });
 }
