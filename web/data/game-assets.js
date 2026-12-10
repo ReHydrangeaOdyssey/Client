@@ -82,15 +82,15 @@ export class GameAssets {
     return JSON.parse(this.#core.character_choices(await this.#characterCollections()));
   }
   async #characterCollections() {
-    return navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
-      const names = ["CUT", "STICK", "HIT", "SHOOT"];
-      const unavailable = (exception, source) => {
-        if (exception.name !== "NotFoundError") reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
-          component:"game_assets", operation:"read_character_names", exception,
-          detail:{source, diagnostic:"character_name_collection_unreadable"},
-        });
-        return "";
-      };
+    const names = ["CUT", "STICK", "HIT", "SHOOT"];
+    const unavailable = (exception, source) => {
+      if (exception?.name !== "NotFoundError") reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
+        component:"game_assets", operation:"read_character_names", exception,
+        detail:{source, diagnostic:"character_name_collection_unreadable"},
+      });
+      return "";
+    };
+    const read = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
       let directory;
       try {
         directory = await opfsDirectory(["assets", "memorial", "json", "collection"]);
@@ -107,7 +107,10 @@ export class GameAssets {
         }
         catch (error) { return unavailable(error, name.toLowerCase()); }
       }));
-    });
+    }));
+    if (read.ok) return read.value;
+    unavailable(read.exception, "collection_lock");
+    return names.map(() => "");
   }
   questReady(id) { return JSON.parse(this.#core.quest_ready(JSON.stringify(id) ?? "null")); }
   questAttackEffect(questId, actorId, ally, display, available = null) {

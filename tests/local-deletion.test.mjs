@@ -3035,6 +3035,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.match(await characterLabel(),/^Character ID 1001\b/);
     env.files.set(namesPath, JSON.stringify({unitList:[{charaName:"Fixture name"}]}));
     assert.match(await characterLabel(),/^Fixture name \/ ID 1001\b/);
+    const requestLock = navigator.locks.request;
+    try {
+      navigator.locks.request = async () => { throw new DOMException("Lock unavailable", "SecurityError"); };
+      env.readbacks.set(namesPath, () => assert.fail("Names must not be read outside the storage lock"));
+      assert.match(await characterLabel(),/^Character ID 1001\b/);
+    } finally {
+      navigator.locks.request = requestLock;
+      env.readbacks.delete(namesPath);
+    }
     env.files.delete(namesPath);
     const installedTable = paths[0].slice(2);
     const savedTable = env.files.get(installedTable);
