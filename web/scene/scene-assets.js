@@ -1,6 +1,6 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {assetPolicy, digest, fail, ok, opfsDirectory} from "../shared/io.js";
+import {assetPathKeys, assetPolicy, digest, fail, ok, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
@@ -331,7 +331,14 @@ export class SceneAssets {
     const paths = await this.paths(extension, optional);
     let index = canonicalPathIndexes.get(paths);
     if (!index) {
-      index = new Map([...paths].map(path => [pathKey(path), path]));
+      const destinations = [...paths];
+      const keys = assetPathKeys(destinations);
+      index = new Map();
+      for (const [position, path] of destinations.entries()) {
+        const key = keys[position];
+        if (key === null) throw new Error("Invalid asset path");
+        index.set(key, path);
+      }
       canonicalPathIndexes.set(paths, index);
     }
     return index.get(pathKey(requested));
