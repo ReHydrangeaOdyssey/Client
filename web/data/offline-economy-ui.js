@@ -142,6 +142,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   readDrawReceipt = readOfflineDrawReceipt, readDrawHistory = readOfflineDrawHistory}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
+  const drawProgress = controls.querySelector("[data-gacha-draw-progress]");
   const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
   const bindingStatus = controls.querySelector("[data-gacha-binding-status]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
@@ -173,6 +174,10 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const needsInventoryRecovery = economy => economy?.ok && economy.value?.inventory?.ok === false;
   const browsing = () => drawResult.open;
   const renderMode = () => { controls.hidden = scene !== "gacha" || browsing(); };
+  function showDrawProgress(message) {
+    drawProgress.hidden = !message;
+    drawProgress.textContent = message;
+  }
   function renderControls(economy) {
     const snapshot = economy.ok ? economy.value : null;
     const ownedSlots = snapshot?.owned?.filter(record => record !== null).length;
@@ -293,13 +298,14 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     return economyRefresh;
   };
   lookup.onclick = () => {
-    if (scene !== "gacha" || !current() || lookup.disabled || economyRefresh) return;
+    if (scene !== "gacha" || !current() || lookup.disabled || operationInProgress()) return;
     const id = Number(history.value);
     if (Number.isSafeInteger(id) && id > 0) return refreshOfflineEconomy(id);
   };
   drawResult.ontoggle = () => {
     const displayed = displayedDrawResult;
     displayedDrawResult = false;
+    if (!displayed && drawResult.open && (drawing || repairing)) drawResult.open = false;
     renderMode();
     if (displayed) return;
     if (scene === "gacha" && current() && drawResult.open && !economyRefresh)
@@ -335,6 +341,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
       drawing = true;
+      showDrawProgress("抽選条件を確認しています。");
       if (runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       try {
         const quoted = await assets.quoteDraw(kind, id, draws);
@@ -344,17 +351,22 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
         if (!stillDisplayed()) return fail("画面が変更されました。");
+        showDrawProgress("抽選結果を保存しています。");
         const result = await assets.saveDraw(kind, id, draws, quoted.value, stillDisplayed);
         if (!stillDisplayed()) return result;
         const operationId = result.ok ? result.value.gacha_operation_id
           : result.kind === "recovery_required" ? result.operationId ?? null : null;
+        showDrawProgress("確定結果と所持データを確認しています。");
         await refreshOfflineEconomy(operationId, true);
         if (result.code === "GACHA_QUOTE_CHANGED")
           return {...result, userMessage:"残高または所持の状態が変わりました。抽選を選び直して、最新の条件を確認してください。"};
         return result;
       } finally {
         drawing = false;
-        if (stillDisplayed() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
+        if (stillDisplayed()) {
+          showDrawProgress("");
+          if (runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
+        }
       }
     },
     setScene(name) {
@@ -362,6 +374,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       pendingDrawReceipt = null;
       scene = name;
       repairStatus.textContent = "";
+      showDrawProgress("");
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
       displayedDrawResult = false;

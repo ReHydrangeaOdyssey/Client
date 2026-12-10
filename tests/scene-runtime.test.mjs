@@ -51,10 +51,11 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   nodes.set("#offline-gacha-inventory", inventory);
   const enhancement = {};
   nodes.set("#offline-unit-enhancement-status", enhancement);
-  const balances = {}, dataRepair = {}, repairStatus = {};
+  const balances = {}, dataRepair = {}, repairStatus = {}, drawProgress = {};
   const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
   const bindingStatus = {};
   const gachaNodes = new Map([["[data-gacha-balances]", balances],
+    ["[data-gacha-draw-progress]", drawProgress],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
     ["[data-gacha-fixed-options]", fixedOptions], ["[data-gacha-binding-status]", bindingStatus]]);
   const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
@@ -131,6 +132,19 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   ui.setScene("gacha");
   await dataRepair.onclick();
   assert.deepEqual(repairRequests, [true, false]);
+  runtime.active.scene = "gacha";
+  let quote;
+  runtime.gameAssets.quoteDraw = () => new Promise(resolve => { quote = resolve; });
+  const pendingDraw = ui.drawFromScene("GACHA_RARE_1");
+  assert.match(drawProgress.textContent, /抽選条件/);
+  assert.equal(ui.canLeave().ok, false);
+  result.open = true;
+  result.ontoggle();
+  assert.equal(result.open, false);
+  quote({ok:false, error:"Quote unavailable"});
+  assert.equal((await pendingDraw).ok, false);
+  assert.equal(drawProgress.hidden, true);
+  runtime.active.scene = "title";
   runtime.offlineEconomy.value = {
     latestDraw:null, recoveredDraw:null, inventory:{ok:true},
     lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
