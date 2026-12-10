@@ -200,6 +200,13 @@ fn economy_snapshot(state: &Value, inventory: &Value) -> Result<Value, &'static 
         "history":super::gacha_storage::history(state)?}))
 }
 
+fn gacha_inventory(state: &Value) -> Result<&Value, &'static str> {
+    if pending(state)? {
+        return Err("先にQuestの報酬を確認してください");
+    }
+    economy_inventory(state)
+}
+
 pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
     if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
         return Err("保存データが不正です".into());
@@ -222,11 +229,15 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
             }
         }
         "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
-        "gachaInventory" => {
-            if pending(&state)? {
-                return Err("先にQuestの報酬を確認してください".into());
-            }
-            economy_inventory(&state)?.clone()
+        "gachaInventory" => gacha_inventory(&state)?.clone(),
+        "gachaInventoryQuote" => {
+            let inventory = gacha_inventory(&state)?;
+            let quote = if a[0].is_null() {
+                Value::Null
+            } else {
+                super::gacha_storage::preflight(&state, a)?
+            };
+            json!({"inventory":inventory, "quote":quote})
         }
         "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
         "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
@@ -235,6 +246,11 @@ pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, Stri
         "gachaReceiptHistory" => super::gacha_storage::history(&state)?,
         "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
         "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
+        "commitQuotedGacha" => {
+            super::gacha_storage::preflight(&state, &a[0])?;
+            let receipt = super::gacha_storage::commit(&mut state, &a[1])?;
+            json!({"receipt":receipt, "inventory":economy_inventory(&state)?})
+        }
         "allocateRun" => {
             if pending(&state)? {
                 return Err("先にQuestの報酬を確認してください".into());

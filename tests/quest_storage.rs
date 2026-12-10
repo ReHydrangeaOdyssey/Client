@@ -219,6 +219,28 @@ fn initial_economy_grants_only_zero_bp_characters_in_id_order() {
     full["next_owned_instance_id"] = json!(992);
     assert!(apply(full, "commitGacha", &draw).is_err());
     let committed = apply(issued["state"].clone(), "commitGacha", &draw).unwrap();
+    let quote_args = json!(["HolyStone", 10]);
+    let quote = apply(issued["state"].clone(), "gachaPreflight", &quote_args).unwrap();
+    let inventory_quote =
+        apply(issued["state"].clone(), "gachaInventoryQuote", &quote_args).unwrap();
+    assert_eq!(inventory_quote["answer"]["quote"], quote["answer"]);
+    assert_eq!(
+        inventory_quote["answer"]["inventory"],
+        issued["state"]["owned_characters"]
+    );
+    let mut commit_args = json!([
+        ["HolyStone", 10, quote["answer"], issued["answer"]],
+        draw[0]
+    ]);
+    let combined = apply(issued["state"].clone(), "commitQuotedGacha", &commit_args).unwrap();
+    assert_eq!(combined["state"], committed["state"]);
+    assert_eq!(combined["answer"]["receipt"], committed["answer"]);
+    assert_eq!(
+        combined["answer"]["inventory"],
+        committed["state"]["owned_characters"]
+    );
+    commit_args[0][2]["balance_revision"] = json!(999);
+    assert!(apply(issued["state"].clone(), "commitQuotedGacha", &commit_args).is_err());
     assert_eq!(committed["answer"]["player_id"], "9223372036854775808");
     assert_eq!(committed["answer"]["manifest_sha256"], "b".repeat(64));
     assert_eq!(committed["answer"]["gacha_id"], 0);

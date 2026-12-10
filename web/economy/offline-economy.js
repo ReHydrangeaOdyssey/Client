@@ -116,10 +116,7 @@ export async function checkOfflineDrawStorage(currency = null, draws = null) {
   return withLocks(["reorsg-quest-run", "offline-economy-write", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
     const {inventory, quote} = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
-      return {answer: {
-        inventory: economyOperation(state, "gachaInventory").answer,
-        quote: currency === null ? null : economyOperation(state, "gachaPreflight", currency, draws).answer,
-      }};
+      return {answer:economyOperation(state, "gachaInventoryQuote", currency, draws).answer};
     });
     const copy = await inventoryCopy();
     if (!copy || await (await copy.getFile()).text() !== JSON.stringify(inventory))
@@ -176,12 +173,11 @@ export async function saveOfflineDraw({
     const committed = await offlineTransaction((state, control) => {
       deletionPolicy("guard", control, null);
       verifyTable?.();
-      economyOperation(state, "gachaPreflight", currency, draws, quote, admitted.id);
-      const result = economyOperation(state, "commitGacha", {
+      const result = economyOperation(state, "commitQuotedGacha", [currency, draws, quote, admitted.id], {
         ...proposal, currency, operation_id: admitted.id, time_us: admitted.timeUs,
         seed, player_id: admitted.playerId,
       });
-      return {state: result.state, answer: {receipt: result.answer, inventory: checkedInventory(result.state)}};
+      return {state:result.state, answer:result.answer};
     }, true);
     const synced = await boundary(() => synchronizeInventory(committed.inventory, null));
     if (!synced.ok) return Object.assign(synced, {kind:"recovery_required", operationId:admitted.id});
