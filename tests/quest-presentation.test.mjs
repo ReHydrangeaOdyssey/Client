@@ -1645,6 +1645,7 @@ test("Quest recovery returns through the title only after the saved state can be
   Object.defineProperty(globalThis, "document", {configurable:true,
     value:{querySelector:selector => controls.get(selector)}});
   const events = [];
+  const recoveryFailures = [];
   let readable = false;
   let homeReady = false;
   let savedState = {kind:"resume_confirmation",wave_index:3};
@@ -1652,8 +1653,13 @@ test("Quest recovery returns through the title only after the saved state can be
     events.push(name);
     return {ok:homeReady};
   }};
-  const lifecycle = installQuestBattleLifecycle(runtime, () => events.push("error"), {
-    async readRecovery() { events.push("read"); return {ok:readable,value:savedState}; },
+  const failure = {ok:false, error:"Storage unavailable", exception:new Error("Storage unavailable"),
+    path:"./.cache/quest.json"};
+  const lifecycle = installQuestBattleLifecycle(runtime, (_detail, _message, _code, resolved) => {
+    events.push("error");
+    recoveryFailures.push(resolved);
+  }, {
+    async readRecovery() { events.push("read"); return readable ? {ok:true,value:savedState} : failure; },
   });
   const enter = installOfflineQuestEntry(runtime, {});
   const attemptEntry = () => enter(() => assert.fail("Unverified recovery must block Quest admission"), 1);
@@ -1670,6 +1676,7 @@ test("Quest recovery returns through the title only after the saved state can be
   assert.match(controls.get("#quest-wave-status").textContent, /確定結果を確認できません/);
   await recover.onclick();
   assert.deepEqual(events,["read","error"]);
+  assert.equal(recoveryFailures[0], failure);
   assert.equal((await attemptEntry()).ok,false);
   readable = true;
   await recover.onclick();

@@ -159,7 +159,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           waveRecover.hidden = waveRetry.hidden = true;
           waveStatus.textContent = `${savedWaveStatus(battle)} 実行権の解放を確認できませんでした。`;
         }
-        showError(result.error, "保存済みデータを確認して復旧画面へ移れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
+        showError(result.error, "保存済みデータを確認して復旧画面へ移れませんでした。", "QUEST_RECOVERY_RETURN_FAILED", result);
         return;
       }
       failedBattle = null;
