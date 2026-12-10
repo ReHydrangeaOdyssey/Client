@@ -5,6 +5,7 @@ import {readEnemyMovementModel} from "../display-settings/enemy-display-settings
 
 export class QuestFieldVisuals {
   #actors = [];
+  #actorById = new Map();
   #visuals = new Map();
   #models = new Map();
   #pending = new Map();
@@ -43,6 +44,10 @@ export class QuestFieldVisuals {
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
       this.#actors = actors;
+      this.#actorById = new Map();
+      for (const actor of actors) {
+        if (!this.#actorById.has(actor.instance_id)) this.#actorById.set(actor.instance_id, actor);
+      }
       this.#questId = questId;
       return null;
     });
@@ -162,7 +167,7 @@ export class QuestFieldVisuals {
     }
   }
 
-  actor(id) { return this.#closed ? undefined : this.#actors.find(actor => actor.instance_id === id); }
+  actor(id) { return this.#closed ? undefined : this.#actorById.get(id); }
   get questId() { return this.#questId; }
 
   presentDamage(record) {
@@ -171,7 +176,7 @@ export class QuestFieldVisuals {
     return motion.ok && motion.value ? this.playMovement(motion.value) : Promise.resolve(motion);
   }
   presentRevival(update) {
-    const actor = this.#actors.find(actor => actor.instance_id === update.instance_id);
+    const actor = this.actor(update.instance_id);
     if (!actor || this.#closed) return fail("Questの蘇生対象を表示できません。");
     const movement = this.presentation.confirmRevival(update,
       {side:actor.ally ? "RIGHT" : "LEFT",hasFace:false});
@@ -295,5 +300,7 @@ export class QuestFieldVisuals {
       this.#fallback = null;
     }
     this.#visuals.clear();
+    this.#actors = [];
+    this.#actorById.clear();
   }
 }
