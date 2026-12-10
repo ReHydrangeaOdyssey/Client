@@ -1,55 +1,24 @@
-import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, readBoundedBody, readDirectoryFile, readOpfsFileIfPresent,
+import {assetPolicy, boundary, digest, fail, ok, opfsDirectory, readDirectoryFile, readOpfsFileIfPresent,
   writeFile} from "../../shared/io.js";
 import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {verifiedBytes} from "../distribution/distribution-files.js";
-import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
+import {acquireReleaseFiles, cachedDictionaryBytes, fetchDictionaryFile, readMatchingDictionary,
+  validateReleaseJson} from "./dictionary-release-files.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 
 const manifestName = "asset_dictionary_manifest.json";
-const decoder = new TextDecoder("utf-8", {fatal:true});
 const initialCacheName = hash => "reorsg-initial-dictionary-" + hash;
 
 export function clearInitialDictionaryCache(hash) {
   return caches.delete(initialCacheName(hash));
 }
 
-async function cachedDictionaryBytes(cache, url, limit, signal) {
-  const response = await cache.match(url);
-  if (!response) return null;
-  const read = await boundary(() => readBoundedBody(response, limit, undefined, signal));
-  signal?.throwIfAborted();
-  return read.ok && read.value.ok ? read.value.value : null;
-}
-
-async function fetchFile(path, limit, signal, onBytes) {
-  const request = () => fetchBytes(path, {dictionaryRelease:true, limit, signal, onBytes});
-  const first = await request();
-  signal?.throwIfAborted();
-  return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
-}
-
 function manifestHashConflict(message, path, expected, actual, version) {
   return {...fail(message), path, diagnostic:"dictionary_manifest_conflict",
     logContext:{stage:"verify_dictionary_manifest_hash", expected_sha256:expected,
       actual_sha256:actual, expected_dictionary_version:version}};
-}
-
-function validateReleaseJson(bytes, path, extension) {
-  let text;
-  try { text = decoder.decode(bytes); }
-  catch (exception) {
-    return {...invalidPublishedData("dictionary", path, "invalid_utf8"), exception,
-      logContext:{stage:"decode_dictionary_json"}};
-  }
-  const parsed = extension === undefined
-    ? assetPolicy("dictionaryManifestV1", text)
-    : assetPolicy("dictionaryReleaseText", text, extension);
-  if (parsed.ok) return parsed;
-  return {...invalidPublishedData("dictionary", path,
-    extension === undefined ? "invalid_dictionary_manifest" : "invalid_dictionary_schema"),
-    logContext:{stage:"validate_dictionary_json", candidate_diagnostic:parsed.error}};
 }
 
 export async function checkDictionaryRelease(signal, pinned, initialScope) {
@@ -67,7 +36,7 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
     const cache = !local && initialScope && await caches.open(initialCacheName(hash));
     const cached = cache && await cachedDictionaryBytes(cache, new URL(path, initialScope), limit.value, signal);
     const verified = local ?? (cached && await digest(cached) === hash ? cached : null);
-    const fixed = verified ? ok(verified) : await fetchFile(path, limit.value, signal);
+    const fixed = verified ? ok(verified) : await fetchDictionaryFile(path, limit.value, signal);
     if (!fixed.ok) return fixed;
     const actual = verified ? hash : await digest(fixed.value);
     signal?.throwIfAborted();
@@ -79,13 +48,13 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
       return {...fail("固定辞書目録の世代が一致しません。"), diagnostic:"dictionary_manifest_conflict"};
     return ok({manifest:parsed.value, prefix, hash, bytes:fixed.value});
   }
-  const latest = await fetchFile(manifestName, limit.value, signal);
+  const latest = await fetchDictionaryFile(manifestName, limit.value, signal);
   if (!latest.ok) return latest;
   const parsed = validateReleaseJson(latest.value, manifestName);
   if (!parsed.ok) return parsed;
   const manifest = parsed.value;
   const prefix = `dictionaries/${manifest.dictionary_version}/`;
-  const immutable = await fetchFile(prefix + manifestName, limit.value, signal);
+  const immutable = await fetchDictionaryFile(prefix + manifestName, limit.value, signal);
   if (!immutable.ok) return immutable;
   const hash = await digest(latest.value);
   const actual = await digest(immutable.value);
@@ -104,69 +73,6 @@ async function readMatchingInitialManifest(generationId, hash, limit, signal) {
   const actualHash = await digest(bytes);
   signal?.throwIfAborted();
   return actualHash === hash ? bytes : null;
-}
-
-async function readMatchingDictionary(parts, entry) {
-  const file = await readOpfsFileIfPresent([...parts, ...entry.path.split("/")]);
-  if (!file) return null;
-  const checked = await verifiedBytes(file, entry, "dictionary");
-  return checked.ok ? checked : null;
-}
-
-async function acquireReleaseFiles(release, signal, progress, localParts = null, initialStage = null) {
-  const limit = assetPolicy("jsonByteLimit");
-  if (!limit.ok) return limit;
-  const oversized = release.manifest.files.find(entry => entry.size_bytes > limit.value);
-  if (oversized)
-    return {...invalidPublishedData("dictionary", release.prefix + oversized.path, "dictionary_size_limit_exceeded"),
-      logContext:{stage:"validate_dictionary_file_size", expected_size:limit.value, actual_size:oversized.size_bytes}};
-  const files = new Map();
-  const total = release.manifest.files.length;
-  const totalBytes = release.manifest.files.reduce((sum, entry) => sum + entry.size_bytes, 0);
-  let received = 0;
-  const report = () => progress("素材辞書を取得・検証中", files.size, total,
-    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
-  report();
-  for (const entry of release.manifest.files) {
-    signal?.throwIfAborted();
-    const path = release.prefix + entry.path;
-    let verified = localParts && await readMatchingDictionary(localParts, entry);
-    const stagedUrl = initialStage && new URL(path, initialStage.scope);
-    let fromStage = false;
-    if (!verified && stagedUrl) {
-      const cached = await cachedDictionaryBytes(initialStage.cache, stagedUrl, entry.size_bytes, signal);
-      const checked = cached && await verifiedBytes(cached, entry, "dictionary");
-      if (checked?.ok) {
-        verified = checked;
-        fromStage = true;
-      }
-    }
-    if (!verified) {
-      let fileReceived = 0;
-      const result = await fetchFile(path, entry.size_bytes, signal, bytes => {
-        if (bytes <= fileReceived) return;
-        // Count only bytes beyond the largest prefix received for this file.
-        received += bytes - fileReceived;
-        fileReceived = bytes;
-        report();
-      });
-      if (result.diagnostic === "size_mismatch")
-        return {...corruptData("dictionary", path, result.diagnostic), httpStatus:result.httpStatus,
-          logContext:{stage:"read_dictionary_release", expected_size:entry.size_bytes, actual_size:result.actualSize,
-            expected_sha256:entry.sha256}};
-      if (!result.ok) return {...result, dataType:"dictionary",
-        logContext:{stage:"fetch_dictionary_release", expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
-      verified = await verifiedBytes(result.value, entry, "dictionary");
-    }
-    if (!verified.ok) return {...verified, path};
-    const valid = validateReleaseJson(verified.value, path, entry.path.split("/")[0]);
-    if (!valid.ok) return valid;
-    signal?.throwIfAborted();
-    if (stagedUrl && !fromStage) await initialStage.cache.put(stagedUrl, new Response(verified.value));
-    files.set(entry.path, verified.value);
-    report();
-  }
-  return ok(files);
 }
 
 async function checkReplacementDictionary(failure, active, signal, onProgress) {
@@ -222,7 +128,7 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
   const savedManifest = await readOpfsFileIfPresent([...parts, manifestName]);
   const localBytes = savedManifest && savedManifest.size <= limit.value && await savedManifest.arrayBuffer();
   const bytes = localBytes && await digest(localBytes) === active.manifest_sha256 ? ok(localBytes)
-    : await fetchFile(prefix + manifestName, limit.value, signal);
+    : await fetchDictionaryFile(prefix + manifestName, limit.value, signal);
   if (!bytes.ok) return checkReplacementDictionary(bytes, active, signal, onProgress);
   const hash = await digest(bytes.value);
   signal?.throwIfAborted();
