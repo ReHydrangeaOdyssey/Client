@@ -2,7 +2,7 @@ import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
-import {parseExportJson, pose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/sprite-animation.js";
+import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
@@ -112,6 +112,12 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
   const end = pose(body, body.movements.get("walk"), 1);
   assert.equal(end.finished, true);
   assert.equal(end.draw[1].matrix[4], 190);
+  const prepared = prepareArmaturePose(body, body.movements.get("walk"));
+  try {
+    for (const elapsed of [0, 5 / 60, 0.1 + 0.2, 1]) {
+      assert.deepEqual(prepared.evaluate(elapsed), pose(body, body.movements.get("walk"), elapsed));
+    }
+  } finally { prepared.dispose(); }
   const effect=fixture();
   effect.animation_data[0].mov_data=[{name:"blank",dr:12},{name:"span",dr:6},{name:"span_flip"}];
   const parsed=parse(effect).armatures.get("body");

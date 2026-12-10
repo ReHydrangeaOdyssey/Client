@@ -1,4 +1,4 @@
-import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
+import {parseExportJson,prepareArmaturePose,hitTiming} from "./sprite-animation.js";
 import {parseWidgets,prepareWidgetPose} from "./widget-animation.js";
 import {inspectPlistAtlas, loadPlistAtlas} from "./plist-sprite.js";
 import {assetPolicy, decodeAssetBytes, digest} from "../shared/io.js";
@@ -96,10 +96,13 @@ async function armatureRuntime(model,key,deps,selected) {
 function armatureMovement(armature,key) {
   const movement=armature?.movements.get(key);
   if (!movement) return null;
+  let prepared = null;
   const evaluate=elapsed=>{
-    const result=pose(armature,movement,elapsed);
+    prepared ??= prepareArmaturePose(armature, movement);
+    const result=prepared.evaluate(elapsed);
     return {finished:result.finished,loopCompleted:result.loopCompleted,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
   };
+  evaluate.dispose = () => prepared?.dispose();
   evaluate.hitTiming=()=>hitTiming(armature);
   evaluate.hitMovements=Object.freeze([...armature.movements.values()].map(({name,sourceDuration}) =>
     Object.freeze({name,sourceDuration})));
@@ -216,13 +219,24 @@ async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash})
     signal?.throwIfAborted();
     const structureSha256 = await structureFingerprint(file,model,bytes,deps);
     signal?.throwIfAborted();
+    const movements = new Map();
     return {fingerprint:hash, structureSha256,
       armatures:[...model.armatures.keys()], images:[...deps.images.values()],
       movement(armature, key) {
-        const evaluate = armatureMovement(model.armatures.get(armature), key);
-        return evaluate ? {evaluate, hitTiming:evaluate.hitTiming, hitMovements:evaluate.hitMovements} : null;
+        const source = model.armatures.get(armature);
+        if (!source?.movements.has(key)) return null;
+        if (!movements.has(source)) movements.set(source, new Map());
+        const cache = movements.get(source);
+        if (!cache.has(key)) cache.set(key, armatureMovement(source, key));
+        const evaluate = cache.get(key);
+        return {evaluate, hitTiming:evaluate.hitTiming, hitMovements:evaluate.hitMovements};
       },
-      dispose:() => deps.dispose()};
+      dispose() {
+        try {
+          for (const cache of movements.values()) for (const evaluate of cache.values()) evaluate.dispose();
+          movements.clear();
+        } finally { deps.dispose(); }
+      }};
   } catch (error) {
     deps.dispose();
     throw error;

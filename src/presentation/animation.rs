@@ -86,7 +86,7 @@ pub fn sample(frames: &Value, at: f64) -> Outcome {
     Ok(value)
 }
 
-fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
+pub(crate) fn pose(armature: &Value, movement: &Value, elapsed: f64) -> Outcome {
     let duration = n(&movement["duration"])?;
     if duration < 1.0 {
         return Err("Invalid movement duration");

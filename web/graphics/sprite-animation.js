@@ -30,11 +30,37 @@ export function hitTiming(armature) {
   if(!result.ok)throw new Error(result.error);
   return result.value;
 }
-export function pose(armature, movement, elapsed) {
-  const result = evaluate("pose", [{ordered:armature.ordered,order:[...armature.bones.keys()]},
-    {...movement,timelines:Object.fromEntries(movement.timelines)},elapsed]);
+function armatureInput(armature, movement) {
+  return [{ordered:armature.ordered,order:[...armature.bones.keys()]},
+    {...movement,timelines:Object.fromEntries(movement.timelines)}];
+}
+function attachBoneDisplays(result, armature) {
   return {...result,draw:result.draw.map(({boneIndex,displayIndex,...item}) => {
     const bone = armature.ordered[boneIndex];
     return {...item,bone,display:bone.displays[displayIndex]};
   })};
+}
+
+export function pose(armature, movement, elapsed) {
+  return attachBoneDisplays(evaluate("pose", [...armatureInput(armature, movement), elapsed]), armature);
+}
+
+export function prepareAnimationPose(method, input) {
+  let core = new (rustCore().AnimationPoseCore)(method, JSON.stringify(input));
+  return {
+    evaluate(elapsed) {
+      const result = JSON.parse(core.evaluate(JSON.stringify([elapsed])));
+      if (!result.ok) throw new Error(result.error);
+      return result.value;
+    },
+    dispose() {
+      core?.free();
+      core = null;
+    },
+  };
+}
+
+export function prepareArmaturePose(armature, movement) {
+  const prepared = prepareAnimationPose("pose", armatureInput(armature, movement));
+  return {evaluate:elapsed => attachBoneDisplays(prepared.evaluate(elapsed), armature), dispose:prepared.dispose};
 }

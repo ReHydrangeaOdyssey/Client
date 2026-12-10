@@ -85,19 +85,31 @@ pub fn animation(method: &str, input: &str) -> String {
     crate::serialization::value::response(result)
 }
 
+type EvaluatePose = fn(&serde_json::Value, &serde_json::Value, f64) -> crate::presentation::Outcome;
+
 #[wasm_bindgen]
-pub struct WidgetPoseCore {
+pub struct AnimationPoseCore {
     model: serde_json::Value,
     action: serde_json::Value,
+    pose: EvaluatePose,
 }
 
 #[wasm_bindgen]
-impl WidgetPoseCore {
+impl AnimationPoseCore {
     #[wasm_bindgen(constructor)]
-    pub fn new(input: &str) -> Result<WidgetPoseCore, JsValue> {
+    pub fn new(method: &str, input: &str) -> Result<AnimationPoseCore, JsValue> {
+        let pose: EvaluatePose = match method {
+            "pose" => crate::presentation::animation::pose,
+            "widgetPose" => crate::presentation::widget::pose,
+            _ => return Err(JsValue::from_str("Unknown animation operation")),
+        };
         let [model, action] = serde_json::from_str(input)
             .map_err(|_| JsValue::from_str("Invalid animation arguments"))?;
-        Ok(Self { model, action })
+        Ok(Self {
+            model,
+            action,
+            pose,
+        })
     }
 
     pub fn evaluate(&self, elapsed: &str) -> String {
@@ -106,7 +118,7 @@ impl WidgetPoseCore {
             .and_then(|[value]: [serde_json::Value; 1]| {
                 let elapsed = crate::serialization::value::number(&value)
                     .ok_or("Invalid animation number")?;
-                crate::presentation::widget::pose(&self.model, &self.action, elapsed)
+                (self.pose)(&self.model, &self.action, elapsed)
             });
         crate::serialization::value::response(result)
     }

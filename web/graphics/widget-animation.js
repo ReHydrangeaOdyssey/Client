@@ -1,4 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
+import {prepareAnimationPose} from "./sprite-animation.js";
 
 function evaluate(method, args) {
   const result = JSON.parse(rustCore().animation(method, JSON.stringify(args)));
@@ -35,16 +36,6 @@ export function widgetPose(model, action, elapsed) {
 }
 
 export function prepareWidgetPose(model, action) {
-  let core = new (rustCore().WidgetPoseCore)(JSON.stringify(poseInput(model, action)));
-  return {
-    evaluate(elapsed) {
-      const result = JSON.parse(core.evaluate(JSON.stringify([elapsed])));
-      if (!result.ok) throw new Error(result.error);
-      return attachDrawNodes(result.value, model);
-    },
-    dispose() {
-      core?.free();
-      core = null;
-    },
-  };
+  const prepared = prepareAnimationPose("widgetPose", poseInput(model, action));
+  return {evaluate:elapsed => attachDrawNodes(prepared.evaluate(elapsed), model), dispose:prepared.dispose};
 }
