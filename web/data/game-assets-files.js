@@ -91,8 +91,9 @@ export async function checkedBytes(entry, bytes) {
 }
 
 export function decodeImageBitmap(wasm, extension, bytes) {
-  const mime = wasm.image_mime(extension, bytes);
-  return createImageBitmap(new Blob([bytes], {type:mime}));
+  const imageBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const mime = wasm.image_mime(extension, imageBytes);
+  return createImageBitmap(new Blob([imageBytes], {type:mime}));
 }
 
 export async function decodeFile(wasm,entry,bytes,files,checkLocalScene = true) {
