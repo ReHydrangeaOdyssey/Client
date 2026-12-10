@@ -863,9 +863,12 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
       excludedCount:0, signal, onResult:() => {}});
     const [repeat] = await listWaitingImportJobs();
     env.writes.length = 0;
+    const progress = [];
     const result = await placeReadyImports({id:repeat.id, attemptId:repeat.attemptId, signal, readyPlan, place,
-      onResult:(_source, outcome) => assert.equal(outcome.result, "identical")});
+      onResult:(_source, outcome) => assert.equal(outcome.result, "identical"),
+      onProgress:(...counts) => progress.push(counts)});
     assert.deepEqual(result, {placed:1, waiting:0, complete:true});
+    assert.deepEqual(progress, [[1, 1, 0], [1, 1, 1]]);
     assert.deepEqual(env.writes, []);
   });
   const previous = "older contents";

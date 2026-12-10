@@ -870,15 +870,26 @@ async function placeWaitingAssets(job, selectedIds = null) {
   importCancel.hidden = false;
   importResult.hidden = false;
   importResult.textContent = "配置待ちの素材を照合中…";
+  const progress = createImportProgress(importProgress, importResult, controller.signal);
+  progress.setTotal(null);
+  let total = null;
   let openTitle = false;
   try {
     const placed = await placeReadyAssets(recoveryAssets, job, selectedIds, {
       signal: controller.signal, importResult,
+      onProgress(count, read, finished) {
+        if (count !== total) {
+          total = count;
+          progress.setTotal(count);
+        }
+        progress.setCompleted(read, finished);
+      },
       chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
       approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
     });
     if (placed?.complete && placed.placed > 0) openTitle = await initialTitleReadyAfterImport(controller.signal);
   } finally {
+    importProgress.hidden = true;
     importing = false;
     importJob = null;
     importCancel.hidden = true;

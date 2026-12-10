@@ -289,9 +289,13 @@ export function readReadyPlacement(id, attemptId) {
     const ready = [];
     let unread = false;
     let hasIssues = false;
+    let read = 0;
+    let finished = 0;
     for (const item of items) {
       unread ||= item.state === "unread";
       hasIssues ||= item.result === "failed";
+      if (item.read_complete === true) read++;
+      if (item.state === "finished") finished++;
       if (item.state !== "ready") continue;
       if (item.schema_version !== 1 || item.job_id !== id || item.read_complete !== true ||
           item.operation_id !== null || item.result !== null ||
@@ -301,7 +305,7 @@ export function readReadyPlacement(id, attemptId) {
       ready.push(item);
     }
     ready.sort((left, right) => left.import_id - right.import_id);
-    return {job, items:ready, unread, hasIssues};
+    return {job, items:ready, unread, hasIssues, total:items.length, read, finished};
   });
 }
 

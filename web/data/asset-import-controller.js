@@ -182,12 +182,15 @@ function indexResumedSources(sources) {
 }
 
 export async function placeReadyImports({id, attemptId, selectedIds = null, signal, readyPlan, place, onResult,
-  chooseGroup = () => null, approveOverwrite = () => false}) {
+  chooseGroup = () => null, approveOverwrite = () => false, onProgress = () => {}}) {
   const saved = await readReadyPlacement(id, attemptId);
   const selected = selectedIds === null ? null : new Set(selectedIds);
   const eligible = selected === null ? saved.items : saved.items.filter(item => selected.has(item.import_id));
   if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
     throw new Error("選択した配置待ち素材の状態が更新されました。");
+  let finished = saved.finished;
+  const progress = () => onProgress(saved.total, saved.read, finished);
+  progress();
   const entries = await planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite});
   if (!entries.length) return {placed:0, waiting:saved.items.length, complete:false};
   const job = await startReadyPlacement(saved.job);
@@ -197,6 +200,8 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
     const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
       if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
       onResult(source, outcome);
+      finished++;
+      progress();
     });
     return issues || saved.hasIssues;
   }, issues => waiting ? "awaiting_placement" : saved.unread ? "paused" : completedStatus(issues));

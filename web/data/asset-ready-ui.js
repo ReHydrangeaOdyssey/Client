@@ -14,12 +14,13 @@ export async function selectReadyAssets(job, importDialog, importResult) {
   return chooseWaitingAssets(listed.value.items, importDialog);
 }
 
-export async function placeReadyAssets(source, job, selectedIds, {signal, chooseGroup, approveOverwrite, importResult}) {
+export async function placeReadyAssets(source, job, selectedIds, {signal, chooseGroup, approveOverwrite, importResult, onProgress}) {
   try {
     const result = await placeWaitingAssetJob(source, job, selectedIds, {
       signal,
       chooseGroup,
       approveOverwrite,
+      onProgress,
     });
     importResult.textContent = `配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
     return result;
