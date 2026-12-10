@@ -8,7 +8,7 @@ import {completeStagedRevision, persistDistributionFiles, reconcileActiveJournal
 import {collectDistributionFiles} from "./distribution-downloads.js";
 import {cacheDistributionManifest, readActiveCacheName, writeStaticJournalStage} from "./distribution-files.js";
 import {createDistributionScenes} from "./distribution-scenes.js";
-import {stageClientBuild} from "./client-build-candidate.js";
+import {stageClientBuild} from "./client-build/client-build-candidate.js";
 import {projectBuildMetadata} from "./distribution-manifest-projection.js";
 import {recoverStaticRevision} from "./distribution-recovery.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,

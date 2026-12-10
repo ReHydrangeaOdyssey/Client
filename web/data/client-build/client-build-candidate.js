@@ -1,15 +1,15 @@
-import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
-import {GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
-import {projectBuildMetadata} from "./distribution-manifest-projection.js";
-import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "./game-assets-files.js";
-import {corruptData, validateStaticSources} from "./data-validation.js";
+import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
+import {GAME_ASSETS_MANIFEST_PATH} from "../asset-source.js";
+import {projectBuildMetadata} from "../distribution-manifest-projection.js";
+import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "../game-assets-files.js";
+import {corruptData, validateStaticSources} from "../data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
-  verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
-import {checkPublishedClientBuild} from "./distribution-metadata.js";
-import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
+  verifiedBytes, verifyCachedStaticFile} from "../distribution-files.js";
+import {checkPublishedClientBuild} from "../distribution-metadata.js";
+import {buildCandidatePrefix, staticManifestPath} from "../distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
+import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "../distribution-scenes.js";
 
 async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
   signal?.throwIfAborted();

@@ -5,7 +5,7 @@ import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributi
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
-import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
+import {buildStorageParts, isActiveBuildWritable} from "./client-build/client-build-storage.js";
 
 export const INITIAL_PROGRESS_SCENE = "assets/scene/scene_downloading.json";
 export const SCENE_INDEX = "assets/scene/scene_index.json";

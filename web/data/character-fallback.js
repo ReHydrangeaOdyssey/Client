@@ -4,7 +4,7 @@ import {verifiedBytes} from "./distribution-files.js";
 import {guardedWrite, generation} from "./offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
 import {CHARACTER_FALLBACK, clientDataUrl, download, sameAssetSource} from "./asset-source.js";
-import {openBuildFile} from "./client-build-storage.js";
+import {openBuildFile} from "./client-build/client-build-storage.js";
 
 const imageName = "character.png";
 const recordName = "character-fallback.json";

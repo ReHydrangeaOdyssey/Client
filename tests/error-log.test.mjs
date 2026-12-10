@@ -8,9 +8,9 @@ import "./wasm-core.mjs";
 import {checkDistributionRevision, checkPublishedClientBuild, readDistributionManifest, readFixedClientBuild} from "../web/data/distribution-metadata.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary/dictionary-release-apply.js";
-import {installClientBuildUpdate} from "../web/data/client-build-update.js";
-import {selectClientBuild} from "../web/data/client-build-storage.js";
-import {resolveStartupBuild} from "../web/data/client-build-startup.js";
+import {installClientBuildUpdate} from "../web/data/client-build/client-build-update.js";
+import {selectClientBuild} from "../web/data/client-build/client-build-storage.js";
+import {resolveStartupBuild} from "../web/data/client-build/client-build-startup.js";
 import {staticInventory} from "../web/data/distribution-files.js";
 import {bootstrapRecoveryUrl, distributionBaseUrl} from "../web/shared/distribution-url.js";
 import {createErrorEvent} from "../web/shared/error-log-event.js";
@@ -681,7 +681,7 @@ test("the save probe uses an opaque sandbox and refuses to run its worker on the
   const hash = createHash("sha256").update(raw).digest("hex");
   const root = "https://client.test/";
   const sw = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
-  const worker = await readFile(new URL("../web/data/client-build-save-probe.js", import.meta.url), "utf8");
+  const worker = await readFile(new URL("../web/data/client-build/client-build-save-probe.js", import.meta.url), "utf8");
   const context = createContext({
     URL, TextDecoder, Response, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), addEventListener(){}},

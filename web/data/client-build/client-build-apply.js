@@ -1,20 +1,20 @@
-import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../shared/io.js";
-import {questBlocksDataSwitch} from "../quest/quest-storage.js";
-import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "./offline-store.js";
-import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {prepareVersionedDictionary, readActiveRecord} from "./dictionary/dictionary-generation.js";
-import {planStaticDictionaryReplacement} from "./dictionary/dictionary-staging.js";
-import {managedAssetPathKeys} from "./managed-asset-paths.js";
+import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
+import {questBlocksDataSwitch} from "../../quest/quest-storage.js";
+import {ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../offline-store.js";
+import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";
+import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
+import {managedAssetPathKeys} from "../managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
-import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "./asset-source.js";
-import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "./dictionary/dictionary-update-policy.js";
-import {controlCandidateBuild, requestBuildWorker} from "./distribution-worker.js";
-import {checkPublishedClientBuild} from "./distribution-metadata.js";
-import {cacheFile, staticInventory} from "./distribution-files.js";
-import {staticPrefix} from "./distribution-cache-names.js";
-import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
-import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary/dictionary-release.js";
-import {runIsolatedSaveProbe} from "./isolated-save-probe.js";
+import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../asset-source.js";
+import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
+import {controlCandidateBuild, requestBuildWorker} from "../distribution-worker.js";
+import {checkPublishedClientBuild} from "../distribution-metadata.js";
+import {cacheFile, staticInventory} from "../distribution-files.js";
+import {staticPrefix} from "../distribution-cache-names.js";
+import {verifyBuildDictionaryCompatibility} from "../dictionary/build-dictionary-compatibility.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "../dictionary/dictionary-release.js";
+import {runIsolatedSaveProbe} from "../isolated-save-probe.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};

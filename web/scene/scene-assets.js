@@ -4,7 +4,7 @@ import {digest, assetPolicy, fail, ok, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/asset-operation-guard.js";
 import {assetHash} from "../data/asset-blob.js";
 import {verifyStoredAsset} from "../data/asset-verification.js";
-import {selectedClientBuild} from "../data/client-build-storage.js";
+import {selectedClientBuild} from "../data/client-build/client-build-storage.js";
 
 import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];

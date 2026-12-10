@@ -1,6 +1,6 @@
 import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
-import {selectedClientBuild} from "./client-build-storage.js";
+import {selectedClientBuild} from "./client-build/client-build-storage.js";
 import {readBuildGameAssetsManifest} from "./distribution-manifest-projection.js";
 
 async function read(directory, name) {

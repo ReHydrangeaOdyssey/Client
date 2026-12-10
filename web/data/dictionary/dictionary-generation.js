@@ -3,7 +3,7 @@ import {assetPolicy, digest, fetchBytes, opfsDirectory, readOpfsFileIfPresent, w
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../offline-store.js";
 import {verifyAssetWriterStopped} from "../asset-writer-state.js";
 import {managedAssetInventory, managedAssetMarker} from "../managed-asset-paths.js";
-import {selectedClientBuild} from "../client-build-storage.js";
+import {selectedClientBuild} from "../client-build/client-build-storage.js";
 
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";

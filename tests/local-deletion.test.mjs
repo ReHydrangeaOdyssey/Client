@@ -7,7 +7,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution-files.js";
-import {stageClientBuild} from "../web/data/client-build-candidate.js";
+import {stageClientBuild} from "../web/data/client-build/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
@@ -19,7 +19,7 @@ import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_C
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
 import {GameAssets} from "../web/data/game-assets.js";
-import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
+import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
 import {QuestClock} from "../web/quest/quest-clock.js";
@@ -200,7 +200,7 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
-import {applyClientBuild} from "../web/data/client-build-apply.js";
+import {applyClientBuild} from "../web/data/client-build/client-build-apply.js";
 import {gameDataError} from "../web/data/game-data-diagnostics.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";

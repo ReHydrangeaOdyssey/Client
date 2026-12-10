@@ -33,7 +33,7 @@ import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-chan
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
-import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
+import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
 
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
   const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");

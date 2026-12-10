@@ -1,14 +1,14 @@
-import {setRustCore} from "../shared/rust-core.js";
+import {setRustCore} from "../../shared/rust-core.js";
 import {confirmStartupBuild, rollbackStartupBuild} from "./client-build-startup.js";
-import {requestBuildWorker} from "./distribution-worker.js";
-import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "./distribution-files.js";
-import {offlineTransaction} from "./offline-store.js";
+import {requestBuildWorker} from "../distribution-worker.js";
+import {cacheFile, readVerifiedScene, staticInventory, verifiedBytes} from "../distribution-files.js";
+import {offlineTransaction} from "../offline-store.js";
 import {openBuildFile} from "./client-build-storage.js";
-import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "./asset-source.js";
-import {decodeFile, parseGameAssetsManifest} from "./game-assets-files.js";
-import {openTrialAssets} from "./trial-asset-channel.js";
-import {loadTrialModules} from "./trial-module-graph.js";
-import {runIsolatedTitleTrial} from "./isolated-title-trial.js";
+import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "../asset-source.js";
+import {decodeFile, parseGameAssetsManifest} from "../game-assets-files.js";
+import {openTrialAssets} from "../trial-asset-channel.js";
+import {loadTrialModules} from "../trial-module-graph.js";
+import {runIsolatedTitleTrial} from "../isolated-title-trial.js";
 
 function requireSuccess(result) {
   if (!result.ok) throw Object.assign(new Error(result.error, {cause:result.exception}),
@@ -33,7 +33,7 @@ async function verifyFallback(wasm, trial, files, cache, scope) {
 }
 
 async function inspectTrial(trial) {
-  const wasm = await import("../pkg/reorsg_client.js");
+  const wasm = await import("../../pkg/reorsg_client.js");
   await wasm.default();
   setRustCore(wasm);
   const deletion = await offlineTransaction((_state, control) => ({answer:control}), false, {existingOnly:true});

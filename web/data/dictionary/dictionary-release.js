@@ -5,7 +5,7 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../offline-store.js";
 import {verifiedBytes} from "../distribution-files.js";
 import {corruptData, invalidPublishedData} from "../data-validation.js";
 import {requireSettledAssetOperations} from "../asset-operation-guard.js";
-import {isActiveBuildWritable, selectedClientBuild} from "../client-build-storage.js";
+import {isActiveBuildWritable, selectedClientBuild} from "../client-build/client-build-storage.js";
 
 const manifestName = "asset_dictionary_manifest.json";
 const extraExtensions = new Set(["css", "html", "js", "json"]);
