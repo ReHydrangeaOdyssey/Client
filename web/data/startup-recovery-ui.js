@@ -1,4 +1,4 @@
-import {gameDataError, showMasterDiagnostics, writerStopMessage} from "./game-data-diagnostics.js";
+import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
 
 export function watchStartupPreparation(deadline, pending) {
   let expired = false;
@@ -89,11 +89,11 @@ export function showStartupRecovery(outcome, {
   const path = outcome.path ?? outcome.logContext?.path;
   const oldData = outcome.previousActive === true ? "保存済みの検証済みデータで利用できる機能は継続できます。"
     : outcome.previousActive === false ? "代わりに利用できる検証済みデータがありません。" : "";
-  startupErrorContext.hidden = signal.aborted || (typeof path !== "string" && !oldData);
+  const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
+  const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
+    ? `\n原因コード：${diagnostic}` : "";
+  startupErrorContext.hidden = signal.aborted || (typeof path !== "string" && !oldData && !cause);
   if (!startupErrorContext.hidden) {
-    const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
-    const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
-      ? `\n原因コード：${diagnostic}` : "";
     const phase = outcome.logContext?.stage ?? startupPhase;
     startupErrorContext.querySelector("p").textContent =
       [`処理：${phase}`, typeof path === "string" ? `対象：${path}` : "", oldData].filter(Boolean).join("\n") + cause;
@@ -105,6 +105,5 @@ export function showStartupRecovery(outcome, {
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
-    if (!signal.aborted) message.textContent += "\n" + writerStopMessage;
   }
 }

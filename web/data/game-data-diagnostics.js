@@ -44,6 +44,10 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     exception:failure.exception, occurrence:failure.exception ?? failure,
   };
   const userError = (code, message, displayDetail) => displayError(code, message, displayDetail, options);
+  if (failure.reason === "writer_stop_unconfirmed") {
+    options.record = true;
+    return userError(failure.code ?? "ASSET_IMPORT_RECOVERY_REQUIRED", writerStopMessage, detail);
+  }
   const sceneCode = failure.code ?? failure.startupCode;
   if (Object.hasOwn(sceneDataMessages, sceneCode))
     return userError(sceneCode, sceneDataMessages[sceneCode], detail);
