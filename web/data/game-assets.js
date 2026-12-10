@@ -289,6 +289,7 @@ export class GameAssets {
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
+      const verify = verifyParty && (() => verifyParty(party_revision));
       if (beforeAllocation) {
         const candidates = JSON.parse(this.#core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
         if (!candidates.ok) return candidates;
@@ -299,7 +300,7 @@ export class GameAssets {
       if (!active()) return fail("クエストの開始操作が更新されました。");
       setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
       const allocated = await storage.allocateRun(capacity.value, {
-        current:active, verify:verifyParty && (() => verifyParty(party_revision)),
+        current:active, verify,
       });
       if (!allocated.ok) return allocated;
       if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
@@ -312,7 +313,7 @@ export class GameAssets {
       }), quest, metadata);
       try {
         setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
-        const saved = await this.#saveQuestWave(wave, storage, {marker, quest}, active);
+        const saved = await this.#saveQuestWave(wave, storage, {marker, quest, verify}, active);
         if (!saved.ok) return saved;
         this.#questWaves.set(wave, {marker, quest});
         return ok(wave);
@@ -327,6 +328,10 @@ export class GameAssets {
     return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
       if (input.marker !== this.#published) return fail(QUEST_DATA_CHANGED);
       if (!current()) return fail("クエストの開始操作が更新されました。");
+      if (input.verify) {
+        const verifiedParty = await input.verify();
+        if (!verifiedParty.ok) return verifiedParty;
+      }
       const verified = await this.verifyQuestCheckpoint(checkpoint, {restore: true});
       if (!verified.ok) return verified;
       this.#questWaves.delete(verified.value);

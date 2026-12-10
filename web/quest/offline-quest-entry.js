@@ -26,8 +26,8 @@ export function installOfflineQuestEntry(runtime, {
       },
       prepare: getBattleEntry(),
       attach: runtime.attachQuestBattle,
-      current,
-      canEnter: admission ? admission.valid : atOrigin,
+      current:valid,
+      canEnter: admission ? () => valid() && admission.valid() : atOrigin,
       activateClock: wave => {
         const layout = runtime.questPresentation.ensureWave(wave);
         return layout.ok ? runtime.gameAssets.activateQuestClock(wave) : layout;
@@ -36,7 +36,7 @@ export function installOfflineQuestEntry(runtime, {
     });
     if (!atOrigin()) return fail("クエストの開始操作が更新されました。");
     const result = runAdmission
-      ? await runAdmission({origin:from, continueTransition, current:valid, prepare})
+      ? await runAdmission({origin:from, continueTransition, current, prepare})
       : await prepare();
     const recoveryScene = runtime.active === from || ["quest_buttle", "loading"].includes(runtime.active?.scene) ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
@@ -53,11 +53,9 @@ export function installOfflineQuestEntry(runtime, {
     const checked = await boundary(() => runtime.questParty.snapshot());
     const entrance = checked.ok ? checked.value : checked;
     const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => runtime.gameAssets.startQuestWave(questId, async () => {
-      const snapshot = await runtime.questParty.snapshot();
-      if (!snapshot.ok) return snapshot;
       const settings = await readQuestStartSettings();
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
-      return ok({...snapshot.value, settings});
+      return ok({...entrance.value, settings});
     }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
       verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
     visit, scene, continueTransition, true, selected);
