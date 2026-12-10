@@ -17,6 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 SCENE_NAME = re.compile(r"[a-z][a-z0-9_]*", re.ASCII)
 ENTRY_SCENE = "title"
+INITIAL_PROGRESS_SCENE = "scene_downloading"
 SCENE_INDEX = "assets/scene/scene_index.json"
 
 class SceneInputError(ValueError):
@@ -80,8 +81,12 @@ def scenes(source, *, write=True, destination=DIST):
     if mismatches:
         raise SceneInputError("BUILD_SCENE_METADATA_INVALID",
                               "画面データの名前またはバージョンが一致しません。\n対象：" + "、".join(mismatches))
-    if ENTRY_SCENE not in {item["scene_name"] for item in entries}:
+    names = {item["scene_name"] for item in entries}
+    if ENTRY_SCENE not in names:
         raise SceneInputError("BUILD_TITLE_MISSING", "タイトル画面のデータがありません。画面データのフォルダーに title.json を用意してください。")
+    if INITIAL_PROGRESS_SCENE not in names:
+        raise SceneInputError("BUILD_INITIAL_PROGRESS_SCENE_MISSING",
+                              f"初回準備画面のデータがありません。画面データのフォルダーに {INITIAL_PROGRESS_SCENE}.json を用意してください。")
     if write:
         target.mkdir(parents=True, exist_ok=True)
         for name, raw in pending:

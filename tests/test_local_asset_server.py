@@ -264,6 +264,19 @@ class AssetRouting(unittest.TestCase):
                 build.replace_distribution(source, destination, history)
             self.assertTrue((destination / "static_manifest.json").is_file())
 
+    def test_distribution_requires_the_initial_progress_scene_definition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = pathlib.Path(temporary)
+            (source / "title.json").write_text(
+                '{"version":2,"scene":"title","assets":{"bgm":{}}}', encoding="utf-8")
+            with self.assertRaises(build.SceneInputError) as missing:
+                build.scenes(source, write=False)
+            self.assertEqual(missing.exception.code, "BUILD_INITIAL_PROGRESS_SCENE_MISSING")
+            (source / "scene_downloading.json").write_text(
+                '{"version":2,"scene":"scene_downloading","assets":{"bgm":{}}}', encoding="utf-8")
+            self.assertEqual([entry["scene_name"] for entry in build.scenes(source, write=False)],
+                             ["scene_downloading", "title"])
+
     def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
         self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
         with self.assertRaises(ValueError):
