@@ -35,7 +35,9 @@ import {createImportMove} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
 import {placeReadyAssets, selectReadyAssets} from "./data/asset-ready-ui.js";
 import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
-import {chooseConflictingSources, planImportCandidates, savePlannedImports, selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
+import {chooseConflictingSources, planImportCandidates, prioritizeImportCandidates, savePlannedImports,
+  selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
+import {missingInitialScenePaths} from "./data/initial-scene-import.js";
 import {createImportProgress, describeDirectImport, describeImportFailure, describeImportStop, describeSavedImport,
   describeStagedImport, excludedReasons, importSummary} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
@@ -137,6 +139,13 @@ let activeAudio = null;
 let activeRuntime = null;
 let pendingDispose = null;
 let recoveryAssets = null;
+let initialImportScene = null;
+const initialAcquisition = location.hash === "#initial-preparation";
+if (initialAcquisition) {
+  const initialPreparationUrl = new URL(location.href);
+  initialPreparationUrl.hash = "";
+  history.replaceState(history.state, "", initialPreparationUrl);
+}
 let repairAssets = null;
 let importing = false;
 let startupDownload = null;
@@ -173,6 +182,7 @@ async function initialize(networkOnly = false) {
   startupErrorContext.hidden = true;
   startupProgressUI.reset();
   recoveryAssets = null;
+  initialImportScene = null;
   repairAssets = null;
   for (const picker of repairPickers) picker.hidden = true;
   recoveryFiles.disabled = true;
@@ -307,6 +317,8 @@ async function start(networkOnly, signal, updateDeadline) {
   };
   if (!saved) updateCheck = setActiveClientBuild(activeBuild, updateDeadline);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  if (!networkOnly && (firstConnection || initialAcquisition && versioned?.active_revision === 1))
+    initialImportScene = distribution.value.readScene;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
     const prepared = await prepareStartupDictionaries({
@@ -639,7 +651,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
     progress("件数集計中…", true);
     const expected = await deletionGeneration();
     reader = await createAssetReader(signal);
-    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan, preflight, place) => {
+    await withAssetImportJob(recoveryAssets, expected, signal, async (importFile, plan, preflight, place, _readyPlan, candidatePaths) => {
       const found = await choice.scan(signal, count => {
         discovered = count;
         progress(`件数集計中… ${count}件`);
@@ -685,7 +697,11 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       const size = Number.isSafeInteger(totalBytes)
         ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
       progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
-      const {planned, failure} = await planImportCandidates(candidates, {
+      const needed = initialImportScene
+        ? await boundary(() => missingInitialScenePaths(initialImportScene, recoveryAssets, signal)) : null;
+      signal.throwIfAborted();
+      const ordered = await prioritizeImportCandidates(candidates, needed?.value, candidatePaths);
+      const {planned, failure} = await planImportCandidates(ordered, {
         plan, preflight, signal, progress,
         onFailure: (source, attempt) => importEntries.push(
           describeImportFailure(source, attempt, "素材を確認できませんでした。")),

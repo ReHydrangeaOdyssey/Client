@@ -136,6 +136,24 @@ impl DictionaryImportIndex {
         self.find_candidate(name, size).map(ImportMatch::preflight)
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn candidate_paths(&self, name: &Value, size: &Value) -> Result<Value, &'static str> {
+        let paths = match self.find_candidate(name, size)? {
+            ImportMatch::Direct(path) => vec![super::asset_path_key(path)],
+            ImportMatch::Grouped(groups) => groups
+                .as_object()
+                .ok_or("Invalid AssetDictionary candidate groups")?
+                .values()
+                .filter_map(Value::as_array)
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(super::asset_path_key)
+                .collect(),
+            _ => Vec::new(),
+        };
+        Ok(json!(paths))
+    }
+
     fn find_candidate(&self, name: &Value, size: &Value) -> Result<ImportMatch<'_>, &'static str> {
         let reason = import_candidate(name, size)?;
         if !reason.is_null() {

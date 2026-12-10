@@ -56,7 +56,7 @@ function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_M
   });
 }
 
-async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery)) {
+async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery), firstAcquisition = false) {
   retry.hidden = true;
   retry.textContent = "再試行";
   install.hidden = true;
@@ -101,7 +101,9 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       return;
     }
     const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
-    location.replace(new URL(entry, parent).href);
+    const target = new URL(entry, parent);
+    if (firstAcquisition) target.hash = "initial-preparation";
+    location.replace(target.href);
   } catch (exception) {
     reportBootFailure("check_active_build", exception);
     status.textContent = exception.message;
@@ -158,7 +160,7 @@ async function acquire(repairing) {
       status.textContent = `使用中の Build ${replacement.previousId} は修復できません。候補 Build ${replacement.id} の配布データを検証しました。`;
       return;
     }
-    await boot(false);
+    await boot(false, !repairing);
   } catch (exception) {
     reportBootFailure("acquire_build", exception, prepared);
     status.textContent = exception.message;

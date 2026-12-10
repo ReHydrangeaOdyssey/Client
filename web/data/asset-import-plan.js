@@ -14,6 +14,17 @@ export function selectImportCandidates(sources, onExcluded) {
   return candidates;
 }
 
+export async function prioritizeImportCandidates(candidates, needed, candidatePaths) {
+  if (!needed?.size) return candidates;
+  const priority = [];
+  const remaining = [];
+  for (const source of candidates) {
+    const paths = await candidatePaths(source);
+    (paths.some(path => needed.has(path)) ? priority : remaining).push(source);
+  }
+  return [...priority, ...remaining];
+}
+
 export async function savePlannedImports(planned, {
   skipped, sourceKind, label, move, excludedCount, job, place, importFile, total,
   choosePendingAssignment, chooseImportOverwrite, onDirectStart, onDirectResult, onCandidateStart, onCandidateResult,

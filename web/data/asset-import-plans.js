@@ -4,6 +4,14 @@ import {dictionaryPlan, dictionaryPreflight} from "./asset-import-dictionaries.j
 import {readFile} from "./asset-operation-journal.js";
 
 export function createAssetImportPlans({readDictionary, hashAsset, generation, managed, allowOverwrite, signal}) {
+  const candidatePaths = async ({name, size}) => {
+    signal.throwIfAborted();
+    const dictionary = await readDictionary(name.split(".").at(-1));
+    if (!dictionary) return [];
+    const result = JSON.parse(dictionary.index.candidate_paths(JSON.stringify([name, size])));
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  };
   const checkedPaths = match => {
     const paths = match.paths.map(path => "./assets/" + path);
     requireUserAssetDestinations(paths, managed);
@@ -51,5 +59,5 @@ export function createAssetImportPlans({readDictionary, hashAsset, generation, m
     if (replacements.length && !allowOverwrite) return null;
     return {...match.value, retainedPaths, replacements};
   };
-  return {plan, preflight, readyPlan};
+  return {plan, preflight, readyPlan, candidatePaths};
 }

@@ -21,6 +21,7 @@ import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
+import {prioritizeImportCandidates} from "../web/data/asset-import-plan.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -766,6 +767,17 @@ test("an unparseable initial progress index leaves the HTML progress available",
   });
   assert.equal(failed.ok,false);
   assert.equal(canvas.hidden,true);
+});
+
+test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {
+  const candidates = ["unrelated", "duplicate name", "direct", "another"].map(name => ({
+    name, useFile:() => assert.fail("Priority discovery must not read a payload"),
+  }));
+  const destinations = new Map([["duplicate name", ["first.png", "progress.png"]], ["direct", ["progress.png"]]]);
+  const ordered = await prioritizeImportCandidates(candidates, new Set(["progress.png"]),
+    source => destinations.get(source.name) ?? []);
+  assert.deepEqual(ordered.map(source => source.name), ["duplicate name", "direct", "unrelated", "another"]);
+  assert.equal(await prioritizeImportCandidates(candidates, new Set(), () => assert.fail("No priority paths")), candidates);
 });
 
 test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {

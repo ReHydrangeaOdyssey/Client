@@ -170,7 +170,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       const extension = options.file.name.split(".").at(-1);
       return importUnderWriterLock({...options, sceneAssets, extension, generation, signal, allowOverwrite, readDictionary, managed});
     };
-    const {plan, preflight, readyPlan} = createAssetImportPlans({
+    const {plan, preflight, readyPlan, candidatePaths} = createAssetImportPlans({
       readDictionary, hashAsset, generation, managed, allowOverwrite, signal,
     });
     const direct = (job, targets) => placeDirectImportBatch({
@@ -178,7 +178,7 @@ export async function withAssetImportJob(sceneAssets, deletionGeneration, signal
       requireDictionary: requireDirectDestinations,
     });
     try {
-      return await run(importFile, plan, preflight, direct, readyPlan);
+      return await run(importFile, plan, preflight, direct, readyPlan, candidatePaths);
     } finally {
       dispose();
     }
