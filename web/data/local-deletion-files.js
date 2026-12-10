@@ -16,7 +16,8 @@ export async function inspectDeletionPath(path) {
   return blob ? [await fingerprint(path, blob)] : [];
 }
 
-export async function inspectDeletionFiles() {
+export async function inspectDeletionFiles(categories) {
+  const selected = new Set(categories);
   const files=[];
   async function visit(directory,prefix="") {
     for await(const [name,handle] of directory.entries()){
@@ -28,7 +29,7 @@ export async function inspectDeletionFiles() {
         await visit(handle,path+'/');
       }else{
         const category=deletionPolicy("category",path,[]);
-        if(category===null)continue;
+        if(!selected.has(category))continue;
         files.push(await fingerprint(path,await handle.getFile()));
       }
     }

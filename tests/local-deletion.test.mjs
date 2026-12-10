@@ -3749,6 +3749,8 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
   const env=browser();
   try{
     env.files.set("cache/temp/a","temporary");
+    env.files.set("settings/audio_volumes.json","unselected audio settings");
+    env.readbacks.set("settings/audio_volumes.json", () => assert.fail("Unselected settings must not be read"));
     const recoveryFiles = ["cache/game_assets/candidate.json",
       "cache/temp/asset_repair/1/evidence/0", "cache/obsolete_assets/1/original.png"];
     for (const path of recoveryFiles) env.files.set(path,"preserved recovery data");
@@ -3788,6 +3790,7 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     env.files.delete(operationJournal);
     assert.equal((await new LocalDeletion().resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
+    assert.equal(env.files.get("settings/audio_volumes.json"),"unselected audio settings");
     for (const path of recoveryFiles) assert.equal(env.files.get(path),"preserved recovery data");
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
     assert.equal((await editor.read()).value,null);

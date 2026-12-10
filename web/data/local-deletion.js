@@ -36,7 +36,7 @@ export class LocalDeletion {
         {supportCode:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
     if (selection.categories.length === 1 && selection.categories[0] === "checkpoint")
       return inspectDeletionPath(".cache/quest.json");
-    return inspectDeletionFiles();
+    return inspectDeletionFiles(selection.categories);
   }
   async preview(selection){return withLocks(LOCKS,async()=>{
     await requireSettledAssetOperations();
