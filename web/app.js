@@ -13,7 +13,8 @@ import {recoverBuildDictionary} from "./data/client-build/client-build-dictionar
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
-import {checkGameplayEntry, checkOnlineFormationEntry, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {checkGameplayEntry, checkOnlineFormationEntry} from "./scene/gameplay-entry.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";

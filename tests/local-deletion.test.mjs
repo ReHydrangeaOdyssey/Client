@@ -12,7 +12,8 @@ import {stageClientBuild} from "../web/data/client-build/client-build-candidate.
 import {installDictionarySettingsUI} from "../web/data/dictionary/dictionary-settings-ui.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
-import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/game-assets/startup-game-data.js";
+import {checkSavedTitle, prepareStartupGameData} from "../web/data/game-assets/startup-game-data.js";
+import {checkGameplayEntry} from "../web/scene/gameplay-entry.js";
 import {prepareStartupLocalAssets} from "../web/data/startup/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
