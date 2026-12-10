@@ -389,13 +389,18 @@ export class QuestBattleController {
   }
 
   async #switchWave() {
-    const deadline = performance.now() + QUEST_WAVE_TRANSITION_TIMEOUT_MS;
+    const acceptedAt = performance.now();
+    const deadline = acceptedAt + QUEST_WAVE_TRANSITION_TIMEOUT_MS;
+    const questId = this.#wave.quest_id?.();
+    const originWave = this.#savedWaveIndex;
     const request = new AbortController();
     const abort = () => request.abort();
-    const timeout = {...fail("次の Wave を制限時間内に開始できませんでした。"),
-      code:"QUEST_WAVE_TRANSITION_TIMEOUT"};
+    let timeoutDetail;
     const expire = () => {
       if (request.signal.aborted) return;
+      timeoutDetail = {stage:this.#nextWaveSaved ? "prepare_wave_display" : "prepare_wave_checkpoint",
+        quest_id:questId, wave:originWave, elapsed_ms:Math.floor(performance.now() - acceptedAt),
+        timeout_ms:QUEST_WAVE_TRANSITION_TIMEOUT_MS};
       this.#waveTimeoutDraining = true;
       abort();
       this.#results?.waveTimeout?.();
@@ -411,7 +416,8 @@ export class QuestBattleController {
       this.signal.throwIfAborted();
       if (!current()) {
         expire();
-        return timeout;
+        return {...fail("次の Wave を制限時間内に開始できませんでした。"),
+          code:"QUEST_WAVE_TRANSITION_TIMEOUT", timeoutDetail};
       }
       const result = prepared.ok ? prepared.value : prepared;
       if (!result.ok) return result;

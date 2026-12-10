@@ -14,6 +14,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail, {
+      record:code === "SCENE_TRANSITION_TIMEOUT" ? true : undefined,
       component:"scene", operation:"display", exception:failure?.exception,
       detail:failure ? {...failure.logContext, error:detail, path:failure.path,
         diagnostic:failure.diagnostic ?? failure.logContext?.diagnostic,

@@ -39,11 +39,15 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
       return {ok:true};
     },
     activateQuestClock:() => assert.fail("An expired Wave cannot start"),
-  }, {storage:{}, wave:{wave_index:() => waveIndex, evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
+  }, {storage:{}, wave:{quest_id:() => 7, wave_index:() => waveIndex,
+    evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
   {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {},
     restart:() => assert.fail("An expired Wave cannot build its display")},
   {waveTimeout:() => expired++});
-  assert.equal((await battle.update()).code,"QUEST_WAVE_TRANSITION_TIMEOUT");
+  const result = await battle.update();
+  assert.equal(result.code,"QUEST_WAVE_TRANSITION_TIMEOUT");
+  assert.deepEqual(result.timeoutDetail,
+    {stage:"prepare_wave_display",quest_id:7,wave:1,elapsed_ms:30_000,timeout_ms:30_000});
   assert.equal(battle.savedWaveIndex,2);
   assert.equal(battle.acceptsInput,false);
   assert.equal(expired,1);
