@@ -1106,7 +1106,11 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   assert.deepEqual(calls,["activate","attach"]);
 });
 
-test("Quest clock setup failure returns from the committed battle Scene to its admission origin", async () => {
+test("Quest returns from the committed battle Scene if clock setup fails or the deadline expires", async () => {
+  for (const expired of [false, true]) await checkCommittedQuestEntry(expired);
+});
+
+async function checkCommittedQuestEntry(expired) {
   const ok = value => ({ok:true,value});
   const origin = {scene:"quest_select"};
   let active = {scene:"loading"};
@@ -1130,17 +1134,21 @@ test("Quest clock setup failure returns from the committed battle Scene to its a
     acquire:() => ok(session), current:() => true, canEnter:() => true, deferAcquisition:true,
     prepare:questBattleEntry({scene:"quest_buttle", enterScene, currentScene:() => active,
       stageField:() => ok(null)}),
-    admission:{origin, valid:() => true, setStage() {}, waitMinimum:async () => {}},
-    activateClock:() => ({ok:false,error:"Clock unavailable"}),
+    admission:{origin, valid:() => true, beforeDeadline:() => active.scene !== "quest_buttle" || !expired,
+      setStage() {}, waitMinimum:async () => {}},
+    activateClock:() => {
+      assert.equal(expired, false, "Expired admission must not start the clock");
+      return {ok:false,error:"Clock unavailable"};
+    },
     detachClock() {},
     attach:() => assert.fail("Battle must not start"),
   });
-  assert.equal(result.error, "Clock unavailable");
+  assert.equal(result.error, expired ? "クエストの準備期限を過ぎました。" : "Clock unavailable");
   assert.equal(result.savedWaveIndex, 1);
   assert.equal(result.sceneRestored, true);
   assert.equal(active.scene, origin.scene);
   assert.deepEqual(calls, ["quest_buttle", "free", "release", "quest_select"]);
-});
+}
 
 test("new Quest acquires its Run only after battle Scene preparation and keeps a saved Wave on display failure", async () => {
   const calls = [];

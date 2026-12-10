@@ -115,6 +115,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
       if (!display.ok) return display;
       if (display.noRoute) return ok(null);
       if (!current()) return fail("クエストの画面が更新されました。");
+      if (admission?.beforeDeadline?.() === false) return fail("クエストの準備期限を過ぎました。");
       const clock = activateClock(session.wave);
       if (!clock.ok) return clock;
       const controller = attach(session, display.value);
