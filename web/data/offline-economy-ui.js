@@ -148,6 +148,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   let pendingDrawReceipt = null;
   let displayedDrawResult = false;
   const operationInProgress = () => drawing || repairing || economyRefresh !== null;
+  const needsInventoryRecovery = economy => economy?.ok && economy.value?.inventory?.ok === false;
   const browsing = () => drawResult.open || inventory.open;
   const renderMode = () => { controls.hidden = scene !== "gacha" || browsing(); };
   function renderControls(economy) {
@@ -170,7 +171,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       const ready = runtime.gameAssets.gachaReady(kind, id);
       if (!ready.ok) issues.add(ready.kind);
       const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
-      const reason = !ready.ok ? ready.error ?? "抽選データを利用できません"
+      const reason = needsInventoryRecovery(economy) ? "所持データの同期が必要"
+        : !ready.ok ? ready.error ?? "抽選データを利用できません"
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
@@ -294,6 +296,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       const active = runtime.active;
       const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
       if (!stillDisplayed() || operationInProgress() || browsing()) return fail("ガチャを実行できません。");
+      if (needsInventoryRecovery(runtime.offlineEconomy)) {
+        renderEconomy(runtime.offlineEconomy, true);
+        const message = "所持データの同期を再試行してから抽選してください。";
+        return {...fail(message), code:"GACHA_INVENTORY_SYNC_REQUIRED", userMessage:message};
+      }
       const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;

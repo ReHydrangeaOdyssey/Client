@@ -127,6 +127,13 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.match(status.textContent, /確認しています/);
   assert.equal(result.open, false);
   assert.equal(retry.hidden, true);
+  runtime.offlineEconomy.value = {latestDraw:null, inventory:{ok:false,error:"sync failed"}};
+  runtime.active.scene = "gacha";
+  const blockedDraw = ui.drawFromScene("GACHA_RARE_1");
+  runtime.active.scene = "title";
+  assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
+  assert.equal(result.open,true);
+  assert.equal(retry.hidden,false);
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
