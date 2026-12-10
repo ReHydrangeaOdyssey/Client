@@ -296,8 +296,10 @@ export class SceneView {
       return fail(error.message);
     }
   }
-  async toggle(ref) {
-    const state=this.current,model=state?.models.get(ref);if(!model||this.loading||this.toggleBusy)return fail("Toggle unavailable");
+  async toggle(ref, activationCurrent = () => true) {
+    const state = this.current;
+    const current = () => this.current === state && !state.disposed && !this.loading && activationCurrent();
+    if (!state?.models.has(ref) || !current() || this.toggleBusy) return fail("Toggle unavailable");
     this.toggleBusy=true;
     try{
       const plan = this.command(state,"togglePlan",ref);
@@ -305,11 +307,11 @@ export class SceneView {
       for (const reference of plan.value) {
         const child=state.models.get(reference);
         await this.load(state, child, {retry:true});
-        if (this.current !== state || state.disposed || this.loading) return fail("Stale toggle activation");
+        if (!current()) return fail("Stale toggle activation");
         if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
           ...child.loadFailure, reference, scene:state.scene.scene};
       }
-      if(this.current!==state||state.disposed)return fail("Stale toggle activation");
+      if (!current()) return fail("Stale toggle activation");
       const currentPlan = this.command(state,"togglePlan",ref);
       if (!currentPlan.ok) return currentPlan;
       if (currentPlan.value.some(reference => !state.ready.has(reference))) return fail("Stale toggle activation");
