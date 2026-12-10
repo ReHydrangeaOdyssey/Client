@@ -5,6 +5,34 @@ import {AudioSystem, HcaWorker} from "../web/audio/audio-system.js";
 import {verifyTrialAudio} from "../web/audio/trial-audio.js";
 import {setRustCore} from "../web/shared/rust-core.js";
 
+test("ADX audio prepares PCM without touching the HCA key cache or save state", async t => {
+  const globals = {
+    navigator:{get storage() { assert.fail("ADX does not read HCA storage"); }},
+    indexedDB:{open() { assert.fail("ADX does not read the deletion generation"); }},
+    Worker:class {
+      postMessage(request) {
+        if (request.type === "open") {
+          assert.equal(request.codec,"adx");
+          assert.equal(request.cachedKey,"");
+        }
+        const value = request.type === "open"
+          ? {sampleRate:22_050,channels:2,verifiedKey:""}
+          : {pcm:Float32Array.of(0.25, 0.25),eof:true};
+        queueMicrotask(() => this.onmessage({data:{id:request.id,ok:true,value}}));
+      }
+      terminate() {}
+    },
+  };
+  for (const [name,value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,name);
+    t.after(() => previous ? Object.defineProperty(globalThis,name,previous) : delete globalThis[name]);
+    Object.defineProperty(globalThis,name,{configurable:true,value});
+  }
+  const audio = new AudioSystem();
+  const decoded = await audio.prepareBytes(new Uint8Array([0]), "a".repeat(64), "fixture.adx", "adx");
+  assert.equal(decoded.channels,2);
+});
+
 test("cancelling a pending decode closes its Worker and rejects outstanding requests", async t => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
   t.after(() => descriptor ? Object.defineProperty(globalThis,"Worker",descriptor) : delete globalThis.Worker);

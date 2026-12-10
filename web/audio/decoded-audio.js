@@ -37,10 +37,11 @@ async function saveKey(epoch, id, filename, hash, key, expected) {
 
 export async function prepareDecodedAudio(bytes, hash, filename, codec, {persistKey = true, signal} = {}) {
   signal?.throwIfAborted();
-  const epoch = await generation();
-  const id = cachePolicy("id", filename, hash);
-  const cache = await keyCache();
-  const cached = cachePolicy("select", cache, id, filename, hash);
+  const usesKeyCache = codec === undefined || codec === "hca";
+  const writeKey = usesKeyCache && persistKey;
+  const epoch = writeKey ? await generation() : null;
+  const id = usesKeyCache ? cachePolicy("id", filename, hash) : null;
+  const cached = usesKeyCache ? cachePolicy("select", await keyCache(), id, filename, hash) : "";
   signal?.throwIfAborted();
   const worker = new HcaWorker();
   try {
@@ -49,8 +50,8 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
     const first = await worker.request("pull", {}, [], signal);
     signal?.throwIfAborted();
     validatePcm(first.pcm, info.sampleRate);
-    if (persistKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
-    else if (persistKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
+    if (writeKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
+    else if (writeKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     return {
       hash, sampleRate: info.sampleRate, channels: info.channels,
       dispose() { /* Immutable compressed bytes are released when all Scene/playback references are gone. */ },
@@ -68,7 +69,7 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
       },
     };
   } catch (error) {
-    if (!signal?.aborted && persistKey && cached && error?.supportCode === "key_not_found")
+    if (!signal?.aborted && writeKey && cached && error?.supportCode === "key_not_found")
       await saveKey(epoch, id, filename, hash, null, cached);
     throw error;
   } finally {
