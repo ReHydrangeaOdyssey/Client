@@ -2,11 +2,11 @@ import {allocateLocalId} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
-import {cacheStaticFile, storeStaticFile, verifyCachedStaticFile} from "./distribution-files.js";
-import {checkedBytes, decodeFile, FEATURE_FILES} from "./game-assets-files.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
+import {decodeFile, FEATURE_FILES} from "./game-assets-files.js";
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {distributionBaseUrl} from "../shared/distribution-url.js";
-import {invalidPublishedData} from "./data-validation.js";
+import {corruptData, invalidPublishedData} from "./data-validation.js";
 
 function validateFeature(wasm, manifest, files, entry) {
   const catalog = new wasm.GameAssetsCore();
@@ -54,8 +54,13 @@ export async function repairFixedFeatureFiles(wasm, build, {
         const received = await fetchBytes(`builds/${build.id}/${path}`, {
           updateRevision:build.manifestHash, limit:entry.size_bytes, signal,
         });
+        if (received.diagnostic === "size_mismatch")
+          return {...corruptData("game_assets", entry.path, received.diagnostic), logContext:{
+            stage:"read_file", expected_size:entry.size_bytes, actual_size:received.actualSize,
+            expected_sha256:entry.sha256, http_status:received.httpStatus,
+          }};
         if (!received.ok) return received;
-        verified = await checkedBytes(entry, received.value);
+        verified = await verifiedBytes(received.value, entry, "game_assets");
       }
       if (!verified.ok) return verified;
       const decodedFiles = {};

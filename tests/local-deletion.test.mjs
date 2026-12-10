@@ -2705,6 +2705,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const cachedPaths = [], repairedPaths = [];
     const repairedCache = new Map();
     let corruptCacheRead = false;
+    let oversizedGacha = false;
     try {
       selectClientBuild(fixedBuild);
       let buildState = {active:{...fixedBuild, id:fixedBuild.id + 1}};
@@ -2727,7 +2728,7 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         repairedPaths.push(path);
         assert.equal(options.headers["X-ReORSG-Update-Revision"], fixedBuild.manifestHash);
         return path === buildPrefix + paths[1].slice(2)
-          ? new Response(bodies.get(paths[1])) : new Response(invalidTable);
+          ? new Response(bodies.get(paths[1]) + (oversizedGacha ? " " : "")) : new Response(invalidTable);
       };
       assert.equal((await installed.prepare({redownload:true})).ok, false);
       assert.deepEqual(repairedPaths, []);
@@ -2749,6 +2750,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       assert.equal(badReadback.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
       assert.equal(repairedPaths.filter(path => path === buildPrefix + paths[2].slice(2)).length, 1);
       env.files.delete(repairedStorage);
+      oversizedGacha = true;
+      const mismatched = await installed.prepare({redownload:true, repairKinds:["gacha_json"]});
+      const mismatch = mismatched.failures.find(failure => failure.path === paths[1]);
+      assert.equal(mismatch.kind, "corrupt");
+      assert.equal(mismatch.diagnostic, "size_mismatch");
+      assert.equal(mismatch.logContext.actual_size, mismatch.logContext.expected_size + 1);
+      assert.equal(env.files.has(repairedStorage), false);
+      oversizedGacha = false;
       corruptCacheRead = false;
       const priorRequests = repairedPaths.length;
       let concurrentScan;
