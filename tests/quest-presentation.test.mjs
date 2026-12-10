@@ -1090,24 +1090,50 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
   let now = 0;
   let saves = 0;
   let clocks = 0;
+  let sceneUnavailable = true;
+  let expireAtRestart = true;
+  const events = [];
   let choices;
   const runAdmission = questAdmissionLoading({
-    runtime, now:() => now, schedule:() => 1, cancel() {}, setStatus() {}, reportTimeout() {},
+    runtime, now:() => now,
+    schedule(callback, delay) {
+      if (delay === 1000) { now += delay; callback(); }
+      return 1;
+    },
+    cancel() {}, setStatus() {}, reportTimeout() {},
     enterScene:scene => ok(runtime.active = {scene}),
   });
   const wave = {evaluate_wave_end:() => JSON.stringify(ok("defeat")), free() {}};
   const controller = new QuestBattleController({
     questForeground:true, finalizeQuestDefeat:() => ok(null),
-    retryQuestWave:() => { saves++; return ok({}); },
+    async retryQuestWave(previous, _storage, current, beforeAllocation) {
+      const prepared = await beforeAllocation(undefined, current, previous);
+      if (!prepared.ok) return prepared;
+      events.push("allocate and save");
+      saves++;
+      return ok({});
+    },
     activateQuestClock:() => { clocks++; return ok(null); },
   }, {wave, storage:{}}, {
     readiness:() => ({}), defeat() {},
-    restart:() => { if (clocks === 0 && now === 1000) now = 60_000; },
+    stageRetry:acquire => () => acquire(() => true, (_plan, current, previous) => {
+      assert.equal(previous, wave);
+      assert.equal(current(), true);
+      events.push("prepare resources");
+      return ok(null);
+    }),
+    restart:() => {
+      if (!expireAtRestart) return;
+      expireAtRestart = false;
+      now += 60_000;
+    },
   }, {
     defeat:actions => { choices = actions; return ok(null); },
     retryAdmission:(_transition, current, prepare) =>
       runAdmission({origin:runtime.active, current, prepare}),
-    retryScene:(_transition, _stage, admission) => {
+    retryScene:async (_transition, stage, admission) => {
+      if (sceneUnavailable) return {ok:false, error:"Battle Scene unavailable"};
+      assert.equal((await stage()).ok, true);
       now += 1000;
       runtime.active = {scene:"quest_buttle"};
       admission.trackBattle(runtime.active);
@@ -1115,10 +1141,15 @@ test("Quest retry keeps the restored Wave when its admission expires during disp
     },
   });
   assert.equal((await controller.update()).value, "defeat");
+  assert.equal((await choices.retry()).error, "Battle Scene unavailable");
+  assert.deepEqual(events, []);
+  assert.deepEqual([runtime.active.scene, saves, clocks], ["result_quest", 0, 0]);
+  sceneUnavailable = false;
   assert.equal((await choices.retry()).code, "QUEST_LOADING_TIMEOUT");
   assert.deepEqual([runtime.active.scene, saves, clocks], ["result_quest", 1, 0]);
   assert.equal((await choices.retry()).ok, true);
   assert.deepEqual([runtime.active.scene, saves, clocks], ["quest_buttle", 1, 1]);
+  assert.deepEqual(events, ["prepare resources", "allocate and save"]);
 });
 
 test("a finalized Quest clear retries only the result Scene and preserves the diagnostic", async () => {
