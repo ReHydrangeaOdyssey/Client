@@ -10,7 +10,6 @@ import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/
 import {recordActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
 import {selectClientBuild, selectedClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
-import {recordInitialClientBuild} from "./data/client-build-initial.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
@@ -216,13 +215,11 @@ async function start(networkOnly, signal, updateDeadline) {
   const localRecovery = await prepareStartupLocalAssets();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
-  let firstConnection = false;
   const distribution = await prepareDistribution({networkOnly,
     signal,
     activeBuild:versioned,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: validateDistributionSources,
-    onInitial() { firstConnection = true; startupDownloadCancel.hidden = false; },
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
@@ -260,18 +257,9 @@ async function start(networkOnly, signal, updateDeadline) {
   const startupProgress = (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes);
   const preparedGameData = await prepareStartupGameData({
     gameAssets, files: distribution.value.files, readScene: name => distribution.value.readScene(name),
-    wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
+    wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion,
     signal, startupDownloadCancel,
     onProgress:startupProgress,
-    async onVerifiedInitial() {
-      if (versioned) return;
-      const saved = await recordInitialClientBuild(pageId, distribution.value.version, startupProgress);
-      if (!saved.ok) reportError("CLIENT_BUILD_INITIAL_SAVE_FAILED", {
-        component:"distribution", operation:"save_first_build", exception:saved.exception,
-        detail:{stage:"save_first_build", path:saved.path, diagnostic:saved.diagnostic,
-          actual_build_id:pageId, manifest_sha256:distribution.value.version},
-      });
-    },
   });
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;

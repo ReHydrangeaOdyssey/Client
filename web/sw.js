@@ -214,7 +214,7 @@ self.addEventListener("message", event => {
   }
   if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
     "dictionary-update-owner", "dictionary-update-commit",
-    "client-build-confirm", "client-build-rollback", "client-build-adopt-initial",
+    "client-build-confirm", "client-build-rollback",
     "client-build-adopt-fixed"].includes(event.data?.type)) {
     event.waitUntil(handleBuildMessage(event)
       .then(result => {
@@ -623,23 +623,21 @@ async function handleBuildMessage(event) {
     return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
       baseRevision:trial?.previousRevision};
   }
-  if (type === "client-build-adopt-initial" || type === "client-build-adopt-fixed") {
-    const fixed = type === "client-build-adopt-fixed";
+  if (type === "client-build-adopt-fixed") {
     if (!VERSION.test(candidate?.manifestHash) ||
         candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
         !Number.isSafeInteger(deadline) || Date.now() >= deadline)
       return {ok:false, reason:"initial_build_mismatch"};
-    if (fixed ? bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256)
-      : candidate.id !== CLIENT_BUILD_ID || cacheRevision((await activeCache()) ?? "") !== candidate.manifestHash)
+    if (bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256))
       return {ok:false, reason:"initial_build_mismatch"};
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
     if (manifest?.client_build_id !== candidate.id ||
-        (fixed && (manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))))
+        manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
       return {ok:false, reason:"invalid_candidate_cache"};
-    if (fixed && (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
+    if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
         candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
-        candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash)))
+        candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
       return {ok:false, reason:"invalid_initial_dictionary"};
     for (const entry of manifest.files) {
       const optionalScene = entry.kind === "scene_json" &&
@@ -649,23 +647,23 @@ async function handleBuildMessage(event) {
         /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
       const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
         (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
-      if (fixed && (optionalScene || gacha || quest) &&
+      if ((optionalScene || gacha || quest) &&
           !await cache.match(new URL(entry.path, self.location).href)) continue;
       if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
     }
     const state = await self.reorsgClientBuildState(current => {
       const stage = current.initialStage;
-      const sameStage = !fixed || (stage?.phase === "staged" &&
-        stage.id === candidate.id && stage.manifestHash === candidate.manifestHash);
-      const sameDictionary = !fixed || (stage?.dictionary?.hash === candidate.dictionary.manifest_sha256 &&
-        stage.dictionary.generation_id === candidate.dictionary.generation_id);
+      const sameStage = stage?.phase === "staged" &&
+        stage.id === candidate.id && stage.manifestHash === candidate.manifestHash;
+      const sameDictionary = stage?.dictionary?.hash === candidate.dictionary.manifest_sha256 &&
+        stage.dictionary.generation_id === candidate.dictionary.generation_id;
       if (sameStage && sameDictionary && Date.now() < deadline && !current.active && !current.pending &&
           !current.preparing && !current.dictionaryJournal)
         return {...current, initialStage:null, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
     });
     const adopted = state.active?.manifestHash === candidate.manifestHash &&
-      (!fixed || state.active.dictionary?.generation_id === candidate.dictionary.generation_id);
-    if (adopted && fixed) bootstrapInstallers.delete(clientId);
+      state.active.dictionary?.generation_id === candidate.dictionary.generation_id;
+    if (adopted) bootstrapInstallers.delete(clientId);
     return {ok:adopted};
   }
   if (type === "client-build-release") {
