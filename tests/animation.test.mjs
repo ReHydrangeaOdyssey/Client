@@ -128,6 +128,20 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
     ]);
     assert.equal(animation.hitTiming().start,Math.fround(12*Math.fround(1/60)));
   } finally { animation.dispose(); }
+  const controller = new AbortController();
+  let images = 0;
+  let closed = 0;
+  await assert.rejects(decodeAnimation({file:"./assets/models/test.ExportJson",
+    key:"action", armatureName:"effect", signal:controller.signal}, {
+    bytes:async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed))}),
+    paths:async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    image:async () => {
+      images++;
+      controller.abort();
+      return {width:10,height:10,close() { closed++; }};
+    },
+  }), {name:"AbortError"});
+  assert.deepEqual([images, closed], [1, 1]);
 });
 
 test("Rust parsing rejects cycles and duplicate frames before publication", () => {

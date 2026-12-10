@@ -10,9 +10,12 @@ function plan(method,...args) {
   return result.value;
 }
 export class AnimationDependencies {
-  constructor(file,assets,inspect=false){this.file=file;this.assets=assets;this.inspect=inspect;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
+  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
-    for(const ext of ["plist","png","jpg"])for(const path of await this.assets.paths(ext,true))this.paths.add("./assets/"+path);
+    for (const ext of ["plist","png","jpg"]) {
+      this.signal?.throwIfAborted();
+      for (const path of await this.assets.paths(ext,true)) this.paths.add("./assets/"+path);
+    }
   }
   resolve(reference, base = this.file) {
     const result = assetPolicy("resolve", reference, base, [...this.paths]);
@@ -20,6 +23,7 @@ export class AnimationDependencies {
     return result.value;
   }
   async atlas(path) {
+    this.signal?.throwIfAborted();
     if(this.atlases.has(path))return;
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
@@ -29,9 +33,11 @@ export class AnimationDependencies {
     this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
   }
   async sprite(name,plist=null) {
+    this.signal?.throwIfAborted();
     if(typeof name!=="string"||!name)throw new Error("Missing display image");
     const scope=plist?this.resolve(plist):null;if(plist&&!scope)throw new Error("Unresolved display atlas");
     if(scope)await this.atlas(scope);
+    this.signal?.throwIfAborted();
     const selected=plan("sprite",name,scope,[...this.atlases].map(([path,atlas])=>({path,frames:[...atlas.frames.keys()]})));
     if (selected.atlas) {
       if (this.inspect) return;
@@ -151,8 +157,9 @@ export async function confirmAnimationFiles(data, assets) {
   } finally { deps.dispose(); }
 }
 export async function decodeAnimation(data,assets) {
+  data.signal?.throwIfAborted();
   const {model, selected, loaded} = await readAnimation(data, assets);
-  const deps = new AnimationDependencies(data.file,assets);
+  const deps = new AnimationDependencies(data.file,assets,false,data.signal);
   try {
     await loadDependencies(model,data.file,deps);
     const evaluate=model.kind==="armature"?await armatureRuntime(model,data.key,deps,selected):await widgetRuntime(model.raw,data.key,deps);
@@ -162,6 +169,7 @@ export async function decodeAnimation(data,assets) {
       error.name = "StaleDisplayModelError";
       throw error;
     }
+    data.signal?.throwIfAborted();
     return {evaluate,hitTiming:evaluate.hitTiming,hitMovements:evaluate.hitMovements,
       images:[...deps.images.values()],dispose:()=>deps.dispose()};
   }catch(error){deps.dispose();throw error;}
@@ -177,15 +185,19 @@ export async function describeDisplayModel(file, assets) {
   }
 }
 
-export async function prepareDisplayModel(file, assets) {
+export async function prepareDisplayModel(file, assets, {signal} = {}) {
+  signal?.throwIfAborted();
   const {bytes, hash} = await assets.bytes(file);
   const model = parseExportJson(bytes);
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
-  const deps = new AnimationDependencies(file, assets);
+  const deps = new AnimationDependencies(file, assets, false, signal);
   try {
     await loadDependencies(model,file,deps);
     await loadArmatureImages(model,deps);
-    return {fingerprint:hash, structureSha256:await structureFingerprint(file,model,bytes,deps),
+    signal?.throwIfAborted();
+    const structureSha256 = await structureFingerprint(file,model,bytes,deps);
+    signal?.throwIfAborted();
+    return {fingerprint:hash, structureSha256,
       armatures:[...model.armatures.keys()], images:[...deps.images.values()],
       movement(armature, key) {
         const evaluate = armatureMovement(model.armatures.get(armature), key);

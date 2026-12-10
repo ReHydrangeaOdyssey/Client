@@ -4,7 +4,7 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {readCharacterDisplaySettings} from "./character-display-settings.js";
 import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
 
-export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current,
+export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
   const {characters, enemies} = JSON.parse(wave.display_resource_ids());
@@ -45,7 +45,8 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
         const model = selection.ok ? selection.value : null;
         let checked = selection;
         if (model) {
-          if (!inspected.has(model.file)) inspected.set(model.file, await boundary(() => describe(model.file, assets)));
+          if (!inspected.has(model.file))
+            inspected.set(model.file, await boundary(() => describe(model.file, assets, {signal})));
           if (!current()) return obsolete();
           checked = inspected.get(model.file);
           if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||

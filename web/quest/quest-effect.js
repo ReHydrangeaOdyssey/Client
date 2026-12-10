@@ -68,7 +68,7 @@ export async function prepareQuestEffect(prepare, fallback) {
   }
 }
 
-export async function prepareQuestNormalEffects(wave, {gameAssets, assets, current}) {
+export async function prepareQuestNormalEffects(wave, {gameAssets, assets, current, signal}) {
   const plan = gameAssets.questNormalEffects(wave);
   if (!plan.ok) return plan;
   const {primary, fallback} = plan.value;
@@ -85,7 +85,7 @@ export async function prepareQuestNormalEffects(wave, {gameAssets, assets, curre
   };
   const load = async name => {
     if (!current()) return stale();
-    const result = await loadResolvedNormalEffect(name, candidate => assets.attackEffect(candidate), current);
+    const result = await loadResolvedNormalEffect(name, candidate => assets.attackEffect(candidate, {signal}), current);
     if (!result.ok) return result;
     effects.set(name, result.value);
     if (!current()) return stale();

@@ -304,12 +304,14 @@ export class SceneAssets {
     if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
     return this.animationDecoder(data,this);
   }
-  async attackEffect(name) {
+  async attackEffect(name, {signal} = {}) {
+    signal?.throwIfAborted();
     await this.paths("exportjson");
+    signal?.throwIfAborted();
     const paths = this.dictionaries.get("exportjson")?.effects.get(name);
     if (!paths?.length) return null;
     if (paths.length !== 1) throw new Error("攻撃エフェクトの配布先を一意に解決できません: " + name);
-    return this.animation({file:"./assets/" + paths[0], key:"action"});
+    return this.animation({file:"./assets/" + paths[0], key:"action", signal});
   }
   async audio(data) {
     if(!this.audioDecoder)throw new Error("unsupported_format: HCA decoder is not connected");
