@@ -50,7 +50,7 @@ export class AnimationDependencies {
       const file = this.resolve(candidate);
       if (!file) continue;
       if (this.inspect) return this.confirmFile(file);
-      if (!this.images.has(file)) this.images.set(file, await this.assets.image({file}));
+      if (!this.images.has(file)) this.images.set(file, await this.assets.image({file}, {signal:this.signal}));
       return this.images.get(file);
     }
     throw new Error("Unresolved animation image");

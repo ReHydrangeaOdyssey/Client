@@ -61,15 +61,18 @@ export async function confirmPlistSpriteFiles(source, assets, signal) {
 export async function loadPlistAtlas(source,assets,signal) {
   const {frames, structureBytes, texture} = await readAtlas(source, assets);
   signal?.throwIfAborted();
-  const image = texture.file ? await assets.image(texture) : await embeddedImage(texture.embedded);
+  const image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
   try{
     signal?.throwIfAborted();
     plan("bounds",[...frames.values()],image.width,image.height);
     return {frames,structureBytes,async sprite(name){const g=frames.get(name);if(!g)throw new Error("Unknown atlas sprite");return restore(image,g);},dispose(){image.close();}};
   }catch(error){image.close();throw error;}
 }
-export async function decodePlistSprite(source,assets) {
+export async function decodePlistSprite(source,assets,signal) {
   plan("source",source);
-  const atlas=await loadPlistAtlas(source,assets);
-  try{return await atlas.sprite(source.sprite);}finally{atlas.dispose();}
+  const atlas=await loadPlistAtlas(source,assets,signal);
+  try {
+    signal?.throwIfAborted();
+    return await atlas.sprite(source.sprite);
+  } finally { atlas.dispose(); }
 }

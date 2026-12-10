@@ -67,10 +67,12 @@ export async function loadSceneModel(view, state, model, assets) {
   let animation;
   let path = model.data.file;
   let committed = false;
+  const cancelled = () => state.disposed || state.signal?.aborted;
   try {
+    if (cancelled()) return;
     if (model.kind === "animation") {
-      animation = await assets.animation(model.data);
-      if (state.disposed) return;
+      animation = await assets.animation(state.signal ? {...model.data, signal:state.signal} : model.data);
+      if (cancelled()) return;
       view.renderer.prepareImages(animation.images);
       state.animations.add(animation);
       model.animation = animation;
@@ -78,9 +80,9 @@ export async function loadSceneModel(view, state, model, assets) {
       for (const key of imageStates(model)) {
         const source = imageSource(model, key);
         path = source.source?.plist ?? source.file;
-        const image = await assets.image(source);
+        const image = await assets.image(source, {signal:state.signal});
         images.push(image);
-        if (state.disposed) return;
+        if (cancelled()) return;
         const geometry = model.kind === "window" ? windowGeometry(image, model.data) : imageGeometry(image, source);
         sprites.set(key, {image, geometry});
       }
@@ -91,6 +93,7 @@ export async function loadSceneModel(view, state, model, assets) {
     state.ready.add(model.ref);
     committed = true;
   } catch (error) {
+    if (cancelled()) return;
     model.error = String(error?.message ?? error);
     model.loadFailure = {exception:error, path:error?.assetPath ?? path, supportCode:error?.supportCode};
     if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
@@ -119,10 +122,10 @@ export function prepareSceneAudio(state, reference) {
   const data = state.scene.assets[kind]?.[reference.slice(dot + 1)];
   if (!data) return;
   const pending = Promise.resolve().then(() => {
-    if (!state.disposed) return state.assets.audio(state.signal
+    if (!state.disposed && !state.signal?.aborted) return state.assets.audio(state.signal
       ? {...data, signal:state.signal, persistKey:false} : data);
   }).then(resource => {
-    if (state.disposed) {
+    if (state.disposed || state.signal?.aborted) {
       resource?.dispose?.();
       return;
     }

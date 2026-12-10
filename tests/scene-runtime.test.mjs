@@ -14,6 +14,7 @@ import {createAssetImportScreen} from "../web/data/asset-import-screen.js";
 import {describeImportInterruption, importPausedMessage} from "../web/data/asset-import-errors.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
+import {loadSceneModel} from "../web/scene/scene-resources.js";
 import {SceneInput} from "../web/scene/scene-input.js";
 import {installQuestForeground} from "../web/quest/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
@@ -377,6 +378,30 @@ test("title preflight checks only critical source files without a renderer", asy
       controller.abort();
     },
   }, controller.signal), {name:"AbortError"});
+});
+
+test("cancelled battle Scene preparation releases decoded button images without publishing them", async () => {
+  const controller = new AbortController();
+  const released = [];
+  const bitmap = {close() { released.push("closed"); }};
+  const state = {signal:controller.signal, ready:new Set()};
+  const model = {kind:"button", ref:"ui.button.begin", data:{state:{
+    idle:{file:"./assets/ui/idle.png", uv:{}},
+    "on push":{file:"./assets/ui/push.png", uv:{}},
+  }}};
+  await loadSceneModel({
+    renderer:{release:resource => released.push(resource), prepareImages:() => assert.fail("Cancelled bitmap uploaded")},
+  }, state, model, {
+    image(source, {signal}) {
+      assert.equal(signal, controller.signal);
+      assert.equal(source.file, "./assets/ui/idle.png");
+      controller.abort();
+      return bitmap;
+    },
+  });
+  assert.deepEqual(released, [bitmap, "closed"]);
+  assert.equal(state.ready.size, 0);
+  assert.equal(model.error, undefined);
 });
 
 test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {

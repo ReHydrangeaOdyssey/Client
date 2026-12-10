@@ -289,13 +289,15 @@ export class SceneAssets {
     const bytes = await blob.arrayBuffer();
     return {bytes, hash: hash ?? await digest(bytes), extension: extensionOf(file)};
   }
-  async image(data) {
+  async image(data, {signal} = {}) {
+    signal?.throwIfAborted();
     if(data.source) {
       if(data.file!==undefined||data.uv!==undefined)throw new Error("Mixed file and plist source");
       if(!this.spriteDecoder)throw new Error("unsupported_format: plist sprite decoder is not connected");
-      return this.spriteDecoder(data.source,this);
+      return this.spriteDecoder(data.source,this,signal);
     }
     const {bytes,extension}=await this.bytes(data.file),signature=new Uint8Array(bytes);
+    signal?.throwIfAborted();
     let mime;
     try{mime=rustCore().image_mime(extension,signature);}catch(error){throw new Error(String(error)+": "+data.file);}
     return createImageBitmap(new Blob([bytes],{type:mime}),{premultiplyAlpha:"none",imageOrientation:"none"});
