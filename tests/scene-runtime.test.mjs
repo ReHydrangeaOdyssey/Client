@@ -134,15 +134,21 @@ test("the title hides economy controls and Gacha entry waits for verified receip
 test("Home navigation supplies only missing fixed Scene links", async t => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  const createElement = () => ({children:[], append(...nodes) { this.children.push(...nodes); }});
+  const progress = {...createElement(), replaceChildren() { this.children = []; }};
   const controls = new Map([["[data-return-title]", {}], ["[data-home-quest]", {}],
     ["[data-home-gacha]", {}], ["details", {}],
-    ["[role=status]", {}], ["[data-home-progress]", {replaceChildren(){}}]]);
+    ["[role=status]", {}], ["[data-home-progress]", progress]]);
   const panel = {hidden:true, querySelector:selector => controls.get(selector)};
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
-    querySelector:() => panel, addEventListener(){}, removeEventListener(){},
+    querySelector:() => panel, addEventListener(){}, removeEventListener(){}, createElement,
   }});
   const transitions = [];
-  const view = installOfflineHomeView({}, {
+  const pending = [];
+  const gameAssets = {questCatalogRevision:"first", homeProgress() {
+    return new Promise(resolve => pending.push(resolve));
+  }};
+  const view = installOfflineHomeView({gameAssets}, {
     current:() => true, navigate:name => { transitions.push(name); return {ok:true}; },
   });
   try {
@@ -157,6 +163,24 @@ test("Home navigation supplies only missing fixed Scene links", async t => {
     await back.onclick();
     assert.equal(panel.hidden,false);
     assert.deepEqual(transitions,["gacha","title"]);
+    const details = controls.get("details");
+    details.open = true;
+    const load = details.ontoggle();
+    gameAssets.questCatalogRevision = "second";
+    const data = amount => ({ok:true,value:{balances:[{name:"Gold",amount}],episode:[],history:[]}});
+    pending.shift()(data(1));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(progress.children,[]);
+    pending.shift()(data(2));
+    await load;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：2");
+    const obsolete = view.refresh();
+    const newest = view.refresh();
+    pending.pop()(data(4));
+    await newest;
+    pending.pop()(data(3));
+    await obsolete;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：4");
   } finally { view.dispose(); }
 });
 

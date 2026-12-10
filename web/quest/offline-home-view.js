@@ -63,8 +63,8 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     content.replaceChildren();
     status.textContent = "保存済みデータを確認しています。";
     const loaded = await boundary(() => runtime.gameAssets.homeProgress());
-    if (!home || !current() || !details.open || ticket !== request ||
-        revision !== runtime.gameAssets.questCatalogRevision) return;
+    if (!home || !current() || !details.open || ticket !== request) return;
+    if (revision !== runtime.gameAssets.questCatalogRevision) return refresh();
     const result = loaded.ok ? loaded.value : loaded;
     if (!result.ok) { status.textContent = result.error; return; }
     if (!result.value) { status.textContent = "オフライン経済は未初期化です。"; return; }
