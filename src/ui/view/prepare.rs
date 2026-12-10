@@ -4,6 +4,25 @@ use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) fn required_references<'a>(
+    critical: impl Iterator<Item = &'a str>,
+    visibility: Option<&'a Value>,
+    bgm: Option<&'a str>,
+) -> Vec<&'a str> {
+    let visible = visibility
+        .and_then(|value| value["visible"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry[1] == true)
+        .filter_map(|entry| entry[0].as_str());
+    let mut seen = BTreeSet::new();
+    critical
+        .chain(visible)
+        .chain(bgm)
+        .filter(|reference| seen.insert(*reference))
+        .collect()
+}
+
 impl View {
     pub(super) fn load_plan(
         &self,
@@ -12,31 +31,15 @@ impl View {
         critical_only: bool,
         require_visible: bool,
     ) -> Outcome {
-        let mut required = Vec::new();
-        let mut required_set = BTreeSet::new();
-        let mut require = |reference| {
-            if required_set.insert(reference) {
-                required.push(reference);
-            }
-        };
-        for reference in scene["critical"].as_array().into_iter().flatten() {
-            require(
-                reference
-                    .as_str()
-                    .ok_or("Invalid Scene critical reference")?,
-            );
-        }
+        let critical = scene["critical"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|reference| reference.as_str().ok_or("Invalid Scene critical reference"))
+            .collect::<Result<Vec<_>, _>>()?;
         let visibility = require_visible.then(|| self.visibility()).transpose()?;
-        if let Some(visibility) = &visibility {
-            for entry in visibility["visible"].as_array().into_iter().flatten() {
-                if entry[1] == true {
-                    require(entry[0].as_str().ok_or("Invalid visible Scene reference")?);
-                }
-            }
-            if let Some(reference) = bgm.as_str() {
-                require(reference);
-            }
-        }
+        let required_bgm = if require_visible { bgm.as_str() } else { None };
+        let required = required_references(critical.into_iter(), visibility.as_ref(), required_bgm);
         let prefetch = !critical_only && !require_visible;
         let prefetched: Vec<_> = scene["prefetch"]
             .as_array()
@@ -45,8 +48,9 @@ impl View {
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let eager: BTreeSet<_> = required_set
-            .into_iter()
+        let eager: BTreeSet<_> = required
+            .iter()
+            .copied()
             .chain(prefetched.iter().copied())
             .collect();
         let models: Vec<_> = self

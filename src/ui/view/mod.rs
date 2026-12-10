@@ -28,23 +28,16 @@ impl View {
         let critical = scene["critical"]
             .as_array()
             .ok_or("Invalid Scene critical references")?;
-        for entry in visibility["visible"]
-            .as_array()
-            .ok_or("Invalid Scene visibility")?
-        {
-            if (entry[1] == true || critical.contains(&entry[0]))
-                && let Some(reference) = entry[0].as_str()
-                && let Some(model) = view.models.get(reference)
-            {
-                collect_placed_dictionary_paths(&model["data"], &mut paths);
-            }
-        }
         let selected = select_bgm(&scene["assets"]["bgm"], None)?;
-        for reference in critical.iter().chain(std::iter::once(&selected)) {
-            if let Some((kind @ ("bgm" | "se"), name)) = reference
-                .as_str()
-                .and_then(|reference| reference.split_once('.'))
-            {
+        let references = prepare::required_references(
+            critical.iter().filter_map(Value::as_str),
+            Some(&visibility),
+            selected.as_str(),
+        );
+        for reference in references {
+            if let Some(model) = view.models.get(reference) {
+                collect_placed_dictionary_paths(&model["data"], &mut paths);
+            } else if let Some((kind @ ("bgm" | "se"), name)) = reference.split_once('.') {
                 collect_placed_dictionary_paths(&scene["assets"][kind][name], &mut paths);
             }
         }
