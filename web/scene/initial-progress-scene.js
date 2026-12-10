@@ -40,7 +40,7 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       signal?.throwIfAborted();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, onError);
-      view = new SceneView(renderer, assets, {audio, onError});
+      view = new SceneView(renderer, assets, {audio, onError, requireVisibleAssets:true});
       const runtime = new SceneRuntime(wasm, view, name =>
         name === sceneName ? ok(sceneBytes) : fail("初回準備用Sceneだけを読み込めます。"));
       const indexed = runtime.setIndex(sceneIndex);

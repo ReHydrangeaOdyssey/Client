@@ -2392,6 +2392,12 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   candidate.image=async()=>{throw new Error("candidate image missing");};
   assert.match((await view.validateCritical(required,candidate)).error,/candidate image missing/);
   assert.equal(view.current,displayed);
+  const preview = new SceneView(renderer, candidate, {requireVisibleAssets:true});
+  const incomplete = await preview.prepare({...scene, scene:"scene_downloading", critical:[]}, {});
+  assert.equal(incomplete.code, "SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.match(incomplete.error, /candidate image missing/);
+  assert.equal(preview.current, null);
+  preview.input.destroy();
   await view.dispose(view.current);
   await view.dispose(view.current);
 });

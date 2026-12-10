@@ -16,6 +16,7 @@ export class SceneView {
     isCurrent = () => true,
     audio = null,
     onCommit = () => {},
+    requireVisibleAssets = false,
   } = {}) {
     this.renderer = renderer;
     this.assets = assets;
@@ -28,6 +29,7 @@ export class SceneView {
     this.sequence = 0;
     this.audio = audio;
     this.onCommit = onCommit;
+    this.requireVisibleAssets = requireVisibleAssets;
     this.videos = new Set();
     this.dynamic = new Map();
     this.questField = null;
@@ -70,17 +72,24 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      const eager = new Set(scene.critical);
+      const required = new Set(scene.critical);
+      if (this.requireVisibleAssets) {
+        for (const [reference, visible] of this.presentation(state)) {
+          if (visible) required.add(reference);
+        }
+        if (selected.value !== null) required.add(selected.value);
+      }
+      const eager = new Set(required);
       if (!criticalOnly) for (const reference of scene.prefetch ?? []) eager.add(reference);
       for (const model of state.models.values()) {
         if (eager.has(model.ref) || (!criticalOnly && model.prefetch)) this.load(state, model);
       }
-      for (const reference of scene.critical) prepareSceneAudio(state, reference);
+      for (const reference of required) prepareSceneAudio(state, reference);
       if (!criticalOnly) {
         for (const reference of scene.prefetch ?? []) prepareSceneAudio(state, reference);
         if (selected.value !== null) prepareSceneAudio(state, selected.value);
       }
-      for (const ref of scene.critical) {
+      for (const ref of required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         signal?.throwIfAborted();
         if (!state.ready.has(ref)) {
@@ -105,7 +114,7 @@ export class SceneView {
             state.preparedBgm = await this.audio?.prepareBgmPlayback?.(state.selectedBgm, signal);
           } catch (error) {
             signal?.throwIfAborted();
-            if (scene.critical.includes(selected.value)) {
+            if (required.has(selected.value)) {
               await this.dispose(state);
               return {...fail(selected.value + ": " + error.message), scene:scene.scene, reference:selected.value,
                 path:error.assetPath ?? scene.assets.bgm[selected.value.slice("bgm.".length)]?.file, exception:error,
