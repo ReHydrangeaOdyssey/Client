@@ -300,9 +300,13 @@ export class SceneRuntime {
       return result.ok ? result.value : result;
     } finally { this.#call("finishActivation"); }
   }
+  #activationCurrent(scene, {version, generation}) {
+    return scene !== null && this.#active === scene && !this.loading &&
+      this.#adapters.isCurrent({name:scene.scene, version, generation});
+  }
   async #activate(reference, context) {
-    if (this.loading || !this.#active) return fail("Scene入力を受け付けられません");
     const scene = this.#active;
+    if (!this.#activationCurrent(scene, context)) return fail("Scene入力を受け付けられません");
     if (reference === "start_game")
       return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
     if (scene.scene === "loading") return fail("クエストの準備中です。");
@@ -314,7 +318,7 @@ export class SceneRuntime {
     if (!button) return fail("unknown Scene button");
     const events = await this.#adapters.applyEvents(button.events ?? []);
     if (!events.ok) return events;
-    if (this.#active !== scene || this.loading) return fail("Sceneの操作が失効しました");
+    if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
     const binding = this.#bindingFor(scene, reference);
     if (binding) {
       return this.#activateBinding(binding, scene, button.transition, context);
@@ -325,7 +329,7 @@ export class SceneRuntime {
     let delegated = false;
     let active = true;
     const continueTransition = transition ? async (expectedScenes, authorization, stage) => {
-      if (!active || delegated || this.#active !== scene)
+      if (!active || delegated || !this.#activationCurrent(scene, context))
         return fail("Sceneの遷移要求が更新されました");
       delegated = true;
       return this.#followTransition(scene, transition, context, expectedScenes, authorization, stage,
@@ -347,7 +351,7 @@ export class SceneRuntime {
     return this.#followTransition(scene, transition, context);
   }
   async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
-    const current = () => this.#active === scene && !this.loading && (!pendingBinding || pendingBinding());
+    const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());
     const values = Object.create(null);
     for (const route of transition.routes ?? []) {
       if (!current()) return fail("Sceneの遷移要求が更新されました");
@@ -375,7 +379,7 @@ export class SceneRuntime {
     // The view also owns validated event-created toggles; only fixed UI has Registry bindings.
     const changed = await this.#adapters.toggle(reference);
     if (!changed.ok) return changed;
-    if (this.#active !== scene) return fail("画面が変更されました。");
+    if (!this.#activationCurrent(scene, context)) return fail("画面が変更されました。");
     const binding = this.#bindingFor(scene, reference);
     if (!binding) return changed;
     const result = await binding({...context, toggleOn: changed.value, sceneOwnsTransition: false});

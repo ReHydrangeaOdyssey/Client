@@ -2357,9 +2357,10 @@ test("late Button events cannot invoke a business Action after the originating S
     scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
   }));
   let finishEvents;
+  let generation = 1;
   const button = {};
   const runtime = new SceneRuntime(core, {
-    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:ticket => ticket.generation === generation,
     prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
     buttonData:() => button,
     applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
@@ -2375,8 +2376,13 @@ test("late Button events cannot invoke a business Action after the originating S
     actions++;
     return {ok:true};
   }).ok,true);
-  const pending = runtime.activate("ui.button.start",{activationId:1,version:"version",generation:1});
-  assert.equal((await runtime.transition("home","version",1)).ok,true);
+  const stale = runtime.activate("ui.button.start",{activationId:1,version:"version",generation:1});
+  generation = 2;
+  finishEvents({ok:true});
+  assert.equal((await stale).ok,false);
+  assert.equal(actions,0);
+  const pending = runtime.activate("ui.button.start",{activationId:2,version:"version",generation:2});
+  assert.equal((await runtime.transition("home","version",2)).ok,true);
   finishEvents({ok:true});
   assert.equal((await pending).ok,false);
   assert.equal(runtime.active.scene, "home");
