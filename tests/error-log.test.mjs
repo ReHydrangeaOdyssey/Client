@@ -224,6 +224,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const files = new Map([
     ["bootstrap/index.html", "<title>Recovery</title>"],
     ["bootstrap/bootstrap.js", "void 0;"],
+    ["bootstrap/bootstrap.css", "#boot-progress-stage { display: grid; }"],
     ["manifest.webmanifest", "{}"],
     ["data/bootstrap-install.js", "export const value = 1;"],
     ...["error-log", "error-log-event", "error-log-export", "error-log-storage"].map(name =>
@@ -279,6 +280,10 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   online = false;
   const offlineLog = await runInContext('readBootstrapFile("shared/error-log.js")', context);
   assert.equal(await offlineLog.text(), files.get("shared/error-log.js"));
+  const offlineStyle = await runInContext('readBootstrapFile("bootstrap.css")', context);
+  assert.equal(await offlineStyle.text(), files.get("bootstrap/bootstrap.css"));
+  await cache("reorsg-bootstrap").put(root + "bootstrap.css", new Response("corrupted stylesheet"));
+  assert.equal(await runInContext('readBootstrapFile("bootstrap.css")', context), null);
   const response = await runInContext(
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
   assert.equal(await response.text(), files.get("bootstrap/index.html"));

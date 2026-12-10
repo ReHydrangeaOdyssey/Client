@@ -12,6 +12,8 @@ const BUILD_PROTOCOL = 1;
 const BOOTSTRAP_PROTOCOL = 1;
 const BOOTSTRAP_CACHE = "reorsg-bootstrap";
 const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
+// Older recovery documents did not depend on a stylesheet.
+const BOOTSTRAP_STYLE = "bootstrap.css";
 const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css"]);
 const FIXED_BUILD_SHELL = [
   ["./index.html", "html"],
@@ -23,6 +25,7 @@ const FIXED_BUILD_SHELL = [
 const BOOTSTRAP_FILES = new Map([
   ["index.html", "./bootstrap/index.html"],
   ["bootstrap.js", "./bootstrap/bootstrap.js"],
+  [BOOTSTRAP_STYLE, "./bootstrap/bootstrap.css"],
   ["manifest.webmanifest", "./manifest.webmanifest"],
   ["shared/error-log.js", "./shared/error-log.js"],
   ["shared/error-log-event.js", "./shared/error-log-event.js"],
@@ -285,6 +288,7 @@ async function readBootstrapBytes(response, limit) {
 async function saveBootstrap() {
   const cache = await caches.open(BOOTSTRAP_CACHE);
   for (const path of BOOTSTRAP_FILES.keys()) {
+    if (path === BOOTSTRAP_STYLE) continue;
     if (!await readBootstrapFile(path)) return downloadBootstrap(cache);
   }
 }
@@ -311,6 +315,7 @@ async function downloadBootstrap(cache) {
   const files = new Map();
   for (const [path, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
+    if (!entry && path === BOOTSTRAP_STYLE) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) throw new Error("Bootstrap file is absent or exceeds the size limit");
     const response = await fetch(new URL(relative, base), options);
     const bytes = await readBootstrapBytes(response, entry.size_bytes);
@@ -480,6 +485,7 @@ async function readActiveBootstrapFile(path) {
   let selected = null;
   for (const [name, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
+    if (name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
     const response = await cache.match(bootstrapUrl(relative));
     if (!response) return null;

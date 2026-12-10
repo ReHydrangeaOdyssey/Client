@@ -14,6 +14,7 @@ DICTIONARIES = {f"assets/dict/{extension}/assets_dict.json" for extension in DIC
 BOOTSTRAP_FILES = {
     "index.html": "bootstrap/index.html",
     "bootstrap.js": "bootstrap/bootstrap.js",
+    "bootstrap.css": "bootstrap/bootstrap.css",
     "manifest.webmanifest": "manifest.webmanifest",
     "shared/error-log.js": "shared/error-log.js",
     "shared/error-log-event.js": "shared/error-log-event.js",

@@ -240,8 +240,9 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
       status.textContent = "検証済みの配布データを確定しています…";
     }, onProgress(task, done, total) {
     if (signal?.aborted) return;
-    const determinate = Number.isSafeInteger(total) && total > 0;
-    status.textContent = determinate ? `${task} ${done} / ${total}` : task;
+    const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
+    // Percentage = floor(verified files × 100 / total files).
+    status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
     if (determinate) {
       progress.max = total;
       progress.value = done;

@@ -374,7 +374,7 @@ class AssetRouting(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             base = pathlib.Path(temporary)
             source, root = base / "input", base / "public"
-            inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "manifest.webmanifest",
+            inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "bootstrap/bootstrap.css", "manifest.webmanifest",
                       "shared/error-log.js", "shared/error-log-event.js", "shared/error-log-export.js",
                       "shared/error-log-storage.js", "sw.js", "build-state.js",
                       server.QUEST_RECOVERY_MODULE, "config.cfg"]
