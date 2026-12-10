@@ -375,6 +375,12 @@ class AssetRouting(unittest.TestCase):
             files = build.static_file_entries(source, inputs[:-1])
             document = build.build_manifest("test-version", 7, "a" * 40, files, {"files": []})
             reservations = []
+            incomplete = {**document, "files":[entry for entry in document["files"]
+                                                 if entry["path"] != "./build-state.js"]}
+            with self.assertRaisesRegex(ValueError, r"required publication artifact: build-state\.js"):
+                build.publish_build(root, source, incomplete, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "builds/7").exists())
 
             def reject(_):
                 raise ValueError("missing dependency")

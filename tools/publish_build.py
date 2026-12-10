@@ -100,6 +100,9 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             target = candidate / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(raw)
+        for artifact in (*BOOTSTRAP_FILES.values(), "sw.js", "build-state.js"):
+            if not (candidate / artifact).is_file():
+                raise ValueError("Build is missing a required publication artifact: " + artifact)
         if validate_assets is not None:
             validate_assets(marker)
         published = destination.exists()
