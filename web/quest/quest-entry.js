@@ -120,7 +120,7 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     outcome = {...outcome, savedWaveIndex};
   }
   if (cleanup && !cleanup.ok)
-    outcome = {...outcome, ok:false, error:outcome.error ?? cleanup.error, questCleanupError:cleanup.error};
+    return {...outcome, ok:false, error:outcome.error ?? cleanup.error, questCleanupError:cleanup.error};
   if (entered || !restoreScene) return outcome;
   const restored = await boundary(restoreScene);
   const recovery = restored.ok ? restored.value : restored;

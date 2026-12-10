@@ -33,7 +33,7 @@ export function installOfflineQuestEntry(runtime, {
     const recoveryScene = runtime.active === from || runtime.active?.scene === "quest_buttle" ||
       (result.sceneRestored && runtime.active?.scene === from?.scene);
     if (!result.ok && current() && recoveryScene && (result.savedWaveIndex !== undefined ||
-        result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))
+        result.questCleanupError || result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED"))
       runtime.offerQuestEntryRecovery?.(result);
     return result;
   };
@@ -52,8 +52,11 @@ export function installOfflineQuestEntry(runtime, {
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && current() &&
-        (sameScreen || returned || started.sceneRecoveryError || started.savedWaveIndex !== undefined)) {
-      const message = started.userMessage ?? (started.savedWaveIndex !== undefined
+        (sameScreen || returned || started.sceneRecoveryError || started.questCleanupError ||
+          started.savedWaveIndex !== undefined)) {
+      const message = started.userMessage ?? (started.questCleanupError
+        ? "クエストの安全な停止を確認できませんでした。復旧案内を確認してください。"
+        : started.savedWaveIndex !== undefined
         ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。ホームからクエストを再開してください。`
         : started.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" ? "保存の確定結果を確認してください。"
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]

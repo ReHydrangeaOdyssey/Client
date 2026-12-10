@@ -918,7 +918,7 @@ test("Quest entry releases its lease if scene preparation fails", async () => {
   const failed = await enterQuestSession(entry);
   assert.equal(failed.error,"Scene unavailable");
   assert.match(failed.questCleanupError,/lease release failed/);
-  assert.deepEqual(calls,["detach","free","release","restore scene"]);
+  assert.deepEqual(calls,["detach","free","release"]);
   session.storage.release = release;
   calls.length = 0;
   const deferred = await enterQuestSession({...entry,
