@@ -67,7 +67,7 @@ function contextOf(detail) {
     context.voice_reference = detail.voice_reference;
   for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
     "expected_dictionary_version", "actual_dictionary_version", "quest_id", "wave", "run_id", "operation_id",
-    "id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms"]) {
+    "id", "scene_id", "request_id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms"]) {
     if (Number.isSafeInteger(detail?.[key]) && detail[key] >= 0) context[key] = detail[key];
   }
   for (const key of ["expected_sha256", "actual_sha256", "manifest_sha256", "active_revision"]) {

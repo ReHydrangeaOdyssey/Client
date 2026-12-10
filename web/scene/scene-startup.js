@@ -15,8 +15,10 @@ export async function prepareSceneRuntime(wasm, distribution, {
     const error = document.querySelector("#error");
     error.textContent = userError(code, text, detail, {
       component:"scene", operation:"display", exception:failure?.exception,
-      detail:failure ? {error:detail, path:failure.path, diagnostic:failure.diagnostic,
-        scene:failure.scene ?? failure.retryScene, reference:failure.reference, http_status:failure.httpStatus} : detail,
+      detail:failure ? {...failure.logContext, error:detail, path:failure.path,
+        diagnostic:failure.diagnostic ?? failure.logContext?.diagnostic,
+        scene:failure.scene ?? failure.retryScene ?? failure.logContext?.scene,
+        reference:failure.reference, http_status:failure.httpStatus} : detail,
     });
     error.hidden = false;
   };

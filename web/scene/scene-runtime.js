@@ -157,24 +157,27 @@ export class SceneRuntime {
   async #prepareWithDeadline(ticket, acceptedAt, stage) {
     const deadline = acceptedAt + SCENE_TRANSITION_TIMEOUT_MS;
     const controller = new AbortController();
-    const timeout = {...fail("画面の準備が制限時間内に完了しませんでした。"),
-      code:"SCENE_TRANSITION_TIMEOUT", path:"./assets/scene/" + ticket.name + ".json"};
+    const sceneId = this.#index.get(ticket.name);
+    const timeout = () => ({...fail("画面の準備が制限時間内に完了しませんでした。"),
+      code:"SCENE_TRANSITION_TIMEOUT", path:"./assets/scene/" + ticket.name + ".json",
+      logContext:{stage:"prepare_scene", scene:ticket.name, scene_id:sceneId, request_id:ticket.request,
+        elapsed_ms:Math.floor(performance.now() - acceptedAt), timeout_ms:SCENE_TRANSITION_TIMEOUT_MS}});
     const beforeDeadline = () => performance.now() < deadline;
-    if (!beforeDeadline()) return timeout;
+    if (!beforeDeadline()) return timeout();
     let timer;
     try {
       const expired = new Promise(resolve => {
         timer = setTimeout(() => {
           this.#drainingTransition = controller;
           controller.abort();
-          resolve(timeout);
+          resolve(timeout());
         }, Math.max(0, deadline - performance.now()));
       });
       const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline)
         .then(result => {
           if (result.ok || beforeDeadline()) return result;
           controller.abort();
-          return timeout;
+          return timeout();
         }).finally(() => {
           if (this.#drainingTransition === controller) this.#drainingTransition = null;
         });

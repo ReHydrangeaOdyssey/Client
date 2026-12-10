@@ -2056,7 +2056,10 @@ test("Rust Scene state releases failed transitions and validates binding identit
       const expiring = runtime.transition("title","version",1);
       now = 60_000;
       ready({ok:true});
-      assert.equal((await expiring).code,"SCENE_TRANSITION_TIMEOUT");
+      const timeout = await expiring;
+      assert.equal(timeout.code,"SCENE_TRANSITION_TIMEOUT");
+      assert.deepEqual(timeout.logContext,{stage:"prepare_scene",scene:"title",scene_id:id,
+        request_id:2,elapsed_ms:60_000,timeout_ms:60_000});
       assert.equal(runtime.loading,false);
       assert.equal(runtime.active,null);
     } finally {
