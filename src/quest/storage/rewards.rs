@@ -370,11 +370,19 @@ pub(super) fn is_unacknowledged(result: &Value) -> bool {
 
 pub(super) fn pending_reward(state: &Value) -> Result<Value, &'static str> {
     let pending = results(state)?
-        .values()
-        .filter(|r| r["result_finalized"] == true && is_unacknowledged(r))
-        .min_by_key(|r| integer(&r["quest_run_id"]).unwrap_or(MAX_SAFE));
-    if let Some(result) = pending {
-        validate_gold_breakdown(result.get("gold_breakdown"))?;
+        .iter()
+        .filter(|(_, result)| result["result_finalized"] == true && is_unacknowledged(result))
+        .min_by_key(|(_, result)| integer(&result["quest_run_id"]).unwrap_or(MAX_SAFE));
+    if let Some((key, result)) = pending {
+        let id = count(&result["quest_run_id"])
+            .filter(|id| {
+                id.to_string() == *key && *id < integer(&state["next_run_id"]).unwrap_or(0)
+            })
+            .ok_or("Invalid pending Quest Run identity")?;
+        validate_history_reward(result)?;
+        if applied(state, id)? != (result["reward_applied"] == true) {
+            return Err("Quest result does not match the applied Run ledger");
+        }
         return Ok(json!({"kind":"reward","result":result}));
     }
     Ok(Value::Null)

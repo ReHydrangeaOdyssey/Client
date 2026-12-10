@@ -2622,11 +2622,13 @@ test("managed data switch waits for checkpoints and unacknowledged Quest rewards
     env.files.set(".cache/quest.json", "synthetic checkpoint");
     assert.equal(await questBlocksDataSwitch(), true);
     env.files.delete(".cache/quest.json");
-    const result = {quest_run_id:1, result_finalized:true, reward_receipt_acknowledged:false};
-    env.records.set("state", {initialized:true, balances:{}, results:{"1":result}});
+    const result = {quest_run_id:1, quest_id:1, result_finalized:true, reward_applied:false,
+      reward_receipt_acknowledged:false, fixed_rewards:[], drops:[]};
+    const state = {initialized:true, balances:{}, next_run_id:2, applied_runs:[], results:{"1":result}};
+    env.records.set("state", state);
     assert.equal(await questBlocksDataSwitch(), true);
-    env.records.set("state", {initialized:true, balances:{},
-      results:{"1":{...result, reward_receipt_acknowledged:true}}});
+    env.records.set("state", {...state, applied_runs:[1],
+      results:{"1":{...result, reward_applied:true, reward_receipt_acknowledged:true}}});
     assert.equal(await questBlocksDataSwitch(), false);
   } finally {
     env.restore();
