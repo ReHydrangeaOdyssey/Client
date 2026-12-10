@@ -147,7 +147,7 @@ export class GameAssets {
       currency: input.value.currency,
       draws,
       quote: quote.capacity,
-      playerId: this.#playerId() ?? "0",
+      readPlayerId: () => this.#playerId() ?? "0",
       verifyTable,
       prepareDraw: admission => {
         verifyTable();

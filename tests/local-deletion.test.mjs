@@ -1918,18 +1918,27 @@ test("economy initialization survives a failed OPFS copy and refuses a missing p
       },
     }));
     assert.deepEqual(env.records.get("state"),{...initial,next_gacha_operation_id:2});
-    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,quote,prepareDraw({id,timeUs}) {
+    let playerId = "18446744073709551614";
+    let playerReads = 0;
+    const draw = await saveOfflineDraw({currency:"HolyStone",draws:1,quote,
+      readPlayerId() { playerReads++; return playerId; },
+      prepareDraw({id,timeUs,seed,playerId:acceptedPlayer}) {
       assert.equal(id,2);
       assert.match(timeUs,/^[1-9][0-9]+$/);
+      assert.equal(acceptedPlayer,playerId);
+      assert.equal(BigInt(seed), BigInt(timeUs) ^ BigInt(playerId));
+      playerId = "0";
       env.failures.add(copy);
-      return {seed:timeUs,player_id:"0",gacha_id:0,manifest_sha256:"b".repeat(64),
+      return {gacha_id:0,manifest_sha256:"b".repeat(64),
         game_assets_commit:"c".repeat(40),table_path:"./assets/gacha/gacha_rare_0.json",
         table_sha256:"a".repeat(64),character_ids:[1001]};
     }});
+    assert.equal(playerReads,1);
     assert.equal(draw.kind,"recovery_required");
     assert.ok(draw.exception instanceof Error);
     await assert.rejects(checkOfflineDrawStorage(), /同期/);
     assert.equal(env.records.get("state").balances[1],0);
+    assert.equal(env.records.get("state").gacha_receipts["2"].player_id,"18446744073709551614");
     const pendingLookup = await readOfflineDrawReceipt(draw.operationId);
     assert.equal(pendingLookup.kind, "recovery_required");
     assert.ok(pendingLookup.exception instanceof Error);
