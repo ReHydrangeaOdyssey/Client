@@ -1582,6 +1582,19 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
     () => assert.fail("Expired Wave must not restore"), () => ++checks < 3);
   assert.equal(cancelled.ok, false);
   assert.equal(env.held.size, 0);
+  const lockRequest = navigator.locks.request;
+  navigator.locks.request = async function(name, ...args) {
+    const result = await lockRequest.call(this, name, ...args);
+    if (name === "reorsg-quest-run") throw new Error("synthetic release failure");
+    return result;
+  };
+  try {
+    const unconfirmed = await resumeQuestCheckpoint(checkpointDigest, () => ({ok:false, error:"Unavailable"}));
+    assert.equal(unconfirmed.error, "Unavailable");
+    assert.match(unconfirmed.questCleanupError, /synthetic release failure/);
+  } finally {
+    navigator.locks.request = lockRequest;
+  }
   assert.equal((await resumeQuestCheckpoint(checkpointDigest, () => ({ok:false, error:"Unavailable"}))).ok, false);
   const resumed = await resumeQuestCheckpoint(checkpointDigest, checkpoint => ({ok:true, value:JSON.parse(checkpoint)}));
   assert.equal(resumed.ok, true, JSON.stringify(resumed));

@@ -182,24 +182,20 @@ export async function resumeQuestCheckpoint(expectedDigest, restore, current = (
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
-  let resumed = false;
-  try {
-    const attempt = await boundary(async () => {
-      if (!current()) return fail("クエストの再開操作が更新されました。");
-      const recovery = await storage.recoveryState();
-      if (!recovery.ok) return recovery;
-      if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
-        return fail("保存データが更新されました。再試行して確認してください。");
-      if (!current()) return fail("クエストの再開操作が更新されました。");
-      const restored = await restore(recovery.value.checkpoint);
-      if (!restored.ok) return restored;
-      resumed = true;
-      return ok({wave: restored.value, storage});
-    });
-    return attempt.ok ? attempt.value : attempt;
-  } finally {
-    if (!resumed) await storage.release();
-  }
+  const attempt = await boundary(async () => {
+    if (!current()) return fail("クエストの再開操作が更新されました。");
+    const recovery = await storage.recoveryState();
+    if (!recovery.ok) return recovery;
+    if (recovery.value.kind !== "resume_confirmation" || recovery.checkpointDigest !== expectedDigest)
+      return fail("保存データが更新されました。再試行して確認してください。");
+    if (!current()) return fail("クエストの再開操作が更新されました。");
+    const restored = await restore(recovery.value.checkpoint);
+    return restored.ok ? ok({wave: restored.value, storage}) : restored;
+  });
+  const resumed = attempt.ok ? attempt.value : attempt;
+  if (resumed.ok) return resumed;
+  const released = await boundary(() => storage.release());
+  return released.ok ? resumed : {...resumed, questCleanupError:released.error};
 }
 
 export async function discardUnavailableCheckpoint(expectedDigest, expectedKind) {
