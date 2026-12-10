@@ -28,7 +28,7 @@ export function validateReleaseJson(bytes, path, extension) {
   }
   const parsed = extension === undefined
     ? assetPolicy("dictionaryManifestV1", text)
-    : assetPolicy("dictionaryReleaseText", text, extension);
+    : assetPolicy("validateDictionaryReleaseText", text, extension);
   if (parsed.ok) return parsed;
   return {...invalidPublishedData("dictionary", path,
     extension === undefined ? "invalid_dictionary_manifest" : "invalid_dictionary_schema"),

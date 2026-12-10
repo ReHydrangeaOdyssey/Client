@@ -192,11 +192,26 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[0].as_str().ok_or("invalid_manifest")?,
             &a[1],
         ),
-        "dictionaryReleaseText" => {
+        "dictionaryReleaseText"
+        | "dictionaryReleasePathEntries"
+        | "validateDictionaryReleaseText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)
                 .map_err(|_| "Invalid AssetDictionary JSON")?;
-            dictionary::distribution_dictionary(&data, a[1].as_str().ok_or("Invalid extension")?)
+            let paths = dictionary::distribution_dictionary(
+                &data,
+                a[1].as_str().ok_or("Invalid extension")?,
+            )?;
+            Ok(match method {
+                "validateDictionaryReleaseText" => Value::Null,
+                "dictionaryReleasePathEntries" => json!(
+                    paths
+                        .into_iter()
+                        .map(|path| (asset_path_key(path), path))
+                        .collect::<Vec<_>>()
+                ),
+                _ => json!(paths),
+            })
         }
         "sharedDistributionAssets" => shared_distribution_assets(&a[0], &a[1]),
         "manifest" | "fixedBuildPlacement" => {

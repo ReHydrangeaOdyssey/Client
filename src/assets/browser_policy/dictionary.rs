@@ -76,10 +76,10 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(dictionary_paths(data, extension)?))
 }
 
-pub(super) fn distribution_dictionary(
-    data: &Value,
+pub(super) fn distribution_dictionary<'a>(
+    data: &'a Value,
     extension: &str,
-) -> Result<Value, &'static str> {
+) -> Result<BTreeSet<&'a str>, &'static str> {
     if !super::release_manifests::dictionary_extension(extension) {
         return Err("unsupported_dictionary_extension");
     }
@@ -92,7 +92,7 @@ pub(super) fn distribution_dictionary(
         return Err("unexpected_dictionary_entry_fields");
     }
     if !["css", "html", "js", "json"].contains(&extension) {
-        return dictionary(data, extension).map_err(distribution_entry_diagnostic);
+        return dictionary_paths(data, extension).map_err(distribution_entry_diagnostic);
     }
     let matches_extension = |path: &str| {
         path.rsplit_once('.')
@@ -116,7 +116,7 @@ pub(super) fn distribution_dictionary(
             }
         }
     }
-    Ok(json!(destinations.into_values().collect::<BTreeSet<_>>()))
+    Ok(destinations.into_values().collect())
 }
 
 fn distribution_entry_diagnostic(error: &'static str) -> &'static str {
