@@ -6,7 +6,8 @@ import {corruptData, invalidPublishedData} from "../distribution/distribution-er
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {presentQuestRetirement} from "../../quest/battle/quest-retirement.js";
-import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../../economy/offline-economy.js";
+import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
+import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
 import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
@@ -124,49 +125,12 @@ export class GameAssets {
   questSkillVoice(skillId) { return JSON.parse(this.#core.quest_skill_voice(skillId)); }
   gachaReady(kind, id) { return JSON.parse(this.#core.gacha_ready(kind, id)); }
   gachaButtonDraw(code) { return JSON.parse(this.#core.gacha_button_draw(code)); }
-  async quoteDraw(kind, id, draws) {
-    const marker = this.#published;
-    if (!marker) return fail("検証済みの抽選データがありません。");
-    const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
-    if (!input.ok) return input;
-    const quote = await boundary(() => checkOfflineDrawStorage(input.value.currency, draws));
-    if (!quote.ok) return quote;
-    if (marker !== this.#published)
-      return {...fail("抽選データが更新されました。"), code:"GACHA_QUOTE_CHANGED"};
-    return ok({capacity:quote.value, revision:marker.revision, kind, id, draws});
+  quoteDraw(kind, id, draws) {
+    return quoteCatalogDraw(() => ({core:this.#core, marker:this.#published}), kind, id, draws);
   }
-  async saveDraw(kind, id, draws, quote, current = () => true) {
-    const marker = this.#published;
-    if (!marker) return fail("検証済みの抽選データがありません。");
-    if (!quote?.capacity || quote.revision !== marker.revision || quote.kind !== kind ||
-        quote.id !== id || quote.draws !== draws)
-      return {...fail("確認した抽選条件が変わりました。"), code:"GACHA_QUOTE_CHANGED"};
-    const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
-    if (!input.ok) return input;
-    const verifyTable = () => {
-      if (!current()) throw new Error("ガチャの操作画面が変更されました。");
-      if (this.#published !== marker)
-        throw Object.assign(new Error("抽選データが更新されました。"), {supportCode:"GACHA_QUOTE_CHANGED"});
-    };
-    const saved = await boundary(() => saveOfflineDraw({
-      currency: input.value.currency,
-      draws,
-      quote: quote.capacity,
-      readPlayerId: () => this.#playerId() ?? "0",
-      verifyTable,
-      prepareDraw: admission => {
-        verifyTable();
-        const proposal = JSON.parse(this.#core.gacha_draw(kind, id, draws, admission.seed));
-        if (!proposal.ok) throw new Error(proposal.error);
-        return {
-          ...proposal.value,
-          gacha_id: id,
-          manifest_sha256: marker.revision,
-          game_assets_commit: marker.source.commit_sha,
-        };
-      },
-    }));
-    return saved.ok ? saved.value : saved;
+  saveDraw(kind, id, draws, quote, current = () => true) {
+    return saveCatalogDraw(() => ({core:this.#core, marker:this.#published}),
+      () => this.#playerId(), kind, id, draws, quote, current);
   }
   initialEconomyState() { return JSON.parse(this.#core.initial_economy_state()); }
   itemBalances(state) { return JSON.parse(this.#core.item_balances(JSON.stringify(state))); }
