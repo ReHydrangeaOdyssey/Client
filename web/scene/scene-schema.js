@@ -3,11 +3,6 @@ export function decodeScene(wasm, bytes, name, {fatal = false} = {}) {
   return JSON.parse(wasm.validate_scene(text, name));
 }
 
-export function validateSceneIndex(wasm, index) {
-  const core = new wasm.SceneRuntimeCore();
-  try {
-    return JSON.parse(core.call("setIndex", JSON.stringify([index])));
-  } finally {
-    core.free();
-  }
+export function setSceneIndex(core, index) {
+  return JSON.parse(core.call("setIndex", JSON.stringify([index])));
 }

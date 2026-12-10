@@ -1,6 +1,6 @@
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {resolveBindings} from "./scene-bindings.js";
-import {decodeScene} from "./scene-schema.js";
+import {decodeScene, setSceneIndex} from "./scene-schema.js";
 
 export const SCENE_TRANSITION_TIMEOUT_MS = 60_000;
 
@@ -21,13 +21,13 @@ export class SceneRuntime {
   #trial;
   #drainingTransition = null;
   constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}),
-    questAuthorization = null, {trial = false} = {}) {
+    questAuthorization = null, {trial = false, core = new wasm.SceneRuntimeCore()} = {}) {
     this.#wasm = wasm;
     this.#adapters = adapters;
     this.#readScene = readScene;
     this.#questAuthorization = questAuthorization;
     this.#trial = trial;
-    this.#core = new wasm.SceneRuntimeCore();
+    this.#core = core;
   }
   #call(method, ...args) { return JSON.parse(this.#core.call(method, JSON.stringify(args))); }
   #flag(method, ...args) { return this.#call(method, ...args).value; }
@@ -49,7 +49,7 @@ export class SceneRuntime {
   }
   setIndex(index) {
     this.#bindingLoad = null;
-    return this.#call("setIndex",index);
+    return setSceneIndex(this.#core, index);
   }
   registerBinding(scene, reference, handler) {
     const key = this.#call("bindingKey", scene, reference, typeof handler === "function");

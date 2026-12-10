@@ -9,7 +9,7 @@ import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
-  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false,
+  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false, core,
 }) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
@@ -70,7 +70,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   });
   onView(view);
   const questSceneTransition = Symbol();
-  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition, {trial});
+  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition, {trial, core});
   view.canTransition = (name, authorization) => {
     if (name === "scene_downloading") return fail("この画面は初回準備中に表示されます。");
     const questController = authorization === questSceneTransition;
