@@ -54,7 +54,7 @@ fn clip(view: &View, node: &Value) -> Result<Rect, &'static str> {
     }
     Ok(r)
 }
-fn draw(node: &Value, view: &View, size: Size, canvas_width: f64) -> Outcome {
+fn draw(node: &Value, view: &View, size: Size, canvas: Size) -> Outcome {
     let clip = clip(view, node)?;
     let m: [f64; 6] = parse(&node["matrix"])?;
     if clip.width == 0.0 || clip.height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
@@ -63,15 +63,16 @@ fn draw(node: &Value, view: &View, size: Size, canvas_width: f64) -> Outcome {
     if size.width <= 0.0 || size.height <= 0.0 {
         return Err("Invalid canvas size");
     }
-    // Device pixels per CSS pixel = physical canvas width / CSS width.
-    let dpr = canvas_width / size.width;
+    // Each framebuffer axis is independently rounded from CSS size × device pixel ratio.
+    let scale_x = canvas.width / size.width;
+    let scale_y = canvas.height / size.height;
     let round = |v: f64| (v + 0.5).floor();
-    let scissor = [
-        round(clip.x * dpr),
-        round((size.height - clip.y - clip.height) * dpr),
-        round(clip.width * dpr),
-        round(clip.height * dpr),
-    ];
+    let left = round(clip.x * scale_x);
+    let right = round((clip.x + clip.width) * scale_x);
+    let bottom = round((size.height - clip.y - clip.height) * scale_y);
+    let top = round((size.height - clip.y) * scale_y);
+    // Pixel extents = rounded far edge − rounded near edge.
+    let scissor = [left, bottom, right - left, top - bottom];
     let g = &node["geometry"];
     let width = n(&g["width"])?;
     let height = n(&g["height"])?;
@@ -185,7 +186,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             let y = n(&a[3])? - n(&a[1]["top"])?;
             Ok(json!(contains(clip(&view, &Value::Null)?, x, y)))
         }
-        "draw" => draw(&a[0], &parse(&a[1])?, parse(&a[2])?, n(&a[3])?),
+        "draw" => draw(&a[0], &parse(&a[1])?, parse(&a[2])?, parse(&a[3])?),
         "clip" => Ok(json!(clip(&parse(&a[1])?, &a[0])?)),
         "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),
         "wheel" => wheel(a),

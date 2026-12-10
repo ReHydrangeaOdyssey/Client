@@ -98,7 +98,7 @@ export class WebGLRenderer {
   drawNode(node) {
     const gl=this.gl;
     const plan=renderGeometry("draw", {matrix:node.matrix,geometry:node.geometry,clip:node.clip},
-      this.view,{width:this.rect.width,height:this.rect.height},this.canvas.width);
+      this.view,{width:this.rect.width,height:this.rect.height},{width:this.canvas.width,height:this.canvas.height});
     if(!plan)return;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
     const blend=node.blend??[770,771];

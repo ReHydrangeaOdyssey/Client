@@ -93,7 +93,7 @@ fn scaled_sprite_draw_and_hit_share_the_safe_area_projection() {
     assert_eq!(view["width"], 1280.0);
     let plan = render::dispatch(
         "draw",
-        &json!([node, view, {"width":1640,"height":740},3280]),
+        &json!([node, view, {"width":1640,"height":740},{"width":3280,"height":1480}]),
     )
     .unwrap();
     assert_eq!(plan["scissor"], json!([360.0, 40.0, 2560.0, 1440.0]));

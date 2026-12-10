@@ -9,10 +9,17 @@ fn renderer_emits_two_triangles_and_inverts_hit_coordinates() {
     let node = json!({"matrix":[2,0,0,0.5,0,0],"geometry":{"width":100,"height":80,"patches":[{"x":0,"y":0,"width":100,"height":80,"u0":0,"v0":0,"u1":1,"v1":1}]}});
     let plan = dispatch(
         "draw",
-        &json!([node,view(),{"width":1280,"height":720},2560]),
+        &json!([node,view(),{"width":1280,"height":720},{"width":2560,"height":1440}]),
     )
     .unwrap();
     assert_eq!(plan["scissor"], json!([0.0, 0.0, 2560.0, 1440.0]));
+    let clip = json!({"scale":1,"cx":50,"cy":25,"left":0.6,"top":0.6,"width":19.6,"height":49.8});
+    let fractional = dispatch(
+        "draw",
+        &json!([node,clip,{"width":100.4,"height":50.4},{"width":100,"height":50}]),
+    )
+    .unwrap();
+    assert_eq!(fractional["scissor"], json!([1.0, 0.0, 19.0, 49.0]));
     let vertices = plan["patches"][0]["vertices"].as_array().unwrap();
     assert_eq!(vertices.len(), 24);
     assert_eq!(vertices[0], json!(-0.15625));
