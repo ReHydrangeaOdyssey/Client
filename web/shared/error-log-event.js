@@ -27,6 +27,7 @@ const messages = {
   duplicate_id:"A Master record ID occurs more than once.",
   display_model_fingerprint_changed:"The selected display model no longer matches the verified structure fingerprint.",
   display_model_animation_unavailable:"The selected display model or one of its animation dependencies could not be loaded.",
+  display_model_armature_missing:"The selected Armature is not present in the verified display model.",
   display_model_selection_unreadable:"The saved display model selection could not be read or validated.",
   scene_audio_preparation_failed:"The requested Scene audio could not be prepared. The Scene action can continue.",
   character_name_collection_unreadable:"The local character name collection could not be read as UTF-8. Character IDs remain available.",

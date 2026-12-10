@@ -59,7 +59,7 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
         if (selection.ok && !selection.value) continue;
         const model = selection.ok ? selection.value : null;
         let checked = selection;
-        let invalidRegistration = false;
+        let diagnostic = "display_model_selection_unreadable";
         if (model) {
           if (!inspected.has(model.file)) {
             const reads = assets.trackAssetReads?.(signal);
@@ -70,12 +70,13 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
           }
           if (!current()) return obsolete();
           checked = inspected.get(model.file);
-          invalidRegistration = !checked.ok;
+          diagnostic = "display_model_animation_unavailable";
           if (checked.ok && (checked.value.fingerprint !== model.fingerprint ||
               checked.value.structureSha256 !== model.structureSha256)) {
-            invalidRegistration = true;
+            diagnostic = "display_model_fingerprint_changed";
             checked = fail("登録時から表示モデルの構成が変わりました。");
           } else if (checked.ok && !checked.value.armatures.includes(model.armatureName)) {
+            diagnostic = "display_model_armature_missing";
             checked = fail("選択されたArmatureが表示モデルにありません。");
           }
         }
@@ -83,9 +84,10 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
           reportError("QUEST_DISPLAY_MODEL_FAILED", {
             component:"quest", operation:"prepare_all_wave_display_models", exception:checked.exception,
             occurrence:checked.exception ?? checked,
-            detail:{quest_id:questId, master_kind:masterKind, id, path:model?.file, diagnostic:checked.error},
+            detail:{quest_id:questId, master_kind:masterKind, id, path:model?.file, diagnostic},
           });
-          if (invalidRegistration) gameAssets.invalidateDisplayModel(model.structureRef, model);
+          if (model && diagnostic !== "display_model_armature_missing")
+            gameAssets.invalidateDisplayModel(model.structureRef, model);
         } else if (model) {
           models.set(`${masterKind}/${id}`, model);
         }
