@@ -1,9 +1,9 @@
 import {boundary, fail, ok} from "../shared/io.js";
-import {userError} from "../shared/user-error.js";
+import {storageError, userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 function inventorySyncError(failure, message) {
-  return userError("GACHA_INVENTORY_SYNC_FAILED", message, failure.error, {
+  return storageError(failure, "GACHA_INVENTORY_SYNC_FAILED", message, failure.error, {
     component:"gacha", operation:"sync_inventory", exception:failure.exception,
     occurrence:failure.exception ?? failure,
     detail:{path:"./settings/gacha/owned_characters.json", diagnostic:failure.reason ?? failure.code},
@@ -11,7 +11,7 @@ function inventorySyncError(failure, message) {
 }
 
 function receiptReadError(failure, message) {
-  return userError("GACHA_RECEIPT_READ_FAILED", message, failure.error, {
+  return storageError(failure, "GACHA_RECEIPT_READ_FAILED", message, failure.error, {
     component:"gacha", operation:"read_receipt", exception:failure.exception,
     occurrence:failure.exception ?? failure,
     detail:{diagnostic:failure.reason ?? failure.code},
