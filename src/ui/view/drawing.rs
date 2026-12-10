@@ -36,6 +36,12 @@ impl View {
         Ok(json!({"first":first,"seconds":(now-start)/1000.0}))
     }
 
+    pub(super) fn sprite_node(&self, reference: &str, pressed: &Value, matrix: &Value) -> Outcome {
+        let sprite = self.sprite(reference, pressed)?;
+        let node = self.scroll_node(reference, &json!({"matrix": matrix}))?;
+        Ok(json!({"sprite": sprite, "node": node}))
+    }
+
     pub(super) fn scroll_nodes(&self, reference: &str, nodes: &Value) -> Outcome {
         nodes
             .as_array()

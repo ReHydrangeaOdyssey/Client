@@ -221,12 +221,12 @@ export class SceneView {
         }
         continue;
       }
-      const display=this.logic(state,"sprite",model.ref,pressedReference);
+      if (!model.states.size) continue;
+      const {sprite:display, node:geometry} = this.logic(state, "spriteNode", model.ref, pressedReference, model.matrix);
       const sprite=model.states.get(display.key);if(!sprite)continue;
-      const node={...sprite,ref:model.ref,matrix:[...model.matrix],
+      const node={...sprite,...geometry,ref:model.ref,
         button:model.kind === "button" || model.kind === "toggle button",
         interactive:display.interactive && state.ready.has(model.ref)};
-      this.applyScroll(state,model,node);
       nodes.push(node);
     }
     for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
@@ -235,9 +235,6 @@ export class SceneView {
     if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
     if (pointer && pressedReference !== "start_game" &&
         !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
-  }
-  applyScroll(state,model,node) {
-    Object.assign(node,this.logic(state,"scrollNode",model.ref,{matrix:node.matrix,clip:node.clip}));
   }
   commit(state, _previous, drawCurrent) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");

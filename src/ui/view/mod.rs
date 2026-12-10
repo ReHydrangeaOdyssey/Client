@@ -107,6 +107,7 @@ impl View {
                 Ok(Value::Null)
             }
             "sprite" => self.sprite(reference, &a[1]),
+            "spriteNode" => self.sprite_node(reference, &a[1], &a[2]),
             "animationTime" => self.animation_time(reference, &a[1]),
             "scrollNode" => self.scroll_node(reference, &a[1]),
             "scrollNodes" => self.scroll_nodes(reference, &a[1]),
