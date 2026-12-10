@@ -446,12 +446,20 @@ async function cacheInitialManifest({manifestHash}, raw) {
 async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
   if (!Number.isSafeInteger(id) || id < 1 || !VERSION.test(hash))
     return {ok:false, reason:"invalid_active_reference"};
-  const response = await fetch(bootstrapUrl(`builds/${id}/${MANIFEST}`), {
+  const path = `builds/${id}/${MANIFEST}`;
+  const response = await fetch(bootstrapUrl(path), {
     cache:"no-store", mode:"same-origin", redirect:"error", signal,
   });
-  if (response.status === 404 || response.status === 410) return {ok:false, reason:"fixed_build_unavailable"};
+  const logContext = {stage:"fetch_fixed_manifest", expected_build_id:id, expected_sha256:hash};
+  const failure = (reason, detail = {}) => ({ok:false, reason, path, httpStatus:response.status,
+    logContext:{...logContext, ...detail}});
+  if (!response.ok) return failure([404, 410].includes(response.status)
+    ? "fixed_build_unavailable" : "fixed_build_manifest_request_failed");
   const raw = await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
-  if (await sha256(raw) !== hash) return {ok:false, reason:"fixed_build_manifest_conflict"};
+  const actual = await sha256(raw);
+  if (actual !== hash) return failure("fixed_build_manifest_conflict", {
+    stage:"verify_fixed_manifest", actual_sha256:actual, actual_size:raw.byteLength,
+  });
   const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
   if (manifest.schema_version !== 3 || manifest.client_build_id !== id || !Array.isArray(manifest.files))
     return {ok:false, reason:"invalid_fixed_build_manifest"};

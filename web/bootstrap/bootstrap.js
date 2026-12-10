@@ -247,9 +247,12 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
       fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
       replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
       fixed_build_manifest_conflict:"固定世代の目録が保存済みの SHA-256 と一致しません。",
+      fixed_build_manifest_request_failed:"使用中の Build の配布目録を取得できませんでした。時間をおいて再試行してください。",
       invalid_initial_stage:"中断した初回取得の記録が不正です。",
     };
-    return {ok:false, path:"static_manifest.json",
+    return {ok:false, path:prepared?.path ?? "static_manifest.json",
+      logContext:prepared?.logContext,
+      httpStatus:prepared?.httpStatus,
       diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
       exception:prepared?.exception,
       error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
