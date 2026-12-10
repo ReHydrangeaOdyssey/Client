@@ -933,6 +933,8 @@ async function fetchDistributionFile(request, event) {
   }
   if (request.headers.get("X-ReORSG-Redownload") === "1") return fetch(request);
   const requested = new URL(request.url);
+  if (request.mode === "navigate" && requested.pathname === new URL("client.html", scope).pathname)
+    return Response.redirect(scope, 302);
   if (requested.href.startsWith(scope) && !requested.searchParams.has("client_trial")) {
     const local = requested.pathname.slice(new URL(scope).pathname.length);
     const bootstrapPath = local || "index.html";
@@ -958,7 +960,6 @@ async function fetchDistributionFile(request, event) {
   const cache = await caches.open(name);
   const url = new URL(request.url);
   if (request.mode === "navigate") url.searchParams.delete("client_trial");
-  if (request.mode === "navigate" && url.href === new URL("client.html", scope).href) url.pathname = new URL("index.html", scope).pathname;
   if (url.pathname.endsWith("/")) url.pathname += "index.html";
   const manifestLocation = manifestUrl();
   const manifest = await cachedManifest(cache, revision) ??

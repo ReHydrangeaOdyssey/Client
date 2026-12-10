@@ -709,6 +709,9 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal(distributionBaseUrl(scope+"client.html"), scope+"client.html");
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html").href, scope+"?repair=build");
   assert.equal(bootstrapRecoveryUrl(scope+"client.html").href, scope+"?repair=build");
+  context.request = {url:scope+"client.html", mode:"navigate", headers:new Map()};
+  const legacyPage = await runInContext("fetchDistributionFile(request, {request})", context);
+  assert.equal(legacyPage.headers.get("Location"), scope);
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html", "quest").href, scope+"?repair=quest");
   assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
   assert.equal((await fetchFixed("builds/42/unlisted.js")).type, "error");
