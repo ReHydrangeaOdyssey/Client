@@ -677,9 +677,112 @@ async function adoptFixedBuild(candidate, clientId, deadline) {
   return {ok:adopted};
 }
 
+async function reserveDictionaryUpdate(clientId, deadline) {
+  const state = await self.reorsgClientBuildState(current => {
+    if (Number.isSafeInteger(deadline) && Date.now() < deadline &&
+        current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
+      return {...current, preparing:{owner:clientId, peers:[], mode:"dictionary"}};
+  });
+  if (state.preparing?.owner !== clientId || state.preparing.mode !== "dictionary")
+    return {ok:false, reason:"another_update_active"};
+  const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+  if (Date.now() >= deadline || windows.some(client => client.id !== clientId && client.url.startsWith(self.registration.scope))) {
+    await releaseBuildPeers(clientId);
+    return {ok:false, reason:"other_client_open"};
+  }
+  return {ok:true, clientId};
+}
+
+async function commitDictionaryUpdate(clientId, {baseDictionary, baseRevision, dictionary, operation, expectedRevision, deadline}) {
+  if (!Number.isSafeInteger(dictionary?.dictionary_version) || !VERSION.test(dictionary?.manifest_sha256) ||
+      !Number.isSafeInteger(dictionary.generation_id) || dictionary.generation_id < 1)
+    return {ok:false, reason:"invalid_dictionary_candidate"};
+  let committed = false;
+  await self.reorsgClientBuildState(current => {
+    const active = current.active;
+    const revision = active?.active_revision ?? active?.dictionary?.active_revision;
+    const journal = current.dictionaryJournal;
+    if (!Number.isSafeInteger(deadline) || Date.now() >= deadline || current.pending ||
+        current.preparing?.owner !== clientId || current.preparing.mode !== "dictionary" ||
+        active?.manifestHash !== expectedRevision || active.dictionary?.generation_id !== baseDictionary ||
+        revision !== baseRevision || !Number.isSafeInteger(revision + 1) ||
+        dictionary.dictionary_version <= active.dictionary.dictionary_version ||
+        (journal?.id ?? null) !== operation ||
+        (journal && (journal.owner !== clientId || journal.plan.next.manifest_sha256 !== dictionary.manifest_sha256)))
+      return;
+    committed = true;
+    return {...current, active:{...active, dictionary, active_revision:revision + 1}, dictionaryJournal:null};
+  });
+  return {ok:committed};
+}
+
+async function beginClientBuildTrial(clientId, {type, candidate, deadline, expectedActiveRevision, expectedBuildId, expectedRevision, dictionaryOperation}) {
+  const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+  const scope = self.registration.scope;
+  const others = windows.filter(client => client.id !== clientId && client.url.startsWith(scope));
+  if (type === "client-build-owner") return freezeBuildPeers(clientId, others);
+  const readiness = await self.reorsgClientBuildState();
+  if (readiness.preparing?.owner !== clientId || others.some(client => !readiness.preparing.peers.includes(client.id))) {
+    for (const client of others) client.postMessage({type:"client-build-close-window"});
+    return {ok:false, reason:"other_client_open"};
+  }
+  const baseActiveRevision = readiness.active?.active_revision ?? 0;
+  if (expectedActiveRevision !== undefined && expectedActiveRevision !== baseActiveRevision)
+    return {ok:false, reason:"active_build_changed"};
+  if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+      candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+    return {ok:false, reason:"worker_build_mismatch"};
+  const cache = await caches.open(candidate.cacheName);
+  const manifest = await cachedManifest(cache, candidate.manifestHash);
+  if (manifest?.client_build_id !== candidate.id ||
+      (manifest.schema_version === 3 && !hasFixedBuildShell(manifest)))
+    return {ok:false, reason:"invalid_candidate_cache"};
+  if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
+      !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
+      !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
+    return {ok:false, reason:"invalid_candidate_dictionary"};
+  if (manifest.schema_version === 3) {
+    const previous = readiness.active;
+    if (!previous || !await caches.has(previous.cacheName)) return {ok:false, reason:"trial_supervisor_unavailable"};
+    const previousCache = await caches.open(previous.cacheName);
+    const previousManifest = await cachedManifest(previousCache, previous.manifestHash);
+    const supervisor = previousManifest?.files.find(file => file.path === "./data/isolated-title-trial.js");
+    if (!supervisor || !await bootEntryVerified(previousCache, supervisor))
+      return {ok:false, reason:"trial_supervisor_unavailable"};
+  }
+  for (const entry of manifest.files) {
+    if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
+  }
+  const legacy = await activeCache();
+  const trialId = crypto.randomUUID();
+  const state = await self.reorsgClientBuildState(current => {
+    const journal = current.dictionaryJournal;
+    const oldDictionary = current.active?.dictionary;
+    const nextDictionary = candidate.dictionary;
+    const currentVersion = oldDictionary?.dictionary_version;
+    if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
+        (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
+        (current.active?.active_revision ?? 0) !== baseActiveRevision ||
+        (currentVersion && manifest.schema_version === 3 &&
+          (nextDictionary.dictionary_version < currentVersion ||
+            (nextDictionary.dictionary_version === currentVersion &&
+              nextDictionary.manifest_sha256 !== oldDictionary.manifest_sha256))) ||
+        (journal?.id ?? null) !== dictionaryOperation ||
+        (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash ||
+          journal.plan.next.generation_id !== nextDictionary?.generation_id)))
+      return;
+    return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
+      previous:current.active, previousCache:legacy,
+      baseActiveRevision,
+      previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
+  });
+  return state.pending?.id === trialId
+    ? {ok:true, trialId, expiresAt:state.pending.expiresAt} : {ok:false, reason:"active_build_changed"};
+}
+
 async function handleBuildMessage(event) {
-  const {type, candidate, expectedRevision, expectedBuildId, expectedActiveRevision,
-    buildId, dictionaryOperation, deadline} = event.data;
+  const {type, candidate, buildId, deadline} = event.data;
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
@@ -693,108 +796,10 @@ async function handleBuildMessage(event) {
     await releaseBuildPeers(clientId);
     return {ok:true};
   }
-  if (type === "dictionary-update-owner") {
-    const state = await self.reorsgClientBuildState(current => {
-      if (Number.isSafeInteger(deadline) && Date.now() < deadline &&
-          current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
-        return {...current, preparing:{owner:clientId, peers:[], mode:"dictionary"}};
-    });
-    if (state.preparing?.owner !== clientId || state.preparing.mode !== "dictionary")
-      return {ok:false, reason:"another_update_active"};
-    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
-    if (Date.now() >= deadline || windows.some(client => client.id !== clientId && client.url.startsWith(self.registration.scope))) {
-      await releaseBuildPeers(clientId);
-      return {ok:false, reason:"other_client_open"};
-    }
-    return {ok:true, clientId};
-  }
-  if (type === "dictionary-update-commit") {
-    const {baseDictionary, baseRevision, dictionary, operation} = event.data;
-    if (!Number.isSafeInteger(dictionary?.dictionary_version) || !VERSION.test(dictionary?.manifest_sha256) ||
-        !Number.isSafeInteger(dictionary.generation_id) || dictionary.generation_id < 1)
-      return {ok:false, reason:"invalid_dictionary_candidate"};
-    let committed = false;
-    await self.reorsgClientBuildState(current => {
-      const active = current.active;
-      const revision = active?.active_revision ?? active?.dictionary?.active_revision;
-      const journal = current.dictionaryJournal;
-      if (!Number.isSafeInteger(deadline) || Date.now() >= deadline || current.pending ||
-          current.preparing?.owner !== clientId || current.preparing.mode !== "dictionary" ||
-          active?.manifestHash !== expectedRevision || active.dictionary?.generation_id !== baseDictionary ||
-          revision !== baseRevision || !Number.isSafeInteger(revision + 1) ||
-          dictionary.dictionary_version <= active.dictionary.dictionary_version ||
-          (journal?.id ?? null) !== operation ||
-          (journal && (journal.owner !== clientId || journal.plan.next.manifest_sha256 !== dictionary.manifest_sha256)))
-        return;
-      committed = true;
-      return {...current, active:{...active, dictionary, active_revision:revision + 1}, dictionaryJournal:null};
-    });
-    return {ok:committed};
-  }
-  if (type === "client-build-owner" || type === "client-build-begin") {
-    const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
-    const scope = self.registration.scope;
-    const others = windows.filter(client => client.id !== clientId && client.url.startsWith(scope));
-    if (type === "client-build-owner") return freezeBuildPeers(clientId, others);
-    const readiness = await self.reorsgClientBuildState();
-    if (readiness.preparing?.owner !== clientId || others.some(client => !readiness.preparing.peers.includes(client.id))) {
-      for (const client of others) client.postMessage({type:"client-build-close-window"});
-      return {ok:false, reason:"other_client_open"};
-    }
-    const baseActiveRevision = readiness.active?.active_revision ?? 0;
-    if (expectedActiveRevision !== undefined && expectedActiveRevision !== baseActiveRevision)
-      return {ok:false, reason:"active_build_changed"};
-    if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
-        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
-        !Number.isSafeInteger(deadline) || Date.now() >= deadline)
-      return {ok:false, reason:"worker_build_mismatch"};
-    const cache = await caches.open(candidate.cacheName);
-    const manifest = await cachedManifest(cache, candidate.manifestHash);
-    if (manifest?.client_build_id !== candidate.id ||
-        (manifest.schema_version === 3 && !hasFixedBuildShell(manifest)))
-      return {ok:false, reason:"invalid_candidate_cache"};
-    if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
-        !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
-        !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
-      return {ok:false, reason:"invalid_candidate_dictionary"};
-    if (manifest.schema_version === 3) {
-      const previous = readiness.active;
-      if (!previous || !await caches.has(previous.cacheName)) return {ok:false, reason:"trial_supervisor_unavailable"};
-      const previousCache = await caches.open(previous.cacheName);
-      const previousManifest = await cachedManifest(previousCache, previous.manifestHash);
-      const supervisor = previousManifest?.files.find(file => file.path === "./data/isolated-title-trial.js");
-      if (!supervisor || !await bootEntryVerified(previousCache, supervisor))
-        return {ok:false, reason:"trial_supervisor_unavailable"};
-    }
-    for (const entry of manifest.files) {
-      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
-    }
-    const legacy = await activeCache();
-    const trialId = crypto.randomUUID();
-    const state = await self.reorsgClientBuildState(current => {
-      const journal = current.dictionaryJournal;
-      const oldDictionary = current.active?.dictionary;
-      const nextDictionary = candidate.dictionary;
-      const currentVersion = oldDictionary?.dictionary_version;
-      if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
-          (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
-          (current.active?.active_revision ?? 0) !== baseActiveRevision ||
-          (currentVersion && manifest.schema_version === 3 &&
-            (nextDictionary.dictionary_version < currentVersion ||
-              (nextDictionary.dictionary_version === currentVersion &&
-                nextDictionary.manifest_sha256 !== oldDictionary.manifest_sha256))) ||
-          (journal?.id ?? null) !== dictionaryOperation ||
-          (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash ||
-            journal.plan.next.generation_id !== nextDictionary?.generation_id)))
-        return;
-      return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
-        previous:current.active, previousCache:legacy,
-        baseActiveRevision,
-        previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
-    });
-    return state.pending?.id === trialId
-      ? {ok:true, trialId, expiresAt:state.pending.expiresAt} : {ok:false, reason:"active_build_changed"};
-  }
+  if (type === "dictionary-update-owner") return reserveDictionaryUpdate(clientId, deadline);
+  if (type === "dictionary-update-commit") return commitDictionaryUpdate(clientId, event.data);
+  if (type === "client-build-owner" || type === "client-build-begin")
+    return beginClientBuildTrial(clientId, event.data);
   let peers;
   let handled = false;
   let expired = false;
