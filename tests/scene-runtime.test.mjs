@@ -1729,8 +1729,14 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
 });
 
 test("pointer release activates once and releases browser capture", async () => {
-  const captures=new Set(),activations=[],errors=[];
-  const canvas={addEventListener(){},removeEventListener(){},setPointerCapture(id){captures.add(id);},hasPointerCapture(id){return captures.has(id);},releasePointerCapture(id){captures.delete(id);}};
+  const captures=new Set(),activations=[],errors=[],listeners=new Map();
+  const canvas={
+    addEventListener(type, handler){listeners.set(type, handler);},
+    removeEventListener(type){listeners.delete(type);},
+    setPointerCapture(id){captures.add(id);},
+    hasPointerCapture(id){return captures.has(id);},
+    releasePointerCapture(id){captures.delete(id);},
+  };
   const state={models:new Map([["button.a",{data:{}}]])};
   const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
     activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
@@ -1754,6 +1760,15 @@ test("pointer release activates once and releases browser capture", async () => 
     assert.equal(input.pointer,null);
     assert.equal(captures.size,0);
     assert.deepEqual(activations,[["button.a",1]]);
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      input.press(event);
+      listeners.get(type)({...event, pointerId:2});
+      assert.equal(input.pointer?.id, 1);
+      listeners.get(type)(event);
+      assert.equal(input.pointer, null);
+      input.release(event);
+      assert.deepEqual(activations,[["button.a",1]]);
+    }
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(errors,[]);
     let finish;
