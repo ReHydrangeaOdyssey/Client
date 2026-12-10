@@ -2248,6 +2248,13 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(local.failures.length, 2);
     assert.ok(local.failures.every(({kind}) => kind === "missing"));
     assert.deepEqual(local.publication, initial.publication);
+    const namesPath = "assets/memorial/json/collection/CUT.json";
+    const characterLabel = async () => (await resumed.characterChoices()).find(entry => entry.character_id === 1001)?.label;
+    env.files.set(namesPath, new Uint8Array([0xff]));
+    assert.match(await characterLabel(),/^Character ID 1001\b/);
+    env.files.set(namesPath, JSON.stringify({unitList:[{charaName:"Fixture name"}]}));
+    assert.match(await characterLabel(),/^Fixture name \/ ID 1001\b/);
+    env.files.delete(namesPath);
     const installedTable = paths[0].slice(2);
     const savedTable = env.files.get(installedTable);
     assert.notEqual(savedTable,undefined);

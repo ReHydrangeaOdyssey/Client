@@ -1,6 +1,7 @@
 import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
@@ -82,11 +83,24 @@ export class GameAssets {
   }
   async #characterCollections() {
     return navigator.locks.request("asset-storage-io", {mode:"shared"}, async () => {
-      const directory = await opfsDirectory(["assets", "memorial", "json", "collection"]).catch(() => null);
-      return Promise.all(["CUT", "STICK", "HIT", "SHOOT"].map(async name => {
-        if (!directory) return "";
+      const names = ["CUT", "STICK", "HIT", "SHOOT"];
+      const unavailable = (exception, source) => {
+        if (exception.name !== "NotFoundError") reportError("CHARACTER_NAME_COLLECTION_READ_FAILED", {
+          component:"game_assets", operation:"read_character_names", exception,
+          detail:{source, diagnostic:"character_name_collection_unreadable"},
+        });
+        return "";
+      };
+      let directory;
+      try {
+        directory = await opfsDirectory(["assets", "memorial", "json", "collection"]);
+      } catch (error) {
+        unavailable(error, "collection_directory");
+        return names.map(() => "");
+      }
+      return Promise.all(names.map(async name => {
         try { return DECODER.decode(await readFile(directory, name + ".json")); }
-        catch { return ""; }
+        catch (error) { return unavailable(error, name.toLowerCase()); }
       }));
     });
   }
