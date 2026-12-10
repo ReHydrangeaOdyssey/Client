@@ -30,7 +30,7 @@ import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion/local-deletion-ui.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
-import {QuestPartyView} from "./quest/party/quest-party-view.js";
+import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
 import {createQuestRecovery} from "./quest/results/quest-recovery.js";
 import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
 import {QuestRewardView} from "./quest/results/quest-reward-view.js";
@@ -369,25 +369,7 @@ async function start(networkOnly, signal, updateDeadline) {
     checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
       : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
-  const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
-    runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
-    saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision,
-    () => runtime.questRecoveryReadOnly?.());
-  const setSceneLoading = view.setLoading.bind(view);
-  view.setLoading = (loading, overlay) => {
-    partyView.panel.inert = loading;
-    setSceneLoading(loading, overlay);
-  };
-  const canLeaveScene = view.canTransition;
-  view.canTransition = (name, authorization) => {
-    if (runtime.questRecoveryReadOnly?.())
-      return fail("クエストの安全な停止を確認できないため、画面を切り替えられません。");
-    const permitted = canLeaveScene(name, authorization);
-    if (!permitted.ok) return permitted;
-    const economy = economyUI.canLeave();
-    if (!economy.ok) return economy;
-    return partyView.editing ? partyView.requestClose() : ok(null);
-  };
+  const partyView = installQuestPartySceneView(runtime, view, () => economyUI.canLeave());
   runtime.registerQuestBattleEntry = prepare => {
     if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
     prepareQuestBattle = prepare;
