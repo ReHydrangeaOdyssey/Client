@@ -65,6 +65,7 @@ export async function loadSceneModel(view, state, model, assets) {
   const images = [];
   const sprites = new Map();
   let animation;
+  let path = model.data.file;
   let committed = false;
   try {
     if (model.kind === "animation") {
@@ -76,6 +77,7 @@ export async function loadSceneModel(view, state, model, assets) {
     } else {
       for (const key of imageStates(model)) {
         const source = imageSource(model, key);
+        path = source.source?.plist ?? source.file;
         const image = await assets.image(source);
         images.push(image);
         if (state.disposed) return;
@@ -90,6 +92,7 @@ export async function loadSceneModel(view, state, model, assets) {
     committed = true;
   } catch (error) {
     model.error = String(error?.message ?? error);
+    model.loadFailure = {exception:error, path:error?.assetPath ?? path, supportCode:error?.supportCode};
     if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
       view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED");
   } finally {

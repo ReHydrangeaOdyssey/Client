@@ -52,9 +52,12 @@ function contextOf(detail) {
   const candidatePath = safePath(detail?.candidate_path);
   if (candidatePath) context.candidate_path = candidatePath;
   for (const key of ["diagnostic", "candidate_diagnostic", "stage", "data_type", "source", "ready", "api", "master_kind", "sw_state",
-    "origin_scene"]) {
+    "origin_scene", "scene"]) {
     if (typeof detail?.[key] === "string" && diagnosticToken.test(detail[key])) context[key] = detail[key];
   }
+  if (typeof detail?.reference === "string" &&
+      /^(?:background|animation|bgm|se|ui\.(?:image|button|toggle button|window))\.[a-zA-Z0-9_() -]{1,64}$/.test(detail.reference))
+    context.reference = detail.reference;
   for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
     "expected_dictionary_version", "actual_dictionary_version", "quest_id", "wave", "run_id", "operation_id",
     "id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms"]) {

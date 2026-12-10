@@ -16,7 +16,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     error.textContent = userError(code, text, detail, {
       component:"scene", operation:"display", exception:failure?.exception,
       detail:failure ? {error:detail, path:failure.path, diagnostic:failure.diagnostic,
-        scene:failure.retryScene, http_status:failure.httpStatus} : detail,
+        scene:failure.scene ?? failure.retryScene, reference:failure.reference, http_status:failure.httpStatus} : detail,
     });
     error.hidden = false;
   };

@@ -85,9 +85,15 @@ export class SceneView {
         signal?.throwIfAborted();
         if (!state.ready.has(ref)) {
           const audioError = state.audioErrors?.get(ref);
-          const detail = state.models.get(ref)?.error ?? audioError?.message ?? "resource unavailable";
+          const model = state.models.get(ref);
+          const detail = model?.error ?? audioError?.message ?? "resource unavailable";
+          const kind = ref.slice(0, ref.indexOf("."));
+          const audioPath = state.scene.assets[kind]?.[ref.slice(kind.length + 1)]?.file;
+          const failure = model?.loadFailure;
           await this.dispose(state);
-          return {...fail(ref + ": " + detail), code: audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+          return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
+            path:failure?.path ?? audioError?.assetPath ?? audioPath, exception:failure?.exception ?? audioError,
+            code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
       }
       if (!criticalOnly && selected.value !== null) {
@@ -101,7 +107,8 @@ export class SceneView {
             signal?.throwIfAborted();
             if (scene.critical.includes(selected.value)) {
               await this.dispose(state);
-              return {...fail(selected.value + ": " + error.message),
+              return {...fail(selected.value + ": " + error.message), scene:scene.scene, reference:selected.value,
+                path:error.assetPath ?? scene.assets.bgm[selected.value.slice("bgm.".length)]?.file, exception:error,
                 code: error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
             }
             state.selectedBgm = null;
@@ -115,6 +122,7 @@ export class SceneView {
   load(state, model, {retry = false} = {}) {
     if (retry && model.error) {
       model.error = null;
+      model.loadFailure = null;
       model.pending = null;
     }
     return model.pending ??= Promise.resolve().then(() => {

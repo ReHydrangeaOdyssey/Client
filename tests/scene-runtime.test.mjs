@@ -2129,6 +2129,10 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   failPreparation = true;
   const required = await view.prepare({...scene,critical:["bgm.new"]}, {}, {bgm:"new"});
   assert.equal(required.code,"SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.equal(required.scene,scene.scene);
+  assert.equal(required.reference,"bgm.new");
+  assert.equal(required.path,scene.assets.bgm.new.file);
+  assert.match(required.exception.message,/initial PCM unavailable/);
   assert.equal(view.current,current);
   assert.deepEqual(calls.at(-1),["prepare","new"]);
   const optional = await view.prepare(scene, {}, {bgm:"new"});
