@@ -624,6 +624,59 @@ async function readActiveBootstrapFile(path) {
   return selected;
 }
 
+function initialBuildOptionalEntry(entry) {
+  const optionalScene = entry.kind === "scene_json" &&
+      /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
+      !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
+  const gacha = entry.kind === "gacha_json" &&
+    /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
+  const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
+    (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
+  return optionalScene || gacha || quest;
+}
+
+async function adoptFixedBuild(candidate, clientId, deadline) {
+  if (!VERSION.test(candidate?.manifestHash) ||
+      candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+    return {ok:false, reason:"initial_build_mismatch"};
+  if (bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256))
+    return {ok:false, reason:"initial_build_mismatch"};
+  const cache = await caches.open(candidate.cacheName);
+  const manifest = await cachedManifest(cache, candidate.manifestHash);
+  if (manifest?.client_build_id !== candidate.id ||
+      manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
+    return {ok:false, reason:"invalid_candidate_cache"};
+  const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
+  if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
+    logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
+  if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
+      candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
+      candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
+    return {ok:false, reason:"invalid_initial_dictionary"};
+  for (const entry of manifest.files) {
+    if (initialBuildOptionalEntry(entry) &&
+        !await cache.match(new URL(entry.path, self.location).href)) continue;
+    if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache", path:entry.path,
+      logContext:{stage:"verify_initial_build_cache", diagnostic:"missing_or_invalid_cached_file",
+        expected_sha256:entry.sha256, expected_size:entry.size_bytes}};
+  }
+  const state = await self.reorsgClientBuildState(current => {
+    const stage = current.initialStage;
+    const sameStage = stage?.phase === "staged" &&
+      stage.id === candidate.id && stage.manifestHash === candidate.manifestHash;
+    const sameDictionary = stage?.dictionary?.hash === candidate.dictionary.manifest_sha256 &&
+      stage.dictionary.generation_id === candidate.dictionary.generation_id;
+    if (sameStage && sameDictionary && Date.now() < deadline && !current.active && !current.pending &&
+        !current.preparing && !current.dictionaryJournal)
+      return {...current, initialStage:null, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
+  });
+  const adopted = state.active?.manifestHash === candidate.manifestHash &&
+    state.active.dictionary?.generation_id === candidate.dictionary.generation_id;
+  if (adopted) bootstrapInstallers.delete(clientId);
+  return {ok:adopted};
+}
+
 async function handleBuildMessage(event) {
   const {type, candidate, expectedRevision, expectedBuildId, expectedActiveRevision,
     buildId, dictionaryOperation, deadline} = event.data;
@@ -635,54 +688,7 @@ async function handleBuildMessage(event) {
     return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
       baseRevision:trial?.previousRevision};
   }
-  if (type === "client-build-adopt-fixed") {
-    if (!VERSION.test(candidate?.manifestHash) ||
-        candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
-        !Number.isSafeInteger(deadline) || Date.now() >= deadline)
-      return {ok:false, reason:"initial_build_mismatch"};
-    if (bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256))
-      return {ok:false, reason:"initial_build_mismatch"};
-    const cache = await caches.open(candidate.cacheName);
-    const manifest = await cachedManifest(cache, candidate.manifestHash);
-    if (manifest?.client_build_id !== candidate.id ||
-        manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
-      return {ok:false, reason:"invalid_candidate_cache"};
-    const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
-    if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
-      logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
-    if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
-        candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
-        candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
-      return {ok:false, reason:"invalid_initial_dictionary"};
-    for (const entry of manifest.files) {
-      const optionalScene = entry.kind === "scene_json" &&
-          /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
-          !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
-      const gacha = entry.kind === "gacha_json" &&
-        /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
-      const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
-        (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
-      if ((optionalScene || gacha || quest) &&
-          !await cache.match(new URL(entry.path, self.location).href)) continue;
-      if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache", path:entry.path,
-        logContext:{stage:"verify_initial_build_cache", diagnostic:"missing_or_invalid_cached_file",
-          expected_sha256:entry.sha256, expected_size:entry.size_bytes}};
-    }
-    const state = await self.reorsgClientBuildState(current => {
-      const stage = current.initialStage;
-      const sameStage = stage?.phase === "staged" &&
-        stage.id === candidate.id && stage.manifestHash === candidate.manifestHash;
-      const sameDictionary = stage?.dictionary?.hash === candidate.dictionary.manifest_sha256 &&
-        stage.dictionary.generation_id === candidate.dictionary.generation_id;
-      if (sameStage && sameDictionary && Date.now() < deadline && !current.active && !current.pending &&
-          !current.preparing && !current.dictionaryJournal)
-        return {...current, initialStage:null, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
-    });
-    const adopted = state.active?.manifestHash === candidate.manifestHash &&
-      state.active.dictionary?.generation_id === candidate.dictionary.generation_id;
-    if (adopted) bootstrapInstallers.delete(clientId);
-    return {ok:adopted};
-  }
+  if (type === "client-build-adopt-fixed") return adoptFixedBuild(candidate, clientId, deadline);
   if (type === "client-build-release") {
     await releaseBuildPeers(clientId);
     return {ok:true};
