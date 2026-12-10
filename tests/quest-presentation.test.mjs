@@ -253,6 +253,33 @@ test("Quest admission measures its deadline from the first drawn loading frame",
   assert.equal(reports.length, 1);
 });
 
+test("slow Quest recovery preserves a preparation failure that happened before the deadline", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  let now = 0;
+  let deadline;
+  const failure = {ok:false, code:"SCENE_DATA_MISSING", error:"Missing battle Scene"};
+  const run = questAdmissionLoading({
+    runtime, now:() => now, setStatus() {},
+    schedule(callback) { deadline = callback; return 1; },
+    cancel() { deadline = undefined; },
+    reportTimeout:() => assert.fail("Recovery time is outside the admission deadline"),
+    enterScene(scene) {
+      if (scene === origin.scene) {
+        now = 60_000;
+        deadline?.();
+      }
+      runtime.active = {scene};
+      return {ok:true, value:runtime.active};
+    },
+  });
+  const result = await run({origin, current:() => true, prepare() {
+    now = 59_999;
+    return failure;
+  }});
+  assert.deepEqual(result, {...failure, sceneRestored:true});
+});
+
 test("authored Quest retry carries the admission deadline into the battle Scene transition", async () => {
   const runtime = {active:{scene:"loading"}};
   const authorization = {};

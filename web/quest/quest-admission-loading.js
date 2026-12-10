@@ -50,6 +50,12 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       const valid = () => !expire() && current() && runtime.active === loading;
       // Remaining deadline = allowed duration minus time since the first committed draw.
       const timer = schedule(expire, Math.max(0, Math.ceil(QUEST_LOADING_TIMEOUT_MS - elapsed())));
+      let monitoring = true;
+      const stopMonitoring = () => {
+        if (!monitoring) return;
+        monitoring = false;
+        cancel(timer);
+      };
       const setStage = (message, code) => {
         if (!valid()) return;
         stage = message;
@@ -77,6 +83,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         }
         await waitMinimum();
         const expired = expire();
+        stopMonitoring();
         const needsRecovery = result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" || result.questCleanupError;
         const failure = expired ? {...result, ...(needsRecovery ? {timeoutDetail:expired.timeoutDetail} : expired)}
           : result;
@@ -86,7 +93,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         }
         return failure;
       } finally {
-        cancel(timer);
+        stopMonitoring();
         if (!admitted) controller.abort();
         if (current()) setStatus("");
       }
