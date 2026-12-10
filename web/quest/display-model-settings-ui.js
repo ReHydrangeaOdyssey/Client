@@ -37,6 +37,7 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
   const save = panel.querySelector("[data-model-save]");
   const remove = panel.querySelector("[data-model-remove]");
   let saved = [];
+  let eligibleTargets = new Set();
   let models = {};
   let choiceContext = null;
   let busy = false;
@@ -57,11 +58,13 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     const model = selected && models[selected.structure_ref];
     const supplied = model && model.structure_sha256 === selected.structure_sha256 &&
       model.armatures.includes(selected.armature_name);
+    const targetAvailable = eligibleTargets.has(target.value);
     load.disabled = busy || !file.value || !registration.value;
-    save.disabled = busy || !target.value || !armature.value;
+    save.disabled = busy || !targetAvailable || !armature.value;
     remove.disabled = busy || !selected;
     active.textContent = selected
-      ? `モデル ${selected.structure_ref}・${selected.armature_name}${supplied ? "" : "（再供給が必要）"}`
+      ? `モデル ${selected.structure_ref}・${selected.armature_name}${!targetAvailable
+        ? "（現在の配布データに対象がありません）" : supplied ? "" : "（再供給が必要）"}`
       : "表示モデル未設定";
   }
 
@@ -82,6 +85,7 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     const actorTargets = [...names.map(({character_id, label}) => [[character_id], label]),
       ...source.enemyDisplayChoices().map(key => [key, `Quest ${key[0]}・敵 ${key[1]}`])];
     const indexed = new Map(actorTargets.map(([key, label]) => [JSON.stringify(key), label]));
+    eligibleTargets = new Set(indexed.keys());
     for (const entry of saved) {
       const key = actorKey(entry);
       const encoded = JSON.stringify(key);
@@ -90,7 +94,8 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     }
     replaceChoices(file, paths.ok ? paths.value.sort().map(path => [path, path]) : [],
       paths.ok && paths.value.length === 0 ? "取り込み済みの構造モデルがありません" : "構造モデルを選択");
-    replaceChoices(registration, [["new", "新規登録"], ...saved.map(entry => [
+    replaceChoices(registration, [["new", "新規登録"], ...saved.filter(entry =>
+      eligibleTargets.has(JSON.stringify(actorKey(entry)))).map(entry => [
       restoreKey(entry),
       `モデル ${entry.structure_ref}を再供給・${indexed.get(JSON.stringify(actorKey(entry)))}・${entry.orientation}・${entry.armature_name}`,
     ])]);
@@ -137,7 +142,8 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     if (!path) return fail("構造モデルを選択してください。");
     const restore = registration.value !== "new";
     const selected = restore ? saved.find(entry => restoreKey(entry) === registration.value) : null;
-    if (restore && !selected) return fail("再供給する表示設定を選択してください。");
+    if (restore && (!selected || !eligibleTargets.has(JSON.stringify(actorKey(selected)))))
+      return fail("現在の配布データに対応する表示設定を選択してください。");
     let id = selected?.structure_ref;
     if (!restore) {
       const used = new Set([...Object.keys(models).map(Number), ...saved.map(entry => entry.structure_ref)]);
@@ -149,7 +155,8 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
     });
   });
   save.onclick = () => changed(async stillCurrent => {
-    if (!target.value || !armature.value) return fail("対象と Armature を選択してください。");
+    if (!eligibleTargets.has(target.value) || !armature.value)
+      return fail("現在の配布データにある対象と Armature を選択してください。");
     const key = JSON.parse(target.value);
     const [id, name] = JSON.parse(armature.value);
     const direction = orientation.value;

@@ -1723,6 +1723,9 @@ test("Display model settings require an explicit model file, actor and Armature 
   assets.paths = async () => new Set(["model.ExportJson", "missing.ExportJson", "empty.ExportJson"]);
   env.files.set("assets/model.ExportJson","{}");
   env.files.set("assets/empty.ExportJson","");
+  env.files.set("settings/character_display_selections.json",JSON.stringify({schema_version:2,selections:[{
+    character_id:1002,orientation:"left",structure_ref:3,armature_name:"actor",structure_sha256:"a".repeat(64),
+  }]}));
   const dispose = installDisplayModelSettings(panel, {gameAssets:() => source, assets,current:() => true});
   t.after(dispose);
   await panel.ontoggle();
@@ -1741,6 +1744,13 @@ test("Display model settings require an explicit model file, actor and Armature 
   armature.value = '["3","actor"]';
   armature.onchange();
   assert.equal(controls.get("[data-model-save]").disabled,false);
+  const registration = controls.get("[data-model-registration]");
+  assert.deepEqual(registration.options.map(option => option.value),["new"]);
+  target.value = "[1002]";
+  controls.get("[data-model-orientation]").value = "left";
+  target.onchange();
+  assert.equal(controls.get("[data-model-save]").disabled,true);
+  assert.equal(controls.get("[data-model-remove]").disabled,false);
 });
 
 test("initial dictionary publication and replacement have distinct Scene prerequisites", async () => {
