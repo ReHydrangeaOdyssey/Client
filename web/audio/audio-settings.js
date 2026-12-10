@@ -1,6 +1,8 @@
-import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../data/offline-store.js";
+import {generation, guardedWrite} from "../data/offline-store.js";
 import {readSettingText, writeValidatedSetting} from "../data/settings-file.js";
 import {reportError} from "../shared/error-log.js";
+import {boundary} from "../shared/io.js";
+import {storageError} from "../shared/user-error.js";
 
 const filename = "audio_volumes.json";
 const kinds = ["bgm", "se", "voice"];
@@ -31,6 +33,7 @@ export function installAudioSettings(form, dialog, getAudio) {
   let loading = false;
   let audio;
   let saved;
+  let epoch;
   function restore() {
     for (const kind of kinds) {
       const value = saved?.[kind] ?? 100;
@@ -45,13 +48,17 @@ export function installAudioSettings(form, dialog, getAudio) {
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (saving || loading) return;
+    if (saving || loading || epoch === undefined) return;
     saving = true;
     fieldset.disabled = true;
     try {
       const pending = Object.fromEntries(kinds.map(kind => [kind, form.elements.namedItem(kind).valueAsNumber]));
-      await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => writeValidatedSetting(filename, "audio_volumes.pending.json",
+      const result = await guardedWrite(epoch, () => writeValidatedSetting(filename, "audio_volumes.pending.json",
         JSON.stringify(pending), parseVolumes));
+      if (result?.ok === false) {
+        status.textContent = storageError(result,"AUDIO_SETTINGS_WRITE_FAILED","音量を保存できませんでした。");
+        return;
+      }
       saved = pending;
       status.textContent = "音量を保存しました。";
     } catch (exception) {
@@ -68,14 +75,18 @@ export function installAudioSettings(form, dialog, getAudio) {
     async loadSaved(nextAudio) {
       loading = true;
       fieldset.disabled = true;
+      epoch = undefined;
       try {
+        const opened = await boundary(generation);
         const volumes = await readAudioSettings();
         audio = nextAudio;
         saved = volumes;
-        status.textContent = "";
+        if (opened.ok) epoch = opened.value;
+        status.textContent = opened.ok ? "" : storageError(opened,"AUDIO_SETTINGS_READ_FAILED",
+          "安全な保存を確認できないため、音量を変更できません。");
         restore();
       } finally {
-        fieldset.disabled = false;
+        fieldset.disabled = epoch === undefined;
         loading = false;
       }
     },

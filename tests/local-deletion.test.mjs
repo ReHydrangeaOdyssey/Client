@@ -793,6 +793,12 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
   assert.match(status.textContent,/保存しました/);
+  const deletion = new LocalDeletion();
+  const plan = await deletion.preview({categories:["settings"],assetPaths:[]});
+  assert.equal((await deletion.execute(plan)).complete,true);
+  await listeners.get("submit")({preventDefault(){}});
+  assert.equal(await readAudioSettings(),null);
+  assert.match(status.textContent,/保存できません/);
 });
 
 test("Quest preferences can be saved independently of a running Scene", async t => {
