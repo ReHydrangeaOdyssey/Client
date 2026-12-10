@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.parse
 import managed_assets
-from publish_build import build_manifest, publication_version, publish_build
+from publish_build import build_manifest, check_artifact_size, publication_version, publish_build
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -373,7 +373,11 @@ def main():
         else:
             if verify_release:
                 release_manifest = output / "static_manifest.json"
+                for entry in generation["files"]:
+                    check_artifact_size(entry["path"], entry["size_bytes"])
+                check_artifact_size("config.cfg", (output / "config.cfg").stat().st_size)
                 write_json(release_manifest.name, generation, output)
+                check_artifact_size(release_manifest.name, release_manifest.stat().st_size)
                 validate_publication_manifest(release_manifest, output / "assets" / "dict")
             marker = DIST / "static_manifest.json"
             existing = read_json(marker) if marker.is_file() else None
