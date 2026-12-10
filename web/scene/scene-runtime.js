@@ -19,6 +19,7 @@ export class SceneRuntime {
   #questAuthorization;
   #questLoadingOrigin;
   #trial;
+  #lifetime = new AbortController();
   #drainingTransition = null;
   constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}),
     questAuthorization = null, {trial = false, core = new wasm.SceneRuntimeCore()} = {}) {
@@ -43,6 +44,7 @@ export class SceneRuntime {
     this.#active = null;
     this.#core?.free();
     this.#core = null;
+    this.#lifetime.abort();
   }
   hasSceneAction(scene, action) {
     const id = this.#index.get(scene);
@@ -154,7 +156,7 @@ export class SceneRuntime {
     return result;
   }
   async #prepareResult(ticket, stage, signal, beforeDeadline) {
-    const prepared = await boundary(() => this.#prepare(ticket, stage, signal, beforeDeadline));
+    const prepared = await boundary(() => this.#prepare(ticket, stage, signal ?? this.#lifetime.signal, beforeDeadline));
     return prepared.ok ? prepared.value : prepared;
   }
   async #prepareWithDeadline(ticket, acceptedAt, stage) {
@@ -169,14 +171,19 @@ export class SceneRuntime {
     if (!beforeDeadline()) return timeout();
     const visibility = globalThis.document;
     const page = globalThis.window;
+    const lifetime = this.#lifetime.signal;
+    const abortOnRelease = () => controller.abort(lifetime.reason);
     let expire;
     let timer;
     try {
+      lifetime.addEventListener("abort", abortOnRelease, {once:true});
       const expired = new Promise(resolve => {
         expire = () => {
-          if (controller.signal.aborted || beforeDeadline()) return;
-          this.#drainingTransition = controller;
-          controller.abort();
+          if (beforeDeadline()) return;
+          if (!controller.signal.aborted) {
+            this.#drainingTransition = controller;
+            controller.abort();
+          }
           resolve(timeout());
         };
         // Remaining delay = deadline minus current monotonic time, rounded up for the timer.
@@ -195,6 +202,7 @@ export class SceneRuntime {
       return await Promise.race([expired, prepared]);
     } finally {
       clearTimeout(timer);
+      lifetime.removeEventListener("abort", abortOnRelease);
       visibility?.removeEventListener?.("visibilitychange", expire);
       page?.removeEventListener?.("pageshow", expire);
     }

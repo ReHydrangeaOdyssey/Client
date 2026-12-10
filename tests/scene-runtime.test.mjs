@@ -2282,10 +2282,10 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
     setLoading(value) { loading.push(value); },
     checkEntry:() => ({ok:true}),
     isCurrent:() => true,
-    prepare() {
+    prepare(_scene, _ticket, {signal}) {
       return new Promise(resolve => {
         completePreparation = resolve;
-        startPreparation();
+        startPreparation(signal);
       });
     },
     commit() { assert.fail("A stopped runtime cannot publish a Scene"); },
@@ -2294,8 +2294,10 @@ test("Stopping a Scene runtime disposes a late preparation without publishing it
   const scene_id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
   assert.equal(runtime.setIndex({scenes:[{scene_name:"title", scene_id}]}).ok, true);
   const transition = runtime.transition("title", "version", 1);
-  await preparing;
+  const signal = await preparing;
+  assert.equal(signal.aborted, false);
   runtime.release();
+  assert.equal(signal.aborted, true);
   completePreparation({ok:true,value:prepared});
   assert.equal((await transition).ok, false);
   assert.deepEqual(disposed, [prepared]);
