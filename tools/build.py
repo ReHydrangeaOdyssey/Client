@@ -360,16 +360,21 @@ def main():
             version = publication_version(source["commit_sha"], files, inventory)
         version, candidate = finalize_static_manifest(version, files, output)
         history = ROOT / ".build-history"
-        if publication:
+        if verify_release:
             managed_paths = {item["path"] for item in inventory["files"]}
             if any("./assets/scene/" + item["scene_name"] + ".json" not in managed_paths for item in entries):
                 raise ValueError("Published Scenes must be present in the fixed GameAssets commit.")
             generation = build_manifest(version, candidate["client_build_id"], source["commit_sha"], files, inventory)
+        if publication:
             dictionary = published_dictionary_root(args.publication_root, output / "assets" / "dict")
             publish_build(args.publication_root, output, generation, validate_publication_manifest,
                           lambda path: validate_publication_manifest(path, dictionary),
                           lambda document: reserve_build_identity(history / "publications", version, document))
         else:
+            if verify_release:
+                release_manifest = output / "static_manifest.json"
+                write_json(release_manifest.name, generation, output)
+                validate_publication_manifest(release_manifest, output / "assets" / "dict")
             marker = DIST / "static_manifest.json"
             existing = read_json(marker) if marker.is_file() else None
             verify_existing_build(existing, candidate)
