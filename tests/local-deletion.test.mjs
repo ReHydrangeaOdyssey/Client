@@ -3458,6 +3458,9 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
   const env=browser();
   try{
     env.files.set("cache/temp/a","temporary");
+    const recoveryFiles = ["cache/game_assets/candidate.json",
+      "cache/temp/asset_repair/1/evidence/0", "cache/obsolete_assets/1/original.png"];
+    for (const path of recoveryFiles) env.files.set(path,"preserved recovery data");
     env.files.set("game_info.json","distribution");env.files.set("settings/token.json","authentication");
     let catalog = "first";
     const editor=new QuestPartyStorage(text=>({ok:true,value:JSON.parse(text)}), () => catalog);
@@ -3475,6 +3478,7 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
     env.failures.clear();
     assert.equal((await new LocalDeletion().resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
+    for (const path of recoveryFiles) assert.equal(env.files.get(path),"preserved recovery data");
     assert.equal(env.files.get("game_info.json"),"distribution");assert.equal(env.files.get("settings/token.json"),"authentication");
     assert.equal((await editor.read()).value,null);
     assert.equal((await editor.save({},staleEdit.value.token)).code,"QUEST_PARTY_CONFLICT");
