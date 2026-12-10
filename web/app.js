@@ -22,7 +22,7 @@ import {createGameDataPreparation} from "./data/game-assets/game-data-preparatio
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
-import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
+import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
 import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
@@ -648,7 +648,7 @@ async function applyDictionaryUpdate(release = null) {
   }
 }
 document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
-const assetSettingsUI = installAssetSettingsUI({
+const assetSettingsUI = installDictionarySettingsUI({
   assetSettingsStatus,
   allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
   operatorStatus: document.querySelector("#operator-dictionary-policy"),

@@ -9,7 +9,7 @@ import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsse
 import {LocalDeletion} from "../web/data/local-deletion/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build/client-build-candidate.js";
-import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
+import {installDictionarySettingsUI} from "../web/data/dictionary/dictionary-settings-ui.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/game-assets/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup/startup-local-assets.js";
@@ -965,7 +965,7 @@ test("asset settings remain busy through the preference write and its readback",
   const field = () => ({checked:false, addEventListener(name, handler) { this[name] = handler; }});
   const allowDictionaryUpdate = field();
   const assetSettingsStatus = {};
-  const settings = installAssetSettingsUI({
+  const settings = installDictionarySettingsUI({
     assetSettingsStatus, allowDictionaryUpdate, operatorStatus:{},
   });
   assert.equal(settings.busy, false);
