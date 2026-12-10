@@ -2,13 +2,24 @@ import core from "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
-import {parseExportJson, pose, easing, hitTiming} from "../web/graphics/sprite-animation.js";
+import {parseExportJson, pose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/sprite-animation.js";
 import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
+
+test("batched affine composition exactly matches individual WASM calls", () => {
+  let seed = 12345;
+  function coefficient() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32 * 12 - 6;
+  }
+  const pairs = Array.from({length:256}, () =>
+    Array.from({length:2}, () => Array.from({length:6}, coefficient)));
+  assert.deepEqual(multiplyBatch(pairs), pairs.map(([parent, local]) => multiply(parent, local)));
+});
 
 test("plist startup preflight checks the canonical external texture before decoding", async () => {
   // Binary plist containing one frame, hero, with metadata.textureFileName = Texture.PNG.
