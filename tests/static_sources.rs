@@ -39,6 +39,17 @@ fn startup_requires_title_scene_and_fixed_entry() {
         br#"{"scenes":[{"scene_name":"title","scene_id":1}]}"#,
     );
     assert_eq!(sources.finish()["ok"], true);
+    sources.declare_missing_scene("assets/scene/home.json");
+    sources.insert(
+        "assets/scene/scene_index.json",
+        br#"{"scenes":[{"scene_name":"title","scene_id":1},{"scene_name":"title","scene_id":1}]}"#,
+    );
+    assert_eq!(sources.finish()["error"], "unresolved_scene");
+    sources.insert(
+        "assets/scene/scene_index.json",
+        br#"{"scenes":[{"scene_name":"title","scene_id":1},{"scene_name":"home","scene_id":2}]}"#,
+    );
+    assert_eq!(sources.finish()["ok"], true);
     sources.insert(
         "game_assets_source.json",
         br#"{"schema_version":2,"commit_sha":"bad","release_tag":"test"}"#,
