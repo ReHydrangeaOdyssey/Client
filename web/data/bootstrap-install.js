@@ -1,9 +1,9 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
 import {readFixedClientBuild} from "./distribution-metadata.js";
 import {stageClientBuild} from "./client-build-candidate.js";
-import {checkDictionaryRelease, stageDictionaryRelease} from "./dictionary-release.js";
+import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary-release.js";
 import {checkedDictionaryReplacement} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
@@ -29,7 +29,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     if (!published.ok) return published;
     const matchesStage = stage => stage?.id === id && stage.manifestHash === hash;
     const release = await checkDictionaryRelease(signal,
-      matchesStage(state.initialStage) ? state.initialStage.dictionary : undefined);
+      matchesStage(state.initialStage) ? state.initialStage.dictionary : undefined, scope);
     signal?.throwIfAborted();
     if (!release.ok) return release;
     if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
@@ -44,7 +44,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         return fail("初回取得の辞書世代が変更されました。");
     }
     signal?.throwIfAborted();
-    const staged = await stageDictionaryRelease(release.value, {onProgress, signal});
+    const staged = await stageDictionaryRelease(release.value, {onProgress, signal, initialScope:scope});
     signal?.throwIfAborted();
     if (!staged.ok) return staged;
     return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
@@ -85,6 +85,10 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         }});
         if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
         await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(record));
+        const cleared = await boundary(() => clearInitialDictionaryCache(dictionary.hash));
+        if (!cleared.ok) reportError("INITIAL_DICTIONARY_CACHE_CLEANUP_FAILED", {
+          component:"bootstrap", operation:"clear_initial_dictionary_cache", exception:cleared.exception,
+        });
         return ok({complete:[...built.value.unavailable.keys()].every(path => path === INITIAL_PROGRESS_SCENE)});
       } finally {
         closePreview?.();

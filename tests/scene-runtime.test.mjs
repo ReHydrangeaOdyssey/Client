@@ -26,7 +26,7 @@ import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
-import {checkDictionaryRelease, repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
@@ -1276,6 +1276,45 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
   assert.equal(requested.length,2);
   assert.ok(requested.every(path => path.endsWith("dictionaries/7/asset_dictionary_manifest.json")));
 });
+
+test("initial dictionary acquisition revalidates staged files and downloads only missing or corrupt files", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalCaches) Object.defineProperty(globalThis, "caches", originalCaches);
+    else delete globalThis.caches;
+  });
+  const files = new Map();
+  const requests = [];
+  const scope = "https://client.test/play/";
+  const prefix = "dictionaries/7/";
+  const cache = {
+    match:async url => files.get(String(url))?.clone(),
+    put:async (url, response) => files.set(String(url), response),
+  };
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async () => cache}});
+  globalThis.fetch = async url => {
+    requests.push(String(url));
+    return String(url).endsWith("/hca/assets_dict.json")
+      ? new Response(null, {status:503}) : new Response("{}");
+  };
+  const hash = createHash("sha256").update("{}").digest("hex");
+  const release = {hash, prefix, bytes:new TextEncoder().encode("{}"), manifest:{
+    files:["css","exportjson","hca"].map(extension => ({
+      path:extension + "/assets_dict.json", size_bytes:2, sha256:hash,
+    })),
+  }};
+  assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
+  assert.equal(requests.filter(path => path.endsWith("/css/assets_dict.json")).length,1);
+  files.set(scope + prefix + "exportjson/assets_dict.json", new Response("[]"));
+  requests.length = 0;
+  assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
+  assert.equal(requests.some(path => path.endsWith("/css/assets_dict.json")),false);
+  assert.equal(requests.filter(path => path.endsWith("/exportjson/assets_dict.json")).length,1);
+  assert.equal(await files.get(scope + prefix + "exportjson/assets_dict.json").text(),"{}");
+});
+
 
 test("fixed dictionary repair follows the IndexedDB Active generation and rejects a stale view", async t => {
   const originalFetch = globalThis.fetch;
