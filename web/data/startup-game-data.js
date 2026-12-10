@@ -74,16 +74,16 @@ export async function prepareStartupGameData({
       ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})
       : null;
     signal.throwIfAborted();
-    if (initiallyPrepared?.ok && fallback.ok) await onVerifiedInitial?.();
     startupDownloadCancel.hidden = true;
+    const publication = initiallyPrepared?.publication;
     if (firstConnection) {
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
-      const publication = initiallyPrepared?.publication;
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
     }
+    if (initiallyPrepared?.ok && fallback.ok && (!publication || publication.stored === publication.total))
+      await onVerifiedInitial?.();
     const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
     if (!checked.ok) {
-      const publication = initiallyPrepared?.publication;
       const initialTitlePending = initiallyPrepared?.ok !== false &&
         (!publication || publication.stored === publication.total);
       return {...checked, setup:firstConnection, initialTitlePending, publication};

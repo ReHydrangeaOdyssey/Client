@@ -718,6 +718,20 @@ test("startup reports a missing fixed Build dictionary without starting a new ac
   assert.equal(result.exception, error);
 });
 
+test("normal first startup does not publish an incomplete GameAssets inventory", async () => {
+  const publication = {stored:1,total:2};
+  const result = await prepareStartupGameData({
+    firstConnection:true, hasSource:true, signal:new AbortController().signal, startupDownloadCancel:{hidden:false},
+    files:[], gameAssets:{
+      prepareCharacterFallback:async () => ({ok:true}),
+      prepare:async () => ({ok:true,publication}),
+    },
+    onVerifiedInitial:() => assert.fail("Incomplete first acquisition cannot be adopted"),
+    readScene:() => assert.fail("Incomplete first acquisition cannot open the title automatically"),
+  });
+  assert.deepEqual(result,{ok:false,setup:true,publication});
+});
+
 test("saved title diagnostics distinguish missing, damaged and invalid published Scenes", async () => {
   const {signal} = new AbortController();
   for (const [kind, startupCode] of [
