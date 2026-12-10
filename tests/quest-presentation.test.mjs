@@ -57,6 +57,18 @@ test("admitted Quest Voice reuses prepared audio and preserves silence for missi
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(played, [resource]);
   assert.deepEqual(reads, [["normal",{persistKey:false,signal}], ["missing",{persistKey:false,signal}]]);
+  const pendingDecodes = [];
+  assets.voice = (_reference, {signal}) => new Promise((_resolve, reject) => {
+    pendingDecodes.push(signal);
+    signal.addEventListener("abort", () => reject(signal.reason), {once:true});
+  });
+  voice.request({explicitName:"previous"});
+  voice.request({explicitName:"replacement"});
+  assert.equal(pendingDecodes[0].aborted, true);
+  voice.retireWave();
+  assert.equal(pendingDecodes[1].aborted, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(played, [resource]);
   voice.destroy();
   prepared.value.dispose();
   assert.equal(released, 1);

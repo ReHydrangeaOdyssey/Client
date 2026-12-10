@@ -1,6 +1,7 @@
 // Browser/renderer connection only. Selection, suppression and presentation timers live in Rust.
 export class QuestVoiceController {
   #preparedVoices = null;
+  #voiceDecode = null;
   setPreparedVoices(voices) { this.#preparedVoices = voices; }
   constructor(presentation,audio,assets,onEvent=()=>{},onError=()=>{},soundEffects=new Map()) {
     this.presentation=presentation;this.audio=audio;this.assets=assets;this.onEvent=onEvent;this.onError=onError;
@@ -71,10 +72,13 @@ export class QuestVoiceController {
     const wave=this.waveGeneration;
     this.resume();
     this.voice?.stop();this.voice=null;this.pending=serial;
+    this.#cancelVoiceDecode();
     const reference = voice.reference ?? voice.explicitName;
-    const ready = this.#preparedVoices?.has(reference)
-      ? Promise.resolve(this.#preparedVoices.get(reference))
-      : this.assets.voice(reference);
+    const borrowed = this.#preparedVoices?.has(reference) === true;
+    const decode = borrowed ? null : new AbortController();
+    this.#voiceDecode = decode;
+    const ready = borrowed ? Promise.resolve(this.#preparedVoices.get(reference))
+      : this.assets.voice(reference, {signal:decode.signal});
     void ready.then(async resource=>{
       if (!resource) return;
       const sameRequest = () => !this.closed && epoch === this.epoch && serial === this.serial;
@@ -86,8 +90,13 @@ export class QuestVoiceController {
       this.voice=result.playback??null;
       if(!result.ok&&result.error!=="permission_pending"&&result.error!=="stale_audio")
         this.onError(result.error,result.error==="audio_output_failed"?result.error:undefined);
-    }).catch(error=>{if(!this.closed&&epoch===this.epoch&&serial===this.serial&&wave===this.waveGeneration)this.onError(error.message,error.supportCode);})
-      .finally(()=>{if(this.pending===serial)this.pending=0;});
+    }).catch(error=>{
+      if(!decode?.signal.aborted&&!this.closed&&epoch===this.epoch&&serial===this.serial&&wave===this.waveGeneration)
+        this.onError(error.message,error.supportCode);
+    }).finally(()=>{
+      if (this.#voiceDecode === decode) this.#voiceDecode = null;
+      if(this.pending===serial)this.pending=0;
+    });
   }
   tick(now, discardEvents = false) {
     if(this.closed)return;
@@ -103,7 +112,11 @@ export class QuestVoiceController {
   }
   setForeground(value){this.foreground=value;if(value)this.resume();}
   resume(){for(const resolve of this.resumeWaiters)resolve();this.resumeWaiters.clear();}
-  retireWave() { this.waveGeneration++; this.pending=0; this.resume(); }
-  stop(){this.epoch++;this.serial++;this.pending=0;this.voice?.stop();this.voice=null;this.resume();}
+  #cancelVoiceDecode() {
+    this.#voiceDecode?.abort();
+    this.#voiceDecode = null;
+  }
+  retireWave() { this.waveGeneration++; this.pending=0; this.#cancelVoiceDecode(); this.resume(); }
+  stop(){this.epoch++;this.serial++;this.pending=0;this.#cancelVoiceDecode();this.voice?.stop();this.voice=null;this.resume();}
   destroy(){this.stop();this.closed=true;}
 }
