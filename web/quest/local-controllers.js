@@ -54,7 +54,7 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
     } catch (error) {
       showError(error, "戦闘の行動を予約できませんでした。", "QUEST_ACTION_FAILED");
     }
-  }, () => runtime.gameAssets.readCharacterFallbackImage());
+  }, () => fieldController.preparedPortrait);
   runtime.deferQuestRevivalHp = update => questHud.deferRevivalHp(update);
   runtime.cancelQuestInput = () => { view.cancelPointer(); questHud.cancelGestures(); };
   let presentationFailed = false;

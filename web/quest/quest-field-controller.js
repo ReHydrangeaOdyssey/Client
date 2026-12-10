@@ -185,6 +185,7 @@ export function installQuestFieldController(runtime, view) {
     }
   };
   return {
+    get preparedPortrait() { return displayResources?.fallback; },
     dispose() {
       try { disposeQuestField(); }
       finally {

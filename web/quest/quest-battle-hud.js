@@ -1,5 +1,3 @@
-import {boundary} from "../shared/io.js";
-
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
 const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
 const skillDragMargin = 24;
@@ -73,10 +71,7 @@ export class QuestBattleHud {
   #enemies = new Map();
   #queueText = null;
   #deferredHp = new Map();
-  #portraitRequest = null;
-  #portrait = null;
-
-  constructor(panel, changeOption, submit, readPortrait = null) {
+  constructor(panel, changeOption, submit, preparedPortrait = () => undefined) {
     this.panel = panel;
     this.wave = panel.querySelector("#quest-battle-wave");
     this.combo = panel.querySelector("#quest-battle-combo");
@@ -88,7 +83,7 @@ export class QuestBattleHud {
     this.party = panel.querySelector("#quest-battle-allies");
     this.enemies = panel.querySelector("#quest-battle-enemies");
     this.submit = submit;
-    this.readPortrait = readPortrait;
+    this.preparedPortrait = preparedPortrait;
     this.auto.onclick = () => { if (!this.auto.disabled) changeOption("auto"); };
     this.speed.onclick = () => { if (!this.speed.disabled) changeOption("speed"); };
   }
@@ -106,7 +101,6 @@ export class QuestBattleHud {
       this.#runId = null;
       this.#renderAllies([]);
       this.#renderEnemies([]);
-      this.#releasePortrait();
       return this.#speed;
     }
     const battle = JSON.parse(serialized);
@@ -212,8 +206,8 @@ export class QuestBattleHud {
         controls = allyControls(this.party.ownerDocument, ally.instance_id, this.submit);
         this.#allies.set(ally.instance_id, controls);
         this.party.append(controls.row);
-        this.#drawPortrait(controls.portrait);
       }
+      if (controls.portrait.hidden) this.#drawPortrait(controls.portrait, this.preparedPortrait());
       controls.attackLabel.textContent = `Character #${ally.id}`;
       controls.attack.disabled = !acceptsInput || !ally.normal_ready;
       controls.skill.hidden = !ally.skill_ready;
@@ -226,44 +220,19 @@ export class QuestBattleHud {
       controls.gauge.value = ally.skill_gauge;
       renderWait(controls.wait, ally);
     }
-    if (allies.length && this.readPortrait && this.#portraitRequest === null) this.#loadPortrait();
   }
 
-  #loadPortrait() {
-    const request = boundary(this.readPortrait);
-    this.#portraitRequest = request;
-    void request.then(outcome => {
-      const result = outcome.ok ? outcome.value : outcome;
-      if (request !== this.#portraitRequest) {
-        if (result.ok) result.value.close();
-        return;
-      }
-      if (!result.ok) {
-        console.warn("Quest ally portrait unavailable", result.error);
-        return;
-      }
-      this.#portrait = result.value;
-      for (const {portrait} of this.#allies.values()) this.#drawPortrait(portrait);
-    }).catch(error => console.warn("Quest ally portrait could not be displayed", error));
-  }
-
-  #drawPortrait(canvas) {
-    if (!this.#portrait || !canvas.hidden) return;
+  #drawPortrait(canvas, portrait) {
+    if (!portrait) return;
     const context = canvas.getContext("2d");
     if (!context) return;
     canvas.width = canvas.height = portraitPixels;
     // Fit the longest source side to the square canvas, then center the scaled image.
-    const scale = portraitPixels / Math.max(this.#portrait.width, this.#portrait.height);
-    const width = this.#portrait.width * scale;
-    const height = this.#portrait.height * scale;
-    context.drawImage(this.#portrait, (portraitPixels - width) / 2, (portraitPixels - height) / 2, width, height);
+    const scale = portraitPixels / Math.max(portrait.width, portrait.height);
+    const width = portrait.width * scale;
+    const height = portrait.height * scale;
+    context.drawImage(portrait, (portraitPixels - width) / 2, (portraitPixels - height) / 2, width, height);
     canvas.hidden = false;
-  }
-
-  #releasePortrait() {
-    this.#portraitRequest = null;
-    this.#portrait?.close();
-    this.#portrait = null;
   }
 
   cancelGestures() {

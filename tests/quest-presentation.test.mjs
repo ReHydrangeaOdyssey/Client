@@ -193,7 +193,7 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 
-test("Quest HUD presents verified ally portraits and tracks one enemy row per instance", async () => {
+test("Quest HUD draws prepared ally portraits and tracks one enemy row per instance", () => {
   const drawn = [];
   let closed = 0;
   let portraitReads = 0;
@@ -216,9 +216,9 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
     return control;
   }};
   const inputs = [];
-  const hud = new QuestBattleHud(panel, option => inputs.push(option), kind => inputs.push(kind), async () => {
+  const hud = new QuestBattleHud(panel, option => inputs.push(option), kind => inputs.push(kind), () => {
     portraitReads++;
-    return {ok:true,value:bitmap};
+    return bitmap;
   });
   const first = {instance_id:2,id:7,hp:6,max_hp:10,statuses:[0],
     remaining_wait_seconds:1.25,remaining_wait_max_seconds:2};
@@ -228,13 +228,11 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
     quest_run_id,wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
     panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
     skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],
-    allies:[{...first,instance_id:1,normal_ready:true,skill_ready:true}],enemies,
+    allies:[{...first,instance_id:wave_index === 2 ? 5 : 1,normal_ready:true,skill_ready:true}],enemies,
   }), inputAvailable);
   render(1,[first,second]);
   const [skill,attack] = controls.get("#quest-battle-allies").children[0].children;
-  assert.equal(attack.children[0].hidden,true);
   assert.equal(attack.children[1].textContent,"Character #7");
-  await new Promise(resolve => setImmediate(resolve));
   assert.equal(attack.children[0].hidden,false);
   assert.deepEqual(drawn,[[bitmap,24,0,48,96]]);
   const auto = controls.get("#quest-battle-auto");
@@ -295,9 +293,10 @@ test("Quest HUD presents verified ally portraits and tracks one enemy row per in
   render(2,[{...second,instance_id:4}]);
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
-  assert.equal(portraitReads,1);
+  assert.equal(portraitReads,2);
+  assert.deepEqual(drawn, [[bitmap,24,0,48,96], [bitmap,24,0,48,96]]);
   hud.destroy();
-  assert.equal(closed,1);
+  assert.equal(closed,0);
 });
 
 test("Quest retirement retries the same confirmed objects after display failure", async () => {
