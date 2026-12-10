@@ -1,10 +1,71 @@
 use super::{View, drawing::image_states};
 use crate::presentation::scene_geometry;
-use crate::serialization::value::number;
+use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl View {
+    pub(super) fn load_plan(
+        &self,
+        scene: &Value,
+        bgm: &Value,
+        critical_only: bool,
+        require_visible: bool,
+    ) -> Outcome {
+        let mut required = Vec::new();
+        let mut required_set = BTreeSet::new();
+        let mut require = |reference| {
+            if required_set.insert(reference) {
+                required.push(reference);
+            }
+        };
+        for reference in scene["critical"].as_array().into_iter().flatten() {
+            require(
+                reference
+                    .as_str()
+                    .ok_or("Invalid Scene critical reference")?,
+            );
+        }
+        let visibility = require_visible.then(|| self.visibility()).transpose()?;
+        if let Some(visibility) = &visibility {
+            for entry in visibility["visible"].as_array().into_iter().flatten() {
+                if entry[1] == true {
+                    require(entry[0].as_str().ok_or("Invalid visible Scene reference")?);
+                }
+            }
+            if let Some(reference) = bgm.as_str() {
+                require(reference);
+            }
+        }
+        let prefetch = !critical_only && !require_visible;
+        let prefetched: Vec<_> = scene["prefetch"]
+            .as_array()
+            .filter(|_| prefetch)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let eager: BTreeSet<_> = required_set
+            .into_iter()
+            .chain(prefetched.iter().copied())
+            .collect();
+        let models: Vec<_> = self
+            .models
+            .iter()
+            .filter(|(reference, model)| {
+                eager.contains(reference.as_str()) || (prefetch && model["prefetch"] == true)
+            })
+            .map(|(reference, _)| reference)
+            .collect();
+        let mut audio = required.clone();
+        if !critical_only {
+            audio.extend(prefetched);
+            audio.extend(bgm.as_str());
+        }
+        Ok(json!({"required":required,"models":models,"audio":audio,
+            "groupVisibility":visibility.as_ref().map(|value| &value["groupVisibility"])}))
+    }
+
     fn register(
         &mut self,
         reference: String,

@@ -71,6 +71,7 @@ impl View {
             }
             "snapshot" => Ok(self.snapshot()),
             "visibility" => self.visibility(),
+            "loadPlan" => self.load_plan(&a[0], &a[1], a[2] == true, a[3] == true),
             "events" => {
                 self.events(&a[0])?;
                 Ok(Value::Null)

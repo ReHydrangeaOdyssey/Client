@@ -113,25 +113,12 @@ export class SceneView {
         return selected;
       }
       this.sync(state, this.logic(state, "initialize", scene));
-      const required = new Set(scene.critical);
-      if (this.requireVisibleAssets) {
-        for (const [reference, visible] of this.presentation(state)) {
-          if (visible) required.add(reference);
-        }
-        if (selected.value !== null) required.add(selected.value);
-      }
-      const eager = new Set(required);
-      const prefetch = !criticalOnly && !this.requireVisibleAssets;
-      if (prefetch) for (const reference of scene.prefetch ?? []) eager.add(reference);
-      for (const model of state.models.values()) {
-        if (eager.has(model.ref) || (prefetch && model.prefetch)) this.load(state, model);
-      }
-      for (const reference of required) prepareSceneAudio(state, reference);
-      if (!criticalOnly) {
-        if (prefetch) for (const reference of scene.prefetch ?? []) prepareSceneAudio(state, reference);
-        if (selected.value !== null) prepareSceneAudio(state, selected.value);
-      }
-      for (const ref of required) {
+      const plan = this.logic(state, "loadPlan", {critical:scene.critical, prefetch:scene.prefetch},
+        selected.value, criticalOnly, this.requireVisibleAssets);
+      if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
+      for (const reference of plan.models) this.load(state, state.models.get(reference));
+      for (const reference of plan.audio) prepareSceneAudio(state, reference);
+      for (const ref of plan.required) {
         await (state.models.get(ref)?.pending ?? state.audio.get(ref));
         signal?.throwIfAborted();
         if (!state.ready.has(ref)) {
@@ -148,7 +135,8 @@ export class SceneView {
         }
       }
       if (!criticalOnly && selected.value !== null) {
-        const prepared = await prepareSceneBgm(state, selected.value, required.has(selected.value), this.audio, signal);
+        const prepared = await prepareSceneBgm(state, selected.value, plan.required.includes(selected.value),
+          this.audio, signal);
         if (!prepared.ok) {
           await this.dispose(state);
           return prepared;
