@@ -959,11 +959,13 @@ test("Home Quest recovery repairs a missing result Scene before reopening a save
   });
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore"]);
-  repaired = {ok:false, kind:"invalid_published_data", error:"Invalid result Scene"};
+  repaired = {ok:false, kind:"invalid_published_data", error:"Invalid result Scene",
+    path:"assets/scene/result_quest.json", diagnostic:"scene version or name mismatch"};
   await retry.onclick();
   await retry.onclick();
   assert.deepEqual(calls, ["repair", "restore", "repair"]);
   assert.equal(runtime.questRecovery.resultDownloadInvalid, true);
+  assert.equal(runtime.questRecovery.resultDownloadFailure,repaired);
   visit = 0;
   await retry.onclick();
   assert.equal(calls.length, 3);

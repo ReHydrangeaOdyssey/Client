@@ -33,7 +33,7 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
   async function repairScene(name, validateScene) {
     const path = sceneDistributionPath(name);
     const index = repairableScenes.get(path);
-    if (index === undefined) return fail("このSceneは個別に再取得できません。");
+    if (index === undefined) return {...fail("このSceneは個別に再取得できません。"), path};
     const previousFailure = unavailable.get(path);
     if (previousFailure?.kind === "invalid_published_data") return previousFailure;
     const entry = manifest.files[index];
@@ -64,7 +64,9 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
       unavailable.delete(path);
       return ok(null);
     }));
-    return result.ok ? result.value : result;
+    const outcome = result.ok ? result.value : result;
+    if (!outcome.ok && outcome.path === undefined) outcome.path = path;
+    return outcome;
   }
   return {unavailable, scenePaths, readScene, repairScene};
 }

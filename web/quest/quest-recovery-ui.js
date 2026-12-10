@@ -64,8 +64,13 @@ export function createQuestRecoveryUI(runtime, {
         questRecoveryStatus.textContent = userError(result.code,
           "報酬は受取・確認済みです。残っている再開データの整理を再試行してください。", result.error);
       } else if (pendingRewardScene) {
-        questRecoveryStatus.textContent = userError("QUEST_REWARD_SCENE_FAILED",
-          "クエスト結果は保存済みです。結果画面を表示できませんでした。", result.error);
+        const download = result.resultDownloadFailure;
+        const message = download?.kind === "invalid_published_data"
+          ? "クエスト結果は保存済みです。配布された結果画面のデータに問題があります。"
+          : "クエスト結果は保存済みです。結果画面を表示できませんでした。";
+        questRecoveryStatus.textContent = userError(download?.code ?? "QUEST_REWARD_SCENE_FAILED", message,
+          download ?? {error:result.error, path:result.path, diagnostic:result.diagnostic},
+          {exception:download?.exception});
       } else if (interruptedWrite) {
         questRecoveryStatus.textContent = userError(result.code,
           "クエストの保存処理が中断されました。保存済みデータを保持しています。", result.error);
@@ -121,7 +126,7 @@ export function installQuestRecoveryActions(runtime, {
         const repaired = await repairResultScene();
         if (!current() || getHomeVisit() !== visit || runtime.questRecovery !== recovery) return;
         if (!repaired.ok) {
-          showQuestRecovery({...recovery, error:repaired.error,
+          showQuestRecovery({...recovery, resultDownloadFailure:repaired,
             resultDownloadInvalid:repaired.kind === "invalid_published_data"});
           return;
         }
