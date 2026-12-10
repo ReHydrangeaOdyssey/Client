@@ -819,6 +819,19 @@ test("initial import checks dictionary destinations from metadata before opening
     afterPriority() {},
   });
   assert.deepEqual(phases, [[true, ["duplicate name", "direct", "shared"]], [false, ["unrelated", "another"]]]);
+  const controller = new AbortController();
+  const checked = [];
+  await assert.rejects(runPlannedImportPhases(candidates, {
+    needed:new Set(["progress.png"]), signal:controller.signal,
+    async candidatePaths(source) {
+      checked.push(source.name);
+      controller.abort();
+      return [];
+    },
+    run() { assert.fail("Cancelled discovery must not place assets"); },
+    afterPriority() { assert.fail("Cancelled discovery must not open a preview"); },
+  }), {name:"AbortError"});
+  assert.deepEqual(checked, ["unrelated"]);
 });
 
 test("initial import commits priority destinations before displaying progress and placing the remaining assets", async () => {

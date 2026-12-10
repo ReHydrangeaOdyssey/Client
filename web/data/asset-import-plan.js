@@ -14,11 +14,13 @@ export function selectImportCandidates(sources, onExcluded) {
   return candidates;
 }
 
-async function initialImportCandidateIndex(candidates, candidatePaths) {
+async function initialImportCandidateIndex(candidates, candidatePaths, signal) {
   const byPath = new Map();
   const bySource = new Map();
   for (const source of candidates) {
+    signal?.throwIfAborted();
     const paths = await candidatePaths(source);
+    signal?.throwIfAborted();
     bySource.set(source, paths);
     for (const path of paths) {
       if (!byPath.has(path)) byPath.set(path, []);
@@ -42,7 +44,8 @@ function relatedCandidates(needed, index, remaining) {
   return priority;
 }
 
-export async function runPlannedImportPhases(candidates, {needed, candidatePaths, run, afterPriority}) {
+export async function runPlannedImportPhases(candidates, {needed, candidatePaths, run, afterPriority, signal}) {
+  signal?.throwIfAborted();
   if (!afterPriority) return run(candidates, false);
   const remaining = new Set(candidates);
   let index;
@@ -50,13 +53,16 @@ export async function runPlannedImportPhases(candidates, {needed, candidatePaths
   let displayedOrProbed = false;
   do {
     const priority = pending?.size
-      ? relatedCandidates(pending, index ??= await initialImportCandidateIndex(candidates, candidatePaths), remaining)
+      ? relatedCandidates(pending, index ??= await initialImportCandidateIndex(candidates, candidatePaths, signal), remaining)
       : new Set();
+    signal?.throwIfAborted();
     if (!priority.size && displayedOrProbed) break;
     if (priority.size && !await run(candidates.filter(source => priority.has(source)), true)) return false;
+    signal?.throwIfAborted();
     pending = await afterPriority();
     displayedOrProbed = true;
   } while (pending?.size && remaining.size);
+  signal?.throwIfAborted();
   return run(candidates.filter(source => remaining.has(source)), false);
 }
 

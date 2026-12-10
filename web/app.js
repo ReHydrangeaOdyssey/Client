@@ -738,7 +738,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         },
       };
       await runPlannedImportPhases(candidates, {
-        needed:needed?.value, candidatePaths,
+        needed:needed?.value, candidatePaths, signal,
         async run(sources, priority) {
           const {planned, failure} = await planImportCandidates(sources, {
             // Priority sources use the existing per-file journal; the remaining direct placements keep one batch job.
@@ -764,6 +764,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           signal.throwIfAborted();
           const {readScene, index, version} = initialImportScene;
           const scene = await readScene("scene_downloading");
+          signal.throwIfAborted();
           if (!scene.ok) return;
           const canvas = document.querySelector("#recovery-progress-scene");
           const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
