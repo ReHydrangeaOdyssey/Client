@@ -2039,6 +2039,19 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal((await pending).error,"synthetic entry failure");
     assert.equal(runtime.loading,false);
     assert.deepEqual(loading,[true,false]);
+    const clock = Object.getOwnPropertyDescriptor(globalThis, "performance");
+    let now = 0;
+    Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
+    try {
+      const expiring = runtime.transition("title","version",1);
+      now = 60_000;
+      ready({ok:true});
+      assert.equal((await expiring).code,"SCENE_TRANSITION_TIMEOUT");
+      assert.equal(runtime.loading,false);
+      assert.equal(runtime.active,null);
+    } finally {
+      Object.defineProperty(globalThis,"performance",clock);
+    }
     const scene={scene:"title",assets:{ui:{button:{start:{}},"toggle button":{}}}};
     const execute=()=>({ok:true,value:null});
     assert.equal(runtime.registerBinding(scene,"ui.button.start",execute).ok,true);
@@ -2075,7 +2088,7 @@ test("Rust Scene state releases failed transitions and validates binding identit
     assert.equal(reads.length, beforeCancel);
     assert.equal(runtime.active,null);
     assert.equal(runtime.loading,false);
-    assert.deepEqual(loading,[true,false]);
+    assert.deepEqual(loading,[true,false,true,false]);
   } finally {
     if (needsCrypto) {
       if (previous) Object.defineProperty(globalThis, "crypto", previous);

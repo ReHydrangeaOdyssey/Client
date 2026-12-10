@@ -66,7 +66,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   });
   onView(view);
   const questSceneTransition = Symbol();
-  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition);
+  const runtime = new SceneRuntime(wasm, view, distribution.readScene, questSceneTransition, {trial});
   view.canTransition = (name, authorization) => {
     if (name === "scene_downloading") return fail("この画面は初回準備中に表示されます。");
     const questController = authorization === questSceneTransition;

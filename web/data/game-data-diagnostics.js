@@ -23,6 +23,7 @@ export const sceneDataMessages = {
   PUBLISHED_SCENE_INVALID: "配布元の画面データに不正があります。配布元の修正が必要です。",
   SCENE_INDEX_INVALID: "画面の一覧を読み込めませんでした。ゲームデータを再ダウンロードしてください。",
   SCENE_REQUIRED_ASSET_UNAVAILABLE: "画面に必要な画像や音声を読み込めませんでした。",
+  SCENE_TRANSITION_TIMEOUT: "画面の準備が制限時間内に完了しませんでした。もう一度お試しください。",
 };
 
 export function gameDataError(failure, fallbackCode, fallbackMessage) {
