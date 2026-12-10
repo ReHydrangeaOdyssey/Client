@@ -4,6 +4,7 @@ import {decodeScene} from "./scene-schema.js";
 export function installSceneRetry(view, {runtime, distribution, sceneVersion, sceneAssets, wasm, current, showError, showSceneError}) {
   const sceneRetry = document.querySelector("#scene-retry");
   const notice = document.querySelector("#scene-repair-status");
+  const requests = new Map();
   let sceneRequest = 0;
   const isCurrent = request => current() && request === sceneRequest;
   const resetRepair = () => {
@@ -13,6 +14,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   resetRepair();
   const onCommit = view.onCommit;
   view.onCommit = name => {
+    requests.clear();
     resetRepair();
     onCommit(name);
   };
@@ -55,9 +57,8 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
   }
   const prepareSceneDictionaries = () => sceneAssets.dictionaryGenerationId === null
     ? boundary(() => sceneAssets.prepareDictionaries()) : ok(null);
-  view.activate = async (reference, activationId) => {
-    if (!current()) return ok(null);
-    const state = view.current;
+  async function activate(reference, activationId, state) {
+    if (!current() || view.current !== state) return ok(null);
     if (runtime.questBattle?.stoppingWaveInput) return fail("Wave の終了処理中です。");
     const request = ++sceneRequest;
     resetRepair();
@@ -72,6 +73,17 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
     if (!isCurrent(request)) return ok(null);
     const result = attempted.ok ? attempted.value : attempted;
     offerRepair(result, request, state);
+    return result;
+  }
+  view.activate = (reference, activationId) => {
+    if (!current()) return Promise.resolve(ok(null));
+    const state = view.current;
+    const previous = requests.get(activationId);
+    if (previous)
+      return previous.reference === reference && previous.state === state
+        ? previous.result : Promise.resolve(fail("Sceneの操作が失効しました。"));
+    const result = Promise.resolve().then(() => activate(reference, activationId, state));
+    requests.set(activationId, {reference, state, result});
     return result;
   };
   return async action => {

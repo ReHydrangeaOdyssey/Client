@@ -2203,6 +2203,7 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   const retry = element("#scene-retry");
   const status = element("#scene-repair-status");
   const obsolete = view.activate("ui.button.begin",1);
+  await Promise.resolve();
   view.current = {};
   view.onCommit("home");
   rejectDictionaries(new Error("obsolete dictionary failure"));
@@ -2210,8 +2211,14 @@ test("Scene repair leaves business actions to a fresh input and ignores obsolete
   assert.equal(activations,0);
   assert.equal(retry.hidden,true);
   sceneAssets.dictionaryGenerationId = 1;
-  await view.activate("ui.button.begin",2);
+  const attempted = view.activate("ui.button.begin",2);
+  assert.equal(view.activate("ui.button.begin",2),attempted);
+  await attempted;
   assert.equal(retry.hidden,false);
+  const retryHandler = retry.onclick;
+  assert.equal(view.activate("ui.button.begin",2),attempted);
+  assert.equal(retry.onclick,retryHandler);
+  assert.equal(activations,1);
   const pending = retry.onclick();
   view.current = {};
   view.onCommit("home");
