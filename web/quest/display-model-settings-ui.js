@@ -59,11 +59,15 @@ export function installDisplayModelSettings(panel, {gameAssets, assets, current}
 
   async function readChoices(stillCurrent) {
     const source = gameAssets();
+    const revision = source.questCatalogRevision;
+    const dictionary = assets.dictionaryGenerationId;
     const [characters, enemies, names, paths] = await Promise.all([
       readCharacterDisplaySettings(), readEnemyDisplaySettings(), source.characterChoices(),
       boundary(() => assets.paths("exportjson")),
     ]);
     if (!stillCurrent()) return;
+    if (source !== gameAssets() || revision !== source.questCatalogRevision || dictionary !== assets.dictionaryGenerationId)
+      return readChoices(stillCurrent);
     saved = [...characters.selections, ...enemies.selections];
     models = source.activeDisplayModels();
     const actorTargets = [...names.map(({character_id, label}) => [[character_id], label]),
