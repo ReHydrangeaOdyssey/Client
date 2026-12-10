@@ -67,11 +67,14 @@ export async function loadSceneModel(view, state, model, assets) {
   let animation;
   let path = model.data.file;
   let committed = false;
-  const cancelled = () => state.disposed || state.signal?.aborted;
+  const reads = assets.trackAssetReads?.(state.signal);
+  model.assetReads = reads;
+  const signal = reads?.signal ?? state.signal;
+  const cancelled = () => state.disposed || signal?.aborted;
   try {
     if (cancelled()) return;
     if (model.kind === "animation") {
-      animation = await assets.animation(state.signal ? {...model.data, signal:state.signal} : model.data);
+      animation = await assets.animation(signal ? {...model.data, signal} : model.data);
       if (cancelled()) return;
       view.renderer.prepareImages(animation.images);
       state.animations.add(animation);
@@ -80,7 +83,7 @@ export async function loadSceneModel(view, state, model, assets) {
       for (const key of imageStates(model)) {
         const source = imageSource(model, key);
         path = source.source?.plist ?? source.file;
-        const image = await assets.image(source, {signal:state.signal});
+        const image = await assets.image(source, {signal});
         images.push(image);
         if (cancelled()) return;
         const geometry = model.kind === "window" ? windowGeometry(image, model.data) : imageGeometry(image, source);
@@ -99,6 +102,7 @@ export async function loadSceneModel(view, state, model, assets) {
     if (!state.disposed && view.current === state && view.presentation(state).get(model.ref))
       view.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED");
   } finally {
+    reads?.finish();
     if (!committed) {
       for (const image of images) {
         view.renderer.release(image);
@@ -111,6 +115,26 @@ export async function loadSceneModel(view, state, model, assets) {
     }
   }
   if (view.current === state && !state.disposed) view.refresh();
+}
+
+export function invalidateSceneModel(state, model, renderer) {
+  model.assetReads?.cancel();
+  if (model.animation) {
+    for (const image of model.animation.images) renderer.release(image);
+    state.animations.delete(model.animation);
+    model.animation.dispose();
+    model.animation = null;
+  }
+  for (const {image} of model.states.values()) {
+    renderer.release(image);
+    state.images.delete(image);
+    image.close?.();
+  }
+  model.states.clear();
+  state.ready.delete(model.ref);
+  model.pending = null;
+  model.error = null;
+  model.loadFailure = null;
 }
 
 export function prepareSceneAudio(state, reference) {
@@ -141,6 +165,7 @@ export function prepareSceneAudio(state, reference) {
 }
 
 export function disposeSceneResources(state, renderer) {
+  for (const model of state.models.values()) model.assetReads?.cancel();
   for (const image of state.images) {
     renderer.release(image);
     image.close?.();

@@ -44,6 +44,7 @@ export class SceneAssets {
   #activationCandidate = false;
   #readBuildAsset;
   #admissionAssets = new WeakMap();
+  #assetReads = new WeakMap();
   #localChangeRevision = 0;
   #validation = new Map();
   #contentHashes = new Map();
@@ -315,6 +316,19 @@ export class SceneAssets {
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
   }
+  trackAssetReads(parentSignal) {
+    const controller = new AbortController();
+    const {signal} = controller;
+    const paths = new Set();
+    const abort = () => controller.abort(parentSignal?.reason);
+    const finish = () => parentSignal?.removeEventListener("abort", abort);
+    if (parentSignal?.aborted) abort();
+    else parentSignal?.addEventListener("abort", abort, {once:true});
+    this.#assetReads.set(signal, paths);
+    const admission = this.#admissionAssets.get(parentSignal);
+    if (admission) this.#admissionAssets.set(signal, admission);
+    return {signal, paths, finish, cancel() { abort(); finish(); }};
+  }
   async #resolveFile(file, signal) {
     signal?.throwIfAborted();
     if (this.localAssetSource || this.#activationCandidate || this.#admissionAssets.get(signal)?.writerHeld)
@@ -331,6 +345,7 @@ export class SceneAssets {
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     const path = await this.canonicalAssetPath(requested, extension);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
+    this.#assetReads.get(signal)?.add("./assets/" + path);
     if (!this.localAssetSource && !this.#activationCandidate)
       await requireSettledAssetOperations("./assets/" + path);
     signal?.throwIfAborted();

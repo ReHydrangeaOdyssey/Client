@@ -5,7 +5,7 @@ import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {transform, imageGeometry} from "../graphics/scene-geometry.js";
-import {disposeSceneResources, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
+import {disposeSceneResources, invalidateSceneModel, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
 
 export class SceneView {
@@ -34,8 +34,32 @@ export class SceneView {
     this.dynamic = new Map();
     this.questField = null;
     this.input = new SceneInput(this);
-    this.onAssetInvalidated = event => this.audio?.invalidateAsset?.(event.detail);
+    this.onAssetInvalidated = event => {
+      const {detail} = event;
+      this.audio?.invalidateAsset?.(detail);
+      const state = this.current;
+      if (!state || state.disposed) return;
+      // The decoder publishing this notification may still be resolving a new resource.
+      queueMicrotask(() => {
+        if (this.current !== state || state.disposed) return;
+        try { this.refreshInvalidatedAssets(state, detail.path); }
+        catch (error) { this.onError(error.message, "SCENE_ASSET_LOAD_FAILED"); }
+      });
+    };
     this.assets.assetEvents?.addEventListener("asset_invalidated", this.onAssetInvalidated);
+  }
+
+  refreshInvalidatedAssets(state, path) {
+    let changed = false;
+    for (const model of state.models.values()) {
+      if (!model.assetReads?.paths.has(path)) continue;
+      invalidateSceneModel(state, model, this.renderer);
+      changed = true;
+    }
+    for (const video of this.videos) {
+      if (video.assetReads?.paths.has(path)) video.stop();
+    }
+    if (changed) this.refresh();
   }
 
   setLoading(value, overlay = true) {
@@ -346,18 +370,21 @@ export class SceneView {
       }});
     const stop=player.stop.bind(player);
     player.stop=()=>{stop();if(surface)this.renderer.release(surface);surface=null;this.dynamic.delete(ref);this.videos.delete(player);if(this.current===state&&!state.disposed)this.refresh();};
+    const reads = state.assets.trackAssetReads(state.signal);
+    player.assetReads = reads;
     try {
-      await state.assets.decodeVideo(file, state.signal, blob => player.prepare(blob, options), () => player.stop());
+      await state.assets.decodeVideo(file, reads.signal, blob => player.prepare(blob, options), () => player.stop());
       if (this.current !== state || state.disposed) throw new Error("Stale video request");
       this.videos.add(player);
       await player.play();
       return player;
     }
     catch(error){player.stop();this.videos.delete(player);throw error;}
+    finally { reads.finish(); }
   }
   destroy() {
     this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
-    cancelAnimationFrame(this.animationFrame);
+    if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;
     for (const video of [...this.videos]) video.stop();
     this.videos.clear();

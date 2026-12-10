@@ -2427,6 +2427,53 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   await effect;
 });
 
+test("Scene invalidation reloads only visuals that read the affected asset", async () => {
+  const path = "./assets/ui/changed.png";
+  const otherPath = "./assets/ui/retained.png";
+  const readPaths = new WeakMap();
+  const decoded = [];
+  const assets = {
+    assetEvents:new EventTarget(),
+    trackAssetReads() {
+      const controller = new AbortController();
+      const paths = new Set();
+      readPaths.set(controller.signal, paths);
+      return {signal:controller.signal, paths, finish() {}, cancel:() => controller.abort()};
+    },
+    async image(data, {signal}) {
+      readPaths.get(signal).add(data.file);
+      const image = {width:16,height:16,closed:false,close() { this.closed = true; }};
+      decoded.push({path:data.file,image});
+      return image;
+    },
+  };
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}},lost:false,
+    prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
+  const view = new SceneView(renderer, assets);
+  const button = file => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
+    ["idle","on push"].map(key => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
+  const refs = ["ui.button.changed","ui.button.retained"];
+  const scene = {assets:{ui:{button:{changed:button(path),retained:button(otherPath)}},
+    animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  try {
+    const prepared = await view.prepare(scene,{});
+    assert.equal(prepared.ok,true);
+    assert.equal(view.commit(prepared.value).ok,true);
+    const previous = [...decoded];
+    const event = new Event("asset_invalidated");
+    event.detail = {path};
+    assets.assetEvents.dispatchEvent(event);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.current,prepared.value);
+    assert.deepEqual(decoded.slice(previous.length).map(entry => entry.path),[path,path]);
+    assert.ok(previous.every(entry => entry.image.closed === (entry.path === path)));
+    assert.ok(view.buttonData(refs[0]));
+    assert.ok(view.buttonData(refs[1]));
+  } finally {
+    view.destroy();
+  }
+});
+
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
   const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
