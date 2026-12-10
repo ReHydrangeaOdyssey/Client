@@ -457,6 +457,7 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
 }
 
 async function prepareBootstrapRecovery(clientId) {
+  bootstrapRecoveryReaders.delete(clientId);
   const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
   if (pending || preparing || dictionaryJournal)
     return {ok:false, reason:"saved_recovery_update_in_progress"};

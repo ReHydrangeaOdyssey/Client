@@ -732,6 +732,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   let manifestCached = true;
   let replaceAfterRead = false;
   let active = {id:42, manifestHash:hash, cacheName:"saved"};
+  let pending = null;
   let storedSource = bytes;
   function directory() {
     return {getDirectoryHandle:async () => directory(),
@@ -743,7 +744,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
     URL, Response, TextDecoder, crypto:globalThis.crypto,
     self:{location:new URL("sw.js", root), registration:{scope:root}, addEventListener(){},
       navigator:{storage:{getDirectory:async () => directory()}},
-      reorsgClientBuildState:async () => ({active})},
+      reorsgClientBuildState:async () => ({active, pending})},
     caches:{has:async name => name === "saved", open:async () => ({
       match:async url => {
         if (url === root + "static_manifest.json") return manifestCached ? new Response(raw) : undefined;
@@ -759,6 +760,12 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   runInContext(await readFile(new URL("../web/sw.js", import.meta.url), "utf8"), context);
   assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
+  pending = {};
+  assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).reason,
+    "saved_recovery_update_in_progress");
+  pending = null;
+  assert.equal((await getModule()).type, "error");
+  assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   replaceAfterRead = true;
   assert.equal(await (await getModule()).text(), bytes);
   replaceAfterRead = false;
