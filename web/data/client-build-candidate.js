@@ -127,29 +127,29 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const unavailable = new Map();
   const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
   let received = 0;
-  const progress = bytes => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
-    {received:received + bytes});
-  progress(0);
+  const receivedByFile = new Map();
+  const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length, {received});
+  progress();
   const order = initial ? prioritizeInitialScenes(manifest.files) : manifest.files.keys();
   const entryIndexes = new Map(manifest.files.map((entry, index) => [entry.path, index]));
-  const prepared = new Map();
   async function collect(index) {
-    if (prepared.has(index)) return prepared.get(index);
     const entry = manifest.files[index];
-    let fileReceived = 0;
+    if (contents.has(entry.path)) return ok(contents.get(entry.path));
     const saved = await prepareFile(cache, candidate, entry, scope, plan.value.files[index].content_type, {
       ...sourceOptions,
       onBytes(bytes) {
-        fileReceived = bytes;
-        progress(bytes);
+        const previous = receivedByFile.get(index) ?? 0;
+        if (bytes <= previous) return;
+        // Count newly received bytes for each file, including when a retry starts from byte zero.
+        received += bytes - previous;
+        receivedByFile.set(index, bytes);
+        progress();
       },
     });
-    received += fileReceived;
     signal?.throwIfAborted();
-    prepared.set(index, saved);
     if (saved.ok) {
       contents.set(entry.path, saved.value);
-      progress(0);
+      progress();
     }
     return saved;
   }

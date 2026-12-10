@@ -430,9 +430,11 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   env.files.set("game/versions/7/static_manifest.json", new Blob([bytes]));
   env.files.set("game/versions/7/index.html", html);
   const previewFile = "assets/fallback_assets/preview.png";
+  const retriedFile = "assets/fallback_assets/retried.png";
   const unlistedFile = "assets/loading/legacy.png";
   env.files.set(unlistedFile, "legacy OPFS asset");
-  const filenames = ["index.html", "assets/scene/scene_index.json", "assets/scene/scene_downloading.json", previewFile];
+  const filenames = ["index.html", "assets/scene/scene_index.json", "assets/scene/scene_downloading.json",
+    previewFile, retriedFile];
   const source = new Map(filenames.slice(1).map(path => [path, new TextEncoder().encode(path)]));
   const candidate = {id:7, bytes, manifestHash:hash(bytes), files:filenames.map(path => {
     const content = source.get(path) ?? new TextEncoder().encode(html);
@@ -443,6 +445,8 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   const staged = await stageClientBuild(candidate, root, () => {}, {
     initial:true, readSource(entry) {
       fetched.push(entry.path);
+      if (entry.path === retriedFile && fetched.indexOf(retriedFile) === fetched.length - 1)
+        return {ok:false, kind:"network", error:"Preview transfer interrupted"};
       return {ok:true, value:source.get(entry.path) ?? assert.fail("Verified staged bytes must be reused")};
     },
     async onInitialScene({readBuildAsset}) {
@@ -452,11 +456,13 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
       assert.equal(await reads[0].blob.text(), previewFile);
       assert.equal(reads[0].hash, hash(source.get(previewFile)));
       await assert.rejects(readBuildAsset(unlistedFile), /配布目録/);
+      await assert.rejects(readBuildAsset(retriedFile), /Preview transfer interrupted/);
     },
   });
-  assert.deepEqual(fetched, filenames.slice(1));
+  assert.deepEqual(fetched, [...filenames.slice(1), retriedFile]);
+  assert.equal(await entries.get(root + retriedFile).text(), retriedFile);
   assert.throws(() => readPreviewAsset("index.html"), /依存範囲/);
-   assert.equal(staged.ok, false);
+  assert.equal(staged.ok, false);
   assert.match(staged.error, /Service Worker/);
   assert.equal(await entries.get(root + "index.html").text(), html);
   assert.equal(env.writes.includes("game/versions/7/index.html"), false);
