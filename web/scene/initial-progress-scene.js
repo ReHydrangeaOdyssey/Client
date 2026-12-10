@@ -9,7 +9,9 @@ const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",
 ]);
 
-export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, readBuildAsset, onError, signal}) {
+export async function displayInitialProgressScene(wasm, {
+  canvas, indexBytes, index, sceneBytes, version, dictionary, readBuildAsset, closeBuildAssets, onError, signal,
+}) {
   const sceneName = "scene_downloading";
   let audio, renderer, view;
   let displaying = false;
@@ -24,7 +26,10 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       else renderer?.destroy();
     } finally {
       try { audio?.destroy(); }
-      finally { canvas.hidden = true; }
+      finally {
+        closeBuildAssets?.();
+        canvas.hidden = true;
+      }
     }
   };
   const stopPreview = () => {

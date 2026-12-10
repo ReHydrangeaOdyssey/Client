@@ -456,6 +456,7 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   })};
   const fetched = [];
   let readPreviewAsset;
+  let closePreviewAssets;
   const staged = await stageClientBuild(candidate, root, () => {}, {
     initial:true, readSource(entry) {
       fetched.push(entry.path);
@@ -463,8 +464,9 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
         return {ok:false, kind:"network", error:"Preview transfer interrupted"};
       return {ok:true, value:source.get(entry.path) ?? assert.fail("Verified staged bytes must be reused")};
     },
-    async onInitialScene({readBuildAsset}) {
+    async onInitialScene({readBuildAsset, closeBuildAssets}) {
       readPreviewAsset = readBuildAsset;
+      closePreviewAssets = closeBuildAssets;
       const reads = await Promise.all([readBuildAsset(previewFile), readBuildAsset(previewFile)]);
       assert.equal(reads[0], reads[1]);
       assert.equal(await reads[0].blob.text(), previewFile);
@@ -476,6 +478,9 @@ test("initial distribution verifies preview dependencies and reuses staged OPFS 
   assert.deepEqual(fetched, [...filenames.slice(1), retriedFile]);
   assert.equal(await entries.get(root + retriedFile).text(), retriedFile);
   assert.throws(() => readPreviewAsset("index.html"), /依存範囲/);
+  assert.equal((await readPreviewAsset(previewFile)).hash, hash(source.get(previewFile)));
+  closePreviewAssets();
+  assert.throws(() => readPreviewAsset(previewFile), /依存範囲/);
   assert.equal(staged.ok, false);
   assert.match(staged.error, /Service Worker/);
   assert.equal(await entries.get(root + "index.html").text(), html);

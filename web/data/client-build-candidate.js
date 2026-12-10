@@ -93,6 +93,30 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   }
 }
 
+function initialSceneAssetSource(acquire) {
+  const assets = new Map();
+  let queue = Promise.resolve();
+  return {
+    read(path) {
+      if (assets.has(path)) return assets.get(path);
+      if (!acquire) throw new Error("初回準備画面の検証済み依存範囲にありません: " + path);
+      const load = acquire;
+      const asset = queue.then(() => load(path));
+      assets.set(path, asset);
+      queue = asset.then(() => undefined, () => undefined);
+      return asset;
+    },
+    freeze() {
+      acquire = null;
+      return queue;
+    },
+    close() {
+      acquire = null;
+      assets.clear();
+    },
+  };
+}
+
 export async function stageClientBuild(candidate, scope, onProgress, {
   readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
   onInitialScene, signal,
@@ -153,17 +177,6 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     }
     return saved;
   }
-  const previewAssets = new Map();
-  let previewOpen = true;
-  let previewQueue = Promise.resolve();
-  function readBuildAsset(path) {
-    if (previewAssets.has(path)) return previewAssets.get(path);
-    if (!previewOpen) throw new Error("初回準備画面の検証済み依存範囲にありません: " + path);
-    const asset = previewQueue.then(() => collectBuildAsset(path));
-    previewAssets.set(path, asset);
-    previewQueue = asset.then(() => undefined, () => undefined);
-    return asset;
-  }
   async function collectBuildAsset(path) {
     const index = entryIndexes.get(path);
     if (index === undefined) throw new Error("初回準備用の素材が配布目録にありません: " + path);
@@ -183,11 +196,12 @@ export async function stageClientBuild(candidate, scope, onProgress, {
       continue;
     }
     if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX) && onInitialScene) {
+      const preview = initialSceneAssetSource(collectBuildAsset);
       try {
-        await onInitialScene({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value, readBuildAsset});
+        await onInitialScene({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value,
+          readBuildAsset:preview.read, closeBuildAssets:preview.close});
       } finally {
-        previewOpen = false;
-        await previewQueue;
+        await preview.freeze();
       }
     }
   }
