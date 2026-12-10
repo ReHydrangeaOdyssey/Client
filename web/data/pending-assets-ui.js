@@ -21,7 +21,7 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
   const rows = jobs.map(job => {
     const row = document.createElement("p");
     const status = {
-      paused: "中断", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
+      paused: "一時停止中（データ保持）", source_unavailable: "入力を利用できません", storage_failed: "空き容量を確認してください",
       awaiting_placement: "配置待ち", recovery_required: "復旧が必要です",
     }[job.status];
     const unread = job.enumerated ? `未読込み ${job.unread} 件` : `列挙未完了（判明済みの未読込み ${job.unread} 件）`;
@@ -44,7 +44,7 @@ export async function showPendingAssets({getSource, pendingList, importResult, p
         ["paused", "source_unavailable", "storage_failed"].includes(job.status)) {
       const resume = document.createElement("button");
       resume.type = "button";
-      resume.textContent = "選択した元データで再開";
+      resume.textContent = "残りの読込みを再開";
       resume.onclick = () => {
         const importChoice = getImportChoice();
         if (!importChoice || (importChoice.kind ?? "file") !== job.sourceKind) {

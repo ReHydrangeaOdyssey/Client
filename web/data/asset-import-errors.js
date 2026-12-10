@@ -2,6 +2,7 @@ import {userError} from "../shared/user-error.js";
 import {gameDataError} from "./game-data-diagnostics.js";
 
 export const writerStopMessage = "以前の素材書込みの終了を確認できません。ほかのタブやホーム画面から開いたアプリを閉じて、復旧を再試行してください。続く場合はブラウザーを終了し、開き直してから再試行してください。";
+export const importPausedMessage = "一時停止しました。保存済みのデータは保持されます。";
 
 const importErrorMessages = {
   ASSET_IMPORT_EMPTY_FILE: "空のファイルは取り込めません。",
@@ -30,7 +31,7 @@ export function describeImportInterruption(error, aborted, total, discovered) {
   const blockedRecovery = code === "ASSET_IMPORT_RECOVERY_REQUIRED";
   if (aborted && !blockedRecovery) {
     return {blockedRecovery, stopped: total === null
-      ? `取り込みを中止しました。発見済み ${discovered}件` : "取り込みを中止しました。"};
+      ? `${importPausedMessage} 発見済み ${discovered}件` : importPausedMessage};
   }
   if (code === "ASSET_IMPORT_FOLDER_READ_FAILED") {
     return {blockedRecovery, stopped: userError(code,

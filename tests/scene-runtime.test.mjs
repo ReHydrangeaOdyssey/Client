@@ -11,6 +11,7 @@ import {SceneRuntime} from "../web/scene/scene-runtime.js";
 import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
 import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/asset-import-results.js";
 import {createAssetImportScreen} from "../web/data/asset-import-screen.js";
+import {describeImportInterruption, importPausedMessage} from "../web/data/asset-import-errors.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
@@ -847,6 +848,13 @@ test("material import results distinguish queued payloads from successful placem
   const placed = ["overwritten", "identical"].map(result => describeDirectImport(source, {result}));
   assert.match(importSummary(placed, 2), /^配置完了\n.*上書き 1件.*同一内容 1件/);
   assert.match(importSummary(placed, 2, undefined, {previousIssues:true}), /^確認が必要な項目があります/);
+  assert.deepEqual(describeImportInterruption(new DOMException("Aborted", "AbortError"), true, 2, 2),
+    {blockedRecovery:false, stopped:importPausedMessage});
+  const blocked = describeImportInterruption({
+    supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED", reason:"writer_stop_unconfirmed",
+  }, true, 2, 2);
+  assert.equal(blocked.blockedRecovery, true);
+  assert.match(blocked.stopped, /終了を確認できません/);
 });
 
 test("material import result filtering resets pagination and handles empty categories", t => {

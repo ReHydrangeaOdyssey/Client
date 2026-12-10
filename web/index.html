@@ -49,7 +49,7 @@
 <label>端末への読込み済み <progress id="recovery-import-read"></progress> <span id="recovery-import-read-count"></span></label>
 <label>配置処理済み <progress id="recovery-import-placed"></progress> <span id="recovery-import-placed-count"></span></label>
 </div>
-<button id="recovery-import-cancel" type="button" hidden>取り込みを中止</button>
+<button id="recovery-import-cancel" type="button" hidden>一時停止（データを保持）</button>
 <p id="recovery-import-overwrite-policy" hidden></p>
 <button id="recovery-import-overwrite-reset" type="button" hidden>以降は個別に確認</button>
 <pre id="recovery-import-result" aria-live="polite" hidden></pre>
@@ -110,7 +110,7 @@
 <p id="recovery-candidate-paths"></p>
 <button value="apply">選択した保存先に追加</button>
 <button value="skip" formnovalidate>保存先を選ばず保留へ進む</button>
-<button value="cancel_job" formnovalidate>取り込みを中止</button>
+<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
 </form>
 </dialog>
 <dialog id="recovery-import-pending">
@@ -128,7 +128,7 @@
 </label>
 <button value="save">保留に保存</button>
 <button value="skip" formnovalidate>保存せず次へ</button>
-<button value="cancel_job" formnovalidate>取り込みを中止</button>
+<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
 </form>
 </dialog>
 <dialog id="recovery-import-overwrite">
@@ -141,7 +141,7 @@
 <label id="recovery-overwrite-repeat"><input type="checkbox">残りの上書き確認にも同じ選択を適用する</label>
 <button value="overwrite">上書きする</button>
 <button value="skip" autofocus>スキップ</button>
-<button value="cancel_job">取り込みを中止</button>
+<button value="cancel_job">取り込みを一時停止</button>
 </form>
 </dialog>
 <dialog id="recovery-import-conflict">
@@ -151,7 +151,7 @@
 <select id="recovery-conflict-choice" aria-label="取り込むファイル" required></select>
 <button value="apply">選んだファイルを取り込む</button>
 <button value="skip" formnovalidate autofocus>候補をスキップ</button>
-<button value="cancel_job" formnovalidate>取り込みを中止</button>
+<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
 </form>
 </dialog>
 <dialog id="recovery-ready-selection" aria-labelledby="recovery-ready-title">

@@ -30,7 +30,7 @@ import {installAssetImportInputs} from "./data/asset-import-inputs.js";
 import {createAssetImportScreen, disableImportControls} from "./data/asset-import-screen.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
 import {createAssetImportDialogs} from "./data/asset-import-dialogs.js";
-import {describeImportInterruption, importFailure} from "./data/asset-import-errors.js";
+import {describeImportInterruption, importFailure, importPausedMessage} from "./data/asset-import-errors.js";
 import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {createImportMove} from "./data/asset-import-move.js";
 import {showPendingAssets as showPendingAssetsUI} from "./data/pending-assets-ui.js";
@@ -618,7 +618,7 @@ function cancelAssetImport() {
   if (!importJob || importJob.controller.signal.aborted) return;
   importJob.controller.abort();
   importCancel.disabled = true;
-  importResult.textContent = "中止処理中…";
+  importResult.textContent = "安全に停止できるまでお待ちください…";
 }
 
 function reportSourceDeleteFailure(source, error) {
@@ -828,7 +828,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       component:"startup", operation:"close_import_progress", exception:previewClosed.exception,
     });
     reader?.close();
-    if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
+    if (signal.aborted && !stopped) stopped = importPausedMessage;
     if (move && !moveResult) moveResult = movedSources.retainedMessage();
     importResult.textContent = [importSummary(importEntries, total, stopped,
       {previouslyProcessed, previouslyWaiting, previousIssues}), moveResult]

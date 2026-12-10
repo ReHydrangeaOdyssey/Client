@@ -2,7 +2,7 @@ import {boundary} from "../shared/io.js";
 import {readReadyPlacement} from "./asset-import-records.js";
 import {chooseWaitingAssets} from "./asset-ready-selection.js";
 import {placeWaitingAssetJob} from "./asset-ready-placement.js";
-import {importFailure} from "./asset-import-errors.js";
+import {importFailure, importPausedMessage} from "./asset-import-errors.js";
 
 export async function selectReadyAssets(job, importDialog, importResult) {
   const listed = await boundary(() => readReadyPlacement(job.id, job.attemptId));
@@ -26,7 +26,8 @@ export async function placeReadyAssets(source, job, selectedIds, {signal, choose
     importResult.textContent = `${outcome}\n配置 ${result.placed} 件、配置待ち ${result.waiting} 件、失敗 ${result.failed} 件。`;
     return result;
   } catch (error) {
-    importResult.textContent = signal.aborted ? "配置を中止しました。"
+    importResult.textContent = signal.aborted && error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED"
+      ? importPausedMessage
       : importFailure({code:error.supportCode, reason:error.reason, error},
         "ASSET_PLACEMENT_FAILED", "配置待ちの素材を配置できませんでした。");
     return null;
