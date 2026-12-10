@@ -984,7 +984,8 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   }}});
   const requests = [];
   recovery.reward = async (...args) => {
-    requests.push(args);
+    assert.equal(args[3](), true);
+    requests.push(args.slice(0,3));
     return args[2] ? {ok:false,kind:"read_only_recovery",error:"Cannot verify the saved state"}
       : {ok:false,kind:"capacity",plan,error:"Not enough capacity"};
   };
@@ -994,18 +995,21 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   assert.deepEqual(rewards.children.map(item => item.textContent),
     ["固定報酬 Item ID 1 × 2","ドロップ Item ID 5 × 3","Gold × 7","Character ID 1001 の Episode Pt ＋6"]);
   await action.onclick();
-  assert.deepEqual(requests,[[9,false]]);
+  assert.deepEqual(requests,[[9,false,null]]);
   assert.match(confirmations[0],/Item ID 4（残高 100）を 2 減らす/);
   confirmed = true;
-  const receiving = action.onclick();
+  const obsoleteSubmit = action.onclick;
+  const receiving = obsoleteSubmit();
   const retry = document.querySelector("#boot-retry");
   assert.equal(retry.disabled,true);
   assert.equal(document.querySelector("#boot-repair").disabled,true);
   await action.onclick();
   await receiving;
-  assert.deepEqual(requests,[[9,false],[9,false],[9,false,plan]]);
+  assert.deepEqual(requests,[[9,false,null],[9,false,null],[9,false,plan]]);
   assert.equal(Boolean(retry.disabled),false);
   assert.equal(action.hidden,true);
+  await obsoleteSubmit();
+  assert.equal(requests.length, 3);
   recovery.inspect = async () => ({ok:true,value:{kind:"home"}});
   runInContext("replacement = {id:10}", context);
   await runInContext("showQuestRecovery(recovery)", context);
