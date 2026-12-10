@@ -1939,7 +1939,8 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       env.files.delete(repairedStorage);
       corruptCacheRead = true;
       const badReadback = await installed.prepare({redownload:true, repairKinds:["gacha_json"]});
-      assert.equal(installed.gachaReady("rare", 0).ok, false);
+      assert.equal(installed.gachaReady("rare", 0).kind, "corrupt");
+      assert.equal(installed.gachaReady("rare", 0).diagnostic, "size_mismatch");
       assert.equal(badReadback.failures.find(failure => failure.path === paths[1]).diagnostic, "size_mismatch");
       assert.equal(badReadback.failures.find(failure => failure.path === paths[2]).kind, "invalid_published_data");
       assert.equal(repairedPaths.filter(path => path === buildPrefix + paths[2].slice(2)).length, 1);

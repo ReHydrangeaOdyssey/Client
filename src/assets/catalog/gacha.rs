@@ -12,6 +12,16 @@ impl Catalog {
             .candidate
             .as_ref()
             .and_then(|candidate| candidate.gacha_blockers.get(&path));
+        if let Some(failure) = self.status["failures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|failure| failure["path"] == path)
+        {
+            let mut readiness = failure.clone();
+            readiness["blockers"] = json!(blockers);
+            return readiness;
+        }
         if let Some(blockers) = blockers
             && self.candidate.as_ref().is_some_and(|candidate| {
                 candidate.blockers.iter().all(|reason| {

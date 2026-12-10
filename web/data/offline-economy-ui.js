@@ -184,7 +184,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     }
     fixedOptions.replaceChildren(...summaries);
     fixedOptions.hidden = summaries.length === 0;
-    repairMode = issues.has("unavailable") ? "download" : issues.has("invalid_published_data") ? "revision" : null;
+    repairMode = ["missing", "corrupt", "unavailable"].some(kind => issues.has(kind)) ? "download"
+      : issues.has("invalid_published_data") ? "revision" : null;
     repair.hidden = !repairMode;
     repair.disabled = busy;
     repair.textContent = repairMode === "revision" ? "抽選データの修正版を確認" : "抽選データを再取得";
