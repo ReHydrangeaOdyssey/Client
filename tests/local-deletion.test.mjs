@@ -2654,6 +2654,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       if (available.has(path)) env.files.set(storagePrefix + path.slice("./assets/".length), body);
     }
     const installed = new GameAssets(core, source, fixedBuild.manifestHash, undefined, null, fixedBuild);
+    const fallbackEntry = files.find(entry => entry.path === "./assets/fallback_assets/character.png");
+    const fixedFallbackPath = storagePrefix + "fallback_assets/character.png";
+    const savedFallback = env.files.get(fixedFallbackPath);
+    env.files.delete(fixedFallbackPath);
+    const missingFallback = await installed.prepareCharacterFallback(fallbackEntry);
+    assert.equal(missingFallback.kind, "missing");
+    assert.equal(missingFallback.path, fallbackEntry.path);
+    assert.equal(missingFallback.diagnostic, "fallback_file_missing");
+    env.files.set(fixedFallbackPath, savedFallback);
     const prepared = await installed.prepare();
     assert.equal(installed.hasPublishedCandidate, true, JSON.stringify(prepared));
     assert.equal(installed.gachaReady("normal", 0).ok, true);

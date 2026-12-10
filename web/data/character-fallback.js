@@ -1,5 +1,6 @@
 import {boundary, digest, fail, ok, opfsDirectory, writeFile} from "../shared/io.js";
-import {corruptData} from "./data-validation.js";
+import {corruptData, invalidPublishedData, missingData} from "./data-validation.js";
+import {verifiedBytes} from "./distribution-files.js";
 import {guardedWrite, generation} from "./offline-store.js";
 import {DECODER, checkedBytes, decodeFile, decodeImageBitmap, readFile} from "./game-assets-files.js";
 import {CHARACTER_FALLBACK, clientDataUrl, download, sameAssetSource} from "./asset-source.js";
@@ -90,14 +91,23 @@ export class CharacterFallback {
       return corruptData("game_assets", CHARACTER_FALLBACK, "static_manifest_mismatch");
     const image = await this.#readBuildImage(entry);
     if (!image.ok) return image;
-    const valid = await decodeFile(this.#wasm, entry, image.value, {});
-    if (valid.ok) this.#entry = entry;
-    return valid;
+    signal?.throwIfAborted();
+    const decoded = await boundary(() => decodeFile(this.#wasm, entry, image.value, {}));
+    signal?.throwIfAborted();
+    if (!decoded.ok) return {...invalidPublishedData("game_assets", CHARACTER_FALLBACK, "fallback_decode_failed"),
+      exception:decoded.exception, logContext:{stage:"decode_character_fallback"}};
+    if (decoded.value.ok) this.#entry = entry;
+    return decoded.value;
   }
 
   async #readBuildImage(entry) {
-    const image = await openBuildFile(this.#clientBuildId, CHARACTER_FALLBACK.slice(2));
-    return checkedBytes(entry, await image.arrayBuffer());
+    const image = await boundary(() => openBuildFile(this.#clientBuildId, CHARACTER_FALLBACK.slice(2)));
+    if (!image.ok) {
+      if (image.exception?.name !== "NotFoundError")
+        return Object.assign(image, {path:CHARACTER_FALLBACK, diagnostic:"fallback_read_failed"});
+      return missingData("game_assets", CHARACTER_FALLBACK, "fallback_file_missing");
+    }
+    return verifiedBytes(image.value, entry, "game_assets");
   }
 
   async #readVerifiedImage(entry) {
