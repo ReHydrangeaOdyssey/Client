@@ -6,17 +6,15 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", {fatal:true});
 
 export function projectBuildMetadata(manifest, files) {
-  files.set(GAME_ASSETS_SOURCE_PATH, encoder.encode(JSON.stringify({
-    schema_version:2, commit_sha:manifest.game_assets_commit_sha, release_tag:null,
-  })));
-  files.set(GAME_ASSETS_MANIFEST_PATH, projectGameAssetsManifest(manifest));
+  const {source, inventory} = project(manifest);
+  files.set(GAME_ASSETS_SOURCE_PATH, encoder.encode(source));
+  files.set(GAME_ASSETS_MANIFEST_PATH, encoder.encode(inventory));
 }
 
-function projectGameAssetsManifest(manifest) {
-  return encoder.encode(JSON.stringify({
-    schema_version:1, files:manifest.files.filter(entry =>
-      entry.path.startsWith("./assets/") && entry.kind !== "scene_index"),
-  }));
+function project(manifest) {
+  const result = assetPolicy("projectBuildMetadata", manifest);
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
 }
 
 export async function readBuildGameAssetsManifest(id, manifestHash) {
@@ -27,5 +25,5 @@ export async function readBuildGameAssetsManifest(id, manifestHash) {
   if (await digest(raw) !== manifestHash) throw new Error("Client manifest hash mismatch");
   const parsed = assetPolicy("staticManifestV3", decoder.decode(raw));
   if (!parsed.ok || parsed.value.client_build_id !== id) throw new Error("Invalid Client manifest identity");
-  return projectGameAssetsManifest(parsed.value);
+  return encoder.encode(project(parsed.value).inventory);
 }

@@ -294,6 +294,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "staticManifestV3" => {
             release_manifests::static_manifest(a[0].as_str().ok_or("invalid_manifest")?)
         }
+        "projectBuildMetadata" => release_manifests::project_build_metadata(&a[0]),
         "dictionaryManifestV1" => {
             release_manifests::dictionary_manifest(a[0].as_str().ok_or("invalid_manifest")?)
         }

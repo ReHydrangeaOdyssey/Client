@@ -235,6 +235,9 @@ test("a fixed Build is read from its verified Active cache and projects only man
   cachedHash = hash;
   const staged = new Map();
   projectBuildMetadata(verified.value.identity, staged);
+  const rawProjection = new TextDecoder().decode(staged.get("game_assets_manifest.json"));
+  assert.equal(rawProjection, JSON.stringify({schema_version:1, files:verified.value.identity.files.filter(
+    entry => entry.path.startsWith("./assets/") && entry.kind !== "scene_index")}));
   const decode = name => JSON.parse(new TextDecoder().decode(staged.get(name)));
   assert.equal(decode("game_assets_source.json").commit_sha, commit);
   assert.deepEqual(decode("game_assets_manifest.json").files,

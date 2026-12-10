@@ -275,3 +275,44 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
     game_assets::manifest(&projected).map_err(|_| "invalid_static_manifest_game_assets")?;
     Ok(json!(manifest))
 }
+
+pub(super) fn project_build_metadata(manifest: &Value) -> Result<Value, &'static str> {
+    #[derive(serde::Serialize)]
+    struct Source<'a> {
+        schema_version: u8,
+        commit_sha: &'a str,
+        release_tag: Option<&'a str>,
+    }
+    #[derive(serde::Serialize)]
+    struct Inventory<'a> {
+        schema_version: u8,
+        files: Vec<&'a Value>,
+    }
+    let commit_sha = manifest["game_assets_commit_sha"]
+        .as_str()
+        .ok_or("invalid_static_manifest_identity")?;
+    let files = manifest["files"]
+        .as_array()
+        .ok_or("invalid_static_manifest_identity")?
+        .iter()
+        .filter(|entry| {
+            entry["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with("./assets/"))
+                && entry["kind"] != "scene_index"
+        })
+        .collect();
+    // Preserve the wrapper field order because the projected inventory is hashed when persisted.
+    let source = serde_json::to_string(&Source {
+        schema_version: 2,
+        commit_sha,
+        release_tag: None,
+    })
+    .map_err(|_| "invalid_static_manifest_identity")?;
+    let inventory = serde_json::to_string(&Inventory {
+        schema_version: 1,
+        files,
+    })
+    .map_err(|_| "invalid_static_manifest_game_assets")?;
+    Ok(json!({"source":source, "inventory":inventory}))
+}
