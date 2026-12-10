@@ -124,7 +124,7 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
   const job = await startImportAttempt(saved.job, retryIds === null ? null : saved.items);
   return runAttempt(job, signal, async () => {
     if (reenumerate) await registerEnumeration(job, entries, additions, signal, excludedCount);
-    onTotal(saved.total + additions.length, {finished:saved.finished, ready:saved.ready, read:saved.read});
+    onTotal(saved.total + additions.length, {finished:saved.finished, ready:saved.ready, read:saved.read, placed:saved.placed});
     if (staging) {
       const staged = await stageRegistered(job, entries, signal, onResult);
       return {ready: saved.ready > 0 || staged.ready, hasIssues: staged.hasIssues || saved.hasIssues,

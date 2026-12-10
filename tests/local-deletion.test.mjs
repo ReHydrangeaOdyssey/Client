@@ -1156,7 +1156,7 @@ async function checkCommittedImportRepair(t, provideFile) {
     sources:[sources[1]], signal, onResult:(_source, outcome) => results.push(outcome),
     onTotal:(total, counts) => {
       assert.equal(total, 2);
-      assert.deepEqual(counts, {finished:0, ready:1, read:1});
+      assert.deepEqual(counts, {finished:0, ready:1, read:1, placed:0});
     },
   }));
   assert.deepEqual(resumed, {ready:true, hasIssues:false, remainingUnread:false});

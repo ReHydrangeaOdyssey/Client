@@ -39,6 +39,7 @@ import {reconcilePendingAsset} from "./data/pending-asset-resolution.js";
 import {chooseConflictingSources, planImportCandidates, runPlannedImportPhases, savePlannedImports,
   selectImportCandidates, stopImportAfter} from "./data/asset-import-plan.js";
 import {missingInitialScenePaths} from "./data/initial-scene-import.js";
+import {isPlacedImportResult} from "./data/asset-import-records.js";
 import {createImportProgress, describeDirectImport, describeImportFailure, describeImportStop, describeSavedImport,
   describeStagedImport, excludedReasons, importSummary} from "./data/asset-import-results.js";
 import {importCharacterNames} from "./data/character-name-import.js";
@@ -691,15 +692,16 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       const onDirectResult = (source, outcome) => {
         importEntries.push(describeDirectImport(source, outcome));
         if (outcome.result === "new_saved") movedSources.record(source, {hash: outcome.sha256});
-        if (["new_saved", "overwritten", "identical"].includes(outcome.result)) readCount++;
+        if (isPlacedImportResult(outcome.result)) {
+          readCount++;
+          placedCount++;
+        }
         processed++;
-        placedCount++;
         refreshProgress();
       };
       const onStageResult = (source, outcome) => {
         importEntries.push(describeStagedImport(source, outcome));
         if (outcome.state === "ready") readCount++;
-        else placedCount++;
         processed++;
         refreshProgress();
       };
@@ -710,13 +712,13 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
           retryIds:resume.retryIds ?? null,
           sources: found, signal, plan, preflight, place,
           onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
-          onTotal(count, {ready, finished, read}) {
+          onTotal(count, {ready, finished, read, placed}) {
             total = count;
             previouslyProcessed = resume.placementMode === "stage_only" ? ready + finished : finished;
             previouslyWaiting = ready;
             processed = previouslyProcessed;
             readCount = read;
-            placedCount = finished;
+            placedCount = placed;
             setTotal(count);
             refreshProgress();
           },
@@ -769,10 +771,10 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             }
           } else {
             importEntries.push(describeSavedImport(source, result.value.status));
+            if (["dictionary_matched", "replaced", "unchanged"].includes(result.value.status)) placedCount++;
             if (move) movedSources.record(source, result.value.receipt);
           }
           processed++;
-          placedCount++;
           refreshProgress();
           return true;
         },
@@ -791,7 +793,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             },
           });
           readCount += planned.filter(item => item.result.hash !== undefined).length;
-          processed = placedCount = importEntries.filter(item => item.kind !== "除外").length;
+          processed = importEntries.filter(item => item.kind !== "除外").length;
           refreshProgress();
           if (failure) {
             ({blockedRecovery, stopped} = describeImportStop(failure,

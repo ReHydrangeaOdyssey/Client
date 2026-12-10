@@ -192,6 +192,8 @@ export function listWaitingImportJobs() {
   });
 }
 
+export const isPlacedImportResult = result => ["new_saved", "identical", "overwritten"].includes(result);
+
 function finishWaitingSummary(jobs, items, handle, complete) {
   jobs.sort((left, right) => Number(left.status === "completed_with_issues") -
     Number(right.status === "completed_with_issues") || left.job_id - right.job_id);
@@ -223,7 +225,7 @@ function finishWaitingSummary(jobs, items, handle, complete) {
           throw new Error("配置待ち素材の容量記録が不正です。");
         job.readyBytes += item.size_bytes;
       }
-      if (["new_saved", "identical", "overwritten"].includes(item.result)) job.placed++;
+      if (isPlacedImportResult(item.result)) job.placed++;
       if (["failed", "skipped"].includes(item.result)) job.issues++;
       if (canRetryPayload(item)) job.retryable++;
       if (canRetrySource(item)) job.sourceRetry++;
@@ -249,6 +251,7 @@ export function readResumableImport(id, attemptId, retryIds = null) {
     let finished = 0;
     let ready = 0;
     let read = 0;
+    let placed = 0;
     let remainingUnread = false;
     for (const [index, item] of records.entries()) {
       if (item.schema_version !== 1 || item.job_id !== id || item.source_index !== index ||
@@ -268,11 +271,12 @@ export function readResumableImport(id, attemptId, retryIds = null) {
       if (item.state === "finished") finished++;
       if (item.state === "ready") ready++;
       if (item.read_complete === true) read++;
+      if (isPlacedImportResult(item.result)) placed++;
       hasIssues ||= item.result === "failed";
     }
     if (selected && (!selected.size || unread.length !== selected.size || selected.size !== retryIds.length))
       throw new Error("再試行する素材の記録が更新されました。");
-    return {job, items:unread, hasIssues, finished, ready, read, total:records.length, remainingUnread};
+    return {job, items:unread, hasIssues, finished, ready, read, placed, total:records.length, remainingUnread};
   });
 }
 
