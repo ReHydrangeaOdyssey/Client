@@ -573,7 +573,8 @@ async function handleBuildMessage(event) {
       ? {ok:true, trialId, expiresAt:state.pending.expiresAt} : {ok:false, reason:"active_build_changed"};
   }
   let peers;
-  const state = await self.reorsgClientBuildState(current => {
+  let handled = false;
+  await self.reorsgClientBuildState(current => {
     const pending = current.pending;
     if (!pending || pending.id !== event.data.trialId || pending.candidate?.id !== buildId) return;
     if (type === "client-build-confirm" && pending.bootClient === clientId &&
@@ -585,6 +586,7 @@ async function handleBuildMessage(event) {
         (current.active?.active_revision ?? 0) === pending.baseActiveRevision &&
         Number.isSafeInteger(pending.baseActiveRevision + 1) &&
         trialClock() < pending.expiresAt) {
+      handled = true;
       peers = current.preparing?.peers;
       return {...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
         pending:null, dictionaryJournal:null, preparing:null,
@@ -592,6 +594,7 @@ async function handleBuildMessage(event) {
         retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
     }
     if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
+      handled = true;
       peers = current.preparing?.peers;
       const diagnostic = /^[a-z0-9_]{1,80}$/.test(event.data.diagnostic ?? "")
         ? event.data.diagnostic : "candidate_startup_failed";
@@ -600,9 +603,10 @@ async function handleBuildMessage(event) {
       return interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined);
     }
   });
-  if (!state.pending) trialWatchdogs.get(event.data.trialId)?.();
+  if (!handled) return {ok:false};
+  trialWatchdogs.get(event.data.trialId)?.();
   if (peers) await notifyBuildPeers(peers, "client-build-reload");
-  return {ok:!state.pending && (type !== "client-build-confirm" || state.active?.id === buildId)};
+  return {ok:true};
 }
 
 function trialClock() {

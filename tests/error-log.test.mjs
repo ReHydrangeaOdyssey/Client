@@ -396,6 +396,11 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal(state.active.dictionary, candidate.dictionary);
   assert.equal(state.active.active_revision, 6);
   assert.equal(state.dictionaryJournal, null);
+  assert.equal((await handle()).ok, false);
+  context.event.data.type = "client-build-rollback";
+  assert.equal((await handle()).ok, false);
+  assert.equal(state.active.id, candidate.id);
+  assert.equal(state.active.active_revision, 6);
 });
 
 test("the save probe uses an opaque sandbox and refuses to run its worker on the application origin", async () => {
