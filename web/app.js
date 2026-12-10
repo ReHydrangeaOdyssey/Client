@@ -344,6 +344,7 @@ async function start(networkOnly, signal, updateDeadline) {
       questLoadingStatus.hidden = !message;
     },
     reportTimeout:failure => {
+      if (failure.timeoutDetail.stage === "loading_scene_preparation") view.setLoading(true, false);
       reportError(failure.code, {component:"quest", operation:"admission", detail:failure.timeoutDetail});
       showError(failure.timeoutDetail, failure.userMessage, failure.code);
     },

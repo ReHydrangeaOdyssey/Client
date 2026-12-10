@@ -2269,6 +2269,29 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   assert.deepEqual(events, ["quest_select", "loading", "quest_buttle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
 });
 
+test("Quest loading preparation expires at the boundary before the first draw", async () => {
+  const origin = {scene:"quest_select"};
+  let now = 10;
+  const reported = [];
+  const runAdmission = questAdmissionLoading({
+    runtime:{active:origin}, now:() => now,
+    schedule() {}, cancel() {}, setStatus() {},
+    reportTimeout:failure => reported.push(failure.timeoutDetail),
+    enterScene(name, stage) {
+      assert.equal(name, "loading");
+      now += 60_000;
+      assert.equal(stage.beforeDrawDeadline(), false);
+      assert.equal(stage.signal.aborted, true);
+      return {ok:false, error:"Scene preparation expired"};
+    },
+  });
+  const result = await runAdmission({origin, current:() => true, prepare() {
+    assert.fail("Quest preparation started before the first draw");
+  }});
+  assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+  assert.deepEqual(reported, [{stage:"loading_scene_preparation", elapsed_ms:60_000,
+    timeout_ms:60_000, origin_scene:"quest_select"}]);
+});
 test("a registered Gacha action requires the current Gacha Scene and no JSON transition", async () => {
   const draws = [];
   let actions;

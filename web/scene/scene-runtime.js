@@ -199,7 +199,8 @@ export class SceneRuntime {
         if (!current()) return fail("Scene準備中に配布データが変更されました");
       }
       // The Scene and its prepared Controller resources become visible in the same commit.
-      const result = this.#adapters.commit(prepared.value, this.#active);
+      if (stage?.beforeDrawDeadline && !stage.beforeDrawDeadline()) return fail("Scene準備要求が失効しました");
+      const result = this.#adapters.commit(prepared.value, this.#active, stage?.beforeDrawDeadline);
       if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
       if (!result.ok) return result;
       committed = true;

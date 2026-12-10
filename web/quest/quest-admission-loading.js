@@ -1,8 +1,41 @@
 import {boundary, fail, ok} from "../shared/io.js";
 
+const QUEST_LOADING_PREPARE_TIMEOUT_MS = 60_000;
 const QUEST_LOADING_MIN_MS = 1000;
 const QUEST_LOADING_TIMEOUT_MS = 60_000;
 
+async function enterLoading({enter, origin, current, now, schedule, cancel, visibility, page, reportTimeout}) {
+  const acceptedAt = now();
+  const controller = new AbortController();
+  let timeout;
+  const expire = () => {
+    if (timeout) return timeout;
+    // Elapsed preparation time = current monotonic time minus admission acceptance time.
+    const elapsedMs = now() - acceptedAt;
+    if (elapsedMs < QUEST_LOADING_PREPARE_TIMEOUT_MS) return undefined;
+    const message = "クエストの準備画面を時間内に表示できませんでした。";
+    timeout = {...fail(message), code:"QUEST_LOADING_TIMEOUT", userMessage:message,
+      timeoutDetail:{stage:"loading_scene_preparation", elapsed_ms:Math.floor(elapsedMs),
+        timeout_ms:QUEST_LOADING_PREPARE_TIMEOUT_MS, origin_scene:origin.scene}};
+    controller.abort();
+    if (current()) reportTimeout(timeout);
+    return timeout;
+  };
+  const beforeDrawDeadline = () => !expire() && current();
+  const stage = Object.assign(() => ok(null), {signal:controller.signal, beforeDrawDeadline});
+  const timer = schedule(expire, QUEST_LOADING_PREPARE_TIMEOUT_MS);
+  visibility?.addEventListener("visibilitychange", expire);
+  page?.addEventListener("pageshow", expire);
+  try {
+    const attempted = await boundary(() => enter(stage));
+    const result = attempted.ok ? attempted.value : attempted;
+    return timeout ?? (!result.ok || result.value === null ? expire() : undefined) ?? result;
+  } finally {
+    cancel(timer);
+    visibility?.removeEventListener("visibilitychange", expire);
+    page?.removeEventListener("pageshow", expire);
+  }
+}
 export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout,
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now,
   visibility = globalThis.document, page = globalThis.window}) {
@@ -11,9 +44,10 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
     if (busy || !current() || runtime.active !== origin) return fail("クエストの開始処理中です。");
     busy = true;
     try {
-      const entered = continueTransition
-        ? await continueTransition("loading", authorization)
-        : await enterScene("loading");
+      const entered = await enterLoading({
+        enter:stage => continueTransition ? continueTransition("loading", authorization, stage) : enterScene("loading", stage),
+        origin, current, now, schedule, cancel, visibility, page, reportTimeout,
+      });
       if (!entered.ok) return entered;
       if (entered.value === null) return {...entered, noRoute:true};
       const loading = runtime.active;
