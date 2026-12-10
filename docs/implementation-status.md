@@ -69,6 +69,18 @@
 - `OF-AUDIT-102` は配布原本不足のため未実施。固定GameAssetsコミット `2f9a292` のローカル配置では、`scene/quest_buttle.json`、`scene/gacha.json`、`gacha/gacha_rare_0.json`、`gacha/gacha_normal_0.json` が見つからない。Questの実報酬からガチャ費用を貯め、戦闘を再開する連続手順は、本番配布が揃った環境で検証する必要がある。
 - 合成データでは、Quest選択と編成の操作、戦闘Scene準備失敗時の採番拒否、保存済みWave・結果の維持、ガチャReceiptの再照会と所持の同期を個別に検証している。連続手順の実機受入は未完了。
 
+### 仕様 `09c84c9` の受入確認
+
+| 対象 | ローカルで確認した範囲 | 残る受入確認 |
+| --- | --- | --- |
+| Quest選択・編成 | 世代切替時の選択解除、編成の保存競合と明示的な再読込 | 実Scene上での固定ボタンと業務Actionの対応 |
+| Quest入場・Wave・結果 | 入場準備後の保存、書込み障害時のSnapshot照合、結果再取得と報酬の再照会 | 実配布の戦闘描画設定と、同じRunを通信遮断後に再開する通し試験 |
+| ガチャ・ホームの閲覧 | 結果照会、所持同期、確認後の世代競合、旧読取応答の破棄 | 実報酬を使う常設4操作と、結果・所持・残高の照合 |
+| 表示モデル | Fingerprint・Armature照合、再供給、Quest実行中の変更拒否 | 利用者提供の実素材での登録、再供給、代替表示 |
+| PWA | 更新候補の失効、試験起動のロールバック、診断情報の保存 | インストール済みPWAでの更新と旧Buildからの再起動 |
+
+- `OF-AUDIT-103`～`106` の参照先 `design/test/offline_acceptance_matrix.md` は上記仕様コミットのツリーにない。`design/programming/test/test_design.md` で確認できる手順と個別テストを照合した。各IDの正式な受入判定は未確認。
+
 ## 主なソース
 
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
