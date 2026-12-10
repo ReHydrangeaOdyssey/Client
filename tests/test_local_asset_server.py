@@ -83,6 +83,10 @@ class AssetRouting(unittest.TestCase):
             fixed_files = [{"path": f"./{artifact}", "size_bytes": len(artifact.encode()),
                             "sha256": hashlib.sha256(artifact.encode()).hexdigest()}
                            for artifact in server.BOOTSTRAP_FILES.values()]
+            wasm_path = "builds/7/pkg/reorsg_client_bg.wasm"
+            write(wasm_path, "wasm")
+            fixed_files.append({"path":"./pkg/reorsg_client_bg.wasm", "size_bytes":4,
+                                "sha256":hashlib.sha256(b"wasm").hexdigest()})
             build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
                                          "supported_dictionary_schema_versions": [1], "files": fixed_files})
             write("static_manifest.json", build_manifest)
@@ -99,6 +103,10 @@ class AssetRouting(unittest.TestCase):
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            write(wasm_path, "oops")
+            with self.assertRaisesRegex(ValueError, r"reorsg_client_bg\.wasm の SHA-256"):
+                server.required_distribution_manifest(root)
+            write(wasm_path, "wasm")
             dictionary_path = "dictionaries/9/png/assets_dict.json"
             write(dictionary_path, "[]")
             with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json の SHA-256"):

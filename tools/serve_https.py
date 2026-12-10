@@ -41,6 +41,21 @@ def read_manifest(raw, path):
     return manifest
 
 
+def verify_manifest_file(root, path, entry, label, *, allow_empty=False):
+    if (type(entry.get("size_bytes")) is not int or entry["size_bytes"] < (0 if allow_empty else 1)
+            or not isinstance(entry.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", entry["sha256"])):
+        raise ValueError(f"{path} の目録項目が不正です。")
+    file = required_file(root, path)
+    if file.stat().st_size != entry["size_bytes"]:
+        raise ValueError(f"{path} のサイズが{label}の目録と一致しません。")
+    digest = hashlib.sha256()
+    with file.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != entry["sha256"]:
+        raise ValueError(f"{path} の SHA-256 が{label}の目録と一致しません。")
+
+
 def verify_dictionary_files(root, directory, dictionary):
     expected = [f"{extension}/assets_dict.json" for extension in DICTIONARY_EXTENSIONS]
     entries = dictionary.get("files")
@@ -48,18 +63,30 @@ def verify_dictionary_files(root, directory, dictionary):
         raise ValueError(f"{DICTIONARY_MANIFEST} のファイル一覧が不正です。")
     for relative, entry in zip(expected, entries):
         path = f"{directory}/{relative}"
-        if (not isinstance(entry, dict) or entry.get("path") != relative
-                or type(entry.get("size_bytes")) is not int or entry["size_bytes"] <= 0):
+        if not isinstance(entry, dict) or entry.get("path") != relative:
             raise ValueError(f"{path} の目録項目が不正です。")
-        file = required_file(root, path)
-        if file.stat().st_size != entry["size_bytes"]:
-            raise ValueError(f"{path} のサイズが固定辞書の目録と一致しません。")
-        digest = hashlib.sha256()
-        with file.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest() != entry.get("sha256"):
-            raise ValueError(f"{path} の SHA-256 が固定辞書の目録と一致しません。")
+        verify_manifest_file(root, path, entry, "固定辞書")
+
+
+def verify_fixed_build_files(root, build, files):
+    if not isinstance(files, list) or any(not isinstance(entry, dict) for entry in files):
+        raise ValueError(f"{BUILD_MANIFEST} のファイル一覧が不正です。")
+    paths = set()
+    for entry in files:
+        path = entry.get("path")
+        if not isinstance(path, str) or not path.startswith("./"):
+            raise ValueError(f"{BUILD_MANIFEST} のファイルパスが不正です。")
+        relative = path[2:]
+        if (not relative or any(not part or part.startswith(".") for part in relative.split("/"))
+                or "\\" in relative or ":" in relative or relative.lower() in paths
+                or not (root / build / relative).resolve().is_relative_to((root / build).resolve())):
+            raise ValueError(f"{BUILD_MANIFEST} のファイルパスが不正です。")
+        paths.add(relative.lower())
+        verify_manifest_file(root, f"{build}/{relative}", entry, "固定 Build", allow_empty=True)
+    for path, artifact in BOOTSTRAP_FILES.items():
+        required_file(root, path)
+        if artifact not in paths:
+            raise ValueError(f"{build}/{artifact} が固定 Build の目録にありません。")
 
 
 def verify_fixed_distribution(root, latest, raw):
@@ -72,18 +99,7 @@ def verify_fixed_distribution(root, latest, raw):
     verify_build_entry(required_file(root, f"{build}/index.html"), build_id)
     for path in ("sw.js", "build-state.js", "config.cfg"):
         required_file(root, path)
-    files = latest.get("files")
-    if not isinstance(files, list) or any(not isinstance(entry, dict) for entry in files):
-        raise ValueError(f"{BUILD_MANIFEST} のファイル一覧が不正です。")
-    entries = {entry["path"]: entry for entry in files if isinstance(entry.get("path"), str)}
-    for path, artifact in BOOTSTRAP_FILES.items():
-        required_file(root, path)
-        fixed_path = f"{build}/{artifact}"
-        fixed = required_file(root, fixed_path)
-        entry = entries.get(f"./{artifact}")
-        if entry is None or fixed.stat().st_size != entry.get("size_bytes") or (
-                hashlib.sha256(fixed.read_bytes()).hexdigest() != entry.get("sha256")):
-            raise ValueError(f"{fixed_path} が固定 Build の目録と一致しません。")
+    verify_fixed_build_files(root, build, latest.get("files"))
     dictionary_bytes = required_file(root, DICTIONARY_MANIFEST).read_bytes()
     dictionary = read_manifest(dictionary_bytes, DICTIONARY_MANIFEST)
     version = dictionary.get("dictionary_version")
