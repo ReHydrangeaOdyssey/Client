@@ -72,7 +72,7 @@ export function showStartupDistributionStatus(outcome) {
 
 export function showStartupRecovery(outcome, {
   signal, startupPhase, retry, redownload, recoveryDescription, message, startupErrorContext,
-  repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
+  repairAssets,
 }) {
   document.querySelector("#loading").hidden=true;
   if (outcome.setup) retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行" : "タイトルへ進む";
@@ -102,7 +102,6 @@ export function showStartupRecovery(outcome, {
   if (repairAssets) {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
-    repairFilePicker.hidden = repairFolderPicker.hidden = repairZipPicker.hidden = true;
     message.textContent = userError("ASSET_IMPORT_RECOVERY_REQUIRED", outcome.error);
   }
 }

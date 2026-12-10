@@ -2,17 +2,6 @@
 html, body, main { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 body { background: #151b28; color: #f1f2f4; font: 16px system-ui, sans-serif; }
 canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-#recovery-progress-stage { display: grid; width: min(100%, 48rem); margin-inline: auto; }
-#recovery-progress-scene { grid-area: 1 / 1; width: 100%; height: auto; aspect-ratio: 16 / 9; }
-#recovery-progress-scene:not([hidden]) + #recovery-progress-readout {
-  grid-area: 1 / 1;
-  align-self: end;
-  z-index: 1;
-  padding: 0.5rem;
-  background: rgb(21 27 40 / 90%);
-}
-#recovery-progress-readout pre { margin-block: 0.5rem; }
-#recovery-import-progress label { display: block; }
 #startup {
   position: absolute;
   inset: 0;
@@ -31,9 +20,6 @@ canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 #startup-loading-image { width: 80px; height: 80px; }
 .recovery-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block: 12px; }
 .recovery-actions button { max-width: 100%; }
-#recovery-import-result, #recovery-import-detail-list, #recovery-overwrite-paths, #recovery-overwrite-fingerprints {
-  white-space: pre-wrap; overflow-wrap: anywhere;
-}
 h1 { font-weight: 500; letter-spacing: .12em; }
 button { font: inherit; color: inherit; background: #30486b; border: 1px solid #8099bd; border-radius: 6px; padding: 12px 24px; cursor: pointer; }
 #loading { position: absolute; inset: 0; z-index: 1; background: rgba(0, 0, 0, .5); display: grid; align-content: center; justify-items: center; }

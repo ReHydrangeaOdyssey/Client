@@ -26,73 +26,7 @@
 <p id="startup-distribution-status" hidden></p>
 <details id="startup-error-context" hidden><summary>起動エラーの詳細</summary><p></p></details>
 <div id="startup-master-diagnostics" hidden></div>
-<p id="asset-recovery-help" hidden>画像や音声を追加できます。ゲーム内で使えるか確認できない素材は保留に保存します。</p>
-<div id="asset-recovery-controls" class="recovery-actions" hidden>
-<input id="recovery-asset-files" type="file" accept=".png,.jpg,.hca,.usm,.plist,.ExportJson" hidden disabled>
-<input id="recovery-asset-directory" type="file" webkitdirectory multiple hidden disabled>
-<input id="recovery-asset-archive" type="file" accept=".zip,application/zip" hidden disabled>
-<button id="recovery-asset-file-picker" type="button" disabled>ファイルを追加</button>
-<button id="recovery-asset-folder" type="button" hidden disabled>フォルダーを追加</button>
-<button id="recovery-asset-zip" type="button" disabled>ZIPを追加</button>
-<span id="recovery-folder-unavailable" hidden>このブラウザーではフォルダーを選べません。ファイルかZIPを追加してください。</span>
-<button id="recovery-pending-list" type="button" disabled>配置待ち・中断した取り込み</button>
-</div>
-<p id="recovery-import-source" hidden></p>
-<div id="recovery-import-start-actions" class="recovery-actions" hidden>
-<button id="recovery-import-start" type="button">コピーを開始</button>
-<button id="recovery-import-stage" type="button">先に取り込む（あとで配置）</button>
-<button id="recovery-import-move" type="button" hidden>移動を開始</button>
-<button id="recovery-import-selection-cancel" type="button">選択を取り消す</button>
-</div>
-<div id="recovery-progress-stage">
-<canvas id="recovery-progress-scene" aria-hidden="true" inert hidden></canvas>
-<div id="recovery-progress-readout">
-<div id="recovery-import-progress" hidden>
-<label>端末への読込み済み <progress id="recovery-import-read"></progress> <span id="recovery-import-read-count"></span></label>
-<label>配置処理済み <progress id="recovery-import-placed"></progress> <span id="recovery-import-placed-count"></span></label>
-</div>
-<pre id="recovery-import-result" aria-live="polite" hidden></pre>
-</div>
-</div>
-<button id="recovery-import-cancel" type="button" hidden>一時停止（データを保持）</button>
-<p id="recovery-import-overwrite-policy" hidden></p>
-<button id="recovery-import-overwrite-reset" type="button" hidden>以降は個別に確認</button>
-<details id="recovery-import-details" hidden>
-<summary>取り込み結果の詳細</summary>
-<label>結果の絞り込み
-<select id="recovery-import-filter">
-<option value="">すべて</option>
-<option>失敗</option>
-<option>配置待ち</option>
-<option>保留</option>
-<option>スキップ</option>
-<option>除外</option>
-<option>新規</option>
-<option>上書き</option>
-<option>同一内容</option>
-</select>
-</label>
-<pre id="recovery-import-detail-list"></pre>
-<button id="recovery-import-prev" type="button">前の結果</button>
-<button id="recovery-import-next" type="button">次の結果</button>
-</details>
-<div id="recovery-pending-list-result" aria-live="polite" hidden></div>
-<dialog id="recovery-discard-ready" aria-labelledby="recovery-discard-ready-title">
-<form method="dialog">
-<h2 id="recovery-discard-ready-title">配置待ちデータの破棄</h2>
-<p id="recovery-discard-ready-summary"></p>
-<p>この操作は取り消せません。再度取り込むには元データが必要です。配置済みの素材は保持されます。</p>
-<button value="cancel" autofocus>取消</button>
-<button value="discard">確認したデータを破棄</button>
-</form>
-</dialog>
 <div id="recovery-retry-actions" class="recovery-actions">
-<input id="recovery-repair-file" type="file" hidden>
-<input id="recovery-repair-directory" type="file" webkitdirectory hidden>
-<input id="recovery-repair-archive" type="file" accept=".zip,application/zip" hidden>
-<button id="recovery-repair-select" type="button" hidden>ファイルで修復</button>
-<button id="recovery-repair-folder" type="button" hidden>フォルダーで修復</button>
-<button id="recovery-repair-zip" type="button" hidden>ZIPで修復</button>
 <button id="retry">タイトルを再試行</button>
 <button id="redownload">配布データを再ダウンロード</button>
 <button type="button" data-client-build-check disabled>更新を確認</button>
@@ -109,75 +43,9 @@
 </div>
 <button id="reload">ページを再読込</button>
 </div>
-<button id="asset-import-back" type="button" hidden>設定へ戻る</button>
-<label>キャラクター名称データを追加 <input id="character-name-import" type="file" accept=".json"></label>
-<p id="character-name-import-status" role="status"></p>
 </div>
 </div>
 </section>
-<dialog id="recovery-import-candidates" aria-labelledby="recovery-candidate-title">
-<form method="dialog">
-<h2 id="recovery-candidate-title">素材の保存先候補を選択</h2>
-<p id="recovery-candidate-file"></p>
-<label>候補グループ <select id="recovery-candidate-group" required></select></label>
-<p id="recovery-candidate-paths"></p>
-<button value="apply">選択した保存先に追加</button>
-<button value="skip" formnovalidate>保存先を選ばず保留へ進む</button>
-<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
-</form>
-</dialog>
-<dialog id="recovery-import-pending">
-<form method="dialog">
-<h2 id="recovery-pending-title">素材を保留</h2>
-<p id="recovery-pending-file"></p>
-<p id="recovery-pending-reason"></p>
-<label>区分 <select id="recovery-pending-category" required>
-<option value="">区分を選択</option>
-<option>BGM</option><option>SE</option><option>Voice</option>
-<option>Character</option><option>SD Character</option><option>Character Icon</option>
-</select></label>
-<label id="recovery-pending-target-label" hidden>Character ID
-<input id="recovery-pending-target" type="number" min="0" max="4294967294" step="1" disabled>
-</label>
-<button value="save">保留に保存</button>
-<button value="skip" formnovalidate>保存せず次へ</button>
-<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
-</form>
-</dialog>
-<dialog id="recovery-import-overwrite">
-<form method="dialog">
-<h2>素材を上書きしますか？</h2>
-<p id="recovery-overwrite-file"></p>
-<pre id="recovery-overwrite-paths"></pre>
-<details><summary>サイズとハッシュの詳細</summary><pre id="recovery-overwrite-fingerprints"></pre></details>
-<p>上書きすると、以前の内容は失われます。</p>
-<label id="recovery-overwrite-repeat"><input type="checkbox">残りの上書き確認にも同じ選択を適用する</label>
-<button value="overwrite">上書きする</button>
-<button value="skip" autofocus>スキップ</button>
-<button value="cancel_job">取り込みを一時停止</button>
-</form>
-</dialog>
-<dialog id="recovery-import-conflict">
-<form method="dialog">
-<h2>取り込むファイルを選択</h2>
-<p id="recovery-conflict-file"></p>
-<select id="recovery-conflict-choice" aria-label="取り込むファイル" required></select>
-<button value="apply">選んだファイルを取り込む</button>
-<button value="skip" formnovalidate autofocus>候補をスキップ</button>
-<button value="cancel_job" formnovalidate>取り込みを一時停止</button>
-</form>
-</dialog>
-<dialog id="recovery-ready-selection" aria-labelledby="recovery-ready-title">
-<form method="dialog">
-<h2 id="recovery-ready-title">配置待ちの素材を選択</h2>
-<p id="recovery-ready-status" role="status"></p>
-<div id="recovery-ready-items"></div>
-<button id="recovery-ready-prev" type="button">前の素材</button>
-<button id="recovery-ready-next" type="button">次の素材</button>
-<button id="recovery-ready-apply" value="apply">選択して配置</button>
-<button value="cancel" autofocus>取り消す</button>
-</form>
-</dialog>
 <div id="loading" hidden><img src="./loading.svg" alt=""><p>読み込み中…</p></div>
 <p id="quest-loading-status" role="status" hidden></p>
 <aside id="scene-notice">
