@@ -6,7 +6,8 @@ import {validateStaticSources} from "./data/distribution/static-source-validatio
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
-import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build/client-build-update.js";
+import {STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build/client-build-discovery.js";
+import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build/client-build-startup.js";
 import {selectClientBuild, selectedClientBuild} from "./data/client-build/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build/client-build-dictionary-journal.js";
