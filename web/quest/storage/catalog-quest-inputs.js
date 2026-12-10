@@ -1,12 +1,8 @@
-import {boundary, digest, fail, ok} from "../../shared/io.js";
+import {boundary, fail, ok} from "../../shared/io.js";
 import {corruptData} from "../../data/distribution/distribution-errors.js";
 import {DECODER, readQuestInput, readQuestManifest} from "../../data/game-assets/game-assets-files.js";
 
 export const QUEST_DATA_CHANGED = "Questの検証済みデータが更新されました。";
-
-function catalogQuestWaveDigest(wasm, quest, waveIndex) {
-  return digest(wasm.quest_checkpoint_wave(quest, waveIndex));
-}
 
 export async function verifyCatalogQuestCheckpoint(wasm, readCatalog, rememberWave, checkpoint,
   {restore = false, current = () => true} = {}) {
@@ -47,7 +43,7 @@ export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false
     if (entry.kind !== "quest_json") continue;
     quest = DECODER.decode(checked.value);
     if (resume) {
-      if (await catalogQuestWaveDigest(wasm, quest, plan.wave_index) !== plan.wave_digest)
+      if (wasm.quest_checkpoint_wave_digest(quest, plan.wave_index) !== plan.wave_digest)
         return corruptData("game_assets", entry.path, "checkpoint_wave_hash_mismatch");
     }
   }
@@ -55,7 +51,7 @@ export async function readCatalogQuestInputs(wasm, marker, plan, {resume = false
 }
 
 export async function saveCatalogQuestWave(wasm, context, wave, storage, input, current) {
-  const waveDigest = await catalogQuestWaveDigest(wasm, input.quest, wave.wave_index());
+  const waveDigest = wasm.quest_checkpoint_wave_digest(input.quest, wave.wave_index());
   return storage.savePreparedWave(wave, waveDigest, async checkpoint => {
     if (input.marker !== context.readMarker()) return fail(QUEST_DATA_CHANGED);
     if (!current()) return fail("クエストの開始操作が更新されました。");

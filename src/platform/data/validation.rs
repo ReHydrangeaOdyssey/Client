@@ -1,5 +1,6 @@
 use crate::platform::response;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn validate_skill_sources(text: &str) -> String {
@@ -41,5 +42,12 @@ pub fn validate_game_assets_sources(manifest: &str, files: &str) -> String {
 pub fn quest_checkpoint_wave(quest_json: &str, wave_index: u32) -> Result<Vec<u8>, JsValue> {
     crate::quest::checkpoint::raw_wave_bytes(quest_json, wave_index)
         .map(<[u8]>::to_vec)
+        .map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
+pub fn quest_checkpoint_wave_digest(quest_json: &str, wave_index: u32) -> Result<String, JsValue> {
+    crate::quest::checkpoint::raw_wave_bytes(quest_json, wave_index)
+        .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
         .map_err(|error| JsValue::from_str(&error))
 }
