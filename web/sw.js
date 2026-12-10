@@ -541,7 +541,9 @@ async function handleBuildMessage(event) {
       return {ok:false, reason:"worker_build_mismatch"};
     const cache = await caches.open(candidate.cacheName);
     const manifest = await cachedManifest(cache, candidate.manifestHash);
-    if (manifest?.client_build_id !== candidate.id) return {ok:false, reason:"invalid_candidate_cache"};
+    if (manifest?.client_build_id !== candidate.id ||
+        (manifest.schema_version === 3 && !hasFixedBuildShell(manifest)))
+      return {ok:false, reason:"invalid_candidate_cache"};
     if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
         !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
         !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))

@@ -318,9 +318,13 @@ test("starting a Build trial requires the Active revision that was verified", as
   const previousManifest = JSON.stringify({schema_version:3,client_build_id:7,files:[
     {path:"./"+supervisorPath,size_bytes:supervisor.length,sha256:sha256(supervisor)},
   ]});
-  const candidateManifest = JSON.stringify({
-    schema_version:3,client_build_id:8,supported_dictionary_schema_versions:[1],files:[],
+  const shell = [["./index.html","html"], ["./build-state.js","javascript"],
+    ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]]
+    .map(([path,kind]) => ({path,kind,size_bytes:supervisor.length,sha256:sha256(supervisor)}));
+  const makeCandidateManifest = files => JSON.stringify({
+    schema_version:3,client_build_id:8,supported_dictionary_schema_versions:[1],files,
   });
+  let candidateManifest = makeCandidateManifest(shell.slice(0, -1));
   const old = {id:7,manifestHash:sha256(previousManifest),cacheName:"previous",active_revision:5,
     dictionary:{dictionary_version:2,manifest_sha256:"b".repeat(64)}};
   const hash = sha256(candidateManifest);
@@ -343,7 +347,8 @@ test("starting a Build trial requires the Active revision that was verified", as
       cacheReads++;
       if (name === "previous")
         return new Response(url.endsWith("/"+supervisorPath) ? supervisor : previousManifest);
-      if (name === candidate.cacheName) return new Response(candidateManifest);
+      if (name === candidate.cacheName)
+        return new Response(url.endsWith("/static_manifest.json") ? candidateManifest : supervisor);
     }})},
     event:{source:{id:"owner"},data:{type:"client-build-begin",candidate,expectedRevision:old.manifestHash,
       expectedBuildId:7,expectedActiveRevision:4,dictionaryOperation:null,deadline:Date.now()+30_000}},
@@ -353,6 +358,11 @@ test("starting a Build trial requires the Active revision that was verified", as
   assert.equal((await handle()).reason,"active_build_changed");
   assert.equal(cacheReads,0);
   context.event.data.expectedActiveRevision = 5;
+  assert.equal((await handle()).reason,"invalid_candidate_cache");
+  assert.equal(state.pending,undefined);
+  candidateManifest = makeCandidateManifest(shell);
+  candidate.manifestHash = sha256(candidateManifest);
+  candidate.cacheName = "reorsg-build-candidate-" + candidate.manifestHash;
   advanceBeforeCommit = true;
   assert.equal((await handle()).reason,"active_build_changed");
   assert.equal(state.active.active_revision,6);
