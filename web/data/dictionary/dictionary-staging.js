@@ -3,7 +3,7 @@ import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/manage
 import {readAssetVerification} from "../storage/asset-verification.js";
 
 import {checkedDictionaryReplacement} from "./dictionary-activation.js";
-import {GENERATIONS_PATH, readVerifiedDictionary} from "./dictionary-generation.js";
+import {GENERATIONS_PATH, readVerifiedDictionary} from "./dictionary-generation-files.js";
 import {policy} from "./dictionary-policy.js";
 import {readActiveRecord} from "./dictionary-pointer.js";
 

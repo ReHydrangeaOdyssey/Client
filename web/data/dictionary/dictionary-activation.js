@@ -3,7 +3,7 @@ import {assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 
-import {EXTENSIONS, GENERATIONS_PATH, readVerifiedDictionary} from "./dictionary-generation.js";
+import {EXTENSIONS, GENERATIONS_PATH, readVerifiedDictionary} from "./dictionary-generation-files.js";
 import {policy} from "./dictionary-policy.js";
 import {ACTIVE_RECORD_FILENAME, readActiveRecord} from "./dictionary-pointer.js";
 

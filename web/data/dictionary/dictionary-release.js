@@ -1,6 +1,7 @@
 import {assetPolicy, digest, fail, ok, opfsDirectory, readDirectoryFile, readOpfsFileIfPresent,
   writeFile} from "../../shared/io.js";
-import {GENERATIONS_PATH, prepareVersionedDictionary} from "./dictionary-generation.js";
+import {GENERATIONS_PATH} from "./dictionary-generation-files.js";
+import {prepareVersionedDictionary} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../storage/offline-store.js";
 import {verifiedBytes} from "../distribution/distribution-files.js";
 import {acquireReleaseFiles, cachedDictionaryBytes, fetchDictionaryFile, readMatchingDictionary,

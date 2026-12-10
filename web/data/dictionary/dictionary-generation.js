@@ -6,10 +6,9 @@ import {managedAssetInventory, managedAssetMarker} from "../managed-assets/manag
 import {policy} from "./dictionary-policy.js";
 import {readActiveRecord} from "./dictionary-pointer.js";
 
-export const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
-const FILENAME = "assets_dict.json";
+import {EXTENSIONS, FILENAME, GENERATIONS_PATH, readVerifiedDictionary, writeVerifiedDictionary} from "./dictionary-generation-files.js";
+
 const STAGING_PATH = ["cache", "temp", "asset_dictionary"];
-export const GENERATIONS_PATH = ["assets", "dict", "generations"];
 
 async function downloadDictionary(path, limit, signal) {
   if (location.protocol !== "https:") throw new Error("Dictionary download requires HTTPS");
@@ -74,23 +73,6 @@ export async function stageDictionaryGeneration({validationLevel, digestListText
     throw error;
   }
   return {generationId, validationLevel, files};
-}
-
-export async function readVerifiedDictionary(directory, extension, metadata) {
-  const source = await directory.getDirectoryHandle(extension);
-  const file = await (await source.getFileHandle(FILENAME)).getFile();
-  if (file.size !== metadata.sizeBytes)
-    throw Object.assign(new Error(`Dictionary generation size mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
-  const bytes = await file.arrayBuffer();
-  if (await digest(bytes) !== metadata.sha256)
-    throw Object.assign(new Error(`Dictionary generation SHA-256 mismatch: ${extension}`), {name: "DictionaryIntegrityError"});
-  return bytes;
-}
-
-async function writeVerifiedDictionary(generation, key, bytes, metadata) {
-  const directory = await generation.getDirectoryHandle(key, {create: true});
-  await writeFile(directory, FILENAME, bytes);
-  await readVerifiedDictionary(generation, key, metadata);
 }
 
 async function placeDictionaryGeneration(generation) {
