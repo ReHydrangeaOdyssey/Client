@@ -43,7 +43,27 @@ impl Catalog {
         else {
             return json!({"ok":false,"kind":"missing","error":"指定されたQuestデータがありません。"});
         };
-        Self::known_quest_readiness(candidate, id)
+        let path = &candidate.quest_paths[&id];
+        Self::quest_file_failure(id, path, |path| {
+            self.status["failures"]
+                .as_array()?
+                .iter()
+                .find(|failure| failure["path"] == path)
+        })
+        .cloned()
+        .unwrap_or_else(|| Self::known_quest_readiness(candidate, id))
+    }
+
+    fn quest_file_failure<'a>(
+        id: u32,
+        path: &str,
+        lookup: impl Fn(&str) -> Option<&'a Value>,
+    ) -> Option<&'a Value> {
+        let metadata = format!("./assets/data/quest_metadata/{id}.json");
+        [path, metadata.as_str()]
+            .into_iter()
+            .filter_map(lookup)
+            .min_by_key(|failure| failure["kind"] != "invalid_published_data")
     }
 
     fn known_quest_readiness(candidate: &Sources, id: u32) -> Value {
@@ -89,11 +109,8 @@ impl Catalog {
                 .quest_paths
                 .iter()
                 .map(|(&id, path)| {
-                    let metadata = format!("./assets/data/quest_metadata/{id}.json");
-                    let failure = [path.as_str(), metadata.as_str()]
-                        .into_iter()
-                        .filter_map(|path| failures.get(path).copied())
-                        .min_by_key(|failure| failure["kind"] != "invalid_published_data");
+                    let failure =
+                        Self::quest_file_failure(id, path, |path| failures.get(path).copied());
                     let readiness = failure
                         .cloned()
                         .unwrap_or_else(|| Self::known_quest_readiness(candidate, id));

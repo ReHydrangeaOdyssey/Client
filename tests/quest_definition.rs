@@ -2654,6 +2654,16 @@ fn unresolved_skill_blocks_only_its_quest() {
         partial_catalog.quest_entries()[0]["readiness"],
         corrupt_metadata
     );
+    assert_eq!(partial_catalog.quest_ready(&json!(2)), corrupt_metadata);
+    assert_eq!(
+        partial_catalog
+            .quest_checkpoint_inputs(
+                r#"{"quest_id":2}"#,
+                &json!({"schema_version":1,"files":complete_entries}).to_string(),
+            )
+            .unwrap()["blocked"],
+        corrupt_metadata
+    );
     let available_entries = complete_entries
         .iter()
         .filter(|entry| entry["path"] != "./assets/quest/1.json")
