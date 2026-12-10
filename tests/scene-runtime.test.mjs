@@ -24,7 +24,7 @@ import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
-import {runPlannedImportPhases, savePlannedImports} from "../web/data/asset-import-plan.js";
+import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../web/data/asset-import-plan.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -883,6 +883,25 @@ test("material import result filtering resets pagination and handles empty categ
   filter.value = "保留";
   filter.change();
   assert.equal(text.textContent, "該当する項目がありません。");
+});
+
+test("large material candidate scans yield to cancellation and keep exact counts", async () => {
+  for (const total of [10_000, 40_000]) {
+    const files = Array.from({length:total}, (_, index) => ({
+      name:`${index}.${index % 2 ? "png" : "txt"}`, size:32,
+      useFile() { assert.fail("Candidate enumeration must not read payloads"); },
+    }));
+    const controller = new AbortController();
+    let cancelledCount = 0;
+    setTimeout(() => controller.abort(), 0);
+    await assert.rejects(selectImportCandidates(files, () => { cancelledCount++; }, controller.signal),
+      {name:"AbortError"});
+    assert.ok(cancelledCount > 0 && cancelledCount < total / 2);
+    let excluded = 0;
+    const selected = await selectImportCandidates(files, () => { excluded++; });
+    assert.equal(selected.length, total / 2);
+    assert.equal(excluded, total / 2);
+  }
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {

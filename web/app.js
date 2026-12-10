@@ -720,8 +720,8 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         if (move) moveResult = await movedSources.remove(reader);
         return;
       }
-      const candidates = selectImportCandidates(found, (source, reason) =>
-        importEntries.push({path: source.path, kind: "除外", description: excludedReasons[reason]}));
+      const candidates = await selectImportCandidates(found, (source, reason) =>
+        importEntries.push({path: source.path, kind: "除外", description: excludedReasons[reason]}), signal);
       total = candidates.length;
       const totalBytes = candidates.reduce((sum, source) => sum + source.size, 0);
       setTotal(total);

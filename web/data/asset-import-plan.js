@@ -2,10 +2,15 @@ import {boundary, ok} from "../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
 import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
+import {MAX_BATCH_ITEMS} from "./asset-import-records.js";
 
-export function selectImportCandidates(sources, onExcluded) {
+const yieldForImportControls = () => new Promise(resolve => setTimeout(resolve, 0));
+
+export async function selectImportCandidates(sources, onExcluded, signal) {
   const candidates = [];
-  for (const source of sources) {
+  for (const [index, source] of sources.entries()) {
+    if (index > 0 && index % MAX_BATCH_ITEMS === 0) await yieldForImportControls();
+    signal?.throwIfAborted();
     const check = checkImportCandidate(source);
     if (!check.ok) throw new Error(check.error);
     if (check.value === null) candidates.push(source);
@@ -17,7 +22,8 @@ export function selectImportCandidates(sources, onExcluded) {
 async function initialImportCandidateIndex(candidates, candidatePaths, signal) {
   const byPath = new Map();
   const bySource = new Map();
-  for (const source of candidates) {
+  for (const [index, source] of candidates.entries()) {
+    if (index > 0 && index % MAX_BATCH_ITEMS === 0) await yieldForImportControls();
     signal?.throwIfAborted();
     const paths = await candidatePaths(source);
     signal?.throwIfAborted();
@@ -101,7 +107,8 @@ export async function planImportCandidates(candidates, {plan, preflight, signal,
   const planned = [];
   const names = new Map();
   for (const {name} of candidates) addImportName(names, name);
-  for (const source of candidates) {
+  for (const [index, source] of candidates.entries()) {
+    if (index > 0 && index % MAX_BATCH_ITEMS === 0) await yieldForImportControls();
     signal.throwIfAborted();
     progress(`取込計画の確認中…\n${source.path}`);
     const attempt = await boundary(async () => {
