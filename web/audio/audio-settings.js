@@ -3,12 +3,20 @@ import {readSettingText, writeValidatedSetting} from "../data/storage/settings-f
 import {reportError} from "../shared/error-log.js";
 import {boundary} from "../shared/io.js";
 import {storageError} from "../shared/user-error.js";
-import {rustCore} from "../shared/rust-core.js";
+import {isRustCoreReady, rustCore} from "../shared/rust-core.js";
 
 const filename = "audio_volumes.json";
 const kinds = ["bgm", "se", "voice"];
 
 function parseVolumes(text) {
+  // Recovery settings can read saved values before the WASM core is available.
+  if (!isRustCoreReady()) {
+    const volumes = JSON.parse(text);
+    if (!volumes || Object.keys(volumes).length !== kinds.length ||
+        kinds.some(kind => !Number.isInteger(volumes[kind]) || volumes[kind] < 0 || volumes[kind] > 100))
+      throw new Error("音量設定の形式が不正です。");
+    return volumes;
+  }
   const result = JSON.parse(rustCore().parse_audio_volumes(text));
   if (result.error === "invalid_audio_settings_json") throw new SyntaxError("音量設定のJSONが不正です。");
   if (!result.ok) throw new Error(result.error);

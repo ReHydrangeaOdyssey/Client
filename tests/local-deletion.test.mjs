@@ -1,4 +1,5 @@
 import core from "./wasm-core.mjs";
+import {setRustCore} from "../web/shared/rust-core.js";
 import {createHash} from "node:crypto";
 import {deflateRawSync} from "node:zlib";
 import assert from "node:assert/strict";
@@ -883,6 +884,13 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
   assert.match(status.textContent,/保存しました/);
+  setRustCore(null);
+  try {
+    assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
+    await settings.loadSaved(null);
+    assert.equal(fields.bgm.value,10);
+  } finally { setRustCore(core); }
+  await settings.loadSaved(null);
   env.files.set("settings/audio_volumes.json", '{"bgm":10.0,"se":1e2,"voice":0}');
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:100,voice:0});
   env.files.set("settings/audio_volumes.json", '{"bgm":10,"se":100.5,"voice":0}');

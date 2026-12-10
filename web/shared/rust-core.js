@@ -1,6 +1,7 @@
 let core = null;
 
 export function setRustCore(value) { core = value; }
+export function isRustCoreReady() { return core !== null; }
 
 export function rustCore() {
   if (!core) throw new Error("Rust/WASM core must be initialized before creating browser adapters");
