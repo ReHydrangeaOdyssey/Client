@@ -10,6 +10,8 @@ import {rustCore} from "../shared/rust-core.js";
 const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
 function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
 const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
+// Increment the contract for a use when its accepted inputs or decoding rules change.
+const PARSER_CONTRACT = Object.freeze({scene_image:1, bgm:1, se:1, voice:1});
 const canonicalPathIndexes = new WeakMap();
 function pathKey(path) {
   const result = assetPolicy("assetPathKey", path);
@@ -43,6 +45,8 @@ export class SceneAssets {
   #readBuildAsset;
   #admissionAssets = new WeakMap();
   #localChangeRevision = 0;
+  #validation = new Map();
+  #contentHashes = new Map();
   constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,readBuildAsset,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -241,6 +245,8 @@ export class SceneAssets {
   }
   invalidateDictionaries() {
     this.#localChangeRevision++;
+    this.#validation.clear();
+    this.#contentHashes.clear();
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
@@ -311,7 +317,7 @@ export class SceneAssets {
         const asset = await this.#readBuildAsset("assets/" + path);
         signal?.throwIfAborted();
         if (!asset.blob.size) throw new Error("Empty asset: " + file);
-        return asset;
+        return {...asset, path};
       }
       const blob = await this.#readPhysicalAsset(file, path);
       signal?.throwIfAborted();
@@ -325,7 +331,7 @@ export class SceneAssets {
         }
         tracked.files.set(path, hash);
       }
-      return {blob, hash};
+      return {blob, hash, path};
     } catch (error) {
       if (!signal?.aborted) this.onUnavailableAsset?.(pathKey(path));
       throw error;
@@ -352,11 +358,58 @@ export class SceneAssets {
     return blob;
   }
   async bytes(file, {signal} = {}) {
-    const {blob, hash} = await this.#resolveFile(file, signal);
+    const {blob, hash, path} = await this.#resolveFile(file, signal);
     signal?.throwIfAborted();
     const bytes = await blob.arrayBuffer();
     signal?.throwIfAborted();
-    return {bytes, hash: hash ?? await digest(bytes), extension: extensionOf(file)};
+    const contentHash = hash ?? await digest(bytes);
+    signal?.throwIfAborted();
+    return {bytes, hash:contentHash, path, extension:extensionOf(file)};
+  }
+  #useKey(path, hash, useKind) {
+    return JSON.stringify([path, hash, this.dictionaryGenerationId, useKind, PARSER_CONTRACT[useKind]]);
+  }
+  useValidation(path, hash, useKind) {
+    const entry = this.#validation.get(this.#useKey(path, hash, useKind));
+    return entry ? {...entry} : {state:"not_checked", local_change_revision:this.#localChangeRevision};
+  }
+  async decodeForUse(file, useKind, signal, decode, dispose) {
+    const parserContract = PARSER_CONTRACT[useKind];
+    if (!Number.isInteger(parserContract)) throw new Error("Unknown asset use: " + useKind);
+    const revision = this.#localChangeRevision;
+    const loaded = await this.bytes(file, {signal});
+    const current = expected => !signal?.aborted && expected === this.#localChangeRevision;
+    if (!current(revision)) throw signal?.reason ?? new Error("素材の検証要求が失効しました。");
+    const path = "./assets/" + loaded.path;
+    const previousHash = this.#contentHashes.get(path);
+    if (previousHash !== undefined && previousHash !== loaded.hash) {
+      for (const [key, entry] of this.#validation) {
+        if (entry.path === path) this.#validation.delete(key);
+      }
+      this.#localChangeRevision++;
+    }
+    this.#contentHashes.set(path, loaded.hash);
+    const startedAt = this.#localChangeRevision;
+    const key = this.#useKey(path, loaded.hash, useKind);
+    const pending = {path, state:"checking", local_change_revision:startedAt};
+    this.#validation.set(key, pending);
+    const finish = (state, error) => {
+      if (current(startedAt) && this.#validation.get(key) === pending)
+        this.#validation.set(key, {...pending, state, ...(error && {error})});
+    };
+    try {
+      const resource = await decode(loaded);
+      if (!current(startedAt)) {
+        dispose(resource);
+        throw signal?.reason ?? new Error("素材の検証要求が失効しました。");
+      }
+      finish("usable");
+      return resource;
+    } catch (error) {
+      finish("unavailable", error?.detailCode ?? error?.supportCode ?? error?.name ?? "decode_failed");
+      if (this.#validation.get(key) === pending) this.#validation.delete(key);
+      throw error;
+    }
   }
   async image(data, {signal} = {}) {
     signal?.throwIfAborted();
@@ -365,11 +418,12 @@ export class SceneAssets {
       if(!this.spriteDecoder)throw new Error("unsupported_format: plist sprite decoder is not connected");
       return this.spriteDecoder(data.source,this,signal);
     }
-    const {bytes,extension}=await this.bytes(data.file,{signal}),signature=new Uint8Array(bytes);
-    signal?.throwIfAborted();
-    let mime;
-    try{mime=rustCore().image_mime(extension,signature);}catch(error){throw new Error(String(error)+": "+data.file);}
-    return createImageBitmap(new Blob([bytes],{type:mime}),{premultiplyAlpha:"none",imageOrientation:"none"});
+    return this.decodeForUse(data.file, "scene_image", signal, ({bytes, extension}) => {
+      let mime;
+      try { mime = rustCore().image_mime(extension, new Uint8Array(bytes)); }
+      catch (error) { throw new Error(String(error) + ": " + data.file); }
+      return createImageBitmap(new Blob([bytes], {type:mime}), {premultiplyAlpha:"none", imageOrientation:"none"});
+    }, image => image.close());
   }
   async animation(data) {
     if(!this.animationDecoder)throw new Error("unsupported_format: ExportJson decoder is not connected");
@@ -398,7 +452,7 @@ export class SceneAssets {
     let failure;
     for(const file of resolved.value){
       signal?.throwIfAborted();
-      try{return await this.audio({file,persistKey,signal});}catch(error){
+      try{return await this.audio({file,persistKey,signal,useKind:"voice"});}catch(error){
         signal?.throwIfAborted();failure=error;
       }
     }
@@ -409,7 +463,7 @@ export class SceneAssets {
     const resolved=assetPolicy("effectReferenceText",this.dictionaries.get("hca").voiceText,reference);
     if(!resolved.ok)throw new Error(resolved.error);
     for(const file of resolved.value){
-      try{return await this.audio({file});}catch(error){
+      try{return await this.audio({file,useKind:"se"});}catch(error){
         if(error.name!=="NotFoundError"&&error.cause?.name!=="NotFoundError")throw error;
       }
     }

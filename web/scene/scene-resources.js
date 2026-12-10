@@ -123,7 +123,7 @@ export function prepareSceneAudio(state, reference) {
   if (!data) return;
   const pending = Promise.resolve().then(() => {
     if (!state.disposed && !state.signal?.aborted) return state.assets.audio(state.signal
-      ? {...data, signal:state.signal, persistKey:false} : data);
+      ? {...data, useKind:kind, signal:state.signal, persistKey:false} : {...data, useKind:kind});
   }).then(resource => {
     if (state.disposed || state.signal?.aborted) {
       resource?.dispose?.();

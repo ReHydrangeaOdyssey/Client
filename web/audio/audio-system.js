@@ -20,9 +20,9 @@ export class AudioSystem {
   }
   async prepare(data,assets) {
     data.signal?.throwIfAborted();
-    const loaded=await assets.bytes(data.file,{signal:data.signal});
-    return this.prepareBytes(loaded.bytes,loaded.hash,data.file.split('/').at(-1), "hca",
-      {persistKey:data.persistKey, signal:data.signal});
+    return assets.decodeForUse(data.file, data.useKind, data.signal, ({bytes, hash}) =>
+      this.prepareBytes(bytes, hash, data.file.split("/").at(-1), "hca",
+        {persistKey:data.persistKey, signal:data.signal}), resource => resource.dispose());
   }
   async prepareBytes(bytes, hash, filename, codec = "hca", options) {
     return prepareDecodedAudio(bytes, hash, filename, codec, options);

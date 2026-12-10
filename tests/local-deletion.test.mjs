@@ -360,6 +360,38 @@ test("Quest admission rejects changed bytes even without a legacy verification r
   next.close();
 });
 
+test("one successful audio use does not validate another and invalidation discards late decodes", async () => {
+  const assets = new SceneAssets();
+  const path = "./assets/audio/test.hca";
+  const hash = "a".repeat(64);
+  assets.bytes = async () => ({path:"audio/test.hca", hash});
+  const audio = {};
+  await assets.decodeForUse(path, "voice", undefined, () => audio, () => {});
+  assert.equal(assets.useValidation(path, hash, "voice").state, "usable");
+  assert.equal(assets.useValidation(path, hash, "bgm").state, "not_checked");
+  await assert.rejects(assets.decodeForUse(path, "bgm", undefined, () => {
+    throw Object.assign(new Error("Invalid header"), {supportCode:"header_invalid"});
+  }, () => {}));
+  assert.equal(assets.useValidation(path, hash, "bgm").error, "header_invalid");
+
+  let announce;
+  const started = new Promise(resolve => { announce = resolve; });
+  let resolveDecode;
+  const completion = new Promise(resolve => { resolveDecode = resolve; });
+  const disposed = [];
+  const late = assets.decodeForUse(path, "se", undefined, () => {
+    announce();
+    return completion;
+  }, resource => disposed.push(resource));
+  await started;
+  assert.equal(assets.useValidation(path, hash, "se").state, "checking");
+  assets.invalidateDictionaries();
+  resolveDecode(audio);
+  await assert.rejects(late, /失効/);
+  assert.deepEqual(disposed, [audio]);
+  assert.equal(assets.useValidation(path, hash, "se").state, "not_checked");
+});
+
 test("cancelling a static distribution write preserves the previous committed file", async t => {
   const env = browser();
   t.after(() => env.restore());
