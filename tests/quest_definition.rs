@@ -2721,6 +2721,13 @@ fn unresolved_skill_blocks_only_its_quest() {
                 .unwrap()
                 .ends_with(":invalid_utf8")
         );
+        assert!(catalog.fixed_feature_diagnostic(path).unwrap().is_some());
+        let companion = if path == metadata_path {
+            "./assets/quest/2.json"
+        } else {
+            metadata_path
+        };
+        assert_eq!(catalog.fixed_feature_diagnostic(companion).unwrap(), None);
     }
     let invalid_manifest = json!({"schema_version":1,"files":invalid_entries}).to_string();
     let checkpoint = json!({"quest_id":1}).to_string();
