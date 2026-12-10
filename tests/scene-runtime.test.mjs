@@ -1146,6 +1146,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   let oldStatus = 410;
   let oldBody = old;
   let latestFixed = latest;
+  let latestFixedStatus = 200;
   const handlers = new Map();
   runInNewContext(worker,{
     self:{location:new URL("sw.js",scope),registration:{scope},
@@ -1158,7 +1159,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
       requests.push(path);
       if (path === "builds/7/static_manifest.json") return new Response(oldBody,{status:oldStatus});
       if (path === "static_manifest.json") return new Response(published);
-      if (path === "builds/8/static_manifest.json") return new Response(latestFixed);
+      if (path === "builds/8/static_manifest.json") return new Response(latestFixed,{status:latestFixedStatus});
       assert.fail(path);
     },
   });
@@ -1183,6 +1184,12 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   assert.equal(inconsistent.path,"builds/8/static_manifest.json");
   assert.equal(inconsistent.logContext.expected_sha256,sha256(latest));
   assert.equal(inconsistent.logContext.actual_sha256,sha256(latestFixed));
+  latestFixedStatus = 503;
+  const fixedRequest = await prepare();
+  assert.equal(fixedRequest.reason,"fixed_build_manifest_request_failed");
+  assert.equal(fixedRequest.path,"builds/8/static_manifest.json");
+  assert.equal(fixedRequest.httpStatus,503);
+  latestFixedStatus = 200;
   requests.length = 0;
   oldStatus = 200;
   oldBody = old + " ";

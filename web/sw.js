@@ -300,9 +300,17 @@ async function saveBootstrap() {
   }
 }
 
+function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
+  return Object.assign(new Error(reason), {path,
+    bootstrapFailure:{ok:false, reason, path, httpStatus, logContext}});
+}
+
 async function fixedBootstrapRelease(signal) {
   const options = {cache:"no-store", mode:"same-origin", redirect:"error", signal};
   const latest = await fetch(bootstrapUrl(MANIFEST), options);
+  if (!latest.ok)
+    throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
+      {stage:"fetch_published_manifest"});
   const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
   const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
   if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1 ||
@@ -311,17 +319,15 @@ async function fixedBootstrapRelease(signal) {
   const base = bootstrapUrl(directory);
   const pinned = await fetch(new URL(MANIFEST, base), options);
   const hash = await sha256(raw);
+  const expected = {actual_build_id:manifest.client_build_id, expected_sha256:hash, expected_size:raw.byteLength};
+  if (!pinned.ok)
+    throw bootstrapManifestFailure("fixed_build_manifest_request_failed", directory + MANIFEST, pinned.status,
+      {...expected, stage:"fetch_fixed_manifest"});
   const fixed = await readBootstrapBytes(pinned, BOOTSTRAP_MANIFEST_LIMIT);
   const actual = await sha256(fixed);
-  if (actual !== hash) {
-    const error = new Error("Bootstrap fixed manifest hash mismatch");
-    error.bootstrapFailure = {ok:false, reason:"fixed_build_manifest_conflict",
-      path:directory + MANIFEST, httpStatus:pinned.status, logContext:{
-        stage:"compare_published_and_fixed_manifest", actual_build_id:manifest.client_build_id,
-        expected_sha256:hash, actual_sha256:actual, expected_size:raw.byteLength, actual_size:fixed.byteLength,
-      }};
-    throw error;
-  }
+  if (actual !== hash)
+    throw bootstrapManifestFailure("fixed_build_manifest_conflict", directory + MANIFEST, pinned.status,
+      {...expected, stage:"compare_published_and_fixed_manifest", actual_sha256:actual, actual_size:fixed.byteLength});
   return {base, manifest, hash, raw};
 }
 
