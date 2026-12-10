@@ -1,4 +1,5 @@
 import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
+import {boundary} from "../shared/io.js";
 
 export function createGameDataStatus({dataRetry, current, source, checkGameDataRevision, redownload}) {
   const taskLabel = document.querySelector("#game-data-task");
@@ -21,10 +22,15 @@ export function createGameDataStatus({dataRetry, current, source, checkGameDataR
       const check = async () => {
         if (dataRetry.disabled) return;
         dataRetry.disabled = true;
-        const revision = await checkGameDataRevision();
-        if (!current() || dataRetry.onclick !== check) return;
-        status.textContent = [diagnostics, revision.userMessage].filter(Boolean).join("\n");
-        dataRetry.disabled = false;
+        try {
+          const checked = await boundary(checkGameDataRevision);
+          if (!current() || dataRetry.onclick !== check) return;
+          const message = checked.ok ? checked.value.userMessage :
+            gameDataError(checked, "GAME_DATA_REVISION_CHECK_FAILED", "修正版を確認できませんでした。");
+          status.textContent = [diagnostics, message].filter(Boolean).join("\n");
+        } finally {
+          if (current() && dataRetry.onclick === check) dataRetry.disabled = false;
+        }
       };
       dataRetry.onclick = check;
     } else {
