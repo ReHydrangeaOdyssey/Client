@@ -354,6 +354,10 @@ test("the fixed entry is served from verified recovery bytes without the game ca
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
   assert.equal(await response.text(), files.get("bootstrap/index.html"));
   assert.equal(stores.size, 1);
+  online = true;
+  await runInContext("rememberBootstrap()", context);
+  online = false;
+  assert.equal(await (await runInContext(styleRequest, context)).text(), files.get("bootstrap/bootstrap.css"));
   const activeFiles = new Map(files);
   activeFiles.set("bootstrap/index.html", "<title>Confirmed Build</title>");
   const activeManifest = JSON.stringify({schema_version:3, client_build_id:124,

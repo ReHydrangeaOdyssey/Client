@@ -297,7 +297,6 @@ async function readBootstrapBytes(response, limit) {
 async function saveBootstrap() {
   const cache = await caches.open(BOOTSTRAP_CACHE);
   for (const path of BOOTSTRAP_FILES.keys()) {
-    if (path === BOOTSTRAP_STYLE) continue;
     if (!await readBootstrapFile(path)) return downloadBootstrap(cache);
   }
 }
