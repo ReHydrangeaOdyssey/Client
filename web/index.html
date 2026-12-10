@@ -298,11 +298,13 @@
 <ol id="offline-draw-awards"></ol>
 <button id="offline-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
 </details>
-<details id="offline-gacha-inventory" hidden>
-<summary>所持キャラクター</summary>
+<section id="offline-gacha-inventory" aria-labelledby="offline-inventory-title" hidden>
+<h2 id="offline-inventory-title">所持キャラクター</h2>
 <p role="status"></p>
 <ol></ol>
-</details>
+<button id="offline-unit-inventory-retry" type="button" hidden>所持データの同期を再試行</button>
+</section>
+<p id="offline-unit-enhancement-status" role="status" hidden>キャラクター強化は現在利用できません。</p>
 <button id="game-data-retry" hidden>ゲームデータを再ダウンロード</button>
 <div id="game-data-master-diagnostics" hidden></div>
 <section id="offline-home-tools" aria-label="ホームのローカル操作" hidden>

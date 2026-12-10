@@ -39,9 +39,13 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     ["#offline-draw-awards", awards], ["#offline-draw-history", history], ["#offline-draw-lookup", lookup]]);
   const result = {querySelector:selector => nodes.get(selector)};
   nodes.set("#offline-draw-result", result);
-  const owned = {replaceChildren(){}};
-  const inventory = {querySelector:selector => selector === "ol" ? owned : {}};
+  const owned = {replaceChildren(...rows){ this.rows = rows; }};
+  const inventoryRetry = {}, inventoryStatus = {};
+  const inventory = {querySelector:selector => ({ol:owned, "[role=status]":inventoryStatus,
+    "#offline-unit-inventory-retry":inventoryRetry})[selector]};
   nodes.set("#offline-gacha-inventory", inventory);
+  const enhancement = {};
+  nodes.set("#offline-unit-enhancement-status", enhancement);
   const fallbackDraw = {dataset:{drawAction:"GACHA_RARE_1"}};
   const balances = {}, dataRepair = {}, repairStatus = {};
   const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
@@ -74,6 +78,8 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   let current = true;
   const ui = installOfflineEconomyUI(runtime, {current:() => current,
     readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
+    readDrawHistory:async () => ({owned:[null,{character_id:1001,owned_instance_id:3},null,
+      {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
     showError:(_detail, _message, code) => errors.push(code),
     repairGameData:async redownload => {
       repairRequests.push(redownload);
@@ -86,17 +92,14 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
   ui.setScene("gacha");
   assert.equal(result.hidden, false);
-  assert.equal(inventory.hidden, false);
+  assert.equal(inventory.hidden, true);
   assert.equal(gachaControls.hidden, false);
   current = false;
   result.open = true;
   result.ontoggle();
   assert.equal(gachaControls.hidden, true);
-  inventory.open = true;
-  inventory.ontoggle();
-  assert.equal(result.open, false);
-  inventory.open = false;
-  inventory.ontoggle();
+  result.open = false;
+  result.ontoggle();
   assert.equal(gachaControls.hidden, false);
   current = true;
   assert.match(fallbackDraw.textContent, /聖王石で1連（5）/);
@@ -208,6 +211,17 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
+  runtime.active = {scene:"unit_list"};
+  ui.setScene("unit_list");
+  await ui.refreshOfflineEconomy(null,true);
+  assert.equal(inventory.hidden,false);
+  assert.equal(result.hidden,true);
+  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
+  assert.deepEqual(owned.rows.map(row => row.children[0]),
+    ["Character ID 1001・所持個体 3","Character ID 1001・所持個体 4"]);
+  ui.setScene("unit_enhancement");
+  assert.equal(inventory.hidden,true);
+  assert.equal(enhancement.hidden,false);
 });
 
 test("Home progress ignores reads from an obsolete catalog or visit", async t => {
