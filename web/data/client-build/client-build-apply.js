@@ -6,7 +6,7 @@ import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictio
 import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
 import {managedAssetPathKeys} from "../managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
-import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../asset-source.js";
+import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "../distribution/distribution-worker.js";
 import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";

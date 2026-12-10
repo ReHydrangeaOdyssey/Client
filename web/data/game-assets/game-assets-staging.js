@@ -1,5 +1,5 @@
-import {boundary, writeFile} from "../shared/io.js";
-import {writeAssetBlob} from "./asset-blob.js";
+import {boundary, writeFile} from "../../shared/io.js";
+import {writeAssetBlob} from "../asset-blob.js";
 import {clientDataUrl, download} from "./asset-source.js";
 import {checkedBytes, commonFile, isRequiredEntryFailure, readStagedEntry, readVerifiedEntry} from "./game-assets-files.js";
 

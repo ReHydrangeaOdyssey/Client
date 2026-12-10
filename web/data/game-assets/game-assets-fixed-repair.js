@@ -1,12 +1,12 @@
-import {allocateLocalId} from "./offline-store.js";
-import {requireSettledAssetOperations} from "./asset-operation-guard.js";
-import {trackDestinationWrites} from "./asset-writer-state.js";
-import {buildStorageParts, isActiveBuildWritable} from "./client-build/client-build-storage.js";
-import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution/distribution-files.js";
+import {allocateLocalId} from "../offline-store.js";
+import {requireSettledAssetOperations} from "../asset-operation-guard.js";
+import {trackDestinationWrites} from "../asset-writer-state.js";
+import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {decodeFile, FEATURE_FILES} from "./game-assets-files.js";
-import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
-import {distributionBaseUrl} from "../shared/distribution-url.js";
-import {corruptData, invalidPublishedData} from "./data-validation.js";
+import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
+import {distributionBaseUrl} from "../../shared/distribution-url.js";
+import {corruptData, invalidPublishedData} from "../data-validation.js";
 
 function validateFeature(wasm, manifest, files, entry) {
   const catalog = new wasm.GameAssetsCore();

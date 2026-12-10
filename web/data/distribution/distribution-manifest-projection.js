@@ -1,5 +1,5 @@
 import {assetPolicy, digest} from "../../shared/io.js";
-import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../asset-source.js";
+import {GAME_ASSETS_MANIFEST_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {openBuildFile} from "../client-build/client-build-storage.js";
 
 const encoder = new TextEncoder();

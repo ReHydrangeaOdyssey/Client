@@ -1,5 +1,5 @@
-import {assetPolicy,fail,ok} from "../shared/io.js";
-import {rustCore} from "../shared/rust-core.js";
+import {assetPolicy,fail,ok} from "../../shared/io.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 export const CHARACTER_FALLBACK = "./assets/fallback_assets/character.png";
 export const GAME_ASSETS_SOURCE_PATH = "game_assets_source.json";

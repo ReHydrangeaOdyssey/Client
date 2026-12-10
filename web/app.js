@@ -11,14 +11,14 @@ import {recordActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionar
 import {selectClientBuild, selectedClientBuild} from "./data/client-build/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build/client-build-dictionary-journal.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
-import {GameAssets} from "./data/game-assets.js";
-import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
-import {checkGameplayEntry, checkOnlineFormationEntry, prepareStartupGameData} from "./data/startup-game-data.js";
+import {GameAssets} from "./data/game-assets/game-assets.js";
+import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
+import {checkGameplayEntry, checkOnlineFormationEntry, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup-recovery-ui.js";
-import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-data-revision.js";
-import {createGameDataStatus} from "./data/game-data-status.js";
-import {createGameDataPreparation} from "./data/game-data-preparation.js";
+import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
+import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
+import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";

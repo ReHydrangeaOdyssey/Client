@@ -1,8 +1,8 @@
-import {boundary, fail, ok} from "../shared/io.js";
-import {confirmCriticalSceneFiles} from "../scene/scene-resources.js";
-import {decodeScene} from "../scene/scene-schema.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {confirmCriticalSceneFiles} from "../../scene/scene-resources.js";
+import {decodeScene} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
-import {requireSettledAssetOperations} from "./asset-operation-guard.js";
+import {requireSettledAssetOperations} from "../asset-operation-guard.js";
 
 export function checkOnlineFormationEntry(name, session) {
   if (name === "edit_arena_formation" || name === "edit_guild_formation") {

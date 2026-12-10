@@ -1,8 +1,8 @@
 import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {GAME_ASSETS_MANIFEST_PATH} from "../asset-source.js";
+import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
-import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "../game-assets-files.js";
+import {decodeFile, FEATURE_FILES, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
 import {corruptData, validateStaticSources} from "../data-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
   verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";

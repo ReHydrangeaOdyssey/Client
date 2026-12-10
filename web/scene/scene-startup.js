@@ -1,6 +1,6 @@
 import {AudioSystem} from "../audio/audio-system.js";
 import {verifyTrialAudio} from "../audio/trial-audio.js";
-import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../data/game-data-diagnostics.js";
+import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../data/game-assets/game-data-diagnostics.js";
 import {WebGLRenderer} from "../graphics/webgl-renderer.js";
 import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";

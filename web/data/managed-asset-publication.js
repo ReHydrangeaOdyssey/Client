@@ -1,6 +1,6 @@
 import {fail, ok, opfsDirectory, readFileIfPresent, readOpfsFileIfPresent, writeFile} from "../shared/io.js";
 import {assetMatches, writeAssetBlob} from "./asset-blob.js";
-import {sameAssetSource} from "./asset-source.js";
+import {sameAssetSource} from "./game-assets/asset-source.js";
 import {managedAssetInventory, managedAssetMarker, MATERIALIZING} from "./managed-asset-paths.js";
 import {allocateLocalId} from "./offline-store.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "./asset-writer-state.js";

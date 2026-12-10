@@ -1,4 +1,4 @@
-import {fail} from "../shared/io.js";
+import {fail} from "../../shared/io.js";
 
 export function createGameDataPreparation(runtime, {
   dataRetry, dataStatus, current, refreshQuestSelection, verifyQuestResume,

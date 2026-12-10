@@ -1,8 +1,8 @@
 import {fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {reportError} from "../../shared/error-log.js";
 import {corruptData} from "../data-validation.js";
-import {FEATURE_FILES} from "../game-assets-files.js";
-import {CHARACTER_FALLBACK} from "../asset-source.js";
+import {FEATURE_FILES} from "../game-assets/game-assets-files.js";
+import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {buildStorageParts} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
 import {prioritizeInitialScenes} from "./distribution-scenes.js";

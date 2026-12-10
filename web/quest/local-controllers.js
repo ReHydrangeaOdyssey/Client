@@ -1,4 +1,4 @@
-import {audioErrorMessages} from "../data/game-data-diagnostics.js";
+import {audioErrorMessages} from "../data/game-assets/game-data-diagnostics.js";
 import {QuestPresentation} from "./quest-presentation.js";
 import {QuestBattleHud} from "./quest-battle-hud.js";
 import {installQuestFieldController} from "./quest-field-controller.js";

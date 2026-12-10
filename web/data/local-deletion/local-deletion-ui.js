@@ -2,7 +2,7 @@ import {boundary} from "../../shared/io.js";
 import {storageError, userError} from "../../shared/user-error.js";
 import {deletionPolicy} from "../offline-store.js";
 import {RETIRED_DELETION_CATEGORIES} from "./local-deletion.js";
-import {writerStopMessage} from "../game-data-diagnostics.js";
+import {writerStopMessage} from "../game-assets/game-data-diagnostics.js";
 
 function element(tag,text) {const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function operationError(failure) {

@@ -1,5 +1,5 @@
 import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
-import {boundary} from "../shared/io.js";
+import {boundary} from "../../shared/io.js";
 
 export function createGameDataStatus({dataRetry, current, source, checkGameDataRevision, redownload}) {
   const taskLabel = document.querySelector("#game-data-task");

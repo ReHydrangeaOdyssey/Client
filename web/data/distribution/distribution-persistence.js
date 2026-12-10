@@ -1,4 +1,4 @@
-import {CHARACTER_FALLBACK} from "../asset-source.js";
+import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {boundary, ok, readOpfsFile} from "../../shared/io.js";
 import {corruptData} from "../data-validation.js";
