@@ -25,6 +25,7 @@ export class QuestBattleController {
   #retryFieldPrepared = false;
   #nextWaveSaved = false;
   #nextWaveDisplayReady = false;
+  #waveRetired = false;
   #finalReward = null;
   #defeatSaved = false;
   #defeatShown = false;
@@ -128,7 +129,7 @@ export class QuestBattleController {
   get signal() { return this.#lifecycle.signal; }
   get completed() { return this.#finished && this.#outcome !== "defeat"; }
   get waveTransitionPending() { return this.#outcome === "next_wave"; }
-  get waveAwaitingDisplay() { return this.#nextWaveSaved && !this.#nextWaveDisplayReady; }
+  get waveAwaitingDisplay() { return this.#waveRetired && !this.#nextWaveDisplayReady; }
   get acceptsInput() {
     return !this.#endingPreparation && !this.#outcome && !this.#finished && !this.#failure && !this.signal.aborted;
   }
@@ -325,13 +326,15 @@ export class QuestBattleController {
         return this.#display.retire(objects);
       };
       if (this.#outcome === "next_wave") {
+        if (!this.#waveRetired) {
+          this.#waveRetired = true;
+          this.#results?.retiredWave?.();
+        }
         if (!this.#nextWaveSaved) {
           const saved = await this.#assets.advanceQuestWave(this.#wave, this.#storage, retire, () => !this.signal.aborted);
           if (!saved.ok) return saved;
           this.#nextWaveSaved = true;
           this.#savedWaveIndex = this.#wave.wave_index?.();
-          this.signal.throwIfAborted();
-          this.#results?.retiredWave?.();
         }
         this.signal.throwIfAborted();
         if (!this.#nextWaveDisplayReady) {
@@ -345,6 +348,7 @@ export class QuestBattleController {
         if (!activated.ok) return activated;
         this.#nextWaveSaved = false;
         this.#nextWaveDisplayReady = false;
+        this.#waveRetired = false;
         this.#outcome = null;
         this.#endingPreparation = false;
         this.#clearShown = false;

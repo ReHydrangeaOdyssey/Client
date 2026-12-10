@@ -470,6 +470,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
     coverKnockout: id => { calls.push(`cover KO ${id}`); return success(null); },
     heal: event => { calls.push(`heal ${event.target_instance_id} to ${event.hp}`); return success(null); },
     waveTransition: pending => { calls.push(pending ? "wave pending" : "wave ready"); },
+    retiredWave: () => { calls.push("retire notifications"); },
   });
   assert.equal((await battle.update()).value,"normal");
   assert.equal(lateHit(0).ok,false);
@@ -478,6 +479,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   assert.equal((await battle.update()).ok,false);
   assert.equal(battle.canRetryWaveEnd,true);
   assert.equal(battle.acceptsInput,false);
+  assert.equal(battle.waveAwaitingDisplay,true);
   assert.equal((await battle.update()).ok,false);
   assert.equal(battle.canRetryWaveEnd,true);
   assert.equal((await battle.update()).error,"clock unavailable");
@@ -486,7 +488,7 @@ test("Quest battle handoff resolves hits once and retries only the failed Wave s
   assert.equal(battle.canRetryWaveEnd,false);
   assert.equal(battle.acceptsInput,true);
   assert.deepEqual(calls,["select","hit 0","complete","cover KO 2","heal 2 to 7","heal 2 to 8","begin_preparation","boxes 8",
-    "pause","wave pending","clear next_wave","save","save","restart",
+    "pause","wave pending","clear next_wave","retire notifications","save","save","restart",
     "restart","resume","resume","wave ready"]);
 });
 
@@ -497,7 +499,7 @@ test("Stopping Quest presentation during a Wave save prevents stale display upda
   const saved = new Promise(resolve => { finishSave = resolve; });
   let waveIndex = 1;
   let freed = false;
-  let retired = false;
+  let restarted = false;
   const wave = {
     evaluate_wave_end: () => JSON.stringify({ok:true,value:"next_wave"}),
     wave_index: () => waveIndex,
@@ -511,10 +513,9 @@ test("Stopping Quest presentation during a Wave save prevents stale display upda
       return saved;
     },
   };
-  const display = {readiness:() => ({}), clear() {}, async waitForForeground() {}};
-  const battle = new QuestBattleController(assets,{wave,storage:{}},display,{
-    retiredWave: () => { retired = true; },
-  });
+  const display = {readiness:() => ({}), clear() {}, async waitForForeground() {},
+    restart() { restarted = true; }};
+  const battle = new QuestBattleController(assets,{wave,storage:{}},display);
   const transition = battle.update();
   const current = await Promise.race([saving, transition.then(() => null)]);
   assert.equal(typeof current,"function");
@@ -527,7 +528,7 @@ test("Stopping Quest presentation during a Wave save prevents stale display upda
   finishSave({ok:true,value:null});
   assert.equal((await transition).ok,false);
   assert.equal(battle.savedWaveIndex,2);
-  assert.equal(retired,false);
+  assert.equal(restarted,false);
   assert.equal(freed,true);
 });
 
