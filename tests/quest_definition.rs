@@ -2598,6 +2598,20 @@ fn unresolved_skill_blocks_only_its_quest() {
     );
     let readiness = complete_catalog.quest_ready(&json!(2));
     assert_eq!(readiness["ok"], true, "{readiness}");
+    let resources = complete_catalog
+        .quest_admission_resources(
+            2,
+            &json!({"formation_id": 1, "members":[{"character_id":1009,"position_no":1,"ability_ids":[0,0]}]}).to_string(),
+        )
+        .unwrap();
+    assert_eq!(resources["characters"], json!([1009]));
+    assert_eq!(resources["enemies"], json!([9]));
+    assert!(
+        resources["voices"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("voice/vo_char_1009_017_hca.hca"))
+    );
     let mut missing_skill_logic = complete_files.clone();
     missing_skill_logic.insert(
         logic_path.into(),

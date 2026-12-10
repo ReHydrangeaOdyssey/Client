@@ -334,6 +334,9 @@ impl GameAssetsCore {
     pub fn quest_normal_effects(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.quest_normal_effects(&wave.wave))
     }
+    pub fn quest_admission_resources(&self, quest_id: u32, party: &str) -> String {
+        crate::platform::response(self.0.quest_admission_resources(quest_id, party))
+    }
     pub fn quest_voice_references(&self, wave: &QuestWaveCore) -> String {
         crate::platform::response(self.0.quest_voice_references(&wave.wave))
     }

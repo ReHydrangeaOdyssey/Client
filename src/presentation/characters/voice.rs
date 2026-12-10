@@ -9,7 +9,6 @@ const NORMAL_ATTACK: i64 = 15;
 const COMBO_ATTACK: i64 = 16;
 const SPECIAL_ATTACK: i64 = 17;
 pub(crate) const DEATH: i64 = 21;
-#[cfg(target_arch = "wasm32")]
 pub(crate) const QUEST_VOICE_NUMBERS: [i64; 6] = [
     CONVERSATION_START,
     CONVERSATION_CLEAR,

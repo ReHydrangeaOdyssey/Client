@@ -1,5 +1,6 @@
 use super::Catalog;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 impl Catalog {
     fn quest_attack_effect_id(
@@ -50,20 +51,37 @@ impl Catalog {
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
     ) -> Result<Value, String> {
+        let allies = wave.roster.allies.iter().map(|unit| unit.battle.actor.id);
+        let enemies = wave
+            .plans
+            .iter()
+            .flat_map(|plan| &plan.enemies)
+            .map(|enemy| {
+                (
+                    enemy.identity.enemy_id,
+                    enemy.bosstype.is_some_and(|boss| boss > 1),
+                )
+            });
+        self.normal_effects_for(wave.quest_id(), allies, enemies)
+    }
+
+    fn normal_effects_for(
+        &self,
+        quest_id: u32,
+        allies: impl IntoIterator<Item = u32>,
+        enemies: impl IntoIterator<Item = (u32, bool)>,
+    ) -> Result<Value, String> {
         use crate::presentation::attack_effect::{FALLBACK, candidate_name};
-        use std::collections::BTreeSet;
 
         let mut names = BTreeSet::new();
-        for ally in &wave.roster.allies {
-            let effect =
-                self.quest_attack_effect_id(wave.quest_id(), ally.battle.actor.id, true)?;
+        for id in allies {
+            let effect = self.quest_attack_effect_id(quest_id, id, true)?;
             names.insert(candidate_name(effect, false, "r"));
         }
-        for enemy in wave.plans.iter().flat_map(|plan| &plan.enemies) {
-            let effect =
-                self.quest_attack_effect_id(wave.quest_id(), enemy.identity.enemy_id, false)?;
+        for (id, has_boss_variant) in enemies {
+            let effect = self.quest_attack_effect_id(quest_id, id, false)?;
             names.insert(candidate_name(effect, false, "l"));
-            if enemy.bosstype.is_some_and(|boss| boss > 1) {
+            if has_boss_variant {
                 names.insert(candidate_name(effect, true, "l"));
             }
         }
@@ -87,13 +105,15 @@ impl Catalog {
         &self,
         wave: &crate::quest::checkpoint::RestoredWave,
     ) -> Result<Value, String> {
+        self.voices_for(wave.roster.allies.iter().map(|unit| unit.battle.actor.id))
+    }
+
+    fn voices_for(&self, allies: impl IntoIterator<Item = u32>) -> Result<Value, String> {
         use crate::presentation::characters::voice::{QUEST_VOICE_NUMBERS, reference};
-        use std::collections::BTreeSet;
 
         let sources = self.verified_quest_sources()?;
         let mut references = BTreeSet::new();
-        for ally in &wave.roster.allies {
-            let id = ally.battle.actor.id;
+        for id in allies {
             let character = sources
                 .characters
                 .get(&id)
@@ -119,6 +139,60 @@ impl Catalog {
             );
         }
         Ok(json!(references))
+    }
+
+    pub fn quest_admission_resources(&self, quest_id: u32, party: &str) -> Result<Value, String> {
+        use crate::quest::{metadata::Wave, party::Snapshot, placement::Placement};
+
+        if self.quest_ready(&json!(quest_id))["ok"] != true {
+            return Err("Quest data has unresolved references".into());
+        }
+        let sources = self.verified_quest_sources()?;
+        let party: Snapshot = crate::serialization::json::parse(party)?;
+        sources.validate_party_skill_logic(&party)?;
+        let characters: BTreeSet<_> = party
+            .members
+            .iter()
+            .map(|member| member.character_id)
+            .collect();
+        let waves = sources
+            .quest_waves
+            .get(&quest_id)
+            .ok_or("Missing Quest waves")?;
+        let metadata = sources
+            .quest_metadata
+            .get(&quest_id)
+            .ok_or("Missing Quest metadata")?;
+        let mut enemy_variants = BTreeSet::new();
+        for (index, wave) in waves.iter().enumerate() {
+            let visual = metadata.wave(u32::try_from(index + 1).map_err(|_| "Invalid Wave index")?);
+            match (wave, visual) {
+                (Placement::Fixed(enemies), Some(Wave::Fixed { slots })) => {
+                    for enemy in enemies {
+                        let visual = slots
+                            .get(&enemy.slot.to_string())
+                            .ok_or("Missing fixed slot metadata")?;
+                        enemy_variants
+                            .insert((enemy.enemy.id, visual.bosstype.is_some_and(|boss| boss > 1)));
+                    }
+                }
+                (Placement::Auto { candidates, .. }, Some(Wave::Auto { candidates: slots }))
+                    if candidates.len() == slots.len() =>
+                {
+                    enemy_variants.extend(candidates.iter().zip(slots).map(|(enemy, visual)| {
+                        (enemy.id, visual.bosstype.is_some_and(|boss| boss > 1))
+                    }));
+                }
+                _ => return Err("Quest placement and metadata do not match".into()),
+            }
+        }
+        let enemies: BTreeSet<_> = enemy_variants.iter().map(|&(id, _)| id).collect();
+        let effects =
+            self.normal_effects_for(quest_id, characters.iter().copied(), enemy_variants)?;
+        let voices = self.voices_for(characters.iter().copied())?;
+        Ok(
+            json!({"questId":quest_id,"characters":characters,"enemies":enemies,"effects":effects,"voices":voices}),
+        )
     }
 
     pub fn quest_skill_timing(&self, skill_id: u32) -> Result<Value, String> {
