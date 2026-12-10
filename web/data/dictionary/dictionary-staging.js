@@ -2,7 +2,8 @@ import {opfsDirectory} from "../../shared/io.js";
 import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {readAssetVerification} from "../storage/asset-verification.js";
 
-import {GENERATIONS_PATH, checkedDictionaryReplacement, readVerifiedDictionary} from "./dictionary-generation.js";
+import {checkedDictionaryReplacement} from "./dictionary-activation.js";
+import {GENERATIONS_PATH, readVerifiedDictionary} from "./dictionary-generation.js";
 import {policy} from "./dictionary-policy.js";
 import {readActiveRecord} from "./dictionary-pointer.js";
 
@@ -10,9 +11,10 @@ import {dictionaryAssetFile, matchesObsoleteFile, obsoleteBackupPath, verifyRelo
 
 export {applyDictionaryObsoleteFiles} from "./dictionary-relocation-files.js";
 export {ACTIVE_DICTIONARY_PATH} from "./dictionary-pointer.js";
-export {activateDictionaryGeneration, activeDictionaryMatchesManifest,
+export {activateDictionaryGeneration, switchStaticDictionary} from "./dictionary-activation.js";
+export {activeDictionaryMatchesManifest,
   prepareDictionaryFromRevision, prepareDictionaryGeneration, repairActiveDictionaryGeneration,
-  stageDictionaryGeneration, switchStaticDictionary} from "./dictionary-generation.js";
+  stageDictionaryGeneration} from "./dictionary-generation.js";
 
 const ASSET_PATH_PREFIX = "./assets/";
 

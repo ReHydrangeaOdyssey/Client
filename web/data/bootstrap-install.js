@@ -4,7 +4,7 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {readFixedClientBuild} from "./distribution/distribution-metadata.js";
 import {stageClientBuild} from "./client-build/client-build-candidate.js";
 import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary/dictionary-release.js";
-import {checkedDictionaryReplacement} from "./dictionary/dictionary-generation.js";
+import {checkedDictionaryReplacement} from "./dictionary/dictionary-activation.js";
 import {syncDictionaryPointer} from "./dictionary/dictionary-pointer.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./storage/offline-store.js";
 import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
