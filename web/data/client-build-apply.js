@@ -184,9 +184,11 @@ export async function applyClientBuild({candidate, staged, active, scope, canApp
           if (!repeated.ok) return repeated;
         }
         const permission = await fetchDictionaryPolicy();
-        if (!permission.ok || !permission.value.enabled)
+        if (!permission.ok)
           return defer("運営の辞書更新許可を再確認できないため、更新を保留します。", "operator_policy_unavailable");
         await saveOperatorPolicy(permission.value.text, {locked:true});
+        if (!permission.value.enabled)
+          return defer("運営が素材辞書の更新を停止しています。", "operator_dictionary_update_disabled");
       }
       if (!canApply())
         return defer("現在の画面から更新を適用できません。", "game_operation_active");
