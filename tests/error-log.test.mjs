@@ -406,6 +406,26 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
   await activeCache.put(root + "bootstrap/bootstrap.css", new Response(activeFiles.get("bootstrap/bootstrap.css")));
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
+  const savedFiles = new Map(activeFiles);
+  savedFiles.set("static_manifest.json", activeManifest);
+  const opfs = (parts = []) => ({
+    getDirectoryHandle:async name => opfs([...parts, name]),
+    getFileHandle:async name => ({getFile:async () => {
+      assert.deepEqual(parts.slice(0, 3), ["game","versions","124"]);
+      const content = savedFiles.get([...parts.slice(3), name].join("/"));
+      assert.notEqual(content, undefined);
+      return new Blob([content]);
+    }}),
+  });
+  context.self.navigator.storage = {getDirectory:async () => opfs()};
+  const cachedActiveFiles = stores.get(active.cacheName);
+  stores.delete(active.cacheName);
+  assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
+  assert.equal(stores.has(active.cacheName), false);
+  savedFiles.set("bootstrap/bootstrap.css", "damaged stored stylesheet");
+  assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
+  delete context.self.navigator.storage;
+  stores.set(active.cacheName, cachedActiveFiles);
   await activeCache.put(root + "shared/error-log.js", new Response("damaged module"));
   assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
   stores.get("reorsg-bootstrap").set(`${root}__bootstrap_cache/${install.hash}/index.html`, new Response("wrong content"));

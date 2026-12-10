@@ -524,16 +524,18 @@ async function readBootstrapFile(path) {
 async function readActiveBootstrapFile(path) {
   if (!BOOTSTRAP_FILES.has(path) || typeof self.reorsgClientBuildState !== "function") return null;
   const {active} = await self.reorsgClientBuildState();
-  if (!active || !await caches.has(active.cacheName)) return null;
-  const cache = await caches.open(active.cacheName);
-  const manifest = await cachedManifest(cache, active.manifestHash);
+  if (!active) return null;
+  const cache = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
+  const cached = cache && await cachedManifest(cache, active.manifestHash);
+  const manifest = cached ?? await restoreFixedManifest(cache, active, false);
   if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id) return null;
   let selected = null;
   for (const [name, relative] of BOOTSTRAP_FILES) {
     const entry = manifest.files.find(file => file.path === relative);
     if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
-    const response = await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
+    const cachedResponse = cache && await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
+    const response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
     if (!response) return null;
     if (name === path) selected = response;
   }
