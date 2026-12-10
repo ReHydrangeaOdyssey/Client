@@ -35,6 +35,13 @@ impl StaticSources {
         }
     }
     pub fn insert(&mut self, path: &str, bytes: &[u8]) -> Value {
+        match path {
+            CONFIG => self.config = None,
+            INDEX => self.scene_index = None,
+            GAME_ASSETS_SOURCE => self.game_assets_source = None,
+            TITLE => self.title_validated = false,
+            _ => {}
+        }
         if path.starts_with(SCENE_DIRECTORY) {
             self.scene_files.insert(path.to_owned());
         }

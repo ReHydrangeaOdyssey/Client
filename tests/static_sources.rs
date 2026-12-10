@@ -51,6 +51,9 @@ fn startup_requires_title_scene_and_fixed_entry() {
         br#"{"scenes":[{"scene_name":"title","scene_id":1},{"scene_name":"home","scene_id":2}]}"#,
     );
     assert_eq!(sources.finish()["ok"], true);
+    assert_eq!(sources.insert("assets/scene/title.json", b"{")["ok"], false);
+    assert_eq!(sources.finish()["path"], "assets/scene/title.json");
+    sources.insert("assets/scene/title.json", scene.to_string().as_bytes());
     sources.declare_missing_scene("assets/scene/title.json");
     assert_eq!(sources.finish()["path"], "assets/scene/title.json");
     sources.insert("assets/scene/title.json", scene.to_string().as_bytes());
