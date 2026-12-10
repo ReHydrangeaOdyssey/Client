@@ -62,7 +62,7 @@ test("an obsolete Quest audio request cannot schedule its first PCM buffer", asy
     await pulling;
     current = false;
     finishPull({pcm:new Float32Array([0,0]), eof:true});
-    assert.deepEqual(await voice, {ok:false,error:"stale_audio"});
+    assert.deepEqual(await voice, {ok:false,error:"stale_audio",state:"not_requested"});
     assert.equal(closed,1);
     current = true;
     let failRequest;
@@ -74,7 +74,7 @@ test("an obsolete Quest audio request cannot schedule its first PCM buffer", asy
     await failingPull;
     current = false;
     failRequest(new Error("Decoder rejected obsolete request"));
-    assert.deepEqual(await obsolete, {ok:false,error:"stale_audio"});
+    assert.deepEqual(await obsolete, {ok:false,error:"stale_audio",state:"not_requested"});
     assert.deepEqual(errors,[]);
     assert.equal(closed,2);
   } finally { audio.destroy(); }
@@ -142,14 +142,15 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     const prepared = await audio.prepareBgmPlayback(resource);
     assert.deepEqual(calls, ["open","pull"]);
     const previousScene = new AbortController();
-    assert.equal((await audio.play(resource, "bgm", prepared, () => !previousScene.signal.aborted)).error,
-      "permission_pending");
+    const pendingResult = await audio.play(resource, "bgm", prepared, () => !previousScene.signal.aborted);
+    assert.equal(pendingResult.error, "permission_pending");
+    assert.equal(pendingResult.state, "permission_pending");
     audio.transition(resource.hash);
     previousScene.abort();
     assert.equal(await audio.prepareBgmPlayback(resource), null);
     assert.equal((await audio.play(resource, "bgm")).ok, true);
     assert.deepEqual(calls, ["open","pull"]);
-    assert.equal((await audio.unlock()).ok, true);
+    assert.equal((await audio.unlock()).state, "playing");
     assert.deepEqual(calls, ["open","pull","start"]);
     const active = audio.bgm;
     const createGain = audio.context.createGain;
@@ -166,6 +167,7 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
     assert.equal(active.stopped,false);
     audio.context.createGain = createGain;
     audio.transition("next");
+    assert.equal(active.state, "not_requested");
     audio.context.state = "suspended";
     const pending = await audio.prepareBgmPlayback(resource);
     await audio.play(resource, "bgm", pending);

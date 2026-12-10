@@ -106,14 +106,14 @@ export class AudioSystem {
     isCurrent = () => sceneCurrent() && (resource.isCurrentAsset?.() ?? true);
     if (!isCurrent()) {
       prepared?.dispose();
-      return {ok:false,error:"stale_audio"};
+      return {ok:false,error:"stale_audio",state:"not_requested"};
     }
     const decision=this.#policy("begin",kind,resource.hash,this.context?.state==="running");
     if (decision.duplicate) {
       if (kind === "bgm" && this.pendingBgm?.resource.hash === resource.hash)
         this.pendingBgm.isCurrent = isCurrent;
       prepared?.dispose();
-      return {ok:true};
+      return {ok:true,state:this.bgm?.state ?? "permission_pending"};
     }
     if(decision.stop!==null&&decision.stop!==undefined)[...this.playbacks].find(p=>p.id===decision.stop)?.stop();
     if (kind === "bgm") {
@@ -123,9 +123,9 @@ export class AudioSystem {
     }
     if (decision.permission_pending) {
       if (!decision.pending) prepared?.dispose();
-      return {ok:false,error:"permission_pending"};
+      return {ok:false,error:"permission_pending",state:"permission_pending"};
     }
-    if(decision.dropped)return {ok:true,dropped:true};
+    if(decision.dropped)return {ok:true,dropped:true,state:"not_requested"};
     const context=this.context;let gain;
     try {
       gain = prepared?.gain ?? context.createGain();
@@ -134,6 +134,7 @@ export class AudioSystem {
     }
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
+      state:prepared ? "ready" : "preparing",
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
@@ -141,7 +142,7 @@ export class AudioSystem {
       if (playback.stopped || !isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
         if (playback.stopped) playback.worker.close();
         else playback.stop();
-        return {ok:false,error:"stale_audio"};
+        return {ok:false,error:"stale_audio",state:"not_requested"};
       }
       playback.clock = new (rustCore().AudioClock)(context.currentTime);
       if (prepared) {
@@ -150,12 +151,14 @@ export class AudioSystem {
         playback.started = true;
       }
       await this.#pumpPlayback(context, gain, playback, resource, kind, isCurrent);
-      if (playback.stopped && !isCurrent()) return {ok:false,error:"stale_audio"};
-      return playback.stopped ? {ok: false, error: "audio_output_failed"} : {ok: true, playback};
+      if (playback.state === "failed") return {ok:false,error:playback.failureCode,state:playback.state};
+      if (playback.stopped && playback.state !== "ended")
+        return {ok:false,error:"stale_audio",state:"not_requested"};
+      return {ok:true,playback,state:playback.state};
     } catch (error) {
       const stale = playback.stopped || (!playback.started && !isCurrent());
       playback.stop();
-      if (stale) return {ok:false,error:"stale_audio"};
+      if (stale) return {ok:false,error:"stale_audio",state:"not_requested"};
       throw error;
     }
   }
@@ -180,7 +183,10 @@ export class AudioSystem {
           return;
         }
         if (eof) {
-          if (!playback.nodes.size) playback.stop();
+          if (!playback.nodes.size) {
+            playback.state = "ended";
+            playback.stop();
+          }
           else playback.timer = setTimeout(pump, IDLE_POLL_MS);
           return;
         }
@@ -202,8 +208,11 @@ export class AudioSystem {
         }
         if (!playback.stopped) playback.timer = setTimeout(pump, REFILL_POLL_MS);
       } catch (error) {
-        if (!playback.stopped && (playback.started || isCurrent()))
-          this.onError(error.message, error.supportCode ?? "audio_output_failed");
+        if (!playback.stopped && (playback.started || isCurrent())) {
+          playback.state = "failed";
+          playback.failureCode = error.supportCode ?? "audio_output_failed";
+          this.onError(error.message, playback.failureCode);
+        }
         playback.stop();
       }
     };
@@ -212,6 +221,7 @@ export class AudioSystem {
   #stopPlayback(playback, gain) {
     if (playback.stopped) return;
     playback.stopped = true;
+    if (playback.state !== "failed" && playback.state !== "ended") playback.state = "not_requested";
     this.#policy("stop", playback.id);
     playback.clock?.free();
     playback.clock = null;
@@ -252,4 +262,5 @@ function schedulePcm(context, gain, playback, node, rate) {
   const start = playback.clock.schedule(context.currentTime, node.buffer.length, rate);
   playback.startedAt = playback.clock.started();
   node.start(start);
+  playback.state = "playing";
 }
