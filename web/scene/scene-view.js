@@ -213,10 +213,10 @@ export class SceneView {
         running||=!evaluated.finished;
         if (evaluated.nodes.length) {
           const matrices = multiplyBatch(evaluated.nodes.map(part => [model.matrix, part.matrix]));
+          const scrolled = this.logic(state, "scrollNodes", model.ref,
+            evaluated.nodes.map((part, index) => ({matrix:matrices[index], clip:part.clip})));
           for (const [index, part] of evaluated.nodes.entries()) {
-            const node = {...part, ref:model.ref, matrix:matrices[index]};
-            this.applyScroll(state, model, node);
-            nodes.push(node);
+            nodes.push({...part, ref:model.ref, ...scrolled[index]});
           }
         }
         continue;

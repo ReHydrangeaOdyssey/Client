@@ -7,8 +7,11 @@ fn scene() -> Value {
 }
 #[test]
 fn exclusive_toggles_and_scroll_events_are_atomic() {
+    let mut definition = scene();
+    let reference = "ui.toggle button.a";
+    definition["scroll_groups"]["list"]["members"] = json!([reference]);
     let mut state = View::default();
-    state.call("initialize", &json!([scene()])).unwrap();
+    state.call("initialize", &json!([definition])).unwrap();
     assert_eq!(
         state
             .call("toggle", &json!(["ui.toggle button.b"]))
@@ -25,6 +28,22 @@ fn exclusive_toggles_and_scroll_events_are_atomic() {
     let snapshot = state.call("snapshot", &json!([])).unwrap();
     assert_eq!(snapshot["groups"][0][1]["x"], json!(7.0));
     assert_eq!(snapshot["groups"][0][1]["y"], 0);
+    let first = json!({"matrix":[1,0,0,1,12.5,3],"clip":null});
+    let second = json!({"matrix":[1,0,0,1,-0.25,5]});
+    let batch = state
+        .call("scrollNodes", &json!([reference, [first, second]]))
+        .unwrap();
+    assert_eq!(
+        batch,
+        json!([
+            state
+                .call("scrollNode", &json!([reference, first]))
+                .unwrap(),
+            state
+                .call("scrollNode", &json!([reference, second]))
+                .unwrap()
+        ])
+    );
     assert!(state.call("events",&json!([[{"type":"hide_scroll_group","group":"list"},{"type":"hide_scroll_group","group":"missing"}]])).is_err());
     assert_eq!(
         state.call("snapshot", &json!([])).unwrap()["overrides"],

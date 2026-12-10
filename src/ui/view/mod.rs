@@ -136,27 +136,35 @@ impl View {
                 // Animation elapsed seconds = (browser timestamp - first visible timestamp) / 1000.
                 Ok(json!({"first":first,"seconds":(now-start)/1000.0}))
             }
-            "scrollNode" => {
-                let model = self.models.get(reference).ok_or("Unknown Scene model")?;
-                let mut node = a[1].clone();
-                if let Some(group) = model["group"].as_str() {
-                    let g = self.groups.get(group).ok_or("Invalid scroll group")?;
-                    // Positive scroll X subtracts from scene X; positive scroll Y adds to scene Y.
-                    node["matrix"][4] = json!(
-                        number(&node["matrix"][4]).ok_or("Invalid matrix")?
-                            - number(&g["x"]).ok_or("Invalid scroll offset")?
-                    );
-                    node["matrix"][5] = json!(
-                        number(&node["matrix"][5]).ok_or("Invalid matrix")?
-                            + number(&g["y"]).ok_or("Invalid scroll offset")?
-                    );
-                    let width = number(&g["width"]).ok_or("Invalid scroll bounds")?;
-                    let height = number(&g["height"]).ok_or("Invalid scroll bounds")?;
-                    node["clip"] = json!({"x":number(&g["px"]).ok_or("Invalid scroll bounds")?-width/2.0,"y":number(&g["py"]).ok_or("Invalid scroll bounds")?-height/2.0,"width":width,"height":height});
-                }
-                Ok(node)
-            }
+            "scrollNode" => self.scroll_node(reference, &a[1]),
+            "scrollNodes" => a[1]
+                .as_array()
+                .ok_or("Invalid Scene scroll nodes")?
+                .iter()
+                .map(|node| self.scroll_node(reference, node))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::Array),
             _ => Err("Unknown Scene view operation"),
         }
+    }
+    fn scroll_node(&self, reference: &str, node: &Value) -> Outcome {
+        let model = self.models.get(reference).ok_or("Unknown Scene model")?;
+        let mut node = node.clone();
+        if let Some(group) = model["group"].as_str() {
+            let g = self.groups.get(group).ok_or("Invalid scroll group")?;
+            // Positive scroll X subtracts from scene X; positive scroll Y adds to scene Y.
+            node["matrix"][4] = json!(
+                number(&node["matrix"][4]).ok_or("Invalid matrix")?
+                    - number(&g["x"]).ok_or("Invalid scroll offset")?
+            );
+            node["matrix"][5] = json!(
+                number(&node["matrix"][5]).ok_or("Invalid matrix")?
+                    + number(&g["y"]).ok_or("Invalid scroll offset")?
+            );
+            let width = number(&g["width"]).ok_or("Invalid scroll bounds")?;
+            let height = number(&g["height"]).ok_or("Invalid scroll bounds")?;
+            node["clip"] = json!({"x":number(&g["px"]).ok_or("Invalid scroll bounds")?-width/2.0,"y":number(&g["py"]).ok_or("Invalid scroll bounds")?-height/2.0,"width":width,"height":height});
+        }
+        Ok(node)
     }
 }
