@@ -208,16 +208,21 @@ class AssetRouting(unittest.TestCase):
                 server.verify_build_destination(args, root)
                 with self.assertRaisesRegex(ValueError, "dist"):
                     server.verify_build_destination(args, client / "dist")
-                with patch.object(server.subprocess, "check_output", return_value="a" * 40 + "\n") as git:
+                commit = "a" * 40
+                with patch.object(server.subprocess, "check_output", side_effect=[
+                    commit + "\n", "scene/title.json\nscene/scene_downloading.json\n",
+                ]) as git:
                     with patch.object(server.subprocess, "run") as run:
                         server.prepare_build(args, root)
                 root.mkdir()
                 (root / "unrelated.txt").write_text("user data", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "空のフォルダー"):
                     server.verify_build_destination(args, root)
-            git.assert_called_once_with(
-                ["git", "-C", str(client), "rev-parse", "HEAD:assets"], text=True,
-            )
+            self.assertEqual(git.call_count, 2)
+            self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
+            self.assertEqual(git.call_args_list[1].args[0],
+                ["git", "-C", str(client / "assets"), "ls-tree", "-r", "--name-only", commit, "--",
+                 "scene/title.json", "scene/scene_downloading.json"])
             dictionary, build_call = (call.args[0] for call in run.call_args_list)
             self.assertEqual(dictionary[2:], [
                 "--output", str(root), "--game-assets", str(client / "assets"),
@@ -225,6 +230,11 @@ class AssetRouting(unittest.TestCase):
             ])
             self.assertEqual(build_call[2:], ["--publication-root", str(root)])
             self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+            with patch.object(server.subprocess, "check_output", side_effect=[commit + "\n", "scene/title.json\n"]):
+                with patch.object(server.subprocess, "run") as run:
+                    with self.assertRaisesRegex(ValueError, r"scene/scene_downloading\.json"):
+                        server.prepare_build(args, root)
+                    run.assert_not_called()
 
     def test_default_https_dictionary_version_reuses_the_published_version(self):
         with tempfile.TemporaryDirectory() as folder:

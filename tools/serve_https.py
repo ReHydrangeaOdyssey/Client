@@ -14,6 +14,7 @@ import urllib.parse
 
 from publish_build import BOOTSTRAP_FILES, QUEST_RECOVERY_MODULE, require_separate_publication_root
 from managed_assets import validate_dictionary_size
+from build import ENTRY_SCENE, INITIAL_PROGRESS_SCENE
 
 CLIENT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8443
@@ -261,6 +262,14 @@ def prepare_build(args, root):
     commit = subprocess.check_output(
         ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
     ).strip()
+    required_scenes = [f"scene/{name}.json" for name in (ENTRY_SCENE, INITIAL_PROGRESS_SCENE)]
+    scene_files = subprocess.check_output(
+        ["git", "-C", str(repository), "ls-tree", "-r", "--name-only", commit, "--", *required_scenes], text=True,
+    ).splitlines()
+    missing = [path for path in required_scenes if path not in scene_files]
+    if missing:
+        raise ValueError("固定GameAssetsに必須のSceneがありません。"
+                         f"コミット {commit} / 不足: {', '.join(missing)}")
     subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
                     "--output", str(root), "--game-assets", str(repository), "--commit", commit,
                     "--dictionary-version", str(version)], check=True)
