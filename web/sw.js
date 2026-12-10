@@ -305,6 +305,20 @@ function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
     bootstrapFailure:{ok:false, reason, path, httpStatus, logContext}});
 }
 
+function parseBootstrapManifest(raw, path, status) {
+  const context = {stage:"validate_manifest_schema", actual_size:raw.byteLength};
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
+  } catch {
+    throw bootstrapManifestFailure("invalid_json", path, status, context);
+  }
+  if (manifest?.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) ||
+      manifest.client_build_id < 1 || !Array.isArray(manifest.files))
+    throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
+  return manifest;
+}
+
 async function fixedBootstrapRelease(signal) {
   const options = {cache:"no-store", mode:"same-origin", redirect:"error", signal};
   const latest = await fetch(bootstrapUrl(MANIFEST), options);
@@ -312,9 +326,7 @@ async function fixedBootstrapRelease(signal) {
     throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
       {stage:"fetch_published_manifest"});
   const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
-  const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
-  if (manifest.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) || manifest.client_build_id < 1 ||
-      !Array.isArray(manifest.files)) throw new Error("Unsupported bootstrap manifest");
+  const manifest = parseBootstrapManifest(raw, MANIFEST, latest.status);
   const directory = `builds/${manifest.client_build_id}/`;
   const base = bootstrapUrl(directory);
   const pinned = await fetch(new URL(MANIFEST, base), options);
@@ -475,9 +487,11 @@ async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
   if (actual !== hash) return failure("fixed_build_manifest_conflict", {
     stage:"verify_fixed_manifest", actual_sha256:actual, actual_size:raw.byteLength,
   });
-  const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
-  if (manifest.schema_version !== 3 || manifest.client_build_id !== id || !Array.isArray(manifest.files))
-    return {ok:false, reason:"invalid_fixed_build_manifest"};
+  const manifest = parseBootstrapManifest(raw, path, response.status);
+  if (manifest.client_build_id !== id)
+    return failure("client_build_id_mismatch", {
+      stage:"validate_manifest_schema", actual_build_id:manifest.client_build_id,
+    });
   return {raw, hash, manifest};
 }
 

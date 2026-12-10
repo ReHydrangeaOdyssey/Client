@@ -1190,6 +1190,16 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   assert.equal(fixedRequest.path,"builds/8/static_manifest.json");
   assert.equal(fixedRequest.httpStatus,503);
   latestFixedStatus = 200;
+  published = "{";
+  requests.length = 0;
+  const malformed = await prepare("bootstrap-replacement-prepare");
+  assert.equal(malformed.reason,"invalid_json");
+  assert.equal(malformed.path,"static_manifest.json");
+  assert.equal(malformed.logContext.actual_size,1);
+  published = JSON.stringify({schema_version:2,client_build_id:8,files:[]});
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"invalid_static_manifest_identity");
+  assert.deepEqual(requests,["static_manifest.json","static_manifest.json"]);
+  published = latest;
   requests.length = 0;
   oldStatus = 200;
   oldBody = old + " ";
