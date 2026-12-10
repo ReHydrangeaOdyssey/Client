@@ -4,6 +4,10 @@ import {boundary, fail, ok} from "../../shared/io.js";
 import {readCharacterDisplaySettings} from "../display-settings/character-display-settings.js";
 import {readEnemyDisplaySettings} from "../display-settings/enemy-display-settings.js";
 
+function settingsText(result) {
+  return result.ok ? JSON.stringify(result.value) : null;
+}
+
 export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan, registerAssetCheck,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
@@ -15,20 +19,22 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
     boundary(readCharacters), boundary(readEnemies),
   ]);
   if (!current()) return obsolete();
+  const savedCharacters = settingsText(characterSettings);
+  const savedEnemies = settingsText(enemySettings);
   if (registerAssetCheck) {
-    const selections = [characterSettings, enemySettings].map(result =>
-      result.ok ? JSON.stringify(result.value) : null);
+    const selections = [savedCharacters, savedEnemies];
     registerAssetCheck(async () => {
       const latest = await Promise.all([boundary(readCharacters), boundary(readEnemies)]);
-      const unchanged = latest.every((result, index) =>
-        (result.ok ? JSON.stringify(result.value) : null) === selections[index]);
+      const unchanged = latest.every((result, index) => settingsText(result) === selections[index]);
       return unchanged ? ok(null) : {...fail("クエストの表示モデル設定が変更されました。"),
         code:"QUEST_ADMISSION_ASSETS_CHANGED"};
     });
   }
   const selectors = [
-    [characters, "character", characterSettings, (saved, id) => gameAssets.characterMovementModel(saved, id, allyOrientation)],
-    [enemies, "enemy", enemySettings, (saved, id) => gameAssets.enemyMovementModel(saved, questId, id, "left")],
+    [characters, "character", characterSettings,
+      id => gameAssets.characterMovementModel(savedCharacters, id, allyOrientation)],
+    [enemies, "enemy", enemySettings,
+      id => gameAssets.enemyMovementModel(savedEnemies, questId, id, "left")],
   ];
   const inspected = new Map();
   const models = new Map();
@@ -52,10 +58,9 @@ export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyO
   let complete = false;
   try {
     for (const [ids, masterKind, settings, select] of selectors) {
-      const saved = settings.ok ? JSON.stringify(settings.value) : null;
       for (const id of ids) {
         if (!current()) return obsolete();
-        const selection = saved === null ? settings : select(saved, id);
+        const selection = settings.ok ? select(id) : settings;
         if (selection.ok && !selection.value) continue;
         const model = selection.ok ? selection.value : null;
         let checked = selection;
