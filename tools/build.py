@@ -165,7 +165,7 @@ def static_manifest(identifier, files):
     for entry in files:
         path = entry["path"]
         scene = path.startswith("assets/scene/") and path not in {
-            "assets/scene/title.json", SCENE_INDEX,
+            "assets/scene/title.json", f"assets/scene/{INITIAL_PROGRESS_SCENE}.json", SCENE_INDEX,
         }
         required = "optional" if path == "asset_dictionary_sha256.json" else "scene" if scene else "client"
         entries.append({**entry, "path": "./" + path, "required_for": required})

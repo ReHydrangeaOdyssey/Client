@@ -589,7 +589,11 @@ test("fixed Build Scene repair requires the durable Active reference and request
     }});
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
-    manifest:{version:build.manifestHash, files:[{path, kind:"scene_json", size_bytes:256}]}});
+    manifest:{version:build.manifestHash, files:[{path, kind:"scene_json", size_bytes:256},
+      {path:"assets/scene/scene_downloading.json", kind:"scene_json", size_bytes:256}]}});
+  assert.deepEqual([...distribution.scenePaths], [path]);
+  assert.equal((await distribution.repairScene("scene_downloading", () => assert.fail("Use Build recovery"))).ok, false);
+  assert.equal(fetched, undefined);
   const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
   assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});

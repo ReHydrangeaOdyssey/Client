@@ -281,13 +281,14 @@ class AssetRouting(unittest.TestCase):
         self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
         with self.assertRaises(ValueError):
             build.client_build_id("")
-        paths = ["assets/scene/home.json", "assets/scene/scene_index.json", "assets/scene/title.json"]
+        paths = ["assets/scene/home.json", "assets/scene/scene_downloading.json",
+                 "assets/scene/scene_index.json", "assets/scene/title.json"]
         files = [{"path": path, "size_bytes": 0, "sha256": "a" * 64} for path in paths]
         manifest = build.static_manifest(7, files)
         self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(manifest["client_build_id"], 7)
         self.assertEqual([entry["path"] for entry in manifest["files"]], ["./" + path for path in paths])
-        self.assertEqual([entry["required_for"] for entry in manifest["files"]], ["scene", "client", "client"])
+        self.assertEqual([entry["required_for"] for entry in manifest["files"]], ["scene", "client", "client", "client"])
         build.verify_existing_build(manifest, build.static_manifest(7, files))
         files[0]["sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "different static content"):

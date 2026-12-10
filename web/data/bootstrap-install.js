@@ -12,7 +12,6 @@ import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibili
 import {applyClientBuild} from "./client-build-apply.js";
 import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
-import {INITIAL_PROGRESS_SCENE} from "./distribution-scenes.js";
 
 export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart, allowPartial = false}) {
   await init();
@@ -74,10 +73,10 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         if (!built.ok) return built;
         const compatible = await verifyBuildDictionaryCompatibility({
           ...published.value, cacheName:built.value.cacheName,
-        }, scope, record, {unavailableScenes:new Set([INITIAL_PROGRESS_SCENE, ...built.value.unavailable.keys()])});
+        }, scope, record, {unavailableScenes:new Set(built.value.unavailable.keys())});
         signal?.throwIfAborted();
         if (!compatible.ok) return compatible;
-        const complete = [...built.value.unavailable.keys()].every(path => path === INITIAL_PROGRESS_SCENE);
+        const complete = built.value.unavailable.size === 0;
         if (!complete && !allowPartial) return ok({requiresPartialConfirmation:true});
         // Service Worker adoption and the dictionary pointer must finish together.
         onCommitStart?.();

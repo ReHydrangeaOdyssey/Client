@@ -19,7 +19,7 @@ export function prioritizeInitialScenes(files) {
 
 export function isOptionalScene(path) {
   return /^assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(path) &&
-    path !== "assets/scene/title.json" && path !== "assets/scene/scene_index.json";
+    !["assets/scene/title.json", SCENE_INDEX, INITIAL_PROGRESS_SCENE].includes(path);
 }
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {

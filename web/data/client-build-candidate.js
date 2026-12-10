@@ -135,7 +135,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
       if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
-          (entry.path !== INITIAL_PROGRESS_SCENE && !["missing", "network"].includes(saved.kind))) return saved;
+          !["missing", "network"].includes(saved.kind)) return saved;
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);
       continue;
@@ -150,9 +150,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const marks = validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
   if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
-  const optionalScenes = new Set(unavailable.keys());
-  if (initial) optionalScenes.add(INITIAL_PROGRESS_SCENE);
-  const validated = await validateStaticSources(rustCore(), contents, unavailable, optionalScenes);
+  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
   signal?.throwIfAborted();
   if (!validated.ok) return validated;
   const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
