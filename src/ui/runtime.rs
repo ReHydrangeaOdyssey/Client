@@ -65,7 +65,11 @@ impl Runtime {
                 if self.pending.as_ref() != Some(&a[0]) {
                     return Err("stale Scene completion");
                 }
-                if self.activating && a[1] == true {
+                // Quest admission can still fail before the battle clock starts.
+                if self.activating
+                    && a[1] == true
+                    && !(a[0]["name"] == "quest_buttle" && self.activation_quest_battle_attempted)
+                {
                     self.activation_quest_loading_committed = a[0]["name"] == "loading";
                 }
                 self.pending = None;

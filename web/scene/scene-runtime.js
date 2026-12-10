@@ -107,10 +107,12 @@ export class SceneRuntime {
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
     const previous = this.#active;
-    const inQuestLoading = this.#questAuthorization !== null && authorization === this.#questAuthorization
-      && previous?.scene === "loading";
-    const questContinuation = inQuestLoading && name === this.#questLoadingOrigin
-      ? "return" : inQuestLoading && name === "quest_buttle";
+    const questAuthorized = this.#questAuthorization !== null && authorization === this.#questAuthorization;
+    const inQuestLoading = questAuthorized && previous?.scene === "loading";
+    const returningToOrigin = questAuthorized && name === this.#questLoadingOrigin &&
+      (inQuestLoading || previous?.scene === "quest_buttle");
+    const enteringBattle = inQuestLoading && name === "quest_buttle";
+    const questContinuation = returningToOrigin ? "return" : enteringBattle;
     const started = this.#call("beginTransition", name, version, generation, questContinuation);
     if (!started.ok) return started;
     const ticket = started.value;
@@ -119,7 +121,8 @@ export class SceneRuntime {
     const result = prepared.ok ? prepared.value : prepared;
     const finished = this.#call("finishTransition", ticket, result.ok);
     if (!finished.ok) return finished;
-    if (result.ok) this.#questLoadingOrigin = name === "loading" ? previous?.scene : undefined;
+    if (result.ok && !enteringBattle)
+      this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);
     return result;
   }

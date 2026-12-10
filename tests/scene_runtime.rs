@@ -162,7 +162,7 @@ fn transition_tickets_and_activation_gates_reject_repetition() {
 #[test]
 fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
     let mut state = Runtime::default();
-    let scenes = ["loading", "quest_buttle"].map(|name| {
+    let scenes = ["loading", "quest_buttle", "quest_select"].map(|name| {
         let digest = Sha256::digest(name);
         let mut bytes = [0; 8];
         bytes[2..].copy_from_slice(&digest[..6]);
@@ -190,6 +190,12 @@ fn quest_admission_can_continue_once_after_the_loading_scene_commits() {
                 .call("finishTransition", &json!([ticket, true]))
                 .unwrap();
             assert!(state.call("beginTransition", &battle).is_err());
+            let origin = json!(["quest_select", "version", 1, "return"]);
+            let ticket = state.call("beginTransition", &origin).unwrap();
+            state
+                .call("finishTransition", &json!([ticket, true]))
+                .unwrap();
+            assert!(state.call("beginTransition", &origin).is_err());
         }
         state.call("finishActivation", &json!([])).unwrap();
     }
