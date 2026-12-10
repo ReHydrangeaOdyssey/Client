@@ -2108,6 +2108,14 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(unidentified.kind,"corrupt");
   assert.equal(env.files.get(path),"unknown checkpoint bytes");
   assert.equal(env.files.has(".cache/quest.write.json"),true);
+  const unavailableJournal = new DOMException("Journal became unavailable after opening", "NotFoundError");
+  env.readbacks.set(".cache/quest.write.json", () => { throw unavailableJournal; });
+  const journalRecovery = await storage.recoveryState();
+  assert.equal(journalRecovery.code,"QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+  assert.equal(journalRecovery.path,"./.cache/quest.write.json");
+  assert.equal(journalRecovery.exception,unavailableJournal);
+  assert.equal(env.files.has(".cache/quest.write.json"),true);
+  env.readbacks.delete(".cache/quest.write.json");
   env.files.delete(path);
   assert.equal(await questBlocksDataSwitch(),true);
   const interrupted = await storage.recoveryState();

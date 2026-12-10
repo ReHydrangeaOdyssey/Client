@@ -31,12 +31,14 @@ async function checkpointBytesMatch(directory, name, expected) {
 }
 
 async function optionalCheckpointBytes(directory, name) {
+  let handle;
   try {
-    return await readCheckpointBytes(directory, name);
+    handle = await directory.getFileHandle(name);
   } catch (error) {
     if (error.name === "NotFoundError") return null;
     throw error;
   }
+  return new Uint8Array(await (await handle.getFile()).arrayBuffer());
 }
 
 async function finishCheckpointWrite(directory, hasBackup) {
@@ -52,9 +54,9 @@ async function finishCheckpointWrite(directory, hasBackup) {
 }
 
 async function recoverCheckpointWrite(directory) {
-  const marker = await optionalCheckpointBytes(directory, checkpointWriteJournal);
-  if (!marker) return ok(null);
   const diagnosed = await boundary(async () => {
+    const marker = await optionalCheckpointBytes(directory, checkpointWriteJournal);
+    if (!marker) return ok(null);
     const current = await optionalCheckpointBytes(directory, checkpointName);
     const currentHash = current && await digest(current);
     const recovery = assetPolicy("questCheckpointWriteRecovery", checkpointDecoder.decode(marker), currentHash);
