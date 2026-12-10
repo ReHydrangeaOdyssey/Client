@@ -403,7 +403,7 @@ export class QuestBattleController {
         timeout_ms:QUEST_WAVE_TRANSITION_TIMEOUT_MS};
       this.#waveTimeoutDraining = true;
       abort();
-      this.#results?.waveTimeout?.();
+      this.#results?.waveTimeout?.(timeoutDetail);
     };
     const current = () => !this.signal.aborted && !request.signal.aborted && performance.now() < deadline;
     this.signal.addEventListener("abort", abort, {once:true});

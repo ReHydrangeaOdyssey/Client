@@ -29,7 +29,7 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
   Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
   t.after(() => Object.defineProperty(globalThis, "performance", clock));
   let waveIndex = 1;
-  let expired = 0;
+  const timeouts = [];
   const battle = new QuestBattleController({
     questForeground:true,
     detachQuestClock(){},
@@ -45,14 +45,14 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
     evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}'}},
   {readiness:() => ({}), clear:async () => {}, waitForForeground:async () => {},
     restart:() => assert.fail("An expired Wave cannot build its display")},
-  {waveTimeout:() => expired++});
+  {waveTimeout:detail => timeouts.push(detail)});
   const result = await battle.update();
   assert.equal(result.code,"QUEST_WAVE_TRANSITION_TIMEOUT");
   assert.deepEqual(result.timeoutDetail,
     {stage:"prepare_wave_display",quest_id:7,wave:1,elapsed_ms:30_000,timeout_ms:30_000});
   assert.equal(battle.savedWaveIndex,2);
   assert.equal(battle.acceptsInput,false);
-  assert.equal(expired,1);
+  assert.deepEqual(timeouts,[result.timeoutDetail]);
 });
 
 test("disposing a battle waits for an in-flight Wave save before releasing its lease", async () => {

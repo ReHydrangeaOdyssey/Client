@@ -1,5 +1,4 @@
 import {boundary} from "../shared/io.js";
-import {reportError} from "../shared/error-log.js";
 import {QuestBattleController} from "./quest-battle-controller.js";
 import {readQuestRecovery} from "./quest-storage.js";
 
@@ -77,7 +76,6 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           showError({error:updated.error, backupPath:updated.backupPath},
             "クエストの再開データを復元できませんでした。保存済みデータを確認してください。", updated.code);
         } else if (updated.code === "QUEST_WAVE_TRANSITION_TIMEOUT") {
-          reportError(updated.code, {component:"quest", operation:"switch_wave", detail:updated.timeoutDetail});
           waveStatus.textContent = "保存済みデータを確認して、続きから再開できます。";
           showError(updated.error, "次の Wave の準備が時間切れになりました。", updated.code);
         } else if (sceneFailure) {

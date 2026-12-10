@@ -1,4 +1,5 @@
 import {fail, ok} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function installQuestResults(runtime, {enterQuestScene, questSceneTransition, defeatView, rewardView, runAdmission}) {
@@ -52,7 +53,8 @@ export function installQuestResults(runtime, {enterQuestScene, questSceneTransit
       status.textContent = pending ? "次の Wave を準備しています。" : "";
       status.hidden = !pending;
     },
-    waveTimeout: () => {
+    waveTimeout: detail => {
+      reportError("QUEST_WAVE_TRANSITION_TIMEOUT", {component:"quest", operation:"switch_wave", detail});
       const status = document.querySelector("#quest-wave-status");
       status.textContent = "次の Wave の準備が時間切れになりました。保存処理の終了を確認しています。";
       status.hidden = false;
