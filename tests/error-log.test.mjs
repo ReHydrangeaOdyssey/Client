@@ -332,6 +332,20 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   await assert.rejects(runInContext('caches.open("reorsg-bootstrap").then(downloadBootstrap)', context),
     /Bootstrap file is absent/);
   assert.equal(await (await cache("reorsg-bootstrap").match(root + "static_manifest.json")).text(), manifest);
+  const oldHtml = files.get("bootstrap/index.html");
+  const nextHtml = "<title>Replacement recovery</title>";
+  files.set("bootstrap/index.html", nextHtml);
+  networkManifest = JSON.stringify({...JSON.parse(manifest), files:JSON.parse(manifest).files.map(entry =>
+    entry.path === "./bootstrap/index.html" ? {...entry, size_bytes:Buffer.byteLength(nextHtml),
+      sha256:createHash("sha256").update(nextHtml).digest("hex")} : entry)});
+  const recoveryCache = cache("reorsg-bootstrap");
+  context.interruptedRecoveryCache = {...recoveryCache, async put(url, value) {
+    if (url.endsWith("/bootstrap.js")) throw new DOMException("Cache full", "QuotaExceededError");
+    return recoveryCache.put(url, value);
+  }};
+  await assert.rejects(runInContext("downloadBootstrap(interruptedRecoveryCache)", context), {name:"QuotaExceededError"});
+  assert.equal(await (await runInContext('readBootstrapFile("index.html")', context)).text(), oldHtml);
+  files.set("bootstrap/index.html", oldHtml);
   networkManifest = manifest;
   const installerUrl = `${root}__bootstrap_install/${install.hash}/data/bootstrap-install.js`;
   context.installerRequest = {url:installerUrl, headers:new Map()};
@@ -356,7 +370,8 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   })})};
   assert.equal(await runInContext(
     "verifiedCachedBootResponse(oversizedBootstrapResponse, {size_bytes:10})", context), null);
-  await cache("reorsg-bootstrap").put(root + "bootstrap.css", new Response("corrupted stylesheet"));
+  await cache("reorsg-bootstrap").put(`${root}__bootstrap_cache/${install.hash}/bootstrap.css`,
+    new Response("corrupted stylesheet"));
   assert.equal((await runInContext(styleRequest, context)).type, "error");
   const response = await runInContext(
     'fetchDistributionFile({url:self.registration.scope, mode:"navigate", headers:new Map()}, {})', context);
@@ -385,7 +400,7 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   assert.equal(await (await runInContext(rootRequest, context)).text(), activeFiles.get("bootstrap/index.html"));
   await activeCache.put(root + "shared/error-log.js", new Response("damaged module"));
   assert.equal(await (await runInContext(rootRequest, context)).text(), files.get("bootstrap/index.html"));
-  stores.get("reorsg-bootstrap").set(root + "index.html", new Response("wrong content"));
+  stores.get("reorsg-bootstrap").set(`${root}__bootstrap_cache/${install.hash}/index.html`, new Response("wrong content"));
   assert.equal(await runInContext('readBootstrapFile("index.html")', context), null);
 });
 

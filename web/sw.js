@@ -267,6 +267,10 @@ function bootstrapUrl(path) {
   return new URL(path, self.registration.scope).href;
 }
 
+function bootstrapCacheUrl(revision, path) {
+  return bootstrapUrl(`__bootstrap_cache/${revision}/${path}`);
+}
+
 async function rememberBootstrap() {
   if (!self.navigator.locks) throw new Error("Bootstrap cache lock is unavailable");
   return self.navigator.locks.request("reorsg-bootstrap-cache", saveBootstrap);
@@ -330,7 +334,8 @@ async function downloadBootstrap(cache) {
       throw new Error("Bootstrap file integrity check failed");
     files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
   }
-  for (const [path, response] of files) await cache.put(bootstrapUrl(path), response);
+  for (const [path, response] of files) await cache.put(bootstrapCacheUrl(hash, path), response);
+  // Publish the reference only after the entire recovery set has been written.
   await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
 }
 
@@ -484,7 +489,8 @@ async function readBootstrapFile(path) {
   const manifest = await cachedManifest(cache, revision);
   const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
   if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
-  return verifiedCachedBootResponse(await cache.match(bootstrapUrl(path)), entry);
+  const response = await cache.match(bootstrapCacheUrl(revision, path)) ?? await cache.match(bootstrapUrl(path));
+  return verifiedCachedBootResponse(response, entry);
 }
 
 async function readActiveBootstrapFile(path) {
