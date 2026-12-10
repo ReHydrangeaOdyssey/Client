@@ -72,9 +72,10 @@ function characterLists(gameAssets, showError) {
     }));
   }
   async function presentation(active) {
+    const source = gameAssets();
     const [names, image] = await Promise.all([
-      boundary(() => gameAssets().characterChoices()),
-      boundary(() => gameAssets().readCharacterFallbackImage()),
+      source.hasVerifiedCharacterMaster ? boundary(() => source.characterChoices()) : ok(null),
+      boundary(() => source.readCharacterFallbackImage()),
     ]);
     const result = image.ok ? image.value : image;
     const bitmap = result.ok ? result.value : null;
@@ -102,7 +103,7 @@ function characterLists(gameAssets, showError) {
         }
         else if (session === active) showError(thumbnail.error, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       }
-      return {labels:names.ok ? new Map(names.value.map(entry => [entry.character_id, entry.label])) : null, imageUrl};
+      return {labels:names.ok && names.value ? new Map(names.value.map(entry => [entry.character_id, entry.label])) : null, imageUrl};
     } finally { bitmap?.close(); }
   }
   return {

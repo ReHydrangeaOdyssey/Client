@@ -65,6 +65,9 @@ export class GameAssets {
     return expectedManifest(this.#source, signal);
   }
   get hasPublishedCandidate() { return this.#published !== null; }
+  get hasVerifiedCharacterMaster() {
+    return this.hasPublishedCandidate && !this.status.blockers?.includes("missing_character_csv");
+  }
   get characterIds() { return JSON.parse(this.#core.ids(false)); }
   get questIds() { return JSON.parse(this.#core.ids(true)); }
   get questEntries() { return this.#published ? JSON.parse(this.#core.quest_entries()) : []; }

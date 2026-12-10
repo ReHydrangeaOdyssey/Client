@@ -55,6 +55,7 @@ test("the title hides economy controls and Gacha entry waits for verified receip
       ? {getContext:() => null} : {children:[], append(...children) { this.children.push(...children); }},
   }});
   const runtime = {active:{scene:"title"}, gameAssets:{
+    hasVerifiedCharacterMaster:true,
     gachaButtonDraw:code => JSON.parse(gameAssets.gacha_button_draw(code)),
     gachaReady:() => ({ok:true}),
     characterChoices:async () => [{character_id:1001,label:"Fixture / ID 1001"}],
@@ -159,6 +160,15 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     ["Fixture / ID 1001・所持個体 3", "Character ID 11001（Master未収録）・所持個体 4"]);
   assert.equal(imageClosed,true);
   assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
+  ui.setScene("title");
+  runtime.gameAssets.hasVerifiedCharacterMaster = false;
+  ui.setScene("gacha");
+  const withoutMaster = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await withoutMaster;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(awards.rows.map(row => row.children[0]),
+    ["Character ID 1001・所持個体 3", "Character ID 11001・所持個体 4"]);
   ui.setScene("title");
   assert.equal(result.hidden, true);
   assert.equal(result.open, false);
