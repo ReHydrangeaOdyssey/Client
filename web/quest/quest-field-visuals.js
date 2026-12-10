@@ -82,9 +82,12 @@ export class QuestFieldVisuals {
       return;
     }
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-    if (animation?.exception?.name === "StaleDisplayModelError") {
+    if (animation && animation.exception?.name !== "MissingMovementError") {
       this.gameAssets.invalidateDisplayModel(model.structureRef, model);
-      this.#models.set(actor.instance_id, null);
+      for (const [id, cached] of this.#models) {
+        if (cached?.structureRef === model.structureRef && cached.fingerprint === model.fingerprint)
+          this.#models.set(id, null);
+      }
     }
     if (!this.#fallback) {
       const image = await this.gameAssets.readCharacterFallbackImage();

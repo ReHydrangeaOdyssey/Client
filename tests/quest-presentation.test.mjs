@@ -1848,6 +1848,37 @@ test("Quest field presents each confirmed damage record without a Scene handler"
   assert.deepEqual(played,[{id:2,name:"damage"}]);
 });
 
+test("Quest uses the fallback after a registered model loses a dependency", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => previous ? Object.defineProperty(globalThis, "navigator", previous) : delete globalThis.navigator);
+  Object.defineProperty(globalThis, "navigator", {configurable:true,value:{storage:{
+    async getDirectory() { throw new DOMException("No settings directory", "NotFoundError"); },
+  }}});
+  const scene = {};
+  const presentation = new QuestPresentation();
+  const actor = {instance_id:1,id:1,formation_slot:5,ally:true,
+    conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}};
+  const wave = {wave_index:() => 1,presentation_roster:() => JSON.stringify([actor])};
+  const model = {structureRef:7,fingerprint:"verified-at-registration"};
+  const invalidations = [];
+  const gameAssets = {
+    characterMovementModel:() => ({ok:true,value:model}),
+    invalidateDisplayModel:(...args) => invalidations.push(args),
+    readCharacterFallbackImage:async () => ({ok:true,value:{close(){}}}),
+  };
+  const view = {current:scene,renderer:{release() {}},
+    assets:{animation:async () => { throw new Error("Referenced atlas is missing"); }}};
+  let fallback = 0;
+  const field = new QuestFieldVisuals(view,scene,presentation,gameAssets,{},() => { fallback++; return {}; }, "right");
+  try {
+    assert.equal((await field.prepare(7,wave,() => true)).ok,true);
+    assert.deepEqual(invalidations,[[7,model]]);
+    assert.equal(fallback,1);
+  } finally {
+    field.destroy();
+  }
+});
+
 test("Quest fallback completes both missing damage and knockout movements", async () => {
   const presentation = new QuestPresentation();
   const scene = {};
