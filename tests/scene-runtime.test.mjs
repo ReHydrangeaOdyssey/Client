@@ -1528,6 +1528,8 @@ test("initial dictionary resume fetches only the recorded immutable manifest and
     assert.equal(invalid.kind,"invalid_published_data");
     assert.equal(invalid.diagnostic,diagnostic);
     assert.equal(invalid.path,"dictionaries/7/asset_dictionary_manifest.json");
+    if (diagnostic === "invalid_dictionary_manifest")
+      assert.equal(invalid.logContext.candidate_diagnostic, "invalid_json");
   }
 });
 

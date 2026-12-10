@@ -50,7 +50,7 @@ function validateReleaseJson(bytes, path, extension) {
   if (parsed.ok) return parsed;
   return {...invalidPublishedData("dictionary", path,
     extension === undefined ? "invalid_dictionary_manifest" : "invalid_dictionary_schema"),
-    logContext:{stage:"validate_dictionary_json"}};
+    logContext:{stage:"validate_dictionary_json", candidate_diagnostic:parsed.error}};
 }
 
 export async function checkDictionaryRelease(signal, pinned, initialScope) {
