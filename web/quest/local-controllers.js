@@ -42,8 +42,6 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
       const now = performance.now();
       runtime.gameAssets.changeActiveQuestOption(option, now);
       renderQuestHud(now);
-      if (fieldController.hasField && runtime.gameAssets.questForeground)
-        questHud.presentRevivalEvents(runtime.questPresentation.takeRevivalEvents());
     } catch (error) {
       showError(error, "クエストの戦闘設定を変更できませんでした。", "QUEST_OPTION_FAILED");
     }
@@ -85,6 +83,8 @@ export function installLocalControllers(runtime, view, audio, showError, {openSe
       renderQuestHud(now);
       runtime.questVoice.tick(now, runtime.questBattle?.waveAwaitingDisplay);
       fieldController.renderFrame();
+      if (fieldController.hasField && runtime.gameAssets.questForeground)
+        questHud.presentRevivalEvents(runtime.questPresentation.takeRevivalEvents());
       battleLifecycle.advance();
     } catch (error) {
       presentationFailed = true;
