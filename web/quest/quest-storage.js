@@ -91,7 +91,8 @@ async function transaction(change, mode = "readwrite") {
     deletionPolicy("guard",control,null);
     if(state==null||state.initialized!==true)throw new Error("Offline economy is uninitialized or invalid");
     const answer=change(state);
-    if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY"].includes(answer.code))
+    if (["QUEST_START_REWARD_CAPACITY", "QUEST_REWARD_PLAN_CHANGED", "QUEST_REWARD_READ_ONLY_RECOVERY",
+      "QUEST_REWARD_ACTION_EXPIRED"].includes(answer.code))
       return {answer};
     if(!answer.ok)throw new Error(answer.error);
     return {state,answer};
@@ -208,16 +209,22 @@ export async function discardUnavailableCheckpoint(expectedDigest, expectedKind)
   }
 }
 
-export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null) {
+function expiredRewardAction() {
+  return {...fail("報酬の確認画面が変更されました。"), code:"QUEST_REWARD_ACTION_EXPIRED"};
+}
+
+export async function updateQuestReward(runId, acknowledge, confirmedRecovery = null, current = () => true) {
+  if (!current()) return expiredRewardAction();
   const acquired = await acquireQuestLease();
   if (!acquired.ok) return acquired;
   const storage = acquired.value;
   try {
     const recovery = await storage.recoveryState();
+    if (!current()) return expiredRewardAction();
     if (!recovery.ok) return recovery;
     if (recovery.value.kind !== "reward" || recovery.value.result.quest_run_id !== runId)
       return await storage.readAppliedReward(runId, acknowledge);
-    if (acknowledge) return await storage.acknowledge(runId);
+    if (acknowledge) return await storage.acknowledge(runId, current);
     if (recovery.value.result.reward_applied !== true && confirmedRecovery === null) {
       const plan = await storage.rewardRecoveryPlan(runId);
       if (!plan.ok) return plan;
@@ -231,8 +238,8 @@ export async function updateQuestReward(runId, acknowledge, confirmedRecovery = 
       };
     }
     const received = confirmedRecovery === null || recovery.value.result.reward_applied === true
-      ? await storage.receive(runId)
-      : await storage.receiveRecovered(runId, confirmedRecovery);
+      ? await storage.receive(runId, current)
+      : await storage.receiveRecovered(runId, confirmedRecovery, current);
     if (!received.ok) return received;
     const checked = await storage.recoveryState();
     return ok({...received.value, checkpointCleanupError: checked.ok
@@ -300,15 +307,18 @@ class QuestStorage {
       });
     });
   }
-  receive(runId) { return this.#exclusive(() => transaction(state => reduce(state, "receive", runId))); }
+  receive(runId, current = () => true) {
+    return this.#exclusive(() => transaction(state => current() ? reduce(state, "receive", runId) : expiredRewardAction()));
+  }
   readAppliedReward(runId, acknowledge) {
     return this.#exclusive(() => transaction(state => reduce(state, "readAppliedReward", runId, acknowledge), "readonly"));
   }
   rewardRecoveryPlan(runId) {
     return this.#exclusive(() => transaction(state => reduce(state, "rewardRecoveryPlan", runId), "readonly"));
   }
-  receiveRecovered(runId, plan) {
+  receiveRecovered(runId, plan, current = () => true) {
     return this.#exclusive(() => transaction(state => {
+      if (!current()) return expiredRewardAction();
       const received = reduce(state, "receiveRecovered", runId, plan);
       if (!received.ok) return received;
       if (received.value.read_only) return {...fail(received.value.reason),
@@ -318,7 +328,9 @@ class QuestStorage {
       return received;
     }));
   }
-  acknowledge(runId) { return this.#exclusive(() => transaction(state => reduce(state, "acknowledge", runId))); }
+  acknowledge(runId, current = () => true) {
+    return this.#exclusive(() => transaction(state => current() ? reduce(state, "acknowledge", runId) : expiredRewardAction()));
+  }
   readCheckpoint() {
     return this.#exclusive(async () => {
       const result = await boundary(async () => {

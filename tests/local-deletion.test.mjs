@@ -2211,6 +2211,11 @@ test("Quest recovery preserves unacknowledged results and clears only the receiv
     assert.equal((await updateQuestReward(1,false,blocked.plan)).kind,"read_only_recovery");
     assert.deepEqual(env.records.get("state"),capped);
     env.records.set("state",state);
+    let viewChecks = 0;
+    const staleReceipt = await updateQuestReward(1,false,blocked.plan, () => ++viewChecks < 3);
+    assert.equal(staleReceipt.code,"QUEST_REWARD_ACTION_EXPIRED");
+    assert.deepEqual(env.records.get("state"),state);
+    assert.equal(env.files.has(path),true);
     assert.equal((await updateQuestReward(1,false,blocked.plan)).value.reward_applied,true);
     assert.equal(env.files.has(path),false);
     env.files.set(path,'{"quest_run_id":1,"schema_version":4}');

@@ -160,7 +160,7 @@ export class QuestRewardView {
   }
 
   async apply(runId, received, current) {
-    const result = await updateQuestReward(runId, received);
+    const result = await updateQuestReward(runId, received, null, current);
     if (!current() || result.kind !== "capacity") return result;
     const {plan} = result;
     const changes = [
@@ -173,7 +173,7 @@ export class QuestRewardView {
     const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。",
       ...changes].join("\n");
     if (!window.confirm(confirmation)) return result;
-    return updateQuestReward(runId, false, plan);
+    return updateQuestReward(runId, false, plan, current);
   }
 
   destroy() {
