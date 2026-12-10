@@ -305,6 +305,11 @@ function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
     bootstrapFailure:{ok:false, reason, path, httpStatus, logContext}});
 }
 
+function validBootstrapBuildId(id) {
+  // The Build ID is an unsigned six-byte SHA-256 prefix, with zero reserved.
+  return Number.isSafeInteger(id) && id > 0 && id < 2 ** 48;
+}
+
 function parseBootstrapManifest(raw, path, status) {
   const context = {stage:"validate_manifest_schema", actual_size:raw.byteLength};
   let manifest;
@@ -313,8 +318,8 @@ function parseBootstrapManifest(raw, path, status) {
   } catch {
     throw bootstrapManifestFailure("invalid_json", path, status, context);
   }
-  if (manifest?.schema_version !== 3 || !Number.isSafeInteger(manifest.client_build_id) ||
-      manifest.client_build_id < 1 || !Array.isArray(manifest.files))
+  if (manifest?.schema_version !== 3 || !validBootstrapBuildId(manifest.client_build_id) ||
+      !Array.isArray(manifest.files))
     throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
   return manifest;
 }
@@ -445,7 +450,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
   signal?.throwIfAborted();
   if (!available(state)) return unavailable();
   const stage = state.initialStage;
-  if (stage?.phase !== "staged" || !Number.isSafeInteger(stage.id) || stage.id < 1 ||
+  if (stage?.phase !== "staged" || !validBootstrapBuildId(stage.id) ||
       !VERSION.test(stage.manifestHash)) return {ok:false, reason:"invalid_initial_stage"};
   const {id, manifestHash:hash} = stage;
   const cache = await caches.open(UPDATE_PREFIX + hash);
@@ -471,7 +476,7 @@ async function cacheInitialManifest({manifestHash}, raw) {
 }
 
 async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
-  if (!Number.isSafeInteger(id) || id < 1 || !VERSION.test(hash))
+  if (!validBootstrapBuildId(id) || !VERSION.test(hash))
     return {ok:false, reason:"invalid_active_reference"};
   const path = `builds/${id}/${MANIFEST}`;
   const response = await fetch(bootstrapUrl(path), {
