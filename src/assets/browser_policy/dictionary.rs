@@ -5,6 +5,21 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[test]
+fn independent_dictionary_entries_match_the_published_shape() {
+    for extension in ["png", "json"] {
+        let mut entries = json!({});
+        let name = format!("asset.{extension}");
+        entries[&name] = json!({"path":format!("maps/{name}"), "paths":{}});
+        assert!(distribution_dictionary(&entries, extension).is_ok());
+        entries[&name]["sha256"] = json!("a".repeat(64));
+        assert_eq!(
+            distribution_dictionary(&entries, extension),
+            Err("Unexpected AssetDictionary entry fields")
+        );
+    }
+}
+
 pub(super) fn dictionary_name_key(name: &str) -> Cow<'_, str> {
     if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
         Cow::Owned(name.to_ascii_lowercase())
@@ -61,17 +76,24 @@ pub(super) fn distribution_dictionary(
     data: &Value,
     extension: &str,
 ) -> Result<Value, &'static str> {
+    let entries = data.as_object().ok_or("Invalid AssetDictionary")?;
+    if entries.values().any(|entry| {
+        !entry.as_object().is_some_and(|fields| {
+            fields.len() == 2 && fields.contains_key("path") && fields.contains_key("paths")
+        })
+    }) {
+        return Err("Unexpected AssetDictionary entry fields");
+    }
     if !["css", "html", "js", "json"].contains(&extension) {
         return dictionary(data, extension);
     }
-    let data = data.as_object().ok_or("Invalid AssetDictionary")?;
     let matches_extension = |path: &str| {
         path.rsplit_once('.')
             .is_some_and(|(_, actual)| actual.eq_ignore_ascii_case(extension))
     };
     let mut names = BTreeSet::new();
     let mut destinations = BTreeSet::new();
-    for (name, entry) in data {
+    for (name, entry) in entries {
         if !valid_asset_basename(name)
             || !matches_extension(name)
             || !names.insert(dictionary_name_key(name))
