@@ -344,7 +344,13 @@ export class SceneView {
       }});
     const stop=player.stop.bind(player);
     player.stop=()=>{stop();if(surface)this.renderer.release(surface);surface=null;this.dynamic.delete(ref);this.videos.delete(player);if(this.current===state&&!state.disposed)this.refresh();};
-    try{await player.prepare(await this.assets.file(file),options);this.videos.add(player);if(this.current!==state||state.disposed)throw new Error("Stale video request");await player.play();return player;}
+    try {
+      await state.assets.decodeVideo(file, state.signal, blob => player.prepare(blob, options), () => player.stop());
+      if (this.current !== state || state.disposed) throw new Error("Stale video request");
+      this.videos.add(player);
+      await player.play();
+      return player;
+    }
     catch(error){player.stop();this.videos.delete(player);throw error;}
   }
   destroy() {

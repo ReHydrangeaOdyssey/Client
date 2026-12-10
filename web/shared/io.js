@@ -138,3 +138,7 @@ export async function writeFile(directory, name, bytes, beforeCommit) {
     throw error;
   }
 }
+export async function decodeAssetBytes(assets, file, useKind, signal, decode, dispose) {
+  if (assets.decodeForUse) return assets.decodeForUse(file, useKind, signal, decode, dispose);
+  return decode(await assets.bytes(file, {signal}));
+}

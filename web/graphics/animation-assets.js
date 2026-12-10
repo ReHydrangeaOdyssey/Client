@@ -1,7 +1,7 @@
 import {parseExportJson,pose,hitTiming} from "./sprite-animation.js";
 import {parseWidgets,widgetPose} from "./widget-animation.js";
 import {inspectPlistAtlas, loadPlistAtlas} from "./plist-sprite.js";
-import {assetPolicy, digest} from "../shared/io.js";
+import {assetPolicy, decodeAssetBytes, digest} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
 function plan(method,...args) {
@@ -116,9 +116,8 @@ async function widgetRuntime(root,key,deps) {
     })};
   };
 }
-async function readAnimation(data, assets, signal = data.signal) {
+function readAnimation(data, loaded) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
-  const loaded=await assets.bytes(data.file,{signal});
   if (data.fingerprint !== undefined && loaded.hash !== data.fingerprint) {
     const error = new Error("Selected display model has changed");
     error.name = "StaleDisplayModelError";
@@ -146,7 +145,7 @@ async function readAnimation(data, assets, signal = data.signal) {
 }
 export async function confirmAnimationFiles(data, assets, signal) {
   signal?.throwIfAborted();
-  const {model} = await readAnimation(data, assets, signal);
+  const {model} = readAnimation(data, await assets.bytes(data.file, {signal}));
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
     await loadDependencies(model, data.file, deps);
@@ -161,7 +160,12 @@ export async function confirmAnimationFiles(data, assets, signal) {
 }
 export async function decodeAnimation(data,assets) {
   data.signal?.throwIfAborted();
-  const {model, selected, loaded} = await readAnimation(data, assets);
+  return decodeAssetBytes(assets, data.file, "scene_animation", data.signal,
+    loaded => prepareAnimation(data, assets, loaded), animation => animation.dispose());
+}
+
+async function prepareAnimation(data, assets, loaded) {
+  const {model, selected} = readAnimation(data, loaded);
   const deps = new AnimationDependencies(data.file,assets,false,data.signal);
   try {
     await loadDependencies(model,data.file,deps);
@@ -190,7 +194,11 @@ export async function describeDisplayModel(file, assets) {
 
 export async function prepareDisplayModel(file, assets, {signal} = {}) {
   signal?.throwIfAborted();
-  const {bytes, hash} = await assets.bytes(file, {signal});
+  return decodeAssetBytes(assets, file, "scene_animation", signal,
+    loaded => prepareDisplayModelFromBytes(file, assets, signal, loaded), model => model.dispose());
+}
+
+async function prepareDisplayModelFromBytes(file, assets, signal, {bytes, hash}) {
   const model = parseExportJson(bytes);
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
   const deps = new AnimationDependencies(file, assets, false, signal);

@@ -11,7 +11,7 @@ const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
 function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
 const ACTIVE_DICTIONARY = ["assets", "dict", "active.json"];
 // Increment the contract for a use when its accepted inputs or decoding rules change.
-const PARSER_CONTRACT = Object.freeze({scene_image:1, bgm:1, se:1, voice:1});
+const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_atlas:1, bgm:1, se:1, voice:1, usm:1});
 const canonicalPathIndexes = new WeakMap();
 function pathKey(path) {
   const result = assetPolicy("assetPathKey", path);
@@ -374,10 +374,19 @@ export class SceneAssets {
     return entry ? {...entry} : {state:"not_checked", local_change_revision:this.#localChangeRevision};
   }
   async decodeForUse(file, useKind, signal, decode, dispose) {
+    return this.#validateUse(useKind, signal, () => this.bytes(file, {signal}), decode, dispose);
+  }
+  async decodeVideo(file, signal, prepare, stop) {
+    return this.#validateUse("usm", signal, async () => {
+      const {blob, hash, path} = await this.#resolveFile(file, signal);
+      return {blob, path, hash:hash ?? await assetHash(blob, signal)};
+    }, ({blob}) => prepare(blob), stop);
+  }
+  async #validateUse(useKind, signal, read, decode, dispose) {
     const parserContract = PARSER_CONTRACT[useKind];
     if (!Number.isInteger(parserContract)) throw new Error("Unknown asset use: " + useKind);
     const revision = this.#localChangeRevision;
-    const loaded = await this.bytes(file, {signal});
+    const loaded = await read();
     const current = expected => !signal?.aborted && expected === this.#localChangeRevision;
     if (!current(revision)) throw signal?.reason ?? new Error("素材の検証要求が失効しました。");
     const path = "./assets/" + loaded.path;

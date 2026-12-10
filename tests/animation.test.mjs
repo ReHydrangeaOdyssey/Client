@@ -7,6 +7,7 @@ import {parseWidgets, widgetPose} from "../web/graphics/widget-animation.js";
 import {base64, parsePlist} from "../web/graphics/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
 import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
 
 test("plist startup preflight checks the canonical external texture before decoding", async () => {
@@ -116,13 +117,19 @@ test("Rust armatures preserve draw order and the selected effect timing", async 
     {name:"action",dr:8},{name:"blank",dr:12},{name:"span_repeat",dr:15},
   ]});
   timed.config_file_path = [];
-  const animation = await decodeAnimation({file:"./assets/models/test.ExportJson",
-    key:"action",armatureName:"effect"}, {
-    bytes:async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed))}),
-    paths:async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
-    image:async () => ({width:10,height:10,close(){}}),
-  });
+  const source = new SceneAssets();
+  const path = "./assets/models/test.ExportJson";
+  const hash = "a".repeat(64);
+  source.bytes = async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed)), hash,
+    path:path.slice("./assets/".length)});
+  source.paths = async extension => extension === "png" ? ["models/root.png","models/child.png"] : [];
+  source.image = async () => { throw new Error("Missing dependency"); };
+  await assert.rejects(source.animation({file:path, key:"action", armatureName:"effect"}), /Missing dependency/);
+  assert.equal(source.useValidation(path, hash, "scene_animation").state, "unavailable");
+  source.image = async () => ({width:10,height:10,close(){}});
+  const animation = await source.animation({file:path, key:"action", armatureName:"effect"});
   try {
+    assert.equal(source.useValidation(path, hash, "scene_animation").state, "usable");
     assert.deepEqual(animation.hitMovements,[
       {name:"action",sourceDuration:8},{name:"blank",sourceDuration:12},{name:"span_repeat",sourceDuration:15},
     ]);
