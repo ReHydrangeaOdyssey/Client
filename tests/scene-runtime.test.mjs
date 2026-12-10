@@ -1196,6 +1196,12 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   assert.equal(fixedRequest.path,`builds/${latestId}/static_manifest.json`);
   assert.equal(fixedRequest.httpStatus,503);
   latestFixedStatus = 200;
+  latestFixed = new Uint8Array(8_000_001);
+  const oversized = await prepare();
+  assert.equal(oversized.reason,"json_size_limit_exceeded");
+  assert.equal(oversized.path,`builds/${latestId}/static_manifest.json`);
+  assert.equal(oversized.logContext.expected_size,8_000_000);
+  assert.equal(oversized.logContext.actual_size,8_000_001);
   published = "{";
   requests.length = 0;
   const malformed = await prepare("bootstrap-replacement-prepare");

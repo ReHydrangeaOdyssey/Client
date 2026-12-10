@@ -283,7 +283,8 @@ async function readBootstrapBytes(response, limit) {
       if (result.done) return bytes.subarray(0, size);
       if (result.value.byteLength > limit - size) {
         await reader.cancel();
-        throw new Error("Bootstrap response exceeds the size limit");
+        throw Object.assign(new Error("Bootstrap response exceeds the size limit"),
+          {actualSize:size + result.value.byteLength});
       }
       bytes.set(result.value, size);
       size += result.value.byteLength;
@@ -303,6 +304,18 @@ async function saveBootstrap() {
 function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
   return Object.assign(new Error(reason), {path,
     bootstrapFailure:{ok:false, reason, path, httpStatus, logContext}});
+}
+
+async function readBootstrapManifestBytes(response, path) {
+  try {
+    return await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
+  } catch (error) {
+    if (Number.isSafeInteger(error.actualSize))
+      throw bootstrapManifestFailure("json_size_limit_exceeded", path, response.status, {
+        stage:"read_manifest", expected_size:BOOTSTRAP_MANIFEST_LIMIT, actual_size:error.actualSize,
+      });
+    throw error;
+  }
 }
 
 function validBootstrapBuildId(id) {
@@ -341,7 +354,7 @@ async function fixedBootstrapRelease(signal) {
   if (!latest.ok)
     throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
       {stage:"fetch_published_manifest"});
-  const raw = await readBootstrapBytes(latest, BOOTSTRAP_MANIFEST_LIMIT);
+  const raw = await readBootstrapManifestBytes(latest, MANIFEST);
   const manifest = await parseBootstrapManifest(raw, MANIFEST, latest.status);
   const directory = `builds/${manifest.client_build_id}/`;
   const base = bootstrapUrl(directory);
@@ -351,7 +364,7 @@ async function fixedBootstrapRelease(signal) {
   if (!pinned.ok)
     throw bootstrapManifestFailure("fixed_build_manifest_request_failed", directory + MANIFEST, pinned.status,
       {...expected, stage:"fetch_fixed_manifest"});
-  const fixed = await readBootstrapBytes(pinned, BOOTSTRAP_MANIFEST_LIMIT);
+  const fixed = await readBootstrapManifestBytes(pinned, directory + MANIFEST);
   const actual = await sha256(fixed);
   if (actual !== hash)
     throw bootstrapManifestFailure("fixed_build_manifest_conflict", directory + MANIFEST, pinned.status,
@@ -502,7 +515,7 @@ async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
     logContext:{...logContext, ...detail}});
   if (!response.ok) return failure([404, 410].includes(response.status)
     ? "fixed_build_unavailable" : "fixed_build_manifest_request_failed");
-  const raw = await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
+  const raw = await readBootstrapManifestBytes(response, path);
   const actual = await sha256(raw);
   if (actual !== hash) return failure("fixed_build_manifest_conflict", {
     stage:"verify_fixed_manifest", actual_sha256:actual, actual_size:raw.byteLength,
