@@ -4,8 +4,20 @@ import {decodeScene} from "../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 import {requireSettledAssetOperations} from "./asset-operation-recovery.js";
 
-export function checkGameplayEntry(name, sceneAssets, gameAssets) {
+export function checkOnlineFormationEntry(name, session) {
+  if (name === "edit_arena_formation" || name === "edit_guild_formation") {
+    if (!session?.connected) return {...fail("この編成を開くにはログインが必要です。"),
+      code:"ONLINE_FORMATION_LOGIN_REQUIRED"};
+    if (navigator.onLine === false) return {...fail("この編成を開くにはサーバーに接続できる状態が必要です。"),
+      code:"ONLINE_FORMATION_CONNECTION_REQUIRED"};
+  }
+  return ok(null);
+}
+
+export function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
   if (name === "title") return ok(null);
+  const online = checkOnlineFormationEntry(name, session);
+  if (!online.ok) return online;
   return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
     if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
     await requireSettledAssetOperations();

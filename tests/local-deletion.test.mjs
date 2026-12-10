@@ -383,12 +383,20 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   }};
   assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);
   assert.deepEqual(events, []);
+  assert.equal((await checkGameplayEntry("edit_arena_formation", assets, gameAssets)).code,
+    "ONLINE_FORMATION_LOGIN_REQUIRED");
+  Object.defineProperty(navigator, "onLine", {value:false, configurable:true});
+  assert.equal((await checkGameplayEntry("edit_guild_formation", assets, gameAssets, {connected:true})).code,
+    "ONLINE_FORMATION_CONNECTION_REQUIRED");
+  assert.deepEqual(events, []);
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "ASSET_DICTIONARY_UNAVAILABLE");
   assert.deepEqual(events, ["dictionary"]);
   events.length = 0;
   assets.dictionaries.get("png").paths.add("test.png");
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
+  Object.defineProperty(navigator, "onLine", {value:true, configurable:true});
+  assert.equal((await checkGameplayEntry("edit_guild_formation", assets, gameAssets, {connected:true})).ok, true);
 });
 
 test("a displayable saved title can open with a missing gameplay fallback", async () => {

@@ -16,7 +16,7 @@ import {recordInitialClientBuild} from "./data/client-build-initial.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-data-diagnostics.js";
-import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "./data/startup-game-data.js";
+import {checkGameplayEntry, checkOnlineFormationEntry, checkSavedTitle, prepareStartupGameData} from "./data/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup-recovery-ui.js";
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
@@ -393,7 +393,10 @@ async function start(networkOnly, signal, updateDeadline) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
-  view.checkEntry = name => checkGameplayEntry(name, sceneAssets, gameAssets);
+  view.checkEntry = name => checkGameplayEntry(name, sceneAssets, gameAssets, runtime.server?.session);
+  const sceneTicketCurrent = view.isCurrent;
+  view.isCurrent = ticket => sceneTicketCurrent(ticket) &&
+    checkOnlineFormationEntry(ticket.name, runtime.server?.session).ok;
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision);
   const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
