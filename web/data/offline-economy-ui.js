@@ -3,7 +3,9 @@ import {storageError, userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 function inventorySyncError(failure, message) {
-  return storageError(failure, "GACHA_INVENTORY_SYNC_FAILED", message, failure.error, {
+  const storageFailure = failure.exception?.name === "QuotaExceededError"
+    ? {...failure, kind:"storage_full"} : failure;
+  return storageError(storageFailure, "GACHA_INVENTORY_SYNC_FAILED", message, failure.error, {
     component:"gacha", operation:"sync_inventory", exception:failure.exception,
     occurrence:failure.exception ?? failure,
     detail:{path:"./settings/gacha/owned_characters.json", diagnostic:failure.reason ?? failure.code},

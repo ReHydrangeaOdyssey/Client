@@ -216,10 +216,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   await refreshOpenReceipt;
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
   const lookupFailure = ui.refreshOfflineEconomy(12, true);
-  receiptRequests.get(12)({ok:false,error:"sync failed",kind:"recovery_required"});
+  receiptRequests.get(12)({ok:false,error:"sync failed",kind:"recovery_required",
+    exception:new DOMException("sync failed", "QuotaExceededError")});
   await lookupFailure;
   assert.equal(history.value,"12");
   assert.equal(retry.hidden,false);
+  assert.match(status.textContent, /空き容量.*\nエラーコード：STORAGE_FULL/);
   assert.equal(runtime.offlineEconomy.value.latestDraw,null);
   const retryLookup = retry.onclick();
   receiptRequests.get(12)(receipt(12));
