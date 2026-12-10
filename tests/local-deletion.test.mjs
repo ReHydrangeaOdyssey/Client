@@ -103,8 +103,9 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
   const assets = {
     characterMovementModel: (_saved,id,orientation) => {
       calls.push(["ally",id,orientation]);
-      return {ok:true,value:{armatureName:"ally"}};
+      return {ok:true,value:{structureRef:17,armatureName:"ally"}};
     },
+    invalidateDisplayModel: (id, model) => calls.push(["invalidate",id,model.armatureName]),
     enemyMovementModel: (_saved,quest,id,orientation) => {
       calls.push(["enemy",quest,id,orientation]);
       return {ok:true,value:null};
@@ -119,6 +120,7 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
     assets:{animation:async model => {
       if (model.key === "wait") return animation;
       if (model.key === "attack") return attack;
+      if (model.key === "damage") throw Object.assign(new Error("Model changed"), {name:"StaleDisplayModelError"});
       assert.equal(model.key,"attack_in");
       return new Promise(resolve => { resolveStale = resolve; staleStarted(); });
     }},
@@ -130,6 +132,8 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
     character: () => ({ok:true,value:{display:{visible:true,name:"wait"}}}),
     movementCurrent: ({request}) => request === activeRequest,
     completeMovement: (movement,event) => { calls.push([movement.name,event]); return {ok:true}; },
+    markMissingMovement: () => ({ok:true}),
+    fieldNodes: (_actors,_layout,nodes) => nodes(1),
     renderField: (_view,_scene,_actors,_layout,nodes) => {
       assert.equal(nodes(1).length,1);
       assert.equal(nodes(2)[0].image,image);
@@ -150,9 +154,12 @@ test("Quest visuals resolve ally and enemy models separately and share one verif
   visuals.render(3);
   visuals.render(4);
   visuals.render(6);
+  assert.equal((await visuals.playMovement({id:1,request:3,name:"damage"})).value,true);
+  assert.equal(visuals.initialNodes()[0].image,image);
   visuals.destroy();
   assert.deepEqual(calls,[["ally",9,"right"],["enemy",4,9,"left"],"fallback",
-    ["enemy",4,10,"left"],"dispose stale","dispose animation",["attack",2],"dispose attack","close"]);
+    ["enemy",4,10,"left"],"dispose stale","dispose animation",["attack",2],
+    ["invalidate",17,"ally"],"dispose attack","close"]);
 });
 
 // In-memory browser boundaries, with atomic transaction commit and injectable OPFS failures.
@@ -2233,12 +2240,15 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await saveCharacterDisplaySelection(resumed,selection,epoch)).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.deepEqual((await readCharacterMovementModel(resumed,1001,"right")).value,
-      {file:modelFile,armatureName:names[0],fingerprint:modelDigest,structureSha256:structureHash});
+      {file:modelFile,structureRef:17,armatureName:names[0],fingerprint:modelDigest,structureSha256:structureHash});
     assert.equal((await resolveCharacterDisplay(resumed,1001,"left")).value,null);
     const changedModel = {...modelAssets,bytes:async () => ({
       bytes:new TextEncoder().encode(new TextDecoder().decode(modelBytes)+"\n"),hash:"b".repeat(64),
     })};
     assert.equal((await resumed.loadDisplayModel(17,modelFile,changedModel,{restore:true})).ok,false);
+    assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
+    assert.equal(resumed.invalidateDisplayModel(17,{file:modelFile,fingerprint:"b".repeat(64),
+      structureSha256:structureHash}).ok,true);
     assert.deepEqual((await resolveCharacterDisplay(resumed,1001,"right")).value,selection);
     assert.equal(resumed.invalidateDisplayModel(17).ok,true);
     assert.equal((await resolveCharacterDisplay(resumed,1001,"right")).value,null);

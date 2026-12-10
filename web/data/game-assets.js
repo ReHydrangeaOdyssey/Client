@@ -473,8 +473,8 @@ export class GameAssets {
   async loadDisplayModel(id, file, assets, options) {
     return this.#displayModels.load(id, file, assets, options);
   }
-  invalidateDisplayModel(id) {
-    return this.#displayModels.invalidate(id);
+  invalidateDisplayModel(id, expected) {
+    return this.#displayModels.invalidate(id, expected);
   }
   updateCharacterDisplay(saved, selection, remove = false) {
     return JSON.parse(this.#core.update_character_display(saved, JSON.stringify(selection), this.#displayModels.active(), remove));

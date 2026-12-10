@@ -45,8 +45,11 @@ export class DisplayModelSessions {
       if (this.#modelLoads.get(id) === attempt) this.#modelLoads.delete(id);
     }
   }
-  invalidate(id) {
+  invalidate(id, expected) {
     if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) return fail("Invalid display model registration ID");
+    const active = this.#modelFiles.get(id);
+    if (expected && (!active || active.file !== expected.file || active.fingerprint !== expected.fingerprint ||
+        active.structureSha256 !== expected.structureSha256)) return ok(null);
     this.#displayModels.invalidate(id);
     this.#modelLoads.delete(id);
     this.#modelFiles.delete(id);
@@ -56,6 +59,6 @@ export class DisplayModelSessions {
     if (!resolved.ok || !resolved.value) return resolved;
     const {structure_ref, armature_name} = resolved.value;
     const model = this.#modelFiles.get(structure_ref);
-    return ok(model ? {...model, armatureName:armature_name} : null);
+    return ok(model ? {...model, structureRef:structure_ref, armatureName:armature_name} : null);
   }
 }

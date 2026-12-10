@@ -82,6 +82,10 @@ export class QuestFieldVisuals {
       return;
     }
     if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
+    if (animation?.exception?.name === "StaleDisplayModelError") {
+      this.gameAssets.invalidateDisplayModel(model.structureRef, model);
+      this.#models.set(actor.instance_id, null);
+    }
     if (!this.#fallback) {
       const image = await this.gameAssets.readCharacterFallbackImage();
       if (!image.ok) throw new Error(image.error);
