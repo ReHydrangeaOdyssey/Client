@@ -62,7 +62,8 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       if (!updated.ok) {
         if (downloadResult && (updated.resultDownloadFailed || !result.ok)) {
           if (updated.kind === "invalid_published_data") waveRetry.hidden = true;
-          showError(updated, "結果画面のデータを再取得できませんでした。", "QUEST_RESULT_SCENE_DOWNLOAD_FAILED");
+          showError(updated.error, "結果画面のデータを再取得できませんでした。",
+            "QUEST_RESULT_SCENE_DOWNLOAD_FAILED", updated);
           return;
         }
         failedBattle = battle;
@@ -78,6 +79,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
             component:"quest", operation:"switch_wave", exception:updated.exception,
             occurrence:updated.exception ?? updated,
             detail:{...updated.logContext, path:updated.path ?? "./.cache/quest.json",
+              candidate_path:updated.backupPath,
               diagnostic:updated.diagnostic ?? updated.reason ?? "checkpoint_recovery_required",
               wave:battle.savedWaveIndex},
           });

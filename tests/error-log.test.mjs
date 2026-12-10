@@ -264,6 +264,15 @@ test("manifest diagnostics include verification facts without copying exception 
   assert.equal(record.stack, "data/distribution.js:27:4");
   assert.deepEqual(record.causes.map(cause => cause.type), ["TypeError", "Error"]);
   assert.doesNotMatch(JSON.stringify(record), /secret|private|authorization/i);
+  const checkpoint = createErrorEvent("QUEST_CHECKPOINT_RECOVERY_REQUIRED", {
+    detail:{path:"./.cache/quest.json",candidate_path:"./.cache/quest.previous.json"},
+  });
+  assert.equal(checkpoint.context.path, ".cache/quest.json");
+  assert.equal(checkpoint.context.candidate_path, ".cache/quest.previous.json");
+  const localPath = createErrorEvent("QUEST_CHECKPOINT_RECOVERY_REQUIRED", {
+    detail:{path:"./.cache/private.json"},
+  });
+  assert.equal(localPath.context.path, undefined);
 });
 
 test("dictionary repair logs distinguish the unavailable generation and the replacement candidate", () => {
