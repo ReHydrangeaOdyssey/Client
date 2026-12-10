@@ -2928,6 +2928,41 @@ test("Scene invalidation reloads only visuals that read the affected asset", asy
   }
 });
 
+test("Scene drawing keeps animated parts between their neighboring sprite layers", async () => {
+  const renderer = {canvas:{addEventListener(){}, removeEventListener(){}}, lost:false,
+    prepareImages(){}, release(){}, setNodes(nodes) { this.nodes = nodes; }, destroy(){}};
+  const image = name => ({name, width:16, height:16, close(){}});
+  const parts = [image("part-a"), image("part-b")];
+  const view = new SceneView(renderer, {
+    image: async ({file}) => image(file),
+    animation: async () => ({
+      images:parts,
+      evaluate:() => ({finished:true, nodes:parts.map((image, index) => ({
+        image, matrix:[1,0,0,1,index * 2.5,0],
+      }))}),
+      dispose(){},
+    }),
+  });
+  const placement = {px:10, py:20, sx:2, sy:1, rotate:0};
+  const references = ["ui.image.below", "animation.center", "ui.image.above"];
+  const scene = {assets:{ui:{image:{below:{...placement, file:"below"}, above:{...placement, file:"above"}}},
+    animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,
+    scroll_groups:{list:{px:0, py:0, width:100, height:80, scroll_x:true, scroll_y:false,
+      members:references}}};
+  try {
+    const prepared = await view.prepare(scene, {});
+    assert.equal(prepared.ok, true, prepared.error);
+    assert.equal(view.commit(prepared.value).ok, true);
+    assert.equal(view.scroll("list", 3, 0).ok, true);
+    assert.deepEqual(renderer.nodes.map(node => node.image.name), ["below", "part-a", "part-b", "above"]);
+    assert.deepEqual(renderer.nodes.map(node => node.matrix[4]), [7, 7, 12, 7]);
+    assert.deepEqual(renderer.nodes.map(node => node.clip),
+      Array(4).fill({x:-50, y:-40, width:100, height:80}));
+  } finally {
+    view.destroy();
+  }
+});
+
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
   const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
     prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
