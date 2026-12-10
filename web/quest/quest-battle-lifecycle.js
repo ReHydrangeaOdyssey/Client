@@ -124,6 +124,13 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
         const saved = await readRecovery();
         if (!saved.ok) return saved;
         if (!sameRecovery()) return {ok:true};
+        const recovery = saved.value;
+        if (recovery.kind === "reward") waveStatus.textContent = "確定済みのクエスト結果を確認しました。";
+        else if (recovery.kind === "defeat_confirmation")
+          waveStatus.textContent = `Wave ${recovery.wave_index} の再挑戦データを確認しました。`;
+        else if (recovery.kind === "resume_confirmation")
+          waveStatus.textContent = `Wave ${recovery.wave_index} の再開データを確認しました。未保存の進行は失われる場合があります。`;
+        else waveStatus.textContent = "再開待ちのクエストはありません。";
         if (battle) runtime.questBattle = null;
         return runtime.returnHomeForQuestRecovery();
       });

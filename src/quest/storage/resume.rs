@@ -116,7 +116,8 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
                 return Err("確定した敗北結果と再開データのWaveが一致しません。".into());
             }
             validate_current_checkpoint(&snapshot, snapshot["schema_version"].as_u64())?;
-            json!({"kind":"defeat_confirmation","result":result,"checkpoint":a[0],"party":{
+            json!({"kind":"defeat_confirmation","result":result,"checkpoint":a[0],
+                "wave_index":snapshot["resume_wave_index"],"party":{
                 "schema_version":party::SCHEMA_VERSION,"revision":snapshot["party_revision"],
                 "formation_id":snapshot["party_snapshot"]["formation_id"],"members":snapshot["party_snapshot"]["members"]
             }})
@@ -128,7 +129,7 @@ pub(super) fn recovery(state: &Value, a: &Value) -> Result<Value, String> {
             .as_u64()
             .ok_or("再開データが破損しています。保存データを保持しました。")?;
         validate_current_checkpoint(&snapshot, Some(version))?;
-        json!({"kind":"resume_confirmation","checkpoint":a[0]})
+        json!({"kind":"resume_confirmation","checkpoint":a[0],"wave_index":snapshot["resume_wave_index"]})
     };
     Ok(answer)
 }

@@ -1442,6 +1442,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   assert.equal(await questBlocksDataSwitch(),true);
   const interrupted = await storage.recoveryState();
   assert.equal(interrupted.value.kind,"resume_confirmation");
+  assert.equal(interrupted.value.wave_index,1);
   assert.equal(interrupted.value.checkpoint,previous);
   assert.equal(env.files.has(".cache/quest.write.json"),false);
   assert.equal(env.files.has(".cache/quest.previous.json"),false);

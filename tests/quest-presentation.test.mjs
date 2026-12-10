@@ -888,12 +888,13 @@ test("Quest entry recovery returns Home only after the saved state can be checke
     value:{querySelector:selector => controls.get(selector)}});
   const events = [];
   let readable = false;
+  let homeReady = false;
   const runtime = {active:{scene:"quest_buttle"}, async returnHomeForQuestRecovery() {
     events.push("home");
-    return {ok:true};
+    return {ok:homeReady};
   }};
   const lifecycle = installQuestBattleLifecycle(runtime, () => events.push("error"), {
-    async readRecovery() { events.push("read"); return {ok:readable}; },
+    async readRecovery() { events.push("read"); return {ok:readable,value:{kind:"resume_confirmation",wave_index:3}}; },
   });
   const enter = installOfflineQuestEntry(runtime, {});
   const attemptEntry = () => enter(() => assert.fail("Unverified recovery must block Quest admission"), 1);
@@ -911,7 +912,10 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.equal((await attemptEntry()).ok,false);
   readable = true;
   await recover.onclick();
-  assert.deepEqual(events,["read","error","read","home"]);
+  assert.deepEqual(events,["read","error","read","home","error"]);
+  assert.match(controls.get("#quest-wave-status").textContent, /Wave 3 の再開データを確認しました/);
+  homeReady = true;
+  await recover.onclick();
   assert.equal(recover.hidden,true);
   assert.equal(runtime.questEntryRecoveryPending(),false);
   runtime.gameAssets = {questForeground:true, detachQuestClock() { events.push("detach"); }};
