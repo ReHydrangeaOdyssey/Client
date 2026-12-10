@@ -458,7 +458,9 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
 
 async function prepareBootstrapRecovery(clientId) {
   const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
-  if (!clientId || !active || pending || preparing || dictionaryJournal)
+  if (pending || preparing || dictionaryJournal)
+    return {ok:false, reason:"saved_recovery_update_in_progress"};
+  if (!clientId || !active)
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   const cache = await caches.open(active.cacheName);
   const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active, false);

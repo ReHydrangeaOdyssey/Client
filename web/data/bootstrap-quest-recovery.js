@@ -34,8 +34,10 @@ export async function openBootstrapQuestRecovery({id, hash}) {
   async function recover(work, {allowCheckpointJournal = false} = {}) {
     const result = await boundary(() => withLocks(["reorsg-client-build-check"], async () => {
       const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-      if (active?.id !== id || active.manifestHash !== hash || pending || preparing || dictionaryJournal)
-        return fail("使用中のBuildが変更されたか、更新処理中です。");
+      if (pending || preparing || dictionaryJournal)
+        return fail("更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。");
+      if (active?.id !== id || active.manifestHash !== hash)
+        return {...fail("使用中のBuildが変更されました。保存状態の確認を開き直してください。"), kind:"read_only_recovery"};
       const saved = await boundary(() => offlineTransaction((_state, control) => ({answer:control}),
         false, {existingOnly:true}));
       if (!saved.ok) return Object.assign(saved, {

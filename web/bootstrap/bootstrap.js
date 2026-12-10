@@ -332,6 +332,10 @@ questRecovery.addEventListener("click", () => withQuestRecoveryControls(async ()
   try {
     const controller = navigator.serviceWorker.controller;
     const prepared = controller && await requestBootstrap(controller, "bootstrap-recovery-prepare");
+    if (prepared?.reason === "saved_recovery_update_in_progress") {
+      status.textContent = "更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。";
+      return;
+    }
     if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
       throw new Error("保存と互換性のある復旧用 Build を確認できませんでした。");
     const {openBootstrapQuestRecovery} = await import(
