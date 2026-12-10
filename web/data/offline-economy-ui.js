@@ -160,6 +160,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   drawResult.open = false;
   inventoryRetry.disabled = false;
   let scene = null;
+  let sceneVisit = 0;
   let drawing = false;
   let repairing = false;
   let repairMode = null;
@@ -230,11 +231,14 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     characters.render(owned, records);
   }
   const refreshOfflineEconomy = (operationId = null, viewOnly = false) => {
+    const visit = sceneVisit;
+    const source = runtime.gameAssets;
+    const valid = () => current() && sceneVisit === visit && runtime.gameAssets === source;
     if (operationId !== null) {
       if (economyRefresh && readingDrawReceipt === operationId && pendingDrawReceipt === operationId)
         return economyRefresh;
       pendingDrawReceipt = operationId;
-      if (economyRefresh) return economyRefresh.then(() => pendingDrawReceipt === null
+      if (economyRefresh) return economyRefresh.then(() => !valid() || pendingDrawReceipt === null
         ? undefined : refreshOfflineEconomy(null, viewOnly));
     }
     if (economyRefresh) return economyRefresh;
@@ -244,12 +248,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     for (const button of drawButtons) button.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
     economyRefresh = (async () => {
-      const initializeEconomy = runtime.gameAssets.hasPublishedCandidate
-        ? () => runtime.gameAssets.initialEconomyState() : null;
+      const initializeEconomy = source.hasPublishedCandidate ? () => source.initialEconomyState() : null;
       const economy = receiptId === null ? await boundary(viewOnly ? readOfflineDrawHistory : () => prepareOfflineEconomy(initializeEconomy))
         : await (async () => {
           const attempt = await boundary(() => readDrawReceipt(receiptId, {includeSnapshot:true}));
-          if (pendingDrawReceipt !== receiptId) return null;
+          if (!valid() || pendingDrawReceipt !== receiptId) return null;
           const receipt = attempt.ok ? attempt.value : attempt;
           if (receipt.ok || receipt.kind === "receipt_missing")
             pendingDrawReceipt = null;
@@ -267,7 +270,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
             lookupFailure:receipt.kind !== "recovery_required" ? receipt : null});
         })();
-      if (!current() || economy === null || (receiptId === null && pendingDrawReceipt !== null)) return;
+      if (!valid() || economy === null || (receiptId === null && pendingDrawReceipt !== null)) return;
       if (economy.ok && economy.value === null) {
         runtime.offlineEconomy = ok({latestDraw:null, recoveredDraw:null, inventory:ok(null), receiptIds:[]});
         if (scene === "gacha") renderEconomy(runtime.offlineEconomy);
@@ -354,6 +357,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       }
     },
     setScene(name, fixedDestinations = new Set()) {
+      const visit = ++sceneVisit;
+      pendingDrawReceipt = null;
       scene = name;
       repairStatus.textContent = "";
       home.hidden = fixedDestinations.has("home");
@@ -369,13 +374,17 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         renderEconomy(ok({inventory:ok(null), latestDraw:null}));
         drawResult.querySelector("#offline-draw-status").textContent = "確定済みの結果を確認しています。";
         inventoryStatus.textContent = "確定済みの所持データを確認しています。";
-        queueMicrotask(() => {
-          if (scene === "gacha" && current() && runtime.active?.scene === "gacha")
-            void refreshOfflineEconomy(null, true);
+        queueMicrotask(async () => {
+          if (economyRefresh) await economyRefresh;
+          if (sceneVisit === visit && current() && runtime.active?.scene === "gacha")
+            await refreshOfflineEconomy(null, true);
         });
       }
     },
     dispose() {
+      sceneVisit++;
+      pendingDrawReceipt = null;
+      scene = null;
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventory.ontoggle = null;
       for (const button of drawButtons) button.onclick = null;
       home.onclick = null;
