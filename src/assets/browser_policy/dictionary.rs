@@ -7,6 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[test]
 fn independent_dictionary_entries_match_the_published_shape() {
+    assert_eq!(
+        distribution_dictionary(&json!({}), "zip"),
+        Err("unsupported_dictionary_extension")
+    );
     for extension in ["png", "json"] {
         let mut entries = json!({});
         let name = format!("asset.{extension}");
@@ -76,6 +80,9 @@ pub(super) fn distribution_dictionary(
     data: &Value,
     extension: &str,
 ) -> Result<Value, &'static str> {
+    if !super::release_manifests::dictionary_extension(extension) {
+        return Err("unsupported_dictionary_extension");
+    }
     let entries = data.as_object().ok_or("invalid_dictionary_object")?;
     if entries.values().any(|entry| {
         !entry.as_object().is_some_and(|fields| {

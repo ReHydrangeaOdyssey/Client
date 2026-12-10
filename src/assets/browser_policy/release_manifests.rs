@@ -18,6 +18,13 @@ const DICTIONARY_PATHS: [&str; 10] = [
     "usm/assets_dict.json",
 ];
 
+pub(super) fn dictionary_extension(extension: &str) -> bool {
+    DICTIONARY_PATHS.iter().any(|path| {
+        path.split_once('/')
+            .is_some_and(|(name, _)| name == extension)
+    })
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct DictionaryFile {
