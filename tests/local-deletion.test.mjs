@@ -3445,6 +3445,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   let accepted = false;
   let titleChecks = 0;
   let activationRequests = 0;
+  let operatorAllowsUpdate = false;
   const candidate = {generation:nextDictionary,
     async validateTitle(bytes, record) {
     assert.equal(new TextDecoder().decode(bytes), title);
@@ -3465,6 +3466,10 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   }}})};
   const globals = {
     location:new URL(base),
+    fetch:async (_url, options) => {
+      assert.equal(options.headers["X-ReORSG-Update-Policy"], "1");
+      return new Response(`schema_version: 1\nupdate_asset_dictionary: ${operatorAllowsUpdate}\n`);
+    },
     createImageBitmap:async () => ({close() {}}),
     DOMParser:class {parseFromString(text) {
       return {querySelector:() => ({content:/content="(\d+)"/.exec(text)?.[1]})};
@@ -3508,8 +3513,14 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   assert.deepEqual(await activeDictionary(),first);
   assert.deepEqual(Buffer.from(env.files.get(relocatedPath)),existingBytes);
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
+  const disabled = await activateStagedDistribution(next.version,8,candidate);
+  assert.equal(disabled.diagnostic, "operator_dictionary_update_disabled");
+  assert.equal(activationRequests, 0);
+  assert.deepEqual(await activeDictionary(), first);
+  assert.equal(await control.get(activeUrl).clone().text(), oldName);
+  operatorAllowsUpdate = true;
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
-  assert.equal(titleChecks,1);
+  assert.equal(titleChecks,2);
   assert.equal(activationRequests,1);
   assert.deepEqual(await activeDictionary(),first);
   assert.deepEqual(Buffer.from(env.files.get(obsoletePath)),userBytes);
@@ -3521,7 +3532,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   accepted = true;
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,true);
-  assert.equal(titleChecks,2);
+  assert.equal(titleChecks,3);
   assert.equal(activationRequests,2);
   const publishedDictionary = await activeDictionary();
   assert.equal(publishedDictionary.generation_id,2);

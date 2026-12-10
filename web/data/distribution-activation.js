@@ -11,6 +11,7 @@ import {requestActivation} from "./distribution-worker.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
 import {questBlocksDataSwitch} from "../quest/quest-storage.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
+import {fetchDictionaryPolicy, saveOperatorPolicy} from "./dictionary-update-policy.js";
 import {ACTIVE_DICTIONARY_PATH, activeDictionaryMatchesManifest, dictionaryObsoletePaths,
   planStaticDictionaryReplacement, switchStaticDictionary} from "./dictionary-staging.js";
 import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern, stagingPrefix, staticPrefix,
@@ -91,6 +92,14 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
   const destinations = entries.map(entry => "./" + entry.parts.join("/"));
   if (journal.dictionary)
     destinations.push(ACTIVE_DICTIONARY_PATH, ...await dictionaryObsoletePaths(journal.dictionary, operationId, true));
+  if (journal.dictionary) {
+    const operator = await fetchDictionaryPolicy();
+    if (!operator.ok) return Object.assign(operator, {kind:"deferred",
+      diagnostic:operator.diagnostic ?? "operator_policy_unavailable"});
+    await saveOperatorPolicy(operator.value.text, {locked:true});
+    if (!operator.value.enabled) return {...fail("運営が素材辞書の更新を停止しています。"),
+      kind:"deferred", diagnostic:"operator_dictionary_update_disabled"};
+  }
   await writeStaticJournalStage(control, journalUrl, journal, "staging");
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
