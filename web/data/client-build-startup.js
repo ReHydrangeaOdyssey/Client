@@ -61,7 +61,7 @@ export async function syncActiveBuildDictionary(build) {
 async function logInterruptedBuild(interrupted) {
   const logged = reportError("CLIENT_BUILD_UPDATE_FAILED", {
     component:"distribution", operation:"rollback_interrupted_client_build",
-    detail:{stage:"verify_candidate_startup", path:"index.html",
+    detail:{stage:"verify_candidate_startup", path:interrupted.path ?? "index.html",
       diagnostic:interrupted.diagnostic ?? "candidate_startup_interrupted",
       expected_build_id:interrupted.oldId, actual_build_id:interrupted.newId,
       expected_sha256:interrupted.oldHash, actual_sha256:interrupted.newHash,
@@ -105,7 +105,7 @@ export async function rollbackStartupBuild(error) {
   const status = await requestBuildWorker("client-build-status");
   if (!status?.ok || !status.pending || status.trialId !== trialId) return false;
   const rolledBack = await requestBuildWorker("client-build-rollback", {
-    buildId:status.active.id, trialId, diagnostic:error.diagnostic,
+    buildId:status.active.id, trialId, diagnostic:error.diagnostic, path:error.path,
   });
   if (!rolledBack?.ok) return false;
   location.replace(new URL("./", distributionBaseUrl()).href);

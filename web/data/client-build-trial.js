@@ -23,7 +23,9 @@ async function verifyFallback(wasm, trial, files, cache, scope) {
     const inventory = requireSuccess(parseGameAssetsManifest(wasm, bytes));
     entry = inventory.files.find(file => file.path === CHARACTER_FALLBACK && file.kind === "fallback_asset");
   }
-  if (!entry) throw new Error("試験起動に必要な代替画像が配布目録にありません。");
+  if (!entry) throw Object.assign(new Error("試験起動に必要な代替画像が配布目録にありません。"), {
+    path, diagnostic:"missing_trial_fallback",
+  });
   const file = await openBuildFile(trial.active.id, path);
   const bytes = requireSuccess(await verifiedBytes(file, entry, "game_assets"));
   requireSuccess(await decodeFile(wasm, {...entry, path:CHARACTER_FALLBACK, kind:"fallback_asset"}, bytes, {}));

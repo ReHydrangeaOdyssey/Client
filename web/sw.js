@@ -595,7 +595,9 @@ async function handleBuildMessage(event) {
       peers = current.preparing?.peers;
       const diagnostic = /^[a-z0-9_]{1,80}$/.test(event.data.diagnostic ?? "")
         ? event.data.diagnostic : "candidate_startup_failed";
-      return interruptedTrial(current, pending, diagnostic);
+      const path = typeof event.data.path === "string" ? event.data.path.replace(/^\.\//, "") : "";
+      const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
+      return interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined);
     }
   });
   if (!state.pending) trialWatchdogs.get(event.data.trialId)?.();
@@ -607,11 +609,11 @@ function trialClock() {
   return performance.timeOrigin + performance.now();
 }
 
-function interruptedTrial(state, pending, diagnostic) {
+function interruptedTrial(state, pending, diagnostic, path) {
   return {...state, active:pending.previous, pending:null, preparing:null,
     interrupted:{oldId:pending.previousBuildId, oldHash:pending.previousRevision,
       newId:pending.candidate?.id ?? state.active?.id,
-      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic}};
+      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic, ...(path ? {path} : {})}};
 }
 
 async function superviseTrial({trialId, expiresAt}) {

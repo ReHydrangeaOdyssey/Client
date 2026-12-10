@@ -381,9 +381,13 @@ test("Build trials commit the Build and dictionary together only on a matching s
   assert.equal((await handle()).ok, false);
   assert.equal(state.active, old);
   context.event.data.type = "client-build-rollback";
+  context.event.data.path = "./assets/scene/title.json";
+  context.event.data.diagnostic = "missing_cached_file";
   assert.equal((await handle()).ok, true);
   assert.equal(state.active, old);
   assert.equal(state.dictionaryJournal, journal);
+  assert.equal(state.interrupted.path, "assets/scene/title.json");
+  assert.equal(state.interrupted.diagnostic, "missing_cached_file");
   state = {active:old, pending, dictionaryJournal:journal};
   context.event.data.type = "client-build-confirm";
   context.event.data.dictionaryHash = candidate.dictionary.manifest_sha256;
