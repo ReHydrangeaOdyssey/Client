@@ -1,4 +1,4 @@
-import {gameDataError, showMasterDiagnostics} from "./game-data-diagnostics.js";
+import {gameDataError, showMasterDiagnostics, writerStopMessage} from "./game-data-diagnostics.js";
 
 export function watchStartupPreparation(deadline, pending) {
   let expired = false;
@@ -105,5 +105,6 @@ export function showStartupRecovery(outcome, {
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
+    if (!signal.aborted) message.textContent += "\n" + writerStopMessage;
   }
 }

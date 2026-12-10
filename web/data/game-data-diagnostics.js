@@ -1,6 +1,8 @@
 import {boundary} from "../shared/io.js";
 import {storageError, userError as displayError} from "../shared/user-error.js";
 
+export const writerStopMessage = "配布データを書き込む処理が停止したことを確認できません。ほかのタブや同じアプリを閉じて再試行してください。解消しない場合はブラウザーを終了して開き直し、再試行してください。";
+
 export const audioErrorMessages = {
   header_invalid: "音声ファイルの形式を確認できませんでした。",
   key_not_found: "この音声ファイルを再生するための復号鍵が見つかりませんでした。",

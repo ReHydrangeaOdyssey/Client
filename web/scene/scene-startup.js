@@ -1,6 +1,6 @@
 import {AudioSystem} from "../audio/audio-system.js";
 import {verifyTrialAudio} from "../audio/trial-audio.js";
-import {audioErrorMessages, sceneDataMessages} from "../data/game-data-diagnostics.js";
+import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../data/game-data-diagnostics.js";
 import {WebGLRenderer} from "../graphics/webgl-renderer.js";
 import {boundary, fail, ok} from "../shared/io.js";
 import {userError} from "../shared/user-error.js";
@@ -42,7 +42,8 @@ export async function prepareSceneRuntime(wasm, distribution, {
     SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
   };
   const showSceneError = (detail, code, failure) => {
-    const text = failure?.userMessage ?? (Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined);
+    const text = failure?.reason === "writer_stop_unconfirmed" ? writerStopMessage :
+      failure?.userMessage ?? (Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined);
     const message = failure?.dictionaryRepair && text
       ? text + "タイトルの設定から「使用中の辞書を再取得」をお試しください。"
       : text;
