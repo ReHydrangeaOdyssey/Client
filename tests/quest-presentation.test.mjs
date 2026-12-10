@@ -1032,9 +1032,9 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
       if (++defeatDisplays === 1) return {ok:false,error:"defeat display unavailable"};
     },
     waitForForeground: async () => {},
-    stageRetry: current => {
-      assert.equal(current,restored);
-      return () => ok(null);
+    stageRetry: acquire => async () => {
+      assert.equal((await acquire(() => true)).value, restored);
+      return ok(null);
     },
     restart: (current, prepared) => {
       assert.equal(current,restored);
@@ -1048,11 +1048,13 @@ test("Quest defeat and retry keep their durable saves through Scene failures", a
       choices = actions;
       return ok(null);
     },
-    retryScene: (continuation, stage) => {
+    retryScene: async (continuation, stage) => {
       assert.equal(typeof stage,"function");
       if (continuation) return continuation("quest_buttle");
       if (++retryEntries === 1) return {ok:false,error:"battle Scene unavailable"};
-      return retryEntries === 2 ? {...ok({scene:"quest_buttle"}),fieldPrepared:true} : ok(null);
+      if (retryEntries !== 2) return ok(null);
+      assert.equal((await stage()).ok, true);
+      return {...ok({scene:"quest_buttle"}),fieldPrepared:true};
     },
     wave: () => assert.fail("A staged retry must keep its prepared field"),
   });

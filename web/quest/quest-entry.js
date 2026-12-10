@@ -2,15 +2,27 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, prepareResources, display, fieldReadiness}) {
-  const stageAdmissionField = async (wave, target, active, admission, resources) => {
-    if (!resources && admission && prepareResources) {
-      admission.setStage("全 Wave のキャラクター表示素材を検証中", "character_resources");
-      const checked = await prepareResources(wave, active, admission);
-      if (!checked.ok) return checked;
-      resources = checked.value;
-    }
+  const prepareAdmissionResources = (wave, active, admission, plan) => {
+    admission.setStage("全 Wave のキャラクター表示素材を検証中", "character_resources");
+    return prepareResources(wave, active, admission, plan);
+  };
+  const stageAdmissionField = async (acquire, target, active, admission) => {
+    let resources;
+    const beforeAllocation = admission && prepareResources && (async (plan, current, wave = null) => {
+      const prepared = await prepareAdmissionResources(wave, current, admission, plan);
+      if (prepared.ok) resources = prepared.value;
+      return prepared;
+    });
     let installed = false;
     try {
+      const acquired = await acquire(active, beforeAllocation);
+      if (!acquired.ok) return acquired;
+      const wave = acquired.value;
+      if (!active()) return fail("クエストの開始操作が更新されました。");
+      if (!resources && beforeAllocation) {
+        const checked = await beforeAllocation(undefined, active, wave);
+        if (!checked.ok) return checked;
+      }
       if (!active()) return fail("クエストの開始操作が更新されました。");
       admission?.setStage("現在の Wave の表示を準備中", "wave_presentation");
       const staged = await stageField(wave, target, active, resources);
@@ -34,23 +46,10 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       const active = () => current() && canEnter();
       if (!active()) return fail("クエストの開始操作が更新されました。");
       admission?.setStage("クエストの開始データを準備中", "checkpoint_preparation");
-      let resources;
-      const beforeAllocation = admission && prepareResources && (async (plan, current) => {
-        admission.setStage("全 Wave のキャラクター表示素材を検証中", "character_resources");
-        const prepared = await prepareResources(null, current, admission, plan);
-        if (prepared.ok) resources = prepared.value;
-        return prepared;
-      });
-      try {
-        const acquired = typeof session === "function" ? await session(active, beforeAllocation) : ok(session);
-        if (!acquired.ok) return acquired;
-        if (!active()) return fail("クエストの開始操作が更新されました。");
-        const prepared = resources;
-        resources = undefined;
-        return await stageAdmissionField(acquired.value.wave, target, active, admission, prepared);
-      } finally {
-        resources?.dispose();
-      }
+      return stageAdmissionField(async (current, beforeAllocation) => {
+        const acquired = typeof session === "function" ? await session(current, beforeAllocation) : ok(session);
+        return acquired.ok ? ok(acquired.value.wave) : acquired;
+      }, target, active, admission);
     });
     if (admission) stage = waitForQuestAdmissionStage(stage, admission);
     const entered = stage
@@ -69,8 +68,8 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
     return ok({
       ...display,
       replacesWaveField: Boolean(stageField),
-      stageRetry: stageField && ((next, isCurrent, admission) => (target, current) =>
-        stageAdmissionField(next, target, () => current() && isCurrent(), admission)),
+      stageRetry: stageField && ((acquire, isCurrent, admission) => (target, current) =>
+        stageAdmissionField(acquire, target, () => current() && isCurrent(), admission)),
       readiness() {
         const readiness = display.readiness();
         const field = fieldReadiness();

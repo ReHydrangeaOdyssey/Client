@@ -2900,6 +2900,14 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
       });
       assert.equal(rejectedRetry.error,"BGM preparation failed");
       assert.equal((await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest, () => false)).ok,false);
+      const resourceFailure = await newBuild.retrySavedQuest(recoveredDefeat.checkpointDigest, () => true,
+        (_plan, current, wave) => {
+          assert.equal(current(), true);
+          assert.equal(wave.wave_index(), recoveredDefeat.value.result.wave_index);
+          assert.equal(env.records.get("state").next_run_id, nextRetryId);
+          return {ok:false, error:"Retry resources unavailable"};
+        });
+      assert.equal(resourceFailure.error, "Retry resources unavailable");
       assert.equal(env.records.get("state").next_run_id,nextRetryId);
       assert.deepEqual(await readQuestRecovery(),recoveredDefeat);
       env.failures.add(".cache/quest.json");

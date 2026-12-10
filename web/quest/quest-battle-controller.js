@@ -109,21 +109,32 @@ export class QuestBattleController {
 
   async #prepareDefeatRetry(continueTransition, admission) {
     const current = () => !this.signal.aborted && (!admission || admission.valid());
-    admission?.setStage("クエストの再挑戦データを準備中", "retry_checkpoint");
+    const restore = (current, beforeAllocation) => {
+      admission?.setStage("クエストの再挑戦データを準備中", "retry_checkpoint");
+      return this.#restoreDefeatedWave(current, beforeAllocation);
+    };
+    if (!admission || !this.#display.stageRetry) {
+      const restored = await restore(current);
+      if (!restored.ok) return restored;
+    }
+    if (!admission) await this.#display.waitForForeground(this.signal);
+    if (!current()) return fail("クエストの再挑戦操作が失効しました。");
+    admission?.setStage("戦闘の表示素材を準備中", "battle_resources");
+    const stage = this.#display.stageRetry?.(restore, current, admission);
+    const scene = await this.#results?.retryScene?.(continueTransition, stage, admission);
+    return continueTransition && scene?.ok && scene.value === null ? {...scene, noRoute:true} : scene;
+  }
+
+  async #restoreDefeatedWave(current, beforeAllocation) {
     if (!this.#retryPrepared) {
-      const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage, current);
+      const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage, current, beforeAllocation);
       if (!restored.ok) return restored;
       this.#wave.free();
       this.#wave = restored.value;
       this.#savedWaveIndex = this.#wave.wave_index?.();
       this.#retryPrepared = true;
     }
-    if (!admission) await this.#display.waitForForeground(this.signal);
-    if (!current()) return fail("クエストの再挑戦操作が失効しました。");
-    admission?.setStage("戦闘の表示素材を準備中", "battle_resources");
-    const stage = this.#display.stageRetry?.(this.#wave, current, admission);
-    const scene = await this.#results?.retryScene?.(continueTransition, stage, admission);
-    return continueTransition && scene?.ok && scene.value === null ? {...scene, noRoute:true} : scene;
+    return ok(this.#wave);
   }
 
   async declineRetry() {
