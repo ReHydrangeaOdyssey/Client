@@ -832,7 +832,7 @@ test("Bootstrap offers partial use only after binding it to a separate user acti
     location:{href:scope}, navigator:{serviceWorker:{controller}},
     acquireCandidate(allowPartial) {
       attempts.push(allowPartial);
-      return allowPartial ? {ok:false,error:"fixture stopped before adoption"}
+      return allowPartial ? {ok:false,kind:"storage_full",error:"fixture stopped before adoption"}
         : {ok:true,value:{requiresPartialConfirmation:true,unavailableCount:2,
           firstUnavailable:{path:"./assets/quest/42.json",kind:"missing"}}};
     },
@@ -849,6 +849,8 @@ test("Bootstrap offers partial use only after binding it to a separate user acti
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(attempts, [false, true]);
   assert.equal(usePrepared.hidden, true);
+  assert.match(querySelector("#boot-status").textContent,/端末の空き容量が不足/);
+  assert.equal(querySelector("#boot-retry").hidden,false);
 });
 
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {

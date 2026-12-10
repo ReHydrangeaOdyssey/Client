@@ -41,6 +41,17 @@ function reportBootFailure(operation, failure, build) {
   }));
 }
 
+function showAcquisitionFailure(failure, build) {
+  const insufficient = failure.kind === "storage_full" || failure.name === "QuotaExceededError";
+  const reported = insufficient ? {...failure, diagnostic:"insufficient_storage",
+    exception:failure.exception ?? (failure instanceof Error ? failure : undefined)} : failure;
+  reportBootFailure("acquire_build", reported, build);
+  status.textContent = insufficient
+    ? "端末の空き容量が不足しています。空き容量を確保してから取得を再試行してください。"
+    : failure.error ?? failure.message;
+  retry.hidden = false;
+}
+
 function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS, signal) {
   return new Promise(resolve => {
     const channel = new MessageChannel();
@@ -179,9 +190,7 @@ async function acquire(repairing, allowPartial = false) {
     }
     if (!result.ok) {
       initialPrepared = null;
-      reportBootFailure("acquire_build", result, prepared);
-      status.textContent = result.error;
-      retry.hidden = false;
+      showAcquisitionFailure(result, prepared);
       return;
     }
     if (result.value?.requiresPartialConfirmation) {
@@ -207,9 +216,7 @@ async function acquire(repairing, allowPartial = false) {
       status.textContent = "初回データの取得を中止しました。取得済みデータは再開時に検証します。";
     } else {
       initialPrepared = null;
-      reportBootFailure("acquire_build", exception, prepared);
-      status.textContent = exception.message;
-      retry.hidden = false;
+      showAcquisitionFailure(exception, prepared);
     }
   } finally {
     initialDownload = null;
