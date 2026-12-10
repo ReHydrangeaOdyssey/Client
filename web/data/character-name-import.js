@@ -1,4 +1,4 @@
-import {digest, opfsDirectory, readFileIfPresent, writeFile} from "../shared/io.js";
+import {assetPolicy, digest, opfsDirectory, readFileIfPresent, writeFile} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 import {assetPreferences} from "./asset-preferences.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
@@ -6,11 +6,11 @@ import {generation, guardedWrite} from "./offline-store.js";
 
 const DIRECTORY = ["assets", "memorial", "json", "collection"];
 const DECODER = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
-const MAX_JSON_BYTES = 8_000_000;
 
 export async function importCharacterNames(file, confirmReplacement) {
   const expectedGeneration = await generation();
-  if (file.size > MAX_JSON_BYTES) throw new Error("名称ファイルが大きすぎます。");
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value) throw new Error("名称ファイルが大きすぎます。");
   const bytes = await file.arrayBuffer();
   const checked = JSON.parse(rustCore().validate_character_name_collection(file.name, DECODER.decode(bytes)));
   if (!checked.ok) return checked;

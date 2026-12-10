@@ -1,6 +1,6 @@
 import {QuestClock} from "../quest/quest-clock.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../shared/io.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
@@ -98,8 +98,13 @@ export class GameAssets {
         unavailable(error, "collection_directory");
         return names.map(() => "");
       }
+      const limit = assetPolicy("jsonByteLimit");
       return Promise.all(names.map(async name => {
-        try { return DECODER.decode(await readFile(directory, name + ".json")); }
+        try {
+          const file = await readDirectoryFile(directory, name + ".json");
+          if (!limit.ok || file.size > limit.value) throw new Error("名称ファイルが大きすぎます。");
+          return DECODER.decode(await file.arrayBuffer());
+        }
         catch (error) { return unavailable(error, name.toLowerCase()); }
       }));
     });

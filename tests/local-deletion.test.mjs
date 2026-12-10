@@ -2252,6 +2252,16 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const characterLabel = async () => (await resumed.characterChoices()).find(entry => entry.character_id === 1001)?.label;
     env.files.set(namesPath, new Uint8Array([0xff]));
     assert.match(await characterLabel(),/^Character ID 1001\b/);
+    let readOversized = false;
+    const oversizedNames = new Blob();
+    Object.defineProperty(oversizedNames, "size", {value:8_000_001});
+    oversizedNames.arrayBuffer = async () => { readOversized = true; return new ArrayBuffer(0); };
+    env.readbacks.set(namesPath, oversizedNames);
+    assert.match(await characterLabel(),/^Character ID 1001\b/);
+    assert.equal(readOversized,false);
+    env.readbacks.delete(namesPath);
+    env.files.set(namesPath, '{"unitList":[{"charaName":"A","charaName":"B"}]}');
+    assert.match(await characterLabel(),/^Character ID 1001\b/);
     env.files.set(namesPath, JSON.stringify({unitList:[{charaName:"Fixture name"}]}));
     assert.match(await characterLabel(),/^Fixture name \/ ID 1001\b/);
     env.files.delete(namesPath);
