@@ -107,11 +107,14 @@ impl StaticSources {
                 path.push_str(".json");
                 !indexed_names.insert(name) || !self.scene_files.contains(path.as_str())
             })
-            || config["entry_scene"] != "title"
-            || !scenes.iter().any(|s| s["scene_name"] == "title")
-            || !self.title_validated
         {
-            return failure("scene", CONFIG, "unresolved_scene");
+            return failure("scene", INDEX, "unresolved_scene");
+        }
+        if config["entry_scene"] != "title" {
+            return failure("static", CONFIG, "unresolved_scene");
+        }
+        if !indexed_names.contains("title") || !self.title_validated {
+            return failure("scene", TITLE, "unresolved_scene");
         }
         json!({"ok":true,"value":index})
     }
