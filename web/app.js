@@ -20,7 +20,7 @@ import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/ga
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
-import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release.js";
+import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release-repair.js";
 import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
