@@ -203,6 +203,32 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
   }
 });
 
+test("Quest admission preserves checkpoint recovery when the attempt expires", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  let now = 0;
+  const reports = [];
+  const run = questAdmissionLoading({
+    runtime, now:() => now, schedule:() => 1, cancel() {}, setStatus() {},
+    reportTimeout:failure => reports.push(failure.code),
+    enterScene(scene) {
+      runtime.active = {scene};
+      return {ok:true, value:runtime.active};
+    },
+  });
+  const result = await run({origin, current:() => true, prepare(admission) {
+    now = 60_000;
+    assert.equal(admission.valid(), false);
+    return {ok:false, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED", error:"Unconfirmed checkpoint",
+      backupPath:"./.cache/quest.previous.json"};
+  }});
+  assert.deepEqual(reports, ["QUEST_LOADING_TIMEOUT"]);
+  assert.equal(result.code, "QUEST_CHECKPOINT_RECOVERY_REQUIRED");
+  assert.equal(result.backupPath, "./.cache/quest.previous.json");
+  assert.equal(result.timeoutDetail.elapsed_ms, 60_000);
+  assert.equal(result.sceneRestored, true);
+});
+
 test("Quest admission measures its deadline from the first drawn loading frame", async () => {
   const origin = {scene:"quest_select"};
   const runtime = {active:origin};

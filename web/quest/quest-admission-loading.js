@@ -77,7 +77,9 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         }
         await waitMinimum();
         const expired = expire();
-        const failure = expired ? {...result, ...expired} : result;
+        const needsRecovery = result.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" || result.questCleanupError;
+        const failure = expired ? {...result, ...(needsRecovery ? {timeoutDetail:expired.timeoutDetail} : expired)}
+          : result;
         if (current() && (runtime.active === loading || (battle && runtime.active === battle)) &&
             !failure.questCleanupError) {
           return await restoreOrigin(failure);
