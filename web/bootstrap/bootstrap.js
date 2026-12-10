@@ -11,6 +11,7 @@ const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
 const requestedRecovery = new URL(location.href).searchParams.get("repair");
 let replacement = null;
+let initialAcquisitionPending = true;
 const errorLog = import("./shared/error-log.js").then(log => {
   log.startErrorLog();
   document.querySelector("[data-error-log-download]").hidden = false;
@@ -95,6 +96,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       }
       status.textContent = "この端末で初めて起動するには、配布データが必要です。";
       install.hidden = false;
+      startInitialAcquisition();
       return;
     }
     const entry = state.fixedBuildId ? `./builds/${state.fixedBuildId}/index.html` : "./client.html";
@@ -112,7 +114,15 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   }
 }
 
+function startInitialAcquisition() {
+  if (!initialAcquisitionPending || install.hidden || !navigator.serviceWorker?.controller) return;
+  initialAcquisitionPending = false;
+  void acquire(false);
+}
+
 async function acquire(repairing) {
+  if (install.disabled) return;
+  initialAcquisitionPending = false;
   replacement = null;
   replacementApply.hidden = true;
   install.disabled = true;
@@ -177,6 +187,7 @@ async function acquirePrepared(prepared, repairing) {
 }
 
 install.addEventListener("click", () => void acquire(false));
+globalThis.navigator?.serviceWorker?.addEventListener?.("controllerchange", startInitialAcquisition);
 repair.addEventListener("click", () => void acquire(true));
 replacementApply.addEventListener("click", async () => {
   if (!replacement || replacementApply.disabled) return;
