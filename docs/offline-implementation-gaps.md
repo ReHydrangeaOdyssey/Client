@@ -1,22 +1,19 @@
 # オフライン版の未確定事項
 
-確認した仕様は `07f83db`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `b214b84`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
 | 項目 | 確認したいこと |
 | --- | --- |
-| 9スライスの倍率 | [ウィンドウ定義](../../Specifications/design/client/scene_asset_manifest.md)では倍率適用後も四隅の寸法を保持し、同じ文書の生成処理では四隅を含む形状全体に倍率を適用します。どちらを正本とするか確認が必要です。 |
 | Sceneのドラッグスクロール | ボタン取消の条件にはスクロール成立が含まれますが、ドラッグをスクロールとして確定する条件が未確定です。タップと区別する条件、および成立後に適用する変位を確認する必要があります。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) |
-| Sceneイベント重複時の業務動作 | 同一Pointer操作の二重確定を拒否する規則は確定済みです。Scene定義上のイベントが重複して同じ業務処理に到達した場合に、どの単位で重複と判定し、どの結果を返すかは未確定です。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) |
 | 元ゲーム由来の実素材・名称の供給 | 新規供給経路が未確定です。画像・音声・構造モデルやCharacterの正式名が既存の参照先にない場合に、どこから供給するかを確認する必要があります。 [基本方針](../../Specifications/design/project_policy.md) |
-| 正式名の固定4ファイルの取込 | 基本方針ではClientによる利用者素材の取込を実装対象外としていますが、Character CSVの末尾では名称用の固定4ファイルの取込を維持するとしています。この4ファイルが取込廃止の例外か確認が必要です。既に存在する有効なファイルの参照と、欠落時のID表示は確定しています。 [基本方針](../../Specifications/design/project_policy.md) [Character CSV](../../Specifications/design/game/character_master_csv.md) |
-| 旧保留素材と割当記録 | 通常キャッシュの対象は派生物と通常一時ファイルです。旧版が `cache/unknown_resource/` に残した素材本体と `assignments.json` の明示的な処理方法は確認できません。 [通常キャッシュ](../../Specifications/design/client/local_asset_storage.md#通常キャッシュクリア) |
-| 更新URLのリダイレクト | 同一Originかつ許可Pathの検証が必要ですが、ブラウザーが転送先を公開しない応答を受けた場合の配信運用は未確定です。公開URLが直接応答する運用とするか、転送先を事前検証できる配布契約を設けるかを確認する必要があります。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
-| 空の拡張子別辞書と準備判定 | 開発ツールの出力契約では該当素材がない拡張子にも `{}` を出力して10種を配布・検証します。Scene遷移仕様では空辞書を無効としています。検証済みの `{}` を、Sceneから参照されない拡張子でもBuild・辞書の適用やClientReadyを止める理由とするか確認が必要です。 [開発ツールの出力契約](../../Specifications/design/game/development_tool_output_contract.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
+| 補助辞書の元ファイル名 | 固定GameAssets `04830d4` の標準配布ビルドは、`js/assets_dict.json` の `Chart.min.js` を `ASSET_DICTIONARY_FILENAME_INVALID` として拒否します。既存の元名規則が補助辞書にも適用されるか、補助辞書だけ拡張子前のピリオドを許容するか、または配布元の辞書を修正するか確認が必要です。 [ローカル保存契約](../../Specifications/design/client/local_asset_storage.md#辞書のファイル名と保存pathの別検証) [開発ツールの出力契約](../../Specifications/design/game/development_tool_output_contract.md) |
 
 ## 本番データまたは受入資料で確認する事項
+
+同一Scene操作の結果共有は、実行中・成功後・失敗後の再通知と旧トークンの拒否を合成入力で検証済みです。通常起動からの結線初期化、正式コードとRegistryが同一Actionを指す場合の一意実行、実ブラウザーでの検証は残っています。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md)
 
 | 項目 | 確認したいこと |
 | --- | --- |
