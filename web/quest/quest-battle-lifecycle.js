@@ -29,6 +29,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
   const waveStatus = document.querySelector("#quest-wave-status");
   const savedWaveStatus = battle => battle.savedWaveIndex === undefined ? "ホームで保存済みデータを確認してください。"
     : `最後に保存を確認したのは Wave ${battle.savedWaveIndex} の開始時点です。未保存の進行は失われる場合があります。`;
+  runtime.questEntryRecoveryPending = () => failedEntry !== null && failedEntry.scene === runtime.active;
   runtime.offerQuestEntryRecovery = ({savedWaveIndex, questCleanupError}) => {
     failedEntry = {scene:runtime.active, canReturn:!questCleanupError};
     waveRetry.hidden = true;
@@ -180,6 +181,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
       waveRecover.onclick = null;
       failedEntry = null;
       runtime.offerQuestEntryRecovery = null;
+      runtime.questEntryRecoveryPending = null;
     },
   };
 }

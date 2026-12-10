@@ -895,6 +895,8 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   const lifecycle = installQuestBattleLifecycle(runtime, () => events.push("error"), {
     async readRecovery() { events.push("read"); return {ok:readable}; },
   });
+  const enter = installOfflineQuestEntry(runtime, {});
+  const attemptEntry = () => enter(() => assert.fail("Unverified recovery must block Quest admission"), 1);
   const recover = controls.get("#quest-wave-recover");
   runtime.offerQuestEntryRecovery({savedWaveIndex:1, questCleanupError:"lease unconfirmed"});
   assert.equal(recover.hidden,true);
@@ -902,13 +904,16 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.deepEqual(events,[]);
   runtime.offerQuestEntryRecovery({code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"});
   assert.equal(recover.hidden,false);
+  assert.match((await attemptEntry()).userMessage, /復旧案内/);
   assert.match(controls.get("#quest-wave-status").textContent, /確定結果を確認できません/);
   await recover.onclick();
   assert.deepEqual(events,["read","error"]);
+  assert.equal((await attemptEntry()).ok,false);
   readable = true;
   await recover.onclick();
   assert.deepEqual(events,["read","error","read","home"]);
   assert.equal(recover.hidden,true);
+  assert.equal(runtime.questEntryRecoveryPending(),false);
   runtime.gameAssets = {questForeground:true, detachQuestClock() { events.push("detach"); }};
   assert.equal(lifecycle.stopForPresentationFailure(), false);
   runtime.attachQuestBattle({wave:{wave_index:() => 2, free() { events.push("free"); }},

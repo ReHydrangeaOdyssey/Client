@@ -7,6 +7,10 @@ export function installOfflineQuestEntry(runtime, {
   questPartyMessages, sceneErrors, showError,
 }) {
   const enterQuest = async (acquire, visit, from = runtime.active, continueTransition, deferAcquisition = false) => {
+    if (runtime.questEntryRecoveryPending?.()) {
+      const message = "先に保存済みデータの復旧案内を確認してください。";
+      return {...fail(message), userMessage:message};
+    }
     const result = await enterQuestSession({
       acquire,
       continueTransition,
@@ -48,14 +52,14 @@ export function installOfflineQuestEntry(runtime, {
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;
     if (!started.ok && current() &&
         (sameScreen || returned || started.sceneRecoveryError || started.savedWaveIndex !== undefined)) {
-      const message = started.savedWaveIndex !== undefined
+      const message = started.userMessage ?? (started.savedWaveIndex !== undefined
         ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。ホームからクエストを再開してください。`
         : started.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" ? "保存の確定結果を確認してください。"
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
           ["QUEST_START_REWARD_CAPACITY", "QUEST_DATA_MISSING", "QUEST_DATA_UNAVAILABLE",
             "QUEST_PUBLISHED_DATA_INVALID", "QUEST_BATTLE_SCENE_NOT_CONFIGURED"].includes(started.code)
-          ? started.error : "クエストを開始できませんでした。";
+          ? started.error : "クエストを開始できませんでした。");
       showError(started.sceneRecoveryError || started.questCleanupError
         ? {start:started.error, restore:started.sceneRecoveryError, cleanup:started.questCleanupError}
         : started.capacity ?? started.blockers ?? started.error,
