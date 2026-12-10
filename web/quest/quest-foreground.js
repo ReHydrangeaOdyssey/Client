@@ -14,7 +14,7 @@ export function installQuestForeground(runtime, audio, {cancelGestures, showErro
     try {
       await audio.setForeground(value);
     } catch (error) {
-      if (!lifecycle.signal.aborted)
+      if (!lifecycle.signal.aborted && serial === foregroundSerial)
         showError(error, "音声を再生できませんでした。", "AUDIO_PLAYBACK_FAILED");
     }
     if (!lifecycle.signal.aborted && serial === foregroundSerial) runtime.questVoice.setForeground(value);

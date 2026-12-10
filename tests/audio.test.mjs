@@ -74,6 +74,10 @@ test("hiding during an audio resume still leaves the audio context suspended", a
     await Promise.all([resumed, hidden]);
     assert.deepEqual(calls, ["suspend","resume","suspend"]);
     assert.equal(context.state, "suspended");
+    await Promise.all([audio.setForeground(true), audio.setForeground(false)]);
+    await audio.unlock();
+    assert.deepEqual(calls, ["suspend","resume","suspend"]);
+    assert.equal(context.state, "suspended");
   } finally { audio.destroy(); }
 });
 

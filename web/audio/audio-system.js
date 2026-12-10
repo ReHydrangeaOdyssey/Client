@@ -9,6 +9,7 @@ const IDLE_POLL_MS = 50;
 export class AudioSystem {
   #core = new (rustCore().AudioMixerCore)();
   #foregroundChange = Promise.resolve();
+  #foreground = true;
   #policy(method, ...args) {
     const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
     if(!result.ok)throw new Error(result.error);
@@ -24,9 +25,10 @@ export class AudioSystem {
     return prepareDecodedAudio(bytes, hash, filename, codec);
   }
   unlock() {
+    if (!this.#foreground) return Promise.resolve();
     if(!this.context)this.context=new AudioContext();
     return this.context.resume().then(() => {
-      if (this.context.state !== "running" || !this.pendingBgm) return;
+      if (!this.#foreground || this.context.state !== "running" || !this.pendingBgm) return;
       const {resource, prepared, isCurrent} = this.pendingBgm;
       this.pendingBgm = null;
       this.#policy("clearPending");
@@ -34,9 +36,11 @@ export class AudioSystem {
     });
   }
   setForeground(value) {
+    this.#foreground = value;
     const context = this.context;
     const change = this.#foregroundChange.catch(() => {}).then(async () => {
-      if (!this.#core || !context || this.context !== context || context.state === "closed") return;
+      if (!this.#core || !context || this.context !== context || context.state === "closed" ||
+          this.#foregroundChange !== change) return;
       if (!value && context.state === "running") {
         await context.suspend();
         this.backgroundPaused = true;
