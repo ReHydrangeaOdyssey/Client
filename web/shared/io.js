@@ -25,6 +25,11 @@ export async function digest(bytes) {
 }
 export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
 export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }
+export function assetPathKeys(paths) {
+  const keys = assetPolicy("assetPathKeys", paths);
+  if (!keys.ok) throw new Error(keys.error);
+  return keys.value;
+}
 export async function readBoundedBody(response, limit, onBytes = () => {}, signal) {
   signal?.throwIfAborted();
   if (!response.body) return ok(new Uint8Array());

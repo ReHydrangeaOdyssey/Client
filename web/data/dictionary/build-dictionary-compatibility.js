@@ -1,4 +1,4 @@
-import {assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
+import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {decodeScene} from "../../scene/scene-schema.js";
@@ -59,12 +59,9 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
   const cache = await caches.open(build.cacheName);
   const inventory = await staticInventory(cache, build.manifestHash, scope);
   if (inventory.buildId !== build.id) return incompatible("static_manifest.json", "client_build_id_mismatch");
-  const managed = new Set();
-  for (const path of inventory.files.keys()) {
-    if (!path.startsWith("assets/")) continue;
-    const key = assetPolicy("assetPathKey", path.slice(7));
-    if (key.ok) managed.add(key.value);
-  }
+  const paths = [...inventory.files.keys()].filter(path => path.startsWith("assets/"));
+  const managed = new Set(assetPathKeys(paths.map(path => path.slice("assets/".length))));
+  managed.delete(null);
   for (const [key, path] of candidate.publishedDictionaryPaths()) {
     if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
   }

@@ -75,6 +75,18 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 .ok_or("Invalid asset path")?;
             Ok(json!(asset_path_key(path)))
         }
+        "assetPathKeys" => {
+            let paths = a[0].as_array().ok_or("Invalid asset paths")?;
+            Ok(json!(
+                paths
+                    .iter()
+                    .map(|path| path
+                        .as_str()
+                        .filter(|path| safe_asset(path))
+                        .map(asset_path_key))
+                    .collect::<Vec<_>>()
+            ))
+        }
         "dictionaryText" | "voiceReferenceText" | "effectReferenceText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)

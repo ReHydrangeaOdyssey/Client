@@ -1,4 +1,4 @@
-import {assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../../shared/io.js";
+import {assetPathKeys, assetPolicy, digest, opfsDirectory, readDirectoryFile} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {selectedClientBuild} from "../client-build/client-build-storage.js";
 import {readBuildGameAssetsManifest} from "../distribution/distribution-manifest-projection.js";
@@ -38,6 +38,13 @@ function pathKey(path) {
   return result.ok ? result.value : null;
 }
 
+function addInventoryKeys(keys, entries) {
+  const normalized = assetPathKeys(entries.map(entry => entry.path.slice("./assets/".length)));
+  for (const key of normalized) {
+    if (key !== null) keys.add(key);
+  }
+}
+
 // Call while holding the asset writer locks so the active reference cannot change.
 export async function managedAssetPathKeys() {
   const keys = new Set();
@@ -47,10 +54,7 @@ export async function managedAssetPathKeys() {
     if (await digest(raw) !== build.gameAssetsHash) throw new Error("GameAssets manifest hash mismatch");
     const parsed = JSON.parse(rustCore().validate_game_assets_manifest(new TextDecoder("utf-8", {fatal:true}).decode(raw)));
     if (!parsed.ok) throw new Error(parsed.error);
-    for (const entry of parsed.value.files) {
-      const key = pathKey(entry.path);
-      if (key !== null) keys.add(key);
-    }
+    addInventoryKeys(keys, parsed.value.files);
   }
   let control;
   try {
@@ -64,10 +68,7 @@ export async function managedAssetPathKeys() {
       const marker = await managedAssetMarker(control, name);
       if (!marker) continue;
       const inventory = await managedAssetInventory(marker);
-      for (const entry of inventory.entries) {
-        const key = pathKey(entry.path);
-        if (key !== null) keys.add(key);
-      }
+      addInventoryKeys(keys, inventory.entries);
     }
     return keys;
   } catch (error) {
