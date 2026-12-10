@@ -1,8 +1,17 @@
-import {digest, writeFile} from "../../shared/io.js";
+import {assetPolicy, digest, writeFile} from "../../shared/io.js";
 
 export const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 export const FILENAME = "assets_dict.json";
 export const GENERATIONS_PATH = ["assets", "dict", "generations"];
+
+export async function dictionaryText(file, expected) {
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
+  if (expected?.size_bytes !== undefined && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
+  const bytes = await file.arrayBuffer();
+  if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
+  return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+}
 
 export async function readVerifiedDictionary(directory, extension, metadata) {
   const source = await directory.getDirectoryHandle(extension);

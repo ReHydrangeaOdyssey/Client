@@ -4,7 +4,9 @@ import {assetPolicy, digest, fail, ok, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
-import {dictionaryText, verifyPublishedDictionary} from "../data/dictionary/published-dictionary.js";
+import {dictionaryText, FILENAME, GENERATIONS_PATH} from "../data/dictionary/dictionary-generation-files.js";
+import {verifyPublishedDictionary} from "../data/dictionary/published-dictionary.js";
+import {readRuntimeDictionary} from "../data/dictionary/runtime-dictionary.js";
 import {selectedClientBuild} from "../data/client-build/client-build-storage.js";
 
 import {rustCore} from "../shared/rust-core.js";
@@ -71,37 +73,6 @@ export class SceneAssets {
     const directory=await opfsDirectory(parts.slice(0,-1));
     return (await directory.getFileHandle(parts.at(-1))).getFile();
   }
-  async #readDictionary(extension, optional = false, active = null) {
-    const key = extension.toLowerCase();
-    const path = ["assets", "dict"];
-    if (active) path.push("generations", String(active.generation_id));
-    path.push(key, "assets_dict.json");
-    let dictionary;
-    try {dictionary=await this.readFile(path);}
-    catch(error){
-      if(error.name==="NotFoundError"){
-        if(optional)return null;
-        const message = this.localAssetSource
-          ? "素材辞書が見つかりません: Client/" + path.join("/")
-          : "素材辞書がブラウザー内の保存領域（OPFS）にありません: " + path.join("/");
-        throw Object.assign(new Error(message, {cause: error}), {supportCode: "ASSET_DICTIONARY_MISSING"});
-      }
-      throw Object.assign(new Error("素材辞書を読み込めません: " + path.join("/"), {cause: error}),
-        {supportCode: "ASSET_DICTIONARY_READ_FAILED"});
-    }
-    try {
-      const text = await dictionaryText(dictionary, active?.files[key]);
-      const result = assetPolicy(key === "exportjson" ? "exportJsonDictionaryText" : "dictionaryText", text, extension);
-      if (!result.ok) throw new Error(result.error);
-      return {paths:new Set(key === "exportjson" ? result.value.paths : result.value),
-        effects:key === "exportjson" ? new Map(Object.entries(result.value.effects)) : null,
-        voiceText:key === "hca" ? text : null};
-    }
-    catch(error){
-      throw Object.assign(new Error("素材辞書の内容が不正です: " + path.join("/") + "（" + error.message + "）",
-        {cause: error}), {supportCode: "ASSET_DICTIONARY_INVALID"});
-    }
-  }
   async paths(extension, optional = false) {
     extension = extension.toLowerCase();
     if (!this.localAssetSource) {
@@ -117,7 +88,8 @@ export class SceneAssets {
     }
     if (!this.dictionaries.has(extension)) {
       const epoch = this.#dictionaryEpoch;
-      const dictionary = await this.#readDictionary(extension, optional);
+      const dictionary = await readRuntimeDictionary(parts => this.readFile(parts), extension,
+        {optional, localAssetSource:this.localAssetSource});
       if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
       if (!dictionary) return new Set();
       if (!this.dictionaries.has(extension)) this.dictionaries.set(extension, dictionary);
@@ -183,7 +155,7 @@ export class SceneAssets {
     }
     const key = extension.toLowerCase();
     const file = await this.readFile([
-      "assets", "dict", "generations", String(active.generation_id), key, "assets_dict.json",
+      ...GENERATIONS_PATH, String(active.generation_id), key, FILENAME,
     ]);
     return {generationId: active.generation_id, text: await dictionaryText(file, active.files[key])};
   }
@@ -202,7 +174,8 @@ export class SceneAssets {
       ? await verifyPublishedDictionary(active, parts => this.readFile(parts)) : new Map();
     const dictionaries = new Map();
     for (const extension of EXTENSIONS) {
-      dictionaries.set(extension, await this.#readDictionary(extension, false, active));
+      dictionaries.set(extension, await readRuntimeDictionary(parts => this.readFile(parts), extension,
+        {active, localAssetSource:this.localAssetSource}));
     }
     if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
     this.#dictionaryEpoch++;

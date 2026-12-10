@@ -1,14 +1,5 @@
-import {assetPolicy, digest} from "../../shared/io.js";
-import {GENERATIONS_PATH} from "./dictionary-generation-files.js";
-
-export async function dictionaryText(file, expected) {
-  const limit = assetPolicy("jsonByteLimit");
-  if (!limit.ok || file.size > limit.value) throw new Error("AssetDictionary exceeds the JSON size limit");
-  if (expected?.size_bytes !== undefined && file.size !== expected.size_bytes) throw new Error("AssetDictionary size mismatch");
-  const bytes = await file.arrayBuffer();
-  if (expected && await digest(bytes) !== expected.sha256) throw new Error("AssetDictionary SHA-256 mismatch");
-  return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-}
+import {assetPolicy} from "../../shared/io.js";
+import {dictionaryText, GENERATIONS_PATH} from "./dictionary-generation-files.js";
 
 export async function verifyPublishedDictionary(active, readFile) {
   const root = [...GENERATIONS_PATH, String(active.generation_id)];
