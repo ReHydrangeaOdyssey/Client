@@ -1,3 +1,5 @@
+use super::Outcome;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub fn preimage(adapter: &str, inputs: &[(String, Vec<u8>)]) -> Result<Vec<u8>, &'static str> {
@@ -23,4 +25,23 @@ pub fn preimage(adapter: &str, inputs: &[(String, Vec<u8>)]) -> Result<Vec<u8>, 
 fn append(out: &mut Vec<u8>, field: &[u8]) {
     out.extend_from_slice(&(field.len() as u64).to_be_bytes());
     out.extend_from_slice(field);
+}
+
+pub(super) fn check_compatibility(saved: &Value, inspected: &Value) -> Outcome {
+    for key in ["fingerprint", "structureSha256"] {
+        if saved.get(key) != inspected.get(key) {
+            return Ok(json!("display_model_fingerprint_changed"));
+        }
+    }
+    let armatures = inspected["armatures"]
+        .as_array()
+        .ok_or("Invalid display model armatures")?;
+    if saved
+        .get("armatureName")
+        .is_some_and(|name| armatures.contains(name))
+    {
+        Ok(Value::Null)
+    } else {
+        Ok(json!("display_model_armature_missing"))
+    }
 }

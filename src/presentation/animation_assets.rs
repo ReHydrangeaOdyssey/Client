@@ -88,7 +88,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             )
         }
         "geometry" => geometry(a),
-        "displayModelCompatibility" => display_model_compatibility(&a[0], &a[1]),
+        "displayModelCompatibility" => super::model_fingerprint::check_compatibility(&a[0], &a[1]),
         "armature" => {
             let candidates: Vec<_> = a[0]
                 .as_array()
@@ -102,25 +102,6 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             Ok(candidates[0]["name"].clone())
         }
         _ => Err("Unknown animation asset operation"),
-    }
-}
-
-fn display_model_compatibility(saved: &Value, inspected: &Value) -> Outcome {
-    for key in ["fingerprint", "structureSha256"] {
-        if saved.get(key) != inspected.get(key) {
-            return Ok(json!("display_model_fingerprint_changed"));
-        }
-    }
-    let armatures = inspected["armatures"]
-        .as_array()
-        .ok_or("Invalid display model armatures")?;
-    if saved
-        .get("armatureName")
-        .is_some_and(|name| armatures.contains(name))
-    {
-        Ok(Value::Null)
-    } else {
-        Ok(json!("display_model_armature_missing"))
     }
 }
 

@@ -1,7 +1,25 @@
 use reorsg_client::presentation::{
     animation::{easing, multiply},
+    animation_assets::dispatch as animation_assets,
     animation_source::parse,
 };
+use serde_json::{Value, json};
+
+#[test]
+fn display_model_checks_fingerprints_before_reporting_an_armature_mismatch() {
+    let saved =
+        json!({"fingerprint":"model", "structureSha256":"dependencies", "armatureName":"idle"});
+    let mut inspected =
+        json!({"fingerprint":"model", "structureSha256":"dependencies", "armatures":["idle"]});
+    let check = |inspected: &Value| {
+        animation_assets("displayModelCompatibility", &json!([saved, inspected])).unwrap()
+    };
+    assert!(check(&inspected).is_null());
+    inspected["armatures"] = json!(["run"]);
+    assert_eq!(check(&inspected), "display_model_armature_missing");
+    inspected["structureSha256"] = json!("different dependencies");
+    assert_eq!(check(&inspected), "display_model_fingerprint_changed");
+}
 
 #[test]
 fn affine_composition_and_easing_preserve_endpoints() {
