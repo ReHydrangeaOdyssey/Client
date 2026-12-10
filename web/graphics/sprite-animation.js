@@ -21,6 +21,7 @@ function evaluate(method, args) {
   return result.value;
 }
 export const multiply = (parent, local) => evaluate("multiply", [parent, local]);
+export const multiplyBatch = pairs => evaluate("multiplyBatch", [pairs]);
 export const matrix = value => evaluate("matrix", [value]);
 export const easing = (code, ratio) => evaluate("easing", [code, ratio]);
 export const sample = (frames, at) => evaluate("sample", [frames, at]);

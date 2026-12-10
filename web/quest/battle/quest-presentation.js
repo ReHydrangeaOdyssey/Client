@@ -1,6 +1,6 @@
 import {rustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {multiply} from "../../graphics/sprite-animation.js";
+import {multiplyBatch} from "../../graphics/sprite-animation.js";
 
 export function formationPosition(...args) {
   return JSON.parse(rustCore().quest_geometry("formationPosition", JSON.stringify(args)));
@@ -62,12 +62,15 @@ export class QuestPresentation {
   fieldNodes(actors, layout, localNodes) {
     const result = this.fieldModels(actors, layout);
     if (!result.ok) return result;
-    const nodes = result.value.flatMap(({instance_id, matrix, alpha}) =>
-      localNodes(instance_id).map((node, index) => {
-        const [r, g, b, opacity] = node.tint ?? [1, 1, 1, 1];
-        return {...node, ref: `quest.${instance_id}.${index}`, matrix: multiply(matrix, node.matrix),
-          ...(alpha === 1 ? {} : {tint:[r, g, b, opacity * alpha]}), interactive:false};
-      }));
+    const parts = result.value.flatMap(({instance_id, matrix, alpha}) =>
+      localNodes(instance_id).map((node, index) => ({node, matrix, alpha, ref:`quest.${instance_id}.${index}`})));
+    if (parts.length === 0) return ok([]);
+    const matrices = multiplyBatch(parts.map(({node, matrix}) => [matrix, node.matrix]));
+    const nodes = parts.map(({node, alpha, ref}, index) => {
+      const [r, g, b, opacity] = node.tint ?? [1, 1, 1, 1];
+      return {...node, ref, matrix:matrices[index],
+        ...(alpha === 1 ? {} : {tint:[r, g, b, opacity * alpha]}), interactive:false};
+    });
     return ok(nodes);
   }
   setHome(...args) { return JSON.parse(this.#core.call("setHome", JSON.stringify(args))); }

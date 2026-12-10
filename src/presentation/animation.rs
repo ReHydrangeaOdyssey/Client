@@ -190,6 +190,14 @@ fn read_matrix(v: &Value) -> Result<Matrix, &'static str> {
 pub fn dispatch(method: &str, a: &Value) -> Outcome {
     match method {
         "multiply" => Ok(json!(multiply(read_matrix(&a[0])?, read_matrix(&a[1])?))),
+        "multiplyBatch" => {
+            let pairs = a[0].as_array().ok_or("Invalid affine matrix batch")?;
+            let matrices = pairs
+                .iter()
+                .map(|pair| Ok(multiply(read_matrix(&pair[0])?, read_matrix(&pair[1])?)))
+                .collect::<Result<Vec<_>, &'static str>>()?;
+            Ok(json!(matrices))
+        }
         "matrix" => Ok(json!(matrix(&a[0])?)),
         "easing" => Ok(json!(easing(n(&a[0])?, n(&a[1])?))),
         "sample" => sample(&a[0], n(&a[1])?),

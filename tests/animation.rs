@@ -20,6 +20,29 @@ fn affine_composition_and_easing_preserve_endpoints() {
 }
 
 #[test]
+fn affine_batches_match_individual_composition_in_input_order() {
+    use reorsg_client::presentation::animation::dispatch;
+    use serde_json::json;
+
+    let pairs = json!([
+        [[2, 0, 0, 3, 10, 20], [1, 0, 0, 1, 5, 7]],
+        [[0, 1, -1, 0, 0, 2], [-1, 0, 0, 2, -5, 8]]
+    ]);
+    let singles = pairs
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pair| dispatch("multiply", pair).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        dispatch("multiplyBatch", &json!([pairs])),
+        Ok(json!(singles))
+    );
+    assert_eq!(dispatch("multiplyBatch", &json!([[]])), Ok(json!([])));
+    assert!(dispatch("multiplyBatch", &json!([[pairs[0], [[0], []]]])).is_err());
+}
+
+#[test]
 fn invalid_bone_graph_is_rejected_before_evaluation() {
     assert!(
         parse(br#"{"armature_data":[{"name":"a","bone_data":[{"name":"b","parent":"b"}]}]}"#)
