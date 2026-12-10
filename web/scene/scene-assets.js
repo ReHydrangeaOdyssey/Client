@@ -1,6 +1,6 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {digest, assetPolicy, fail, ok, opfsDirectory} from "../shared/io.js";
+import {assetPathKeys, assetPolicy, digest, fail, ok, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
@@ -231,10 +231,11 @@ export class SceneAssets {
         const content = await dictionaryText(await this.readFile(path), file);
         const dictionary = assetPolicy("dictionaryReleaseText", content, parts[0]);
         if (!dictionary.ok) throw new Error(dictionary.error);
-        for (const destination of dictionary.value) {
-          const key = assetPolicy("assetPathKey", destination);
-          if (!key.ok || paths.has(key.value)) throw new Error("invalid_or_duplicate_dictionary_path");
-          paths.set(key.value, destination);
+        const keys = assetPathKeys(dictionary.value);
+        for (const [index, destination] of dictionary.value.entries()) {
+          const key = keys[index];
+          if (key === null || paths.has(key)) throw new Error("invalid_or_duplicate_dictionary_path");
+          paths.set(key, destination);
         }
       }
       return paths;
