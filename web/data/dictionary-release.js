@@ -1,6 +1,6 @@
 import {assetPolicy, boundary, digest, fail, fetchBytes, ok, opfsDirectory, readBoundedBody, readDirectoryFile, readOpfsFileIfPresent,
   writeFile} from "../shared/io.js";
-import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord} from "./dictionary-generation.js";
+import {GENERATIONS_PATH, prepareVersionedDictionary, readActiveRecord, syncDictionaryPointer} from "./dictionary-generation.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 import {verifiedBytes} from "./distribution-files.js";
 import {requireSettledAssetOperations} from "./asset-operation-guard.js";
@@ -217,12 +217,15 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
     }
     signal?.throwIfAborted();
     const existingManifest = await readOpfsFileIfPresent([...parts, manifestName]);
-    if (existingManifest?.size === release.bytes.byteLength && await digest(await existingManifest.arrayBuffer()) === hash)
-      return ok(null);
-    const root = await opfsDirectory(parts);
-    await writeFile(root, manifestName, release.bytes);
-    return await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) === hash ? ok(null)
-      : {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
+    if (existingManifest?.size !== release.bytes.byteLength || await digest(await existingManifest.arrayBuffer()) !== hash) {
+      const root = await opfsDirectory(parts);
+      await writeFile(root, manifestName, release.bytes);
+      if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== hash)
+        return {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
+    }
+    signal?.throwIfAborted();
+    if (selected) await syncDictionaryPointer(current);
+    return ok(null);
   });
 }
 

@@ -549,7 +549,9 @@ test("fixed dictionary repair downloads only files missing from the verified loc
     bytes:{received:metadata.size_bytes, total:extensions.length * metadata.size_bytes},
   });
   assert.deepEqual(requests, ["./dictionaries/7/png/assets_dict.json"]);
-  assert.deepEqual(env.writes, [root + "png/assets_dict.json"]);
+  const pointer = "assets/dict/active.json";
+  assert.deepEqual(env.writes, [root + "png/assets_dict.json", pointer]);
+  assert.deepEqual(JSON.parse(await new Blob([env.files.get(pointer)]).text()), dictionary);
 
   const newer = {...JSON.parse(manifest), dictionary_version:8};
   const changed = "{}\n";
