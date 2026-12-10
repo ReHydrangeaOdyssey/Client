@@ -662,7 +662,11 @@ test("a title trial serves an opaque canvas and keeps the supervisor on the prev
 
 test("fixed game URLs resolve only through the selected Build while the PWA manifest stays at the public root", async () => {
   const scope = "https://client.test/game/";
-  const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[{path:"./app.js"}]});
+  const app = "verified application";
+  const raw = JSON.stringify({schema_version:3, client_build_id:42, files:[{
+    path:"./app.js", kind:"javascript", size_bytes:Buffer.byteLength(app),
+    sha256:createHash("sha256").update(app).digest("hex"),
+  }]});
   const hash = createHash("sha256").update(raw).digest("hex");
   const cacheName = "reorsg-build-candidate-" + hash;
   const context = createContext({
@@ -673,7 +677,8 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
       match:async url => {
         assert.equal(name, cacheName);
         if (url === scope + "static_manifest.json") return new Response(raw);
-        if (url === scope + "app.js") return new Response("verified application");
+        if (url === scope + "app.js") return new Response(app);
+        if (url === scope + "unlisted.js") return new Response("unlisted cached program");
       },
     })},
     fetch:async () => assert.fail("Unmatched fixed assets must not reach the network"),
@@ -688,7 +693,8 @@ test("fixed game URLs resolve only through the selected Build while the PWA mani
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html").href, scope+"?repair=build");
   assert.equal(bootstrapRecoveryUrl(scope+"client.html").href, scope+"?repair=build");
   assert.equal(bootstrapRecoveryUrl(scope+"builds/42/index.html", "quest").href, scope+"?repair=quest");
-  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), "verified application");
+  assert.equal(await (await fetchFixed("builds/42/app.js")).text(), app);
+  assert.equal((await fetchFixed("builds/42/unlisted.js")).type, "error");
   assert.equal((await fetchFixed("builds/43/app.js")).type, "error");
   assert.equal((await fetchFixed("builds/42/missing.js")).type, "error");
   const pwa = await fetchFixed("builds/42/manifest.webmanifest");

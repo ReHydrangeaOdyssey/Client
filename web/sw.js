@@ -981,10 +981,11 @@ async function fetchDistributionFile(request, event) {
     const expected = new URL(entry.path, manifestLocation);
     return expected.origin === url.origin && expected.pathname === url.pathname;
   });
+  if (fixed && !managed && url.pathname !== manifestLocation.pathname) return Response.error();
   if (saved) {
     if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_KINDS.has(managed.kind)) return saved;
-    const bytes = await saved.clone().arrayBuffer();
-    if (bytes.byteLength === managed.size_bytes && await sha256(bytes) === managed.sha256) return saved;
+    const verified = await verifiedCachedBootResponse(saved, managed);
+    if (verified) return verified;
   }
   if (!manifest) return Response.error();
   if (fixed && managed && !url.search) {
