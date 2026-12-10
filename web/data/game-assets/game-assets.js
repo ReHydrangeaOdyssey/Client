@@ -1,9 +1,9 @@
 import {QuestClock} from "../../quest/battle/quest-clock.js";
 import {readCharacterNameCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
-import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
-import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
-import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
+import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
+import {corruptData} from "../distribution/distribution-errors.js";
+import {QUEST_RUN_LOCK, guardedWrite, generation, withLocks} from "../storage/offline-store.js";
 import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
 import {retryQuestWave, retrySavedQuest} from "../../quest/storage/quest-retry.js";
@@ -12,10 +12,10 @@ import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefe
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
-import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
+import {publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
 import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readVerifiedCatalogManifest, stagePath} from "./game-assets-files.js";
-import {collectStagedEntries} from "./game-assets-staging.js";
+import {stageCatalogCandidate} from "./game-assets-staging.js";
 import {describeCatalogFailure, validateCatalog} from "./game-assets-catalog-validation.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
@@ -390,72 +390,18 @@ export class GameAssets {
       if (this.#core !== candidate) candidate.free();
     }
   }
-  async #stageCandidate({source, manifest, sharedAssets, redownload = false, onProgress, signal, stageOnly = false}) {
-    const parsed = parseGameAssetsManifest(this.#wasm, manifest);
-    if (!parsed.ok) return parsed;
-    const {text, files: entries} = parsed.value;
-    if (sharedAssets !== undefined) {
-      const verified = assetPolicy("sharedDistributionAssets", sharedAssets, entries);
-      if (!verified.ok) return invalidPublishedData("game_assets", MANIFEST, verified.error);
-    }
-    const checkLocalScene = sharedAssets === undefined;
-    const revision = await digest(manifest);
-    const rejected = GameAssets.#rejectedRevision;
-    if (rejected?.revision === revision && rejected.build === this.#build
-        && sameAssetSource(rejected.source, source))
-      return {...rejected.failure, previousActive: this.#published !== null};
-    await requireSettledAssetOperations();
-    const stage = await opfsDirectory(stagePath(source, revision), true);
-    const previousStage = stageOnly ? await this.#publishedStage() : null;
-    const journal = {
-      operation_id: await allocateLocalId("operation_id"),
-      target_identity: {unit: "game_assets_candidate", source},
-      manifest_sha256: revision,
-      files: entries,
-    };
-    const recordStage = status => writeFile(stage, "update-journal.json",
-      JSON.stringify({...journal, stage: status}));
-    await recordStage("staging");
-    const {files, failures, sharedFailure} = await collectStagedEntries(this.#wasm, entries, stage, {
-      previousStage, redownload, checkLocalScene, onProgress, signal,
-    });
-    // Keep verified files available for staging recovery while the collection is incomplete.
-    const previous = this.#published;
-    const unavailable = failures.map(failure => failure.path);
-    // A missing installed copy can be repaired even if the list of files
-    // already unavailable in this revision stays the same.
-    const preservesPrevious = sameInventory(previous, {revision, source}) && previous.build === this.#build
-      && unavailable.every(path => previous.unavailable.includes(path));
-    if (failures.length && (stageOnly || sharedFailure || (previous && !preservesPrevious))) {
-      const invalid = failures.find(failure => failure.kind === "invalid_published_data");
-      const failure = {...(invalid ?? failures[0]), failures, previousActive:previous !== null};
-      if (invalid && failures.every(entry => entry.kind === "invalid_published_data")) {
-        GameAssets.#rejectedRevision = {revision, build:this.#build, source, failure};
-      }
-      return failure;
-    }
-    const candidate = new this.#wasm.GameAssetsCore();
-    try {
-      const result = validateCatalog(candidate, text, files, failures);
-      if (result.kind === "corrupt") {
-        return this.#catalogFailure(result, {revision, build: this.#build, source}, failures);
-      }
-      if (stageOnly) {
-        if (!result.ok) return result;
-        const ready = JSON.parse(candidate.revision_feature_status());
-        if (!ready.ok) return ready;
-        const control = await opfsDirectory(["cache", "game_assets"], true);
-        const inspected = await inspectManagedRevision(control, entries);
-        if (!inspected.ok) return inspected;
-      }
-      await writeFile(stage, MANIFEST, manifest);
-      if (!failures.length) await recordStage("verified");
-      if (stageOnly) return {...result, staged:true, stagedRevision:{source,revision}};
-      const marker = {revision, source, build: this.#build, unavailable};
-      return await this.#publishCandidate(candidate, result, stage, marker, entries, signal);
-    } finally {
-      if (this.#core !== candidate) candidate.free();
-    }
+  #stageCandidate(options) {
+    return stageCatalogCandidate({
+      wasm:this.#wasm,
+      build:this.#build,
+      readRejectedRevision:() => GameAssets.#rejectedRevision,
+      rejectRevision:failure => { GameAssets.#rejectedRevision = failure; },
+      readPublished:() => this.#published,
+      readPublishedStage:() => this.#publishedStage(),
+      catalogFailure:(...args) => this.#catalogFailure(...args),
+      publishCandidate:(...args) => this.#publishCandidate(...args),
+      isActiveCatalog:candidate => this.#core === candidate,
+    }, options);
   }
   #publishCandidate(candidate, result, stage, marker, entries, signal) {
     return withLocks([QUEST_RUN_LOCK], async () => {
