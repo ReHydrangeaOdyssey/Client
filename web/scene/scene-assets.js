@@ -321,7 +321,9 @@ export class SceneAssets {
     signal?.throwIfAborted();
     await this.paths("hca");
     const resolved=assetPolicy("voiceReferenceText",this.dictionaries.get("hca").voiceText,reference);
-    if(!resolved.ok)throw new Error(resolved.error);
+    if (!resolved.ok) throw Object.assign(new Error(resolved.error), {
+      supportCode:resolved.error === "Voice reference is missing" ? "VOICE_REFERENCE_MISSING" : "VOICE_DICTIONARY_INVALID",
+    });
     let failure;
     for(const file of resolved.value){
       signal?.throwIfAborted();

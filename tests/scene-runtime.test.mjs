@@ -1316,6 +1316,7 @@ test("Voice lookup uses the same validated dictionary as permitted asset paths",
   assets.audio = async ({file}) => file;
   await assets.paths("hca");
   assert.equal(await assets.voice(name), "./assets/voice/" + name);
+  await assert.rejects(assets.voice("voice/vo_char_1001_021_hca.hca"), {supportCode:"VOICE_REFERENCE_MISSING"});
   assert.equal(reads, 1);
 });
 

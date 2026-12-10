@@ -30,6 +30,10 @@ const messages = {
   display_model_selection_unreadable:"The saved display model selection could not be read or validated.",
   scene_audio_preparation_failed:"The requested Scene audio could not be prepared. The Scene action can continue.",
   character_name_collection_unreadable:"The local character name collection could not be read as UTF-8. Character IDs remain available.",
+  voice_reference_missing:"The numbered Quest voice was absent from the verified audio dictionary.",
+  voice_dictionary_unavailable:"The audio dictionary could not be used to prepare the Quest voice.",
+  voice_asset_missing:"The Quest voice was registered, but its local audio file was unavailable.",
+  voice_decode_failed:"The Quest voice could not be decoded and will be silent.",
 };
 
 function safePath(value) {
@@ -58,6 +62,9 @@ function contextOf(detail) {
   if (typeof detail?.reference === "string" &&
       /^(?:background|animation|bgm|se|ui\.(?:image|button|toggle button|window))\.[a-zA-Z0-9_() -]{1,64}$/.test(detail.reference))
     context.reference = detail.reference;
+  if (typeof detail?.voice_reference === "string" &&
+      /^voice\/(?:vo_char|prologue_char)_[0-9]{4,10}_[0-9]{3,10}_hca\.hca$/.test(detail.voice_reference))
+    context.voice_reference = detail.voice_reference;
   for (const key of ["expected_size", "actual_size", "http_status", "expected_build_id", "actual_build_id",
     "expected_dictionary_version", "actual_dictionary_version", "quest_id", "wave", "run_id", "operation_id",
     "id", "line", "count", "quota", "usage", "elapsed_ms", "timeout_ms"]) {

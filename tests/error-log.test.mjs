@@ -204,6 +204,16 @@ test("dictionary repair logs distinguish the unavailable generation and the repl
   assert.equal(unsafe.context.candidate_path,undefined);
 });
 
+test("Quest voice failures record a numbered logical reference without arbitrary audio identifiers", () => {
+  const detail = {quest_id:7, diagnostic:"voice_asset_missing", voice_reference:"voice/vo_char_1001_021_hca.hca"};
+  const event = createErrorEvent("QUEST_VOICE_FAILED", {component:"quest", operation:"prepare_voice", detail});
+  assert.deepEqual(event.context, {...detail, support_code:"QUEST_VOICE_FAILED"});
+  const unsafe = createErrorEvent("QUEST_VOICE_FAILED", {
+    detail:{...detail, voice_reference:"voice/vo_char_1001_021_hca.hca?token=secret"},
+  });
+  assert.equal(unsafe.context.voice_reference, undefined);
+});
+
 test("the fixed entry is served from verified recovery bytes without the game cache", async () => {
   const bootstrap = await readFile(new URL("../web/bootstrap/index.html", import.meta.url), "utf8");
   const exportControls = bootstrap.match(/<div>\s*<button[^>]*data-error-log-download[^]*?<\/div>/)?.[0];
