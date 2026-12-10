@@ -92,25 +92,26 @@ export class SceneInput {
   }
 
   move(event) {
-    if (!this.policy("matches",event.pointerId)) return;
-    if (this.pressedState !== this.view.current || !this.stayedInside(event)) this.cancel();
+    const reference = this.policy("referenceFor", event.pointerId);
+    if (reference === null) return;
+    if (this.pressedState !== this.view.current || !this.stayedInside(event, reference)) this.cancel();
   }
 
-  stayedInside(event) {
+  stayedInside(event, reference) {
     const renderer = this.view.renderer;
     if (this.pressedLayout !== renderer.pointerLayoutRevision ||
         renderer.pointerLayoutCurrent?.() === false) return false;
-    const pointer = this.pointer;
-    if (!pointer || !this.isInside(event, pointer.ref)) return false;
-    return (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample, pointer.ref));
+    if (!this.isInside(event, reference)) return false;
+    return (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample, reference));
   }
 
   release(event) {
-    if (!this.policy("matches", event.pointerId)) return;
+    const reference = this.policy("referenceFor", event.pointerId);
+    if (reference === null) return;
     const view = this.view;
     const current = this.pressedState === view.current;
     const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
-      current,current && this.stayedInside(event));
+      current,current && this.stayedInside(event, reference));
     if(!released)return;
     const {pointer,valid}=released;
     const origin = this.pressedState;

@@ -26,6 +26,11 @@ impl Input {
             "matches" => Ok(json!(
                 self.pointer.as_ref().is_some_and(|p| p["id"] == a[0])
             )),
+            "referenceFor" => Ok(self
+                .pointer
+                .as_ref()
+                .filter(|p| p["id"] == a[0])
+                .map_or(Value::Null, |p| p["ref"].clone())),
             "release" => {
                 if !self.pointer.as_ref().is_some_and(|p| p["id"] == a[0]) {
                     return Ok(Value::Null);
