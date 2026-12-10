@@ -55,8 +55,8 @@ export class SceneView {
     state.overrides = new Map(Object.entries(snapshot.overrides));
     state.order = snapshot.order.map(ref => state.models.get(ref));
   }
-  async validateCritical(scene, assets) {
-    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true});
+  async validateCritical(scene, assets, {signal} = {}) {
+    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true, signal});
     if (!prepared.ok) return prepared;
     await this.dispose(prepared.value);
     return ok(null);

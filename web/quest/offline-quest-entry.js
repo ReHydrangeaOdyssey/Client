@@ -21,7 +21,7 @@ export function installOfflineQuestEntry(runtime, {
       deferAcquisition: Boolean(admission) || deferAcquisition,
       admission,
       preflight: async () => {
-        const ready = await checkReady("quest_buttle", generation);
+        const ready = await checkReady("quest_buttle", generation, admission?.signal);
         return ready.ok ? ready : {...ready, error:"quest_buttle — " + ready.error};
       },
       prepare: getBattleEntry(),

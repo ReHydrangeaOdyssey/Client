@@ -2061,6 +2061,13 @@ test("Rust Scene state releases failed transitions and validates binding identit
     ready({ok:true,value:null});
     assert.equal((await checking).ok,false);
     assert.equal(checkedCritical,"title");
+    const controller = new AbortController();
+    const cancelled = runtime.checkReady("title","version",1,controller.signal);
+    const beforeCancel = reads.length;
+    controller.abort();
+    ready({ok:true,value:null});
+    assert.equal((await cancelled).exception.name, "AbortError");
+    assert.equal(reads.length, beforeCancel);
     assert.equal(runtime.active,null);
     assert.equal(runtime.loading,false);
     assert.deepEqual(loading,[true,false]);

@@ -123,12 +123,15 @@ export class SceneRuntime {
     this.#adapters.setLoading(false);
     return result;
   }
-  async #load(name) {
+  async #load(name, signal) {
+    signal?.throwIfAborted();
     const index = this.#index;
     if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
-    const ready = await this.#adapters.checkEntry(name);
+    const ready = await this.#adapters.checkEntry(name, signal);
+    signal?.throwIfAborted();
     if (!ready.ok) return ready;
     const bytes = await this.#readScene(name);
+    signal?.throwIfAborted();
     if (!bytes.ok) {
       if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
       return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
@@ -149,12 +152,13 @@ export class SceneRuntime {
     }
     return ok(scene);
   }
-  async checkReady(name, version, generation) {
+  async checkReady(name, version, generation, signal) {
     const ticket = {name, version, generation};
     const checked = await boundary(async () => {
-      const loaded = await this.#load(name);
+      const loaded = await this.#load(name, signal);
       if (!loaded.ok) return loaded;
-      const ready = await this.#adapters.validateCritical(loaded.value);
+      const ready = await this.#adapters.validateCritical(loaded.value, undefined, {signal});
+      signal?.throwIfAborted();
       if (!ready.ok) return ready;
       return this.#adapters.isCurrent(ticket) ? ok(null) : fail("Scene準備中に配布データが変更されました");
     });
@@ -162,7 +166,7 @@ export class SceneRuntime {
   }
   async #prepare(ticket, stage) {
     stage?.signal?.throwIfAborted();
-    const loaded = await this.#load(ticket.name);
+    const loaded = await this.#load(ticket.name, stage?.signal);
     if (!loaded.ok) return loaded;
     const scene = loaded.value;
     const bgm = this.#bgmSelector?.(scene, this.#active);

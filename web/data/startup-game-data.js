@@ -14,16 +14,20 @@ export function checkOnlineFormationEntry(name, session) {
   return ok(null);
 }
 
-export async function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
+export async function checkGameplayEntry(name, sceneAssets, gameAssets, session, signal) {
+  signal?.throwIfAborted();
   if (name === "title") return ok(null);
   const online = checkOnlineFormationEntry(name, session);
   if (!online.ok) return online;
   if (!navigator.locks)
     return {...fail("このブラウザーでは素材データの排他確認を利用できません。"), code:"STORAGE_LOCK_UNAVAILABLE"};
   const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
+    signal?.throwIfAborted();
     if (!lock) return {...fail("素材データを更新しています。"), code:"STORAGE_BUSY"};
     await requireSettledAssetOperations();
+    signal?.throwIfAborted();
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
+    signal?.throwIfAborted();
     if (!dictionaries.ok)
       return {...dictionaries, path:dictionaries.exception?.assetPath,
         code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
@@ -35,6 +39,7 @@ export async function checkGameplayEntry(name, sceneAssets, gameAssets, session)
     const fallback = await gameAssets.readCharacterFallbackImage();
     if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
     fallback.value.close();
+    signal?.throwIfAborted();
     return ok(null);
   }));
   return checked.ok ? checked.value : Object.assign(checked, {

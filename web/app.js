@@ -393,7 +393,7 @@ async function start(networkOnly, signal, updateDeadline) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
-  view.checkEntry = name => checkGameplayEntry(name, sceneAssets, gameAssets, runtime.server?.session);
+  view.checkEntry = (name, signal) => checkGameplayEntry(name, sceneAssets, gameAssets, runtime.server?.session, signal);
   const sceneTicketCurrent = view.isCurrent;
   view.isCurrent = ticket => sceneTicketCurrent(ticket) &&
     checkOnlineFormationEntry(ticket.name, runtime.server?.session).ok;
@@ -503,7 +503,7 @@ async function start(networkOnly, signal, updateDeadline) {
     current: isCurrentRuntime,
     getHomeVisit,
     getGeneration: () => sceneAssets.dictionaryGenerationId,
-    checkReady: (name, generation) => runtime.checkReady(name, sceneVersion, generation),
+    checkReady: (name, generation, signal) => runtime.checkReady(name, sceneVersion, generation, signal),
     getBattleEntry: () => prepareQuestBattle,
     questPartyMessages, sceneErrors, showError, runAdmission,
   });
