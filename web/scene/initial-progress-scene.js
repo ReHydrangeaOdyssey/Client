@@ -5,7 +5,7 @@ import {SceneAssets} from "./scene-assets.js";
 import {SceneRuntime} from "./scene-runtime.js";
 import {SceneView} from "./scene-view.js";
 
-export async function displayInitialProgressScene(wasm, {canvas, indexBytes, sceneBytes, version, dictionary, onError}) {
+export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, onError}) {
   const sceneName = "scene_downloading";
   const audio = new AudioSystem(onError);
   let renderer, view;
@@ -21,17 +21,18 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, sce
   };
   try {
     const attempted = await boundary(async () => {
-      const index = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
+      const sceneIndex = index ?? JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
       const source = new SceneAssets({audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets)});
-      const assets = await source.forDictionaryGeneration(dictionary);
+      const assets = dictionary ? await source.forDictionaryGeneration(dictionary) : source;
+      if (!dictionary) await assets.prepareDictionaries();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, onError);
       view = new SceneView(renderer, assets, {audio, onError});
       const runtime = new SceneRuntime(wasm, view, name =>
         name === sceneName ? ok(sceneBytes) : fail("初回準備用Sceneだけを読み込めます。"));
-      const indexed = runtime.setIndex(index);
+      const indexed = runtime.setIndex(sceneIndex);
       if (!indexed.ok) return indexed;
-      return runtime.transition(sceneName, version, dictionary.generation_id);
+      return runtime.transition(sceneName, version, assets.dictionaryGenerationId);
     });
     const result = attempted.ok ? attempted.value : attempted;
     if (!result.ok) return result;

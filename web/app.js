@@ -2,6 +2,7 @@ import {ServerRuntime} from "./api/server-runtime.js";
 import {installAudioSettings, readAudioSettings} from "./audio/audio-settings.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
+import {displayInitialProgressScene} from "./scene/initial-progress-scene.js";
 import {validateStaticSources} from "./data/data-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {userError} from "./shared/user-error.js";
@@ -318,7 +319,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!saved) updateCheck = setActiveClientBuild(activeBuild, updateDeadline);
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   if (!networkOnly && (firstConnection || initialAcquisition && versioned?.active_revision === 1))
-    initialImportScene = distribution.value.readScene;
+    initialImportScene = {readScene:distribution.value.readScene, index:sceneIndex, version:distribution.value.version};
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
     const prepared = await prepareStartupDictionaries({
@@ -641,6 +642,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let stopped;
   let blockedRecovery = false;
   let reader;
+  let closeProgressScene;
   let moveResult = "";
   const movedSources = createImportMove(move, signal, reportSourceDeleteFailure);
   const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
@@ -698,7 +700,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         ? ` ／ ${choice.kind === "zip" ? "宣言展開サイズ合計" : "対象サイズ合計"} ${totalBytes.toLocaleString("ja-JP")} バイト` : "";
       progress(`取込計画の確認中… 対象 ${total}件 ／ 除外 ${found.length - total}件${size}`, true);
       const needed = initialImportScene
-        ? await boundary(() => missingInitialScenePaths(initialImportScene, recoveryAssets, signal)) : null;
+        ? await boundary(() => missingInitialScenePaths(initialImportScene.readScene, recoveryAssets, signal)) : null;
       signal.throwIfAborted();
       const ordered = await prioritizeImportCandidates(candidates, needed?.value, candidatePaths);
       const {planned, failure} = await planImportCandidates(ordered, {
@@ -722,6 +724,24 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         skipped, sourceKind: choice.kind ?? "file", label: choice.name, move,
         excludedCount: found.length - total, job, place, importFile, total,
         choosePendingAssignment, chooseImportOverwrite,
+        priorityPaths:needed?.value,
+        afterPriority:initialImportScene && (async () => {
+          signal.throwIfAborted();
+          const {readScene, index, version} = initialImportScene;
+          const scene = await readScene("scene_downloading");
+          if (!scene.ok) return;
+          const canvas = document.querySelector("#recovery-progress-scene");
+          const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+            component:"startup", operation:"display_import_progress", detail,
+          });
+          const attempt = await boundary(() => displayInitialProgressScene(rustCore(), {
+            canvas, index, version, sceneBytes:scene.value, onError,
+          }));
+          const preview = attempt.ok ? attempt.value : attempt;
+          if (preview.ok) closeProgressScene = preview.value;
+          else onError(preview.error, preview.code);
+          signal.throwIfAborted();
+        }),
         onDirectStart: () => progress("OPFSへ直接保存中…", true),
         onDirectResult,
         onCandidateStart(source) {
@@ -751,6 +771,10 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   } catch (error) {
     ({blockedRecovery, stopped} = describeImportInterruption(error, signal.aborted, total, discovered));
   } finally {
+    const previewClosed = await boundary(() => closeProgressScene?.());
+    if (!previewClosed.ok) reportError("INITIAL_PROGRESS_SCENE_CLOSE_FAILED", {
+      component:"startup", operation:"close_import_progress", exception:previewClosed.exception,
+    });
     reader?.close();
     if (signal.aborted && !stopped) stopped = "取り込みを中止しました。";
     if (move && !moveResult) moveResult = movedSources.retainedMessage();

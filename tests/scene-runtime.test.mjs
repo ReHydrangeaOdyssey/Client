@@ -21,7 +21,7 @@ import {SceneAssets} from "../web/scene/scene-assets.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution.js";
 import {createDistributionScenes} from "../web/data/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
-import {prioritizeImportCandidates} from "../web/data/asset-import-plan.js";
+import {prioritizeImportCandidates, savePlannedImports} from "../web/data/asset-import-plan.js";
 import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
@@ -778,6 +778,26 @@ test("initial import checks dictionary destinations from metadata before opening
     source => destinations.get(source.name) ?? []);
   assert.deepEqual(ordered.map(source => source.name), ["duplicate name", "direct", "unrelated", "another"]);
   assert.equal(await prioritizeImportCandidates(candidates, new Set(), () => assert.fail("No priority paths")), candidates);
+});
+
+test("initial import commits priority destinations before displaying progress and placing the remaining assets", async () => {
+  const events = [];
+  const make = name => ({
+    source:{name, useFile:work => work({name})},
+    result:{paths:[name], hash:"verified"},
+  });
+  await savePlannedImports([make("later.png"), make("progress.png")], {
+    skipped:new Set(), job:{controller:new AbortController()}, priorityPaths:new Set(["progress.png"]),
+    afterPriority:() => events.push("progress Scene"),
+    importFile:async ({file}) => ({ok:true,value:{status:"dictionary_matched",file}}),
+    onCandidateStart() {},
+    onCandidateResult(source, result) {
+      assert.equal(result.ok,true);
+      events.push(source.name);
+      return true;
+    },
+  });
+  assert.deepEqual(events, ["progress.png","progress Scene","later.png"]);
 });
 
 test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {

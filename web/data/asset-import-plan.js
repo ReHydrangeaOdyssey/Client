@@ -1,4 +1,4 @@
-import {boundary, ok} from "../shared/io.js";
+import {assetPolicy, boundary, ok} from "../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
 import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
@@ -28,17 +28,16 @@ export async function prioritizeImportCandidates(candidates, needed, candidatePa
 export async function savePlannedImports(planned, {
   skipped, sourceKind, label, move, excludedCount, job, place, importFile, total,
   choosePendingAssignment, chooseImportOverwrite, onDirectStart, onDirectResult, onCandidateStart, onCandidateResult,
+  priorityPaths, afterPriority,
 }) {
   const signal = job.controller.signal;
   const direct = new Set(planned.filter(item => item.result.hash === undefined && !skipped.has(item)));
-  if (direct.size) {
-    onDirectStart();
-    await importDirectFiles({
-      sourceKind, label, move, entries: [...direct], excludedCount, signal, place, onResult: onDirectResult,
-    });
-  }
-  for (const item of planned) {
-    if (direct.has(item)) continue;
+  const isPriority = item => priorityPaths?.size && !skipped.has(item) && item.result.paths?.some(path => {
+    const key = assetPolicy("assetPathKey", path);
+    return key.ok && priorityPaths.has(key.value);
+  });
+  const early = new Set(afterPriority ? planned.filter(item => isPriority(item) && !direct.has(item)) : []);
+  const saveCandidate = async item => {
     const {source, result: plan} = item;
     signal.throwIfAborted();
     onCandidateStart(source);
@@ -48,7 +47,21 @@ export async function savePlannedImports(planned, {
       })));
     const result = attempt.ok ? attempt.value : attempt;
     if (!result.ok && signal.aborted && result.code !== "ASSET_IMPORT_RECOVERY_REQUIRED") signal.throwIfAborted();
-    if (!onCandidateResult(source, result)) break;
+    return onCandidateResult(source, result);
+  };
+  for (const item of early) if (!await saveCandidate(item)) return;
+  if (direct.size) {
+    const priority = afterPriority ? [...direct].filter(isPriority) : [];
+    const prior = new Set(priority);
+    onDirectStart();
+    await importDirectFiles({
+      sourceKind, label, move, entries:[...priority, ...[...direct].filter(item => !prior.has(item))],
+      excludedCount, signal, place, onResult:onDirectResult, priorityCount:priority.length, afterPriority,
+    });
+  } else await afterPriority?.();
+  for (const item of planned) {
+    if (direct.has(item) || early.has(item)) continue;
+    if (!await saveCandidate(item)) break;
   }
 }
 
