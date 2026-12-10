@@ -84,6 +84,7 @@ import {enterQuestSession, questBattleEntry} from "../web/quest/quest-entry.js";
 import {QuestRewardView} from "../web/quest/quest-reward-view.js";
 import {publishVerifiedAssets, replaceVerifiedAssets} from "../web/data/managed-asset-publication.js";
 import {activateStagedDistribution} from "../web/data/distribution.js";
+import {gameDataError} from "../web/data/game-data-diagnostics.js";
 import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
@@ -3515,6 +3516,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   const disabled = await activateStagedDistribution(next.version,8,candidate);
   assert.equal(disabled.diagnostic, "operator_dictionary_update_disabled");
+  assert.match(gameDataError(disabled), /運営が素材辞書の更新を停止/);
   assert.equal(activationRequests, 0);
   assert.deepEqual(await activeDictionary(), first);
   assert.equal(await control.get(activeUrl).clone().text(), oldName);

@@ -71,6 +71,12 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
     case "unsupported":
       return userError("GAME_DATA_UNSUPPORTED", "このゲームデータの形式には対応していません。", detail);
     case "deferred":
+      if (failure.diagnostic === "operator_dictionary_update_disabled")
+        return userError("GAME_DATA_UPDATE_DEFERRED",
+          "運営が素材辞書の更新を停止しています。現在の配布データを保持しました。", detail);
+      if (["operator_policy_unavailable", "invalid_operator_policy"].includes(failure.diagnostic))
+        return userError("GAME_DATA_UPDATE_DEFERRED",
+          "運営の素材辞書更新設定を確認できませんでした。現在の配布データを保持しました。", detail);
       return userError("GAME_DATA_UPDATE_DEFERRED",
         "進行中のクエストか未確認の報酬があるため、ゲームデータの切り替えを保留しています。", detail);
     default:
