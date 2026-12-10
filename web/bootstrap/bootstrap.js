@@ -4,6 +4,7 @@ const install = document.querySelector("#boot-install");
 const repair = document.querySelector("#boot-repair");
 const replacementApply = document.querySelector("#boot-replacement-apply");
 const questRecovery = document.querySelector("#boot-quest-recovery");
+const questRewards = document.querySelector("#boot-quest-rewards");
 const questAction = document.querySelector("#boot-quest-action");
 const BOOTSTRAP_PROTOCOL = 1;
 const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
@@ -62,6 +63,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   replacement = null;
   questRecovery.hidden = true;
   questAction.hidden = true;
+  renderQuestRewards();
   status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "ダウンロードチェック中";
   const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   const timer = setTimeout(() => {
@@ -210,6 +212,7 @@ replacementApply.addEventListener("click", async () => {
 questRecovery.addEventListener("click", async () => {
   questRecovery.disabled = true;
   questAction.hidden = true;
+  renderQuestRewards();
   try {
     const controller = navigator.serviceWorker.controller;
     const prepared = controller && await requestBootstrap(controller, "bootstrap-recovery-prepare");
@@ -229,6 +232,7 @@ questRecovery.addEventListener("click", async () => {
 async function showQuestRecovery(recovery) {
   questAction.hidden = true;
   questAction.onclick = null;
+  renderQuestRewards();
   const inspected = await recovery.inspect();
   if (!inspected.ok) {
     if (inspected.kind === "reward_recovery_required") {
@@ -264,6 +268,7 @@ async function showQuestRecovery(recovery) {
     const received = result.reward_applied === true;
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
     questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
+    renderQuestRewards(result);
     action = () => recoverQuestReward(recovery, result.quest_run_id, received);
   } else {
     status.textContent = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
@@ -287,6 +292,29 @@ async function showQuestRecovery(recovery) {
       questAction.disabled = false;
     }
   };
+}
+
+function renderQuestRewards(result) {
+  questRewards.textContent = "";
+  questRewards.hidden = !result;
+  if (!result) return;
+  const label = ({item_id, count}) => `Item ID ${item_id} × ${count}`;
+  const lines = [
+    ...(result.fixed_rewards ?? []).map(item => `固定報酬 ${label(item)}`),
+    ...(result.drops ?? []).map(item => `ドロップ ${label(item)}`),
+    ...(result.gold_reward ? [`Gold × ${result.gold_reward.count}`] : []),
+    ...Object.entries(result.episode_pt_by_character_id ?? {}).map(([id, points]) =>
+      `Character ID ${id} の Episode Pt ＋${points}`),
+    ...(result.recovery_reductions?.items ?? []).map(({item_id, reduction}) =>
+      `容量調整済み Item ID ${item_id} −${reduction}`),
+    ...(result.recovery_reductions?.episode ?? []).map(({character_id, reduction}) =>
+      `容量調整済み Character ID ${character_id} の Episode Pt −${reduction}`),
+  ];
+  for (const text of lines.length ? lines : ["報酬明細はありません。"]) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    questRewards.append(item);
+  }
 }
 
 async function recoverQuestReward(recovery, runId, received) {

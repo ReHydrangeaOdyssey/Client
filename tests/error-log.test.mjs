@@ -640,8 +640,13 @@ test("Bootstrap requires confirmation when verification of the saved Build finis
 test("Bootstrap reward recovery hides write actions when the reward ledger fails verification", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
-  const document = {querySelector(name) {
-    if (!nodes.has(name)) nodes.set(name, {addEventListener(){}});
+  const document = {createElement:() => ({}), querySelector(name) {
+    if (!nodes.has(name)) nodes.set(name, {
+      addEventListener(){}, children:[],
+      append(node) { this.children.push(node); },
+      set textContent(value) { this.text = value; this.children = []; },
+      get textContent() { return this.text; },
+    });
     return nodes.get(name);
   }};
   const action = document.querySelector("#boot-quest-action");
@@ -662,7 +667,10 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   assert.match(document.querySelector("#boot-status").textContent,/Wave 3 の開始時点.*未保存の進行/);
   assert.equal(action.hidden,false);
   const plan = {items:[{item_id:4,before:100,reduction:2}],episode:[]};
-  recovery.inspect = async () => ({ok:true,value:{kind:"reward",result:{quest_run_id:9,reward_applied:false}}});
+  recovery.inspect = async () => ({ok:true,value:{kind:"reward",result:{
+    quest_run_id:9,reward_applied:false,fixed_rewards:[{item_id:1,count:2}],
+    drops:[{item_id:5,count:3}],gold_reward:{item_id:2,count:7},episode_pt_by_character_id:{"1001":6},
+  }}});
   const requests = [];
   recovery.reward = async (...args) => {
     requests.push(args);
@@ -670,6 +678,10 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
       : {ok:false,kind:"capacity",plan,error:"Not enough capacity"};
   };
   await runInContext("showQuestRecovery(recovery)", context);
+  const rewards = document.querySelector("#boot-quest-rewards");
+  assert.equal(rewards.hidden,false);
+  assert.deepEqual(rewards.children.map(item => item.textContent),
+    ["固定報酬 Item ID 1 × 2","ドロップ Item ID 5 × 3","Gold × 7","Character ID 1001 の Episode Pt ＋6"]);
   await action.onclick();
   assert.deepEqual(requests,[[9,false]]);
   assert.match(confirmations[0],/Item ID 4（残高 100）を 2 減らす/);
