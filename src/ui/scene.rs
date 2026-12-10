@@ -76,6 +76,9 @@ impl Scene {
         for toggle in self.assets.ui.toggle.values_mut() {
             remove_title_gameplay_events(toggle, &mut removed);
         }
+        for toggle in self.assets.ui.toggle.values_mut() {
+            remove_title_gameplay_hide_events(toggle, &removed);
+        }
         for references in [
             &mut self.asset_order,
             &mut self.critical,
@@ -224,9 +227,6 @@ fn remove_title_gameplay_events(toggle: &mut Value, removed: &mut BTreeSet<Strin
         return;
     };
     events.retain_mut(|event| match event["type"].as_str() {
-        Some("hide") => !event["target"]
-            .as_str()
-            .is_some_and(|target| removed.contains(target)),
         Some("show")
             if event["asset"]["group"] == "button"
                 && title_gameplay_button(&event["asset"]["data"]) =>
@@ -238,6 +238,22 @@ fn remove_title_gameplay_events(toggle: &mut Value, removed: &mut BTreeSet<Strin
         }
         Some("show") if event["asset"]["group"] == "toggle button" => {
             remove_title_gameplay_events(&mut event["asset"]["data"], removed);
+            true
+        }
+        _ => true,
+    });
+}
+
+fn remove_title_gameplay_hide_events(toggle: &mut Value, removed: &BTreeSet<String>) {
+    let Some(events) = toggle.get_mut("events").and_then(Value::as_array_mut) else {
+        return;
+    };
+    events.retain_mut(|event| match event["type"].as_str() {
+        Some("hide") => !event["target"]
+            .as_str()
+            .is_some_and(|target| removed.contains(target)),
+        Some("show") if event["asset"]["group"] == "toggle button" => {
+            remove_title_gameplay_hide_events(&mut event["asset"]["data"], removed);
             true
         }
         _ => true,

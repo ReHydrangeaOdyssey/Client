@@ -38,6 +38,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
             "transition":{"mode":"normal","scene":"gacha"}
         }},"toggle button":{"menu":{"events":[
             {"type":"hide","target":"ui.button.shortcut"},
+            {"type":"hide","target":"ui.button.draw"},
             {"type":"show","asset":{"group":"toggle button","name":"submenu","data":{"events":[
                 {"type":"show","asset":{"group":"button","name":"draw","data":{
                     "transition":{"mode":"conditional","routes":[{"condition":"allowed","scene":"gacha"}]}
@@ -64,7 +65,7 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
     scene["scene"] = json!("home");
     let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
     assert_eq!(
-        parsed.assets.ui.toggle["menu"]["events"][1]["asset"]["data"]["events"]
+        parsed.assets.ui.toggle["menu"]["events"][2]["asset"]["data"]["events"]
             .as_array()
             .unwrap()
             .len(),
