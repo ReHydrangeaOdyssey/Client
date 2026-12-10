@@ -1,6 +1,7 @@
 """Local asset routing checks using synthetic paths, never the GameAssets submodule."""
 import importlib.util
 import hashlib
+import io
 import json
 import pathlib
 import re
@@ -31,12 +32,17 @@ class AssetRouting(unittest.TestCase):
 
     def test_direct_build_rejects_output_inside_the_asset_input(self):
         with tempfile.TemporaryDirectory() as folder:
-            assets = pathlib.Path(folder) / "input"
+            root = pathlib.Path(folder)
+            client = root / "client"
+            assets = root / "input"
             output = assets / "publication"
             args = ["build.py", "--publication-root", str(output), "--managed-assets-root", str(assets)]
-            with patch.object(sys, "argv", args), self.assertRaises(SystemExit) as rejected:
+            errors = io.StringIO()
+            with patch.object(build, "ROOT", client), patch.object(sys, "argv", args), \
+                    patch.object(sys, "stderr", errors), self.assertRaises(SystemExit) as rejected:
                 build.main()
             self.assertEqual(rejected.exception.code, 2)
+            self.assertIn("公開先は素材入力と dist から分離してください。", errors.getvalue())
             self.assertFalse(output.exists())
 
     def test_dictionary_size_matches_client_parser_limit(self):

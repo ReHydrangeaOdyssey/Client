@@ -282,6 +282,8 @@ def main():
         require_separate_publication_root(args.publication_root, ROOT, args.managed_assets_root)
     except ValueError as error:
         parser.error(str(error))
+    except OSError as error:
+        parser.error(f"[BUILD_DIRECTORY_CHECK_FAILED] 配信先と素材入力のパスを安全に照合できませんでした。 {error}")
     scratch = ExitStack()
     try:
         dictionary = published_dictionary_root(args.publication_root)
