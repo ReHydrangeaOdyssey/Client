@@ -46,10 +46,12 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       };
       setStage(stage);
       let admitted = false;
+      let battle;
       try {
         const beforeDeadline = () => !expire();
         const attempt = await boundary(() => prepare({
           origin, valid, beforeDeadline, setStage, waitMinimum, signal:controller.signal,
+          trackBattle: scene => { battle = scene; },
         }));
         const result = attempt.ok ? attempt.value : attempt;
         if (result.ok && runtime.active !== loading) {
@@ -59,7 +61,8 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         await waitMinimum();
         const expired = expire();
         const failure = expired ? {...result, ...expired} : result;
-        if (current() && runtime.active === loading && !failure.questCleanupError) {
+        if (current() && (runtime.active === loading || (battle && runtime.active === battle)) &&
+            !failure.questCleanupError) {
           const restore = await boundary(() => enterScene(origin.scene));
           const restored = restore.ok ? restore.value : restore;
           return restored.ok ? {...failure, sceneRestored:true}

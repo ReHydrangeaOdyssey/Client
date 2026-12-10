@@ -67,19 +67,18 @@ export class QuestBattleController {
     this.#busy = true;
     try {
       const retried = await boundary(async () => {
-        const prepare = admission => this.#prepareDefeatRetry(admission ? undefined : continueTransition, admission);
+        const prepare = async admission => {
+          const scene = await this.#prepareDefeatRetry(admission ? undefined : continueTransition, admission);
+          if (scene?.ok === false || scene?.noRoute) return scene;
+          return this.#startDefeatRetry(scene, admission);
+        };
         const scene = this.#results?.retryAdmission
           ? await this.#results.retryAdmission(continueTransition, () => !this.signal.aborted, prepare)
           : await prepare();
-        if (scene?.ok === false || scene?.noRoute) return scene;
-        this.signal.throwIfAborted();
-        this.#retryFieldPrepared ||= scene?.fieldPrepared === true;
-        if (!this.#retryFieldPrepared && this.#results?.wave) value(this.#results.wave(this.#wave));
-        const restarted = await this.#display.restart(this.#wave, this.#retryFieldPrepared);
-        if (restarted?.ok === false) return restarted;
-        this.signal.throwIfAborted();
-        const activated = this.#assets.activateQuestClock(this.#wave);
-        if (!activated.ok) return activated;
+        if (scene?.ok === false || scene?.noRoute) {
+          if (this.#results?.retryAdmission) this.#retryFieldPrepared = false;
+          return scene;
+        }
         this.#retryPrepared = false;
         this.#retryFieldPrepared = false;
         this.#outcome = null;
@@ -93,6 +92,19 @@ export class QuestBattleController {
     } finally {
       this.#endWork();
     }
+  }
+
+  async #startDefeatRetry(scene, admission) {
+    const expired = () => admission?.beforeDeadline() === false;
+    this.signal.throwIfAborted();
+    if (expired()) return fail("クエストの準備期限を過ぎました。");
+    this.#retryFieldPrepared ||= scene?.fieldPrepared === true;
+    if (!this.#retryFieldPrepared && this.#results?.wave) value(this.#results.wave(this.#wave));
+    const restarted = await this.#display.restart(this.#wave, this.#retryFieldPrepared);
+    if (restarted?.ok === false) return restarted;
+    this.signal.throwIfAborted();
+    if (expired()) return fail("クエストの準備期限を過ぎました。");
+    return this.#assets.activateQuestClock(this.#wave);
   }
 
   async #prepareDefeatRetry(continueTransition, admission) {
