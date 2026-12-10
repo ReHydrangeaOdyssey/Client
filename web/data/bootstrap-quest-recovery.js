@@ -13,7 +13,7 @@ export async function openBootstrapQuestRecovery({id, hash}) {
     inspect:() => recover(control => control.pending
       ? ok({kind:"checkpoint_reset_pending"}) : readQuestRecovery(), {allowCheckpointJournal:true}),
     discard:(digest, kind) => recover(() => discardUnavailableCheckpoint(digest, kind)),
-    reward:(runId, acknowledge) => recover(() => updateQuestReward(runId, acknowledge)),
+    reward:(runId, acknowledge, plan = null) => recover(() => updateQuestReward(runId, acknowledge, plan)),
     previewCheckpointReset:digest => recover(async () => {
       const plan = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
       if (plan.files.length !== 1 || plan.files[0].sha256 !== digest)

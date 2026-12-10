@@ -648,7 +648,10 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   action.onclick = () => assert.fail("Obsolete write action");
   const recovery = {inspect:async () => ({ok:false,kind:"reward_recovery_required",
     code:"QUEST_REWARD_RECOVERY_REQUIRED",error:"Invalid applied Run ledger"})};
-  const context = createContext({document,recovery,URL,location:{href:"https://example.invalid/?repair=quest"}});
+  let confirmed = false;
+  const confirmations = [];
+  const context = createContext({document,recovery,URL,location:{href:"https://example.invalid/?repair=quest"},
+    window:{confirm(text) { confirmations.push(text); return confirmed; }}});
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
   await runInContext("showQuestRecovery(recovery)", context);
   assert.equal(action.hidden,true);
@@ -658,6 +661,22 @@ test("Bootstrap reward recovery hides write actions when the reward ledger fails
   await runInContext("showQuestRecovery(recovery)", context);
   assert.match(document.querySelector("#boot-status").textContent,/Wave 3 の開始時点.*未保存の進行/);
   assert.equal(action.hidden,false);
+  const plan = {items:[{item_id:4,before:100,reduction:2}],episode:[]};
+  recovery.inspect = async () => ({ok:true,value:{kind:"reward",result:{quest_run_id:9,reward_applied:false}}});
+  const requests = [];
+  recovery.reward = async (...args) => {
+    requests.push(args);
+    return args[2] ? {ok:false,kind:"read_only_recovery",error:"Cannot verify the saved state"}
+      : {ok:false,kind:"capacity",plan,error:"Not enough capacity"};
+  };
+  await runInContext("showQuestRecovery(recovery)", context);
+  await action.onclick();
+  assert.deepEqual(requests,[[9,false]]);
+  assert.match(confirmations[0],/Item ID 4（残高 100）を 2 減らす/);
+  confirmed = true;
+  await action.onclick();
+  assert.deepEqual(requests,[[9,false],[9,false],[9,false,plan]]);
+  assert.equal(action.hidden,true);
 });
 
 test("startup update discovery expires and aborts its requests without waiting for the update lock", async t => {

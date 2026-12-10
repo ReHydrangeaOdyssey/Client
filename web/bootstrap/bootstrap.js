@@ -264,7 +264,7 @@ async function showQuestRecovery(recovery) {
     const received = result.reward_applied === true;
     summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
     questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
-    action = () => recovery.reward(result.quest_run_id, received);
+    action = () => recoverQuestReward(recovery, result.quest_run_id, received);
   } else {
     status.textContent = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
     return;
@@ -276,12 +276,31 @@ async function showQuestRecovery(recovery) {
     questAction.disabled = true;
     try {
       const completed = await action();
-      if (!completed.ok) status.textContent = completed.error;
-      else await showQuestRecovery(recovery);
+      if (!completed.ok) {
+        status.textContent = completed.error;
+        if (completed.kind === "read_only_recovery") {
+          questAction.hidden = true;
+          questAction.onclick = null;
+        }
+      } else await showQuestRecovery(recovery);
     } finally {
       questAction.disabled = false;
     }
   };
+}
+
+async function recoverQuestReward(recovery, runId, received) {
+  const result = await recovery.reward(runId, received);
+  if (received || result.kind !== "capacity") return result;
+  const {plan} = result;
+  const changes = [
+    ...plan.items.map(({item_id, before, reduction}) => `Item ID ${item_id}（残高 ${before}）を ${reduction} 減らす`),
+    ...plan.episode.map(({character_id, before, reduction}) =>
+      `Character ID ${character_id} の Episode Pt（累計 ${before}）を ${reduction} 減らす`),
+  ];
+  const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。", ...changes].join("\n");
+  if (!window.confirm(confirmation)) return result;
+  return recovery.reward(runId, false, plan);
 }
 
 async function confirmCheckpointReset(recovery, digest) {
