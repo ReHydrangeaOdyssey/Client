@@ -231,7 +231,7 @@ async function initialize(networkOnly = false) {
       retry, redownload, recoveryDescription, message, startupErrorContext,
       repairAssets, repairFilePicker, repairFolderPicker, repairFolderInput, repairZipPicker,
     });
-    showAssetImport(false);
+    recovery.hidden = false;
   }
   starting = false;
   if (outcome.ok && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
@@ -242,10 +242,6 @@ const assetImportScreen = createAssetImportScreen({
   recoveryZip, recoveryZipInput, recoveryFolder, recoveryFolderInput, recoveryDescription, recoveryRetryActions,
   assetImportBack, importSource, importStartActions, importMove,
 });
-
-function showAssetImport(fromTitle) {
-  assetImportScreen.show(fromTitle, recoveryAssets !== null);
-}
 
 let validateDistributionSources;
 function stopActiveRuntime() {
@@ -1004,17 +1000,6 @@ installAssetImportInputs({
 assetImportScreen.installActions({
   importRecoveryFiles, stageAssetSelection, cancelAssetImport, importCancel,
 });
-function openSettingsAssetImport() {
-  if (starting || importing || audioSettings?.busy || assetSettingsUI.busy || !recoveryAssets || !assetSettings.open ||
-      activeRuntime?.active?.scene !== "title")
-    return fail("現在はアセットの追加を開けません。");
-  assetSettings.close();
-  message.textContent = "アセットの追加";
-  startupLoadingImage.hidden = true;
-  document.querySelector("#startup").hidden = false;
-  showAssetImport(true);
-  return ok(null);
-}
 function showSettings() {
   if (starting || importing || assetSettings.open || activeRuntime?.loading ||
       activeRuntime?.active?.scene !== "title") return;
@@ -1023,7 +1008,6 @@ function showSettings() {
   void assetSettingsUI.load();
 }
 openSettings.addEventListener("click", showSettings);
-document.querySelector("#settings-asset-add").addEventListener("click", openSettingsAssetImport);
 document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
 assetSettings.addEventListener("cancel", event => event.preventDefault());
 document.querySelector("#return-title").addEventListener("click", () => {

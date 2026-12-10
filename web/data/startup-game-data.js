@@ -103,5 +103,5 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
     startupMessage:"タイトルの画面データに問題があります。"};
   const checked = await confirmCriticalSceneFiles(schema.value, assets, signal);
   return checked.ok ? checked : {...checked, startupCode:checked.code,
-    startupMessage:"タイトルに必要な素材を確認できませんでした。素材を追加して再試行してください。"};
+    startupMessage:"タイトルに必要な素材を確認できませんでした。起動エラーの詳細を確認してください。"};
 }

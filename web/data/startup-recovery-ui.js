@@ -79,9 +79,7 @@ export function showStartupRecovery(outcome, {
   if (outcome.setup && outcome.publication && outcome.publication.stored < outcome.publication.total)
     retry.textContent = "準備済みの機能を利用";
   recoveryDescription.textContent = outcome.setup
-    ? outcome.initialTitlePending
-      ? "タイトルに必要な画像や音声を追加してください。準備ができるとタイトルが開きます。"
-      : "ゲームに必要な画像や音声を追加し、準備ができたらタイトルへ進んでください。"
+    ? "初回準備が完了するとタイトルが開きます。以下の案内を確認してください。"
     : "タイトルを準備できませんでした。";
   message.textContent = outcome.setup && !outcome.error
     ? "初回の準備"
@@ -104,9 +102,7 @@ export function showStartupRecovery(outcome, {
   if (repairAssets) {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;
-    repairFilePicker.hidden = false;
-    repairFolderPicker.hidden = typeof window.showDirectoryPicker !== "function" && !("webkitdirectory" in repairFolderInput);
-    repairZipPicker.hidden = false;
+    repairFilePicker.hidden = repairFolderPicker.hidden = repairZipPicker.hidden = true;
     message.textContent = userError("ASSET_IMPORT_RECOVERY_REQUIRED", outcome.error);
   }
 }
