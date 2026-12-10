@@ -1,6 +1,11 @@
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
+pub fn parse_audio_volumes(text: &str) -> String {
+    crate::serialization::value::response(crate::audio::settings::parse_volumes(text))
+}
+
+#[wasm_bindgen]
 pub fn audio_cache(method: &str, input: &str) -> String {
     crate::serialization::value::response(
         serde_json::from_str(input)

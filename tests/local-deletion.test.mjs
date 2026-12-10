@@ -883,6 +883,11 @@ test("audio settings can be saved before any Scene or AudioContext is started", 
   await listeners.get("submit")({preventDefault(){}});
   assert.deepEqual(await readAudioSettings(),{bgm:10,se:25,voice:0});
   assert.match(status.textContent,/保存しました/);
+  env.files.set("settings/audio_volumes.json", '{"bgm":10.0,"se":1e2,"voice":0}');
+  assert.deepEqual(await readAudioSettings(),{bgm:10,se:100,voice:0});
+  env.files.set("settings/audio_volumes.json", '{"bgm":10,"se":100.5,"voice":0}');
+  assert.equal(await readAudioSettings(),null);
+  env.files.set("settings/audio_volumes.json", '{"bgm":10,"se":25,"voice":0}');
   const deletion = new LocalDeletion();
   const plan = await deletion.preview({categories:["settings"],assetPaths:[]});
   assert.equal((await deletion.execute(plan)).complete,true);

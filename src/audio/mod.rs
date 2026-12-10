@@ -6,3 +6,4 @@ mod hca_keys;
 pub mod key_cache;
 pub mod pcm;
 pub mod playback;
+pub mod settings;
