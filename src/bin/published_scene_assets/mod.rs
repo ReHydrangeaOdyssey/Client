@@ -11,7 +11,7 @@ const EXTENSIONS: [&str; 6] = ["exportjson", "hca", "jpg", "plist", "png", "usm"
 const AUXILIARY_EXTENSIONS: [&str; 4] = ["css", "html", "js", "json"];
 const SCENE_INDEX: &str = "./assets/scene/scene_index.json";
 
-fn scene_name(path: &str) -> Option<&str> {
+pub(crate) fn scene_name(path: &str) -> Option<&str> {
     path.strip_prefix("./assets/scene/")?.strip_suffix(".json")
 }
 
@@ -44,12 +44,25 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<Runtime, String
         return Err(format!("{SCENE_INDEX}: scene_index_manifest_mismatch"));
     }
 
+    let missing = missing_feature_scenes(&published, |feature| {
+        entries.iter().any(|entry| entry["kind"] == feature)
+    });
+    if !missing.is_empty() {
+        return Err(missing.join("\n"));
+    }
+    Ok(runtime)
+}
+
+pub(crate) fn missing_feature_scenes(
+    published: &BTreeSet<&str>,
+    includes_feature: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let mut missing = Vec::new();
     for (feature, required) in [
         ("gacha_json", &["gacha"][..]),
         ("quest_json", &["quest_buttle", "result_quest"][..]),
     ] {
-        if entries.iter().any(|entry| entry["kind"] == feature) {
+        if includes_feature(feature) {
             for name in required {
                 if !published.contains(name) {
                     missing.push(format!(
@@ -59,10 +72,7 @@ fn verify_scene_index(build: &Path, entries: &[Value]) -> Result<Runtime, String
             }
         }
     }
-    if !missing.is_empty() {
-        return Err(missing.join("\n"));
-    }
-    Ok(runtime)
+    missing
 }
 
 fn verified_file(root: &Path, entry: &Value) -> Result<Vec<u8>, String> {

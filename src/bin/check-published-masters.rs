@@ -31,6 +31,15 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let source = release_source::source(&source)?;
     let manifest =
         game_assets::manifest(&fs::read_to_string(root.join("game_assets_manifest.json"))?)?;
+    let scene_names = manifest
+        .files
+        .iter()
+        .filter(|entry| entry.kind == "scene_json")
+        .filter_map(|entry| published_scene_assets::scene_name(&entry.path))
+        .collect();
+    let missing_scenes = published_scene_assets::missing_feature_scenes(&scene_names, |feature| {
+        feature == "gacha_json" || manifest.files.iter().any(|entry| entry.kind == feature)
+    });
     let mut files = BTreeMap::new();
     for entry in &manifest.files {
         if !game_assets::is_catalog_text(&entry.kind) {
@@ -53,9 +62,10 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
     let (duplicates, invalid_csv) = master_diagnostics::inspect(&manifest, &files);
     if duplicates.is_empty() && invalid_csv.is_empty() {
         let catalog = game_assets::sources(&manifest, &files)?;
-        if catalog.skill_quest_logic_fingerprint_sha256.is_none() {
-            return Err(format!("{}: missing_skill_quest_logic", skill_quest_logic::PATH).into());
-        }
+        let missing_skill_logic_path = catalog
+            .skill_quest_logic_fingerprint_sha256
+            .is_none()
+            .then_some(skill_quest_logic::PATH);
         let missing_skill_logic: Vec<_> = catalog
             .skills
             .values()
@@ -74,6 +84,8 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         if catalog.blockers.is_empty()
             && quest.is_empty()
             && gacha.is_empty()
+            && missing_scenes.is_empty()
+            && missing_skill_logic_path.is_none()
             && missing_skill_logic.is_empty()
         {
             return Ok(true);
@@ -82,7 +94,8 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         eprintln!(
             "{}",
             json!({"code":"offline_sources_invalid","commit_sha":source["commit_sha"],
-            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_skill_quest_logic_ids":missing_skill_logic})
+            "shared":catalog.blockers,"quests":quest,"gacha":gacha,"missing_scenes":missing_scenes,
+            "missing_skill_quest_logic_path":missing_skill_logic_path,"missing_skill_quest_logic_ids":missing_skill_logic})
         );
         return Ok(false);
     }
