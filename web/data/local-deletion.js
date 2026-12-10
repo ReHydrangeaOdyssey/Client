@@ -62,6 +62,7 @@ export class LocalDeletion {
     const {state,control}=await snapshot();
     if(!control.pending)return {complete:true,results:[]};
     await requireBuildWritesAllowed();
+    await requireSettledAssetOperations();
     requireSupportedCategories(control.pending.categories);
     const journal=deletionPolicy("resume",control,[]);
     const results=[];

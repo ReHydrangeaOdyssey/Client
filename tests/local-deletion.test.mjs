@@ -3654,6 +3654,11 @@ test("partial deletion survives a new controller, blocks stale writes and keeps 
       delete navigator.serviceWorker;
       globalThis.reorsgClientBuildState = oldBuildState;
     }
+    const operationJournal = "cache/temp/asset_ops/1/journal.json";
+    env.files.set(operationJournal, "unverified operation");
+    await assert.rejects(new LocalDeletion().resume(), {supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED"});
+    assert.equal(env.files.get("settings/quest_party.json"),"party");
+    env.files.delete(operationJournal);
     assert.equal((await new LocalDeletion().resume()).complete,true);
     assert.deepEqual(env.removed,["cache/temp/a","settings/quest_party.json"]);
     for (const path of recoveryFiles) assert.equal(env.files.get(path),"preserved recovery data");
