@@ -705,6 +705,10 @@ test("Bootstrap resumes the pinned initial Build from OPFS after candidate cache
   const invalidFromCache = await runInContext(
     "caches.open('reorsg-build-candidate-' + hash).then(cache => cachedManifest(cache, invalidHash))", context);
   assert.equal(invalidFromCache, null);
+  context.oversizedCache = {match:async () => ({blob:async () => ({
+    size:8_000_001, arrayBuffer:() => assert.fail("Oversized cached manifests must not be materialized"),
+  })})};
+  assert.equal(await runInContext("cachedManifest(oversizedCache, hash)", context), null);
 });
 
 test("Bootstrap exposes Quest recovery only from the verified saved Build without falling back to the network", async () => {

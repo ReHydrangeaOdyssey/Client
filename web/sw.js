@@ -57,7 +57,9 @@ function cacheRevision(name) {
 async function cachedManifest(cache, revision) {
   const marker = await cache.match(manifestUrl().href);
   if (!marker) return null;
-  const bytes = await marker.arrayBuffer();
+  const body = await marker.blob();
+  if (body.size > BOOTSTRAP_MANIFEST_LIMIT) return null;
+  const bytes = await body.arrayBuffer();
   if (await sha256(bytes) !== revision) return null;
   return decodeStoredManifest(bytes);
 }
