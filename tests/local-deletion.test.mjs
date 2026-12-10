@@ -12,6 +12,7 @@ import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
+import {prepareStartupDictionaries} from "../web/data/startup-dictionaries.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
 import {QuestPartyStorage} from "../web/quest/quest-party-storage.js";
 import {acquireQuestLease, discardUnavailableCheckpoint, questBlocksDataSwitch, readQuestRecovery, resumeQuestCheckpoint, updateQuestReward} from "../web/quest/quest-storage.js";
@@ -672,6 +673,19 @@ test("a displayable saved title can open with a missing gameplay fallback", asyn
     {ok:true,value:null});
   const explicitRepair = await prepareStartupGameData({...inputs, networkOnly:true});
   assert.equal(explicitRepair.startupCode, "CHARACTER_FALLBACK_LOAD_FAILED");
+});
+
+test("startup reports a missing fixed Build dictionary without starting a new acquisition", async () => {
+  const path = "./assets/dict/active.json";
+  const error = Object.assign(new DOMException("Dictionary missing", "NotFoundError"), {assetPath:path});
+  const result = await prepareStartupDictionaries({
+    activeBuild:{id:7},
+    sceneAssets:{prepareDictionaries:async () => { throw error; }},
+    onCancelable:() => assert.fail("Fixed Build retry must not begin initial dictionary acquisition"),
+  });
+  assert.equal(result.startupCode, "ASSET_DICTIONARY_UNAVAILABLE");
+  assert.equal(result.path, path);
+  assert.equal(result.exception, error);
 });
 
 test("saved title diagnostics distinguish missing, damaged and invalid published Scenes", async () => {

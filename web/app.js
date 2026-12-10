@@ -234,7 +234,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
     const prepared = await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
-      networkOnly, signal,
+      activeBuild:versioned, networkOnly, signal,
       onCancelable: () => { startupDownloadCancel.hidden = false; },
       onDownload: () => {
         message.textContent = "素材辞書を取得して検証しています…";

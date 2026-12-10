@@ -9,13 +9,14 @@ export async function prepareStartupDictionaries(options) {
   const prepared = attempt.ok ? attempt.value : attempt;
   if (prepared.ok) return prepared;
   return {...prepared,
+    exception:prepared.exception,
     path:prepared.path ?? prepared.exception?.assetPath,
     startupCode: "ASSET_DICTIONARY_UNAVAILABLE",
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
 async function prepareDictionaries({
-  sceneAssets, source, metadata, networkOnly, signal,
+  sceneAssets, source, metadata, activeBuild, networkOnly, signal,
   onCancelable, onDownload, onProgress,
 }) {
   try {
@@ -25,11 +26,13 @@ async function prepareDictionaries({
     if (networkOnly) {
       const repaired = await repairSavedDictionaryRelease({signal, onProgress});
       if (repaired && !repaired.ok) return repaired;
-      if (repaired?.ok || await repairActiveDictionaryGeneration()) {
+      if (repaired?.ok || (!activeBuild && await repairActiveDictionaryGeneration())) {
         await sceneAssets.prepareDictionaries();
         return ok(null);
       }
     }
+    // A fixed Build can only use the dictionary generation recorded with its Active reference.
+    if (activeBuild) throw error;
     if (error.name !== "NotFoundError") throw error;
   }
   if (!networkOnly) onCancelable();
