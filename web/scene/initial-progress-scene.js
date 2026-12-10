@@ -7,23 +7,31 @@ import {SceneView} from "./scene-view.js";
 
 export async function displayInitialProgressScene(wasm, {canvas, indexBytes, index, sceneBytes, version, dictionary, onError, signal}) {
   const sceneName = "scene_downloading";
-  const audio = new AudioSystem(onError);
-  let renderer, view;
+  let audio, renderer, view;
   let displaying = false;
+  let disposed = false;
   const missingPaths = new Set();
   const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    signal?.removeEventListener("abort", stopPreview);
     try {
       if (view) view.destroy();
       else renderer?.destroy();
     } finally {
-      audio.destroy();
-      canvas.hidden = true;
+      try { audio?.destroy(); }
+      finally { canvas.hidden = true; }
     }
+  };
+  const stopPreview = () => {
+    try { dispose(); }
+    catch (error) { onError(error.message, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"); }
   };
   try {
     const attempted = await boundary(async () => {
       signal?.throwIfAborted();
       const sceneIndex = index ?? JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(indexBytes));
+      audio = new AudioSystem(onError);
       const source = new SceneAssets({
         audioDecoder:(data, assets) => audio.prepare({...data,persistKey:false}, assets),
         onUnavailableAsset:path => missingPaths.add(path),
@@ -41,10 +49,12 @@ export async function displayInitialProgressScene(wasm, {canvas, indexBytes, ind
       return runtime.transition(sceneName, version, assets.dictionaryGenerationId, undefined, stage);
     });
     const result = attempted.ok ? attempted.value : attempted;
-    if (!result.ok) return {...result, missingPaths};
+    if (!result.ok) return Object.assign(result, {missingPaths});
+    if (signal?.aborted) return {...fail("初回準備を中止しました。"), missingPaths};
+    signal?.addEventListener("abort", stopPreview, {once:true});
     displaying = true;
     return ok(dispose);
   } finally {
-    if (!displaying) dispose();
+    if (!displaying) stopPreview();
   }
 }

@@ -93,7 +93,8 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         });
         return ok({complete});
       } finally {
-        closePreview?.();
+        const closed = await boundary(() => closePreview?.());
+        if (!closed.ok) onError(closed.error, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED");
       }
     });
   });

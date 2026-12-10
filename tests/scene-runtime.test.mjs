@@ -811,6 +811,14 @@ test("an unparseable initial progress index leaves the HTML progress available",
   });
   assert.equal(cancelled.ok,false);
   assert.equal(canvas.hidden,true);
+  const diagnostics = [];
+  const cleanupFailed = await displayInitialProgressScene(core, {
+    canvas:{set hidden(_value) { throw new Error("preview cleanup failed"); }},
+    indexBytes:new TextEncoder().encode("{"), version:"candidate",
+    onError:(detail, code) => diagnostics.push([detail, code]),
+  });
+  assert.equal(cleanupFailed.exception.name, "SyntaxError");
+  assert.deepEqual(diagnostics, [["preview cleanup failed", "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"]]);
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {
