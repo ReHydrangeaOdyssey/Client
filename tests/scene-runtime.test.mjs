@@ -160,7 +160,17 @@ test("the title hides economy controls and Gacha entry waits for verified receip
     ["Fixture / ID 1001・所持個体 3", "Character ID 11001（Master未収録）・所持個体 4"]);
   assert.equal(imageClosed,true);
   assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
+  runtime.gameAssets.questCatalogRevision = "pending";
+  let finishOldName;
+  runtime.gameAssets.characterChoices = () => new Promise(resolve => { finishOldName = resolve; });
+  const pendingMaster = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await pendingMaster;
   runtime.gameAssets.questCatalogRevision = "repaired";
+  finishOldName([{character_id:1001,label:"Obsolete / ID 1001"}]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(awards.rows[0].children[0],"Character ID 1001・所持個体 3");
+  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
   runtime.gameAssets.characterChoices = async () => [{character_id:1001,label:"Updated / ID 1001"}];
   const updatedMaster = ui.refreshOfflineEconomy(15, true);
   receiptRequests.get(15)(receipt(15));
