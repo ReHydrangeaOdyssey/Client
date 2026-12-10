@@ -9,7 +9,7 @@ import {LocalDeletion} from "../web/data/local-deletion.js";
 import {storeStaticFile} from "../web/data/distribution-files.js";
 import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
-import {repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/startup-game-data.js";
 import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
 import {deletionPolicy,generation,guardedWrite,offlineTransaction,OFFLINE_SAVE_CHANNEL} from "../web/data/offline-store.js";
@@ -553,6 +553,12 @@ test("fixed dictionary repair downloads only files missing from the verified loc
   const candidateRoot = `assets/dict/generations/${staged.value.generation.generationId}/`;
   assert.equal(await new Blob([env.files.get(candidateRoot + "css/assets_dict.json")]).text(), changed);
   const previousWrites = env.writes.length;
+  const pinned = await checkDictionaryRelease(undefined, {
+    version:8, hash:hash(candidate), generation_id:staged.value.generation.generationId,
+  }, "https://client.test/");
+  assert.equal(pinned.ok, true);
+  assert.equal(pinned.value.hash, hash(candidate));
+  assert.deepEqual(pinned.value.manifest, newer);
   const resumed = await stageDictionaryRelease({
     manifest:newer, prefix:"dictionaries/8/", hash:hash(candidate), bytes:new TextEncoder().encode(candidate),
   }, {initialScope:"https://client.test/", initialGenerationId:staged.value.generation.generationId});

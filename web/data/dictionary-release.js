@@ -34,16 +34,19 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
   if (pinned) {
-    const {version, hash} = pinned;
-    if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(hash))
+    const {version, hash, generation_id:generationId} = pinned;
+    if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(hash) ||
+        (generationId !== undefined && (!Number.isSafeInteger(generationId) || generationId < 1)))
       return {...fail("保存した辞書の再開情報が不正です。"), diagnostic:"invalid_initial_dictionary_reference"};
     const prefix = `dictionaries/${version}/`;
     const path = prefix + manifestName;
-    const cache = initialScope && await caches.open(initialCacheName(hash));
+    const local = generationId === undefined ? null : await readMatchingInitialManifest(generationId, hash, limit.value, signal);
+    const cache = !local && initialScope && await caches.open(initialCacheName(hash));
     const cached = cache && await cachedDictionaryBytes(cache, new URL(path, initialScope), limit.value, signal);
-    const fixed = cached && await digest(cached) === hash ? ok(cached) : await fetchFile(path, limit.value, signal);
+    const verified = local ?? (cached && await digest(cached) === hash ? cached : null);
+    const fixed = verified ? ok(verified) : await fetchFile(path, limit.value, signal);
     if (!fixed.ok) return fixed;
-    if (await digest(fixed.value) !== hash)
+    if (!verified && await digest(fixed.value) !== hash)
       return {...fail("固定辞書目録が最初に確認した内容と一致しません。"), diagnostic:"dictionary_manifest_conflict"};
     const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(fixed.value));
     if (!parsed.ok) return parsed;
@@ -63,6 +66,16 @@ export async function checkDictionaryRelease(signal, pinned, initialScope) {
   if (hash !== await digest(immutable.value))
     return {...fail("最新辞書目録と固定世代の目録が一致しません。"), diagnostic:"dictionary_manifest_conflict"};
   return ok({manifest, prefix, hash, bytes:immutable.value});
+}
+
+async function readMatchingInitialManifest(generationId, hash, limit, signal) {
+  signal?.throwIfAborted();
+  const manifest = await readOpfsFileIfPresent([...GENERATIONS_PATH, String(generationId), manifestName]);
+  if (!manifest || manifest.size > limit) return null;
+  const bytes = await manifest.arrayBuffer();
+  const actualHash = await digest(bytes);
+  signal?.throwIfAborted();
+  return actualHash === hash ? bytes : null;
 }
 
 async function readMatchingDictionary(parts, entry) {
@@ -280,9 +293,8 @@ export async function stageDictionaryRelease(release, {
 async function readInitialDictionaryGeneration(generationId, release, signal) {
   signal?.throwIfAborted();
   const parts = [...GENERATIONS_PATH, String(generationId)];
-  const manifest = await readOpfsFileIfPresent([...parts, manifestName]);
-  if (!manifest || manifest.size !== release.bytes.byteLength || await digest(await manifest.arrayBuffer()) !== release.hash)
-    return null;
+  const manifest = await readMatchingInitialManifest(generationId, release.hash, release.bytes.byteLength, signal);
+  if (!manifest || manifest.byteLength !== release.bytes.byteLength) return null;
   const files = {};
   for (const entry of release.manifest.files) {
     signal?.throwIfAborted();
