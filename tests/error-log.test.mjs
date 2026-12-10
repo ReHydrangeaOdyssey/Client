@@ -959,8 +959,9 @@ test("startup update discovery expires and aborts its requests without waiting f
     }
   });
   const signals = [];
+  let onOnline;
   const mocks = {
-    window:{isSecureContext:true,addEventListener(){}},
+    window:{isSecureContext:true,addEventListener(type,callback) { if (type === "online") onOnline = callback; }},
     document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
     navigator:{serviceWorker:{addEventListener(){}}, locks:{request:() => assert.fail("expired discovery requested the lock")}},
     fetch:async (_url, options) => {
@@ -976,11 +977,17 @@ test("startup update discovery expires and aborts its requests without waiting f
   const requests = signals.length;
   await begin(active, performance.now() - 1);
   assert.equal(signals.length, requests);
+  await new Promise(resolve => setImmediate(resolve));
 
   let policySignal;
   let finishPolicy;
-  mocks.navigator.locks.request = async () => {};
+  let foregroundRequests = 0;
+  mocks.navigator.locks.request = async (_name, _options, run) => run({});
   globalThis.fetch = async (_url, options) => {
+    if (!options.signal) {
+      foregroundRequests++;
+      return new Response(null,{status:503});
+    }
     if (options.headers["X-ReORSG-Update-Manifest"])
       return new Response(null, {status:503});
     policySignal = options.signal;
@@ -990,7 +997,12 @@ test("startup update discovery expires and aborts its requests without waiting f
   assert.equal(results[0].value.httpStatus, 503);
   assert.equal(results[1], null);
   assert.equal(policySignal.aborted, false);
+  onOnline();
+  onOnline();
+  assert.equal(foregroundRequests,0);
   finishPolicy(new Response(null, {status:503}));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(foregroundRequests,2,"one foreground check requests the Build and dictionary policy");
 });
 
 test("a failed peer Runtime stop cannot acknowledge a subsequent Client update freeze", t => {

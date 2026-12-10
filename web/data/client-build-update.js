@@ -66,6 +66,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   const dictionaryStatus = document.querySelector("#dictionary-release-status");
   let activeBuild = null;
   let checking = false;
+  let foregroundCheckPending = false;
   let applying = false;
   let prepared = null;
   let postponed = null;
@@ -193,7 +194,11 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   async function check(manual = false, startup = null) {
-    if (checking || applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
+    if (applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
+    if (checking) {
+      if (!manual && !startup) foregroundCheckPending = true;
+      return;
+    }
     checking = true;
     const expected = activeBuild;
     let release;
@@ -213,6 +218,10 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
       checking = false;
       for (const button of buttons) button.disabled = false;
       if (release && activeBuild === expected) onDictionaryRelease?.(release);
+      if (foregroundCheckPending) {
+        foregroundCheckPending = false;
+        void check();
+      }
     }
   }
 
