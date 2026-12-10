@@ -782,7 +782,7 @@ async function beginClientBuildTrial(clientId, {type, candidate, deadline, expec
 }
 
 async function handleBuildMessage(event) {
-  const {type, candidate, buildId, deadline} = event.data;
+  const {type, candidate, deadline} = event.data;
   const clientId = event.source?.id;
   if (!clientId) return {ok:false, reason:"missing_client"};
   if (type === "client-build-status") {
@@ -800,49 +800,55 @@ async function handleBuildMessage(event) {
   if (type === "dictionary-update-commit") return commitDictionaryUpdate(clientId, event.data);
   if (type === "client-build-owner" || type === "client-build-begin")
     return beginClientBuildTrial(clientId, event.data);
-  let peers;
-  let handled = false;
-  let expired = false;
+  return settleClientBuildTrial(clientId, event.data);
+}
+
+function trialMessageTransition(current, clientId, message) {
+  const {type, buildId} = message;
+  const pending = current.pending;
+  if (!pending || pending.id !== message.trialId || pending.candidate?.id !== buildId) return;
+  if ((type === "client-build-confirm" && pending.bootClient === clientId ||
+       type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) &&
+      trialClock() >= pending.expiresAt) {
+    return {state:interruptedTrial(current, pending, "candidate_startup_timeout"), expired:true};
+  }
+  if (type === "client-build-confirm" && pending.bootClient === clientId &&
+      message.manifestHash === pending.candidate.manifestHash &&
+      message.dictionaryGeneration === pending.candidate.dictionary?.generation_id &&
+      message.dictionaryHash === (pending.candidate.dictionary?.manifest_sha256 ?? null) &&
+      message.baseRevision === pending.previousRevision &&
+      (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
+      (current.active?.active_revision ?? 0) === pending.baseActiveRevision &&
+      Number.isSafeInteger(pending.baseActiveRevision + 1) &&
+      trialClock() < pending.expiresAt) {
+    const peers = current.preparing?.peers;
+    return {state:{...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
+      pending:null, dictionaryJournal:null, preparing:null,
+      committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
+      retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)}};
+  }
+  if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
+    const diagnostic = /^[a-z0-9_]{1,80}$/.test(message.diagnostic ?? "")
+      ? message.diagnostic : "candidate_startup_failed";
+    const path = typeof message.path === "string" ? message.path.replace(/^\.\//, "") : "";
+    const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
+    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined)};
+  }
+}
+
+async function settleClientBuildTrial(clientId, message) {
+  let outcome;
   await self.reorsgClientBuildState(current => {
-    const pending = current.pending;
-    if (!pending || pending.id !== event.data.trialId || pending.candidate?.id !== buildId) return;
-    if ((type === "client-build-confirm" && pending.bootClient === clientId ||
-         type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) &&
-        trialClock() >= pending.expiresAt) {
-      handled = expired = true;
-      peers = current.preparing?.peers;
-      return interruptedTrial(current, pending, "candidate_startup_timeout");
-    }
-    if (type === "client-build-confirm" && pending.bootClient === clientId &&
-        event.data.manifestHash === pending.candidate.manifestHash &&
-        event.data.dictionaryGeneration === pending.candidate.dictionary?.generation_id &&
-        event.data.dictionaryHash === (pending.candidate.dictionary?.manifest_sha256 ?? null) &&
-        event.data.baseRevision === pending.previousRevision &&
-        (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
-        (current.active?.active_revision ?? 0) === pending.baseActiveRevision &&
-        Number.isSafeInteger(pending.baseActiveRevision + 1) &&
-        trialClock() < pending.expiresAt) {
-      handled = true;
-      peers = current.preparing?.peers;
-      return {...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
-        pending:null, dictionaryJournal:null, preparing:null,
-        committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
-        retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)};
-    }
-    if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
-      handled = true;
-      peers = current.preparing?.peers;
-      const diagnostic = /^[a-z0-9_]{1,80}$/.test(event.data.diagnostic ?? "")
-        ? event.data.diagnostic : "candidate_startup_failed";
-      const path = typeof event.data.path === "string" ? event.data.path.replace(/^\.\//, "") : "";
-      const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
-      return interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined);
-    }
+    const transition = trialMessageTransition(current, clientId, message);
+    if (!transition) return;
+    outcome = {...transition, peers:current.preparing?.peers};
+    return transition.state;
   });
-  if (!handled) return {ok:false};
-  trialWatchdogs.get(event.data.trialId)?.();
-  if (peers) await notifyBuildPeers(peers, "client-build-reload");
-  if (expired && type === "client-build-confirm") return {ok:false, reason:"candidate_startup_timeout"};
+  if (!outcome) return {ok:false};
+  trialWatchdogs.get(message.trialId)?.();
+  if (outcome.peers) await notifyBuildPeers(outcome.peers, "client-build-reload");
+  if (outcome.expired && message.type === "client-build-confirm")
+    return {ok:false, reason:"candidate_startup_timeout"};
   return {ok:true};
 }
 
