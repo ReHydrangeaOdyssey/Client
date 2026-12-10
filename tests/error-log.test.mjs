@@ -828,13 +828,16 @@ test("Bootstrap offers partial use only after binding it to a separate user acti
     acquireCandidate(allowPartial) {
       attempts.push(allowPartial);
       return allowPartial ? {ok:false,error:"fixture stopped before adoption"}
-        : {ok:true,value:{requiresPartialConfirmation:true}};
+        : {ok:true,value:{requiresPartialConfirmation:true,unavailableCount:2,
+          firstUnavailable:{path:"./assets/quest/42.json",kind:"missing"}}};
     },
   });
   runInContext(source.replace(/void boot\(\);\s*$/, ""), context);
   runInContext("acquirePrepared = (_prepared, _repair, _signal, allowPartial) => acquireCandidate(allowPartial)", context);
   await runInContext("acquire(false)", context);
   assert.deepEqual(attempts, [false]);
+  assert.match(querySelector("#boot-status").textContent,
+    /2 件.*assets\/quest\/42\.json.*配布先にファイルがありません/);
   const usePrepared = querySelector("#boot-use-prepared");
   assert.equal(usePrepared.hidden, false);
   usePrepared.onClick();

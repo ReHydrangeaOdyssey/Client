@@ -89,7 +89,11 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         signal?.throwIfAborted();
         if (!compatible.ok) return compatible;
         const complete = built.value.unavailable.size === 0;
-        if (!complete && !allowPartial) return ok({requiresPartialConfirmation:true});
+        if (!complete && !allowPartial) {
+          const [path, failure] = built.value.unavailable.entries().next().value;
+          return ok({requiresPartialConfirmation:true, unavailableCount:built.value.unavailable.size,
+            firstUnavailable:{path, kind:failure.kind}});
+        }
         // Service Worker adoption and the dictionary pointer must finish together.
         onCommitStart?.();
         const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{

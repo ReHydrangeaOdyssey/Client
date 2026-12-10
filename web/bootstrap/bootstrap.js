@@ -185,8 +185,11 @@ async function acquire(repairing, allowPartial = false) {
       return;
     }
     if (result.value?.requiresPartialConfirmation) {
+      const {unavailableCount, firstUnavailable} = result.value;
+      const reason = firstUnavailable.kind === "missing" ? "配布先にファイルがありません" : "通信に失敗しました";
       install.textContent = "初回データの取得を再試行";
-      status.textContent = "共通の起動データを確認しました。一部の機能の配布データは取得できていません。";
+      status.textContent = `共通の起動データを確認しました。未取得の配布ファイルは ${unavailableCount} 件です。` +
+        ` 対象の例：${firstUnavailable.path}（${reason}）。該当する機能は取得するまで利用できません。`;
       usePrepared.hidden = false;
       return;
     }
