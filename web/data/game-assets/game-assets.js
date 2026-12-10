@@ -3,8 +3,8 @@ import {readCharacterNameCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
-import {QUEST_RUN_LOCK, guardedWrite, generation, withLocks} from "../storage/offline-store.js";
-import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
+import {guardedWrite, generation} from "../storage/offline-store.js";
+import {resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
 import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
 import {retryQuestWave, retrySavedQuest} from "../../quest/storage/quest-retry.js";
 import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
@@ -12,12 +12,11 @@ import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefe
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
-import {publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "../managed-assets/managed-asset-publication.js";
-import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
+import {recoverManagedRevision} from "../managed-assets/managed-asset-publication.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readVerifiedCatalogManifest, stagePath} from "./game-assets-files.js";
+import {activateStagedRevision, deferredGameAssetsSwitch, publishCatalogCandidate} from "./game-assets-activation.js";
 import {stageCatalogCandidate} from "./game-assets-staging.js";
 import {describeCatalogFailure, validateCatalog} from "./game-assets-catalog-validation.js";
-import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
 import {expectedManifest, sameAssetSource} from "./asset-source.js";
@@ -26,11 +25,6 @@ import {expectedManifest, sameAssetSource} from "./asset-source.js";
 function withGameAssetsWriter(write) {
   return boundary(async () => guardedWrite(await generation(),
     () => navigator.locks.request("reorsg-game-assets", {mode: "exclusive"}, write)));
-}
-
-function deferredGameAssetsSwitch() {
-  return {...fail("進行中のQuestまたは未確認の報酬があるため、ゲームデータの切り替えを保留しました。"),
-    kind: "deferred"};
 }
 
 export class GameAssets {
@@ -350,45 +344,17 @@ export class GameAssets {
     if (!received.ok) return received;
     return this.#stageCandidate({source:this.#source, manifest:received.value, redownload, onProgress, signal});
   }
-  async #activateStagedRevision(onProgress, signal) {
-    if (!this.#source || !this.#metadata?.manifest) return null;
-    const revision = await digest(this.#metadata.manifest);
-    const source = this.#source;
-    let previous = this.#published;
-    if (!previous) {
-      try {
-        previous = await managedAssetMarker(await opfsDirectory(["cache", "game_assets"]), "candidate.json");
-      } catch (error) {
-        if (error.name !== "NotFoundError") throw error;
-      }
-    }
-    if (!previous) return null;
-    if (previous.revision === revision && previous.source.commit_sha === source.commit_sha &&
-        previous.source.release_tag === source.release_tag) return null;
-    const stage = await boundary(() => opfsDirectory(stagePath(source, revision)));
-    if (!stage.ok || (await managedAssetMarker(stage.value, "update-journal.json"))?.stage !== "verified")
-      return null;
-    const marker = {source, revision, build:this.#build, unavailable:[]};
-    const candidate = new this.#wasm.GameAssetsCore();
-    try {
-      const validated = await this.#readStage(marker, onProgress, candidate);
-      if (!validated.ok) return validated;
-      if (validated.failures?.length) return {...validated.failures[0], failures:validated.failures};
-      const ready = JSON.parse(candidate.revision_feature_status());
-      if (!ready.ok) return ready;
-      return await withLocks([QUEST_RUN_LOCK], async () => {
-        signal?.throwIfAborted();
-        if (await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
-        await requireSettledAssetOperations();
-        const control = await opfsDirectory(["cache", "game_assets"]);
-        const result = await replaceVerifiedAssets(control, marker);
-        if (!result.ok) return result;
-        this.#adoptCandidate(candidate, {...marker, materialized:true});
-        return validated;
-      });
-    } finally {
-      if (this.#core !== candidate) candidate.free();
-    }
+  #activateStagedRevision(onProgress, signal) {
+    return activateStagedRevision({
+      wasm:this.#wasm,
+      source:this.#source,
+      manifest:this.#metadata?.manifest,
+      build:this.#build,
+      readPublished:() => this.#published,
+      readStage:(...args) => this.#readStage(...args),
+      adoptCandidate:(candidate, marker) => this.#adoptCandidate(candidate, marker),
+      isActiveCatalog:candidate => this.#core === candidate,
+    }, onProgress, signal);
   }
   #stageCandidate(options) {
     return stageCatalogCandidate({
@@ -399,28 +365,9 @@ export class GameAssets {
       readPublished:() => this.#published,
       readPublishedStage:() => this.#publishedStage(),
       catalogFailure:(...args) => this.#catalogFailure(...args),
-      publishCandidate:(...args) => this.#publishCandidate(...args),
+      publishCandidate:(...args) => publishCatalogCandidate((candidate, marker) => this.#adoptCandidate(candidate, marker), ...args),
       isActiveCatalog:candidate => this.#core === candidate,
     }, options);
-  }
-  #publishCandidate(candidate, result, stage, marker, entries, signal) {
-    return withLocks([QUEST_RUN_LOCK], async () => {
-      signal?.throwIfAborted();
-      const control = await opfsDirectory(["cache", "game_assets"], true);
-      const active = await managedAssetMarker(control, "candidate.json");
-      // Restoring the same bytes does not change the checkpoint's input fingerprints.
-      const sameRevision = sameInventory(active, marker) && active.build === marker.build;
-      if (!sameRevision && await questBlocksDataSwitch()) return deferredGameAssetsSwitch();
-      await requireSettledAssetOperations();
-      const published = await publishVerifiedAssets(control, stage, marker, entries);
-      if (!published.ok) return published;
-      const total = entries.length;
-      // Stored entries = manifest entries − unavailable entries.
-      result.publication = {stored: total - marker.unavailable.length, total};
-      candidate.set_status(JSON.stringify(result));
-      this.#adoptCandidate(candidate, marker);
-      return result;
-    });
   }
   #adoptCandidate(candidate, marker) {
     const previousCore = this.#core;
