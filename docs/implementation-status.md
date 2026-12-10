@@ -100,6 +100,8 @@ Client `7b5d329` では、リリース用WASMをオフラインでビルドし�
 
 Client `d4e7eba` では、現行Rustコードから契約試験用WASMを再生成し、同じWASMで共通契約試験とJavaScriptの10スイートが通過した。実配布データの受入範囲は[未確定事項](offline-implementation-gaps.md)を参照。
 
+Client `80b2040` では、Quest再開データの初期化に失敗したときのログと再試行案内を更新した。更新中に復旧画面の開き直しを拒否した場合、以前のセッションから復旧モジュールを取得できないことをService Workerのテストで確認した。JavaScriptの全10スイートが通過した。インストール済みPWAでの復旧とログ取得は受入確認が残る。
+
 ## 主なソース
 
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
