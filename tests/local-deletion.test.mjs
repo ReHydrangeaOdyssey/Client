@@ -2618,17 +2618,30 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal((await startQuest({current:() => false, readClock:noClock})).ok,false);
     assert.equal((await startQuest({verifyParty:async () => ({ok:false,code:"QUEST_PARTY_CONFLICT"}),
       readClock:noClock})).code,"QUEST_PARTY_CONFLICT");
+    const failedPreparation = {ok:false, error:"Presentation resources unavailable"};
+    const rejected = await startQuest({beforeAllocation(plan, current) {
+      assert.equal(current(), true);
+      assert.equal(plan.questId, 1);
+      assert.deepEqual(plan.characters, [1001]);
+      assert.equal(env.records.get("state").next_run_id, nextRunId);
+      return failedPreparation;
+    }, readClock:noClock});
+    assert.equal(rejected, failedPreparation);
+    assert.equal(env.files.has(emptyCheckpoint), false);
     assert.equal(env.records.get("state").next_run_id,nextRunId);
     let clockReads = 0;
     const stages = [];
-    const started = await startQuest({setStage:(_message, stage) => stages.push(stage), readClock:() => {
+    const started = await startQuest({setStage:(_message, stage) => stages.push(stage), beforeAllocation:async () => {
+      stages.push("presentation_resources");
+      return {ok:true};
+    }, readClock:() => {
       clockReads++;
       assert.equal(env.records.get("state").next_run_id, nextRunId + 1);
       return 1000000n;
     }});
     assert.equal(started.ok,true,JSON.stringify(started));
     assert.equal(clockReads,1);
-    assert.deepEqual(stages, ["quest_data_validation", "quest_start_inputs",
+    assert.deepEqual(stages, ["quest_data_validation", "quest_start_inputs", "presentation_resources",
       "quest_wave_preparation", "quest_checkpoint_save"]);
     await started.value.storage.release();
     started.value.wave.free();

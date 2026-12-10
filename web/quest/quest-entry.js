@@ -2,9 +2,8 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {waitForQuestAdmissionStage} from "./quest-admission-loading.js";
 
 export function questBattleEntry({scene, enterScene, currentScene, mount, stageField, prepareResources, display, fieldReadiness}) {
-  const stageAdmissionField = async (wave, target, active, admission) => {
-    let resources;
-    if (admission && prepareResources) {
+  const stageAdmissionField = async (wave, target, active, admission, resources) => {
+    if (!resources && admission && prepareResources) {
       admission.setStage("全 Wave のキャラクター表示素材を検証中", "character_resources");
       const checked = await prepareResources(wave, active, admission);
       if (!checked.ok) return checked;
@@ -35,10 +34,23 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
       const active = () => current() && canEnter();
       if (!active()) return fail("クエストの開始操作が更新されました。");
       admission?.setStage("クエストの開始データを準備中", "checkpoint_preparation");
-      const acquired = typeof session === "function" ? await session(active) : ok(session);
-      if (!acquired.ok) return acquired;
-      if (!active()) return fail("クエストの開始操作が更新されました。");
-      return stageAdmissionField(acquired.value.wave, target, active, admission);
+      let resources;
+      const beforeAllocation = admission && prepareResources && (async (plan, current) => {
+        admission.setStage("全 Wave のキャラクター表示素材を検証中", "character_resources");
+        const prepared = await prepareResources(null, current, admission, plan);
+        if (prepared.ok) resources = prepared.value;
+        return prepared;
+      });
+      try {
+        const acquired = typeof session === "function" ? await session(active, beforeAllocation) : ok(session);
+        if (!acquired.ok) return acquired;
+        if (!active()) return fail("クエストの開始操作が更新されました。");
+        const prepared = resources;
+        resources = undefined;
+        return await stageAdmissionField(acquired.value.wave, target, active, admission, prepared);
+      } finally {
+        resources?.dispose();
+      }
     });
     if (admission) stage = waitForQuestAdmissionStage(stage, admission);
     const entered = stage
@@ -91,9 +103,9 @@ export async function enterQuestSession({acquire, prepare, attach, current, canE
     if (!ready.ok) return ready;
   }
   let session;
-  const acquireSession = async (stillCurrent = canEnter) => {
+  const acquireSession = async (stillCurrent = canEnter, beforeAllocation) => {
     if (session || !stillCurrent()) return fail("クエストの開始操作が更新されました。");
-    const outcome = await boundary(() => acquire(stillCurrent, admission));
+    const outcome = await boundary(() => acquire(stillCurrent, admission, beforeAllocation));
     const acquired = outcome.ok ? outcome.value : outcome;
     if (acquired.ok) session = acquired.value;
     return acquired;

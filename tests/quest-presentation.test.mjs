@@ -1381,6 +1381,8 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   let rejectScene = true;
   let rejectField = true;
   let active = {scene:"quest_select"};
+  const plan = {questId:1};
+  const resources = {dispose:() => calls.push("dispose resources")};
   const prepare = questBattleEntry({
     scene:"quest_buttle", currentScene:() => active, display:{},
     async enterScene(name, _authorization, stage) {
@@ -1392,14 +1394,25 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
       calls.push("commit scene");
       return success(active);
     },
-    stageField() {
+    prepareResources(wave, current, _admission, candidates) {
+      assert.equal(wave, null);
+      assert.equal(current(), true);
+      assert.equal(candidates, plan);
+      calls.push("prepare resources");
+      return success(resources);
+    },
+    stageField(_wave, _target, _current, candidate) {
+      assert.equal(candidate, resources);
       calls.push("prepare field");
       return rejectField ? {ok:false,error:"field failed"} : success(null);
     },
   });
   const attempt = () => enterQuestSession({
     deferAcquisition:true, prepare, canEnter:() => active.scene === "quest_select", current:() => true,
-    acquire:async () => {
+    admission:{origin:active, valid:() => true, setStage() {}, waitMinimum:async () => {}},
+    acquire:async (current, _admission, beforeAllocation) => {
+      const prepared = await beforeAllocation(plan, current);
+      assert.equal(prepared.ok, true);
       calls.push("allocate and save Wave");
       return success({wave:{wave_index:() => 1, free:() => calls.push("free")},
         storage:{release:async () => calls.push("release")}});
@@ -1411,11 +1424,12 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   calls.length = 0;
   rejectScene = false;
   assert.equal((await attempt()).savedWaveIndex,1);
-  assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","detach","free","release"]);
+  assert.deepEqual(calls,["prepare scene","prepare resources","allocate and save Wave","prepare field",
+    "dispose resources","detach","free","release"]);
   calls.length = 0;
   rejectField = false;
   assert.equal((await attempt()).value,"attached");
-  assert.deepEqual(calls,["prepare scene","allocate and save Wave","prepare field","commit scene"]);
+  assert.deepEqual(calls,["prepare scene","prepare resources","allocate and save Wave","prepare field","commit scene"]);
 });
 
 test("Quest admission rejects a selection if the catalog changes during Scene readiness", async () => {

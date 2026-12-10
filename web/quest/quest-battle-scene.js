@@ -80,8 +80,8 @@ export function installQuestBattleScene(runtime, {sceneIndex, enterScene, curren
       scene, display:adapter,
       enterScene,
       currentScene,
-      prepareResources: (wave, current, admission) => runtime.prepareQuestDisplayModels(wave, allyOrientation, current,
-        !display.normal && typeof normal.prepareEffect !== "function", admission),
+      prepareResources: (wave, current, admission, plan) => runtime.prepareQuestDisplayModels(wave, allyOrientation, current,
+        !display.normal && typeof normal.prepareEffect !== "function", admission, plan),
       mount: (_id, wave) => runtime.prepareQuestFieldVisuals(wave, layout, fallbackNode, allyOrientation),
       stageField: (wave, target, current, resources) =>
         runtime.stageQuestField(wave, target, current, layout, fallbackNode, allyOrientation, true, resources),

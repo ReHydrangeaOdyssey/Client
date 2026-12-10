@@ -245,7 +245,7 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
   }
-  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, setStage,
+  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, setStage, beforeAllocation,
     // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
     readClock = () => BigInt(Date.now()) * 1000n} = {}) {
     if (!current()) return fail("クエストの開始操作が更新されました。");
@@ -253,13 +253,13 @@ export class GameAssets {
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
     const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage,
-      {current, verifyParty, readClock, setStage}));
+      {current, verifyParty, readClock, setStage, beforeAllocation}));
     const started = attempt.ok ? attempt.value : attempt;
     if (started.ok) return ok({wave: started.value, storage});
     const released = await boundary(() => storage.release());
     return released.ok ? started : {...started, questCleanupError:released.error};
   }
-  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock, setStage}) {
+  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock, setStage, beforeAllocation}) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
@@ -289,7 +289,14 @@ export class GameAssets {
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
+      if (beforeAllocation) {
+        const candidates = JSON.parse(this.#core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
+        if (!candidates.ok) return candidates;
+        const prepared = await beforeAllocation(candidates.value, active);
+        if (!prepared.ok) return prepared;
+      }
       if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
+      if (!active()) return fail("クエストの開始操作が更新されました。");
       setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
       const allocated = await storage.allocateRun(capacity.value, {
         current:active, verify:verifyParty && (() => verifyParty(party_revision)),

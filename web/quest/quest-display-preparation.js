@@ -4,13 +4,13 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {readCharacterDisplaySettings} from "./character-display-settings.js";
 import {readEnemyDisplaySettings} from "./enemy-display-settings.js";
 
-export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal,
+export async function prepareQuestDisplayModels(wave, {assets, gameAssets, allyOrientation, current, signal, plan,
   describe = prepareDisplayModel, readCharacters = readCharacterDisplaySettings,
   readEnemies = readEnemyDisplaySettings}) {
   const obsolete = () => fail("クエストの表示素材準備が失効しました。");
   if (!current()) return obsolete();
-  const {characters, enemies} = JSON.parse(wave.display_resource_ids());
-  const questId = wave.quest_id();
+  const {characters, enemies} = plan ?? JSON.parse(wave.display_resource_ids());
+  const questId = plan?.questId ?? wave.quest_id();
   const [characterSettings, enemySettings] = await Promise.all([
     boundary(readCharacters), boundary(readEnemies),
   ]);

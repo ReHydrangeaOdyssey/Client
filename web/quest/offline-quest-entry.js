@@ -52,13 +52,14 @@ export function installOfflineQuestEntry(runtime, {
     const selected = () => runtime.gameAssets.questCatalogRevision === revision && !partyView.editing;
     const checked = await boundary(() => runtime.questParty.snapshot());
     const entrance = checked.ok ? checked.value : checked;
-    const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission) => runtime.gameAssets.startQuestWave(questId, async () => {
+    const started = !entrance.ok ? entrance : await enterQuest((canEnter, admission, beforeAllocation) => runtime.gameAssets.startQuestWave(questId, async () => {
       const snapshot = await runtime.questParty.snapshot();
       if (!snapshot.ok) return snapshot;
       const settings = await readQuestStartSettings();
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       return ok({...snapshot.value, settings});
-    }, {current:canEnter, setStage:admission?.setStage, verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
+    }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
+      verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
     visit, scene, continueTransition, true, selected);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;

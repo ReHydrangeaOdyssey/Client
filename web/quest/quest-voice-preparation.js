@@ -9,10 +9,10 @@ function voiceFailureStage(error, code) {
     ? "voice_asset_missing" : "voice_decode_failed";
 }
 
-export async function prepareQuestVoices(wave, {gameAssets, assets, current, signal}) {
+export async function prepareQuestVoices(wave, {gameAssets, assets, current, signal, plan}) {
   const stale = () => fail("クエストの音声準備が失効しました。");
   if (!current()) return stale();
-  const planned = gameAssets.questVoiceReferences(wave);
+  const planned = plan ? ok(plan.voices) : gameAssets.questVoiceReferences(wave);
   if (!planned.ok) return planned;
   const voices = new Map();
   const dispose = () => {
@@ -30,7 +30,7 @@ export async function prepareQuestVoices(wave, {gameAssets, assets, current, sig
         const {code, exception} = decoded;
         reportError(code ?? "QUEST_VOICE_FAILED", {
           component:"quest", operation:"prepare_voice", exception,
-          detail:{quest_id:wave.quest_id(), voice_reference:reference, diagnostic:voiceFailureStage(exception, code)},
+          detail:{quest_id:plan?.questId ?? wave.quest_id(), voice_reference:reference, diagnostic:voiceFailureStage(exception, code)},
         });
       }
     }
