@@ -55,6 +55,10 @@ function showOfflineDraw(panel, economy, renderCharacters) {
 function characterLists(gameAssets, showError) {
   let session;
   const requests = new WeakMap();
+  function reset() {
+    if (session?.imageUrl) URL.revokeObjectURL(session.imageUrl);
+    session = null;
+  }
   function display(list, records, labels = null, imageUrl = null) {
     list.replaceChildren(...records.map(({character_id, owned_instance_id}) => {
       const item = document.createElement("li");
@@ -72,10 +76,9 @@ function characterLists(gameAssets, showError) {
     }));
   }
   async function presentation(active) {
-    const source = gameAssets();
     const [names, image] = await Promise.all([
-      source.hasVerifiedCharacterMaster ? boundary(() => source.characterChoices()) : ok(null),
-      boundary(() => source.readCharacterFallbackImage()),
+      active.hasMaster ? boundary(() => active.source.characterChoices()) : ok(null),
+      boundary(() => active.source.readCharacterFallbackImage()),
     ]);
     const result = image.ok ? image.value : image;
     const bitmap = result.ok ? result.value : null;
@@ -113,7 +116,11 @@ function characterLists(gameAssets, showError) {
       requests.set(list, request);
       display(list, records);
       if (!records.length) return;
-      const active = session ??= {};
+      const source = gameAssets();
+      const revision = source.questCatalogRevision;
+      const hasMaster = source.hasVerifiedCharacterMaster;
+      if (session && (session.source !== source || session.revision !== revision || session.hasMaster !== hasMaster)) reset();
+      const active = session ??= {source, revision, hasMaster};
       active.ready ??= presentation(active);
       void active.ready.then(result => {
         if (result && session === active && requests.get(list) === request)
@@ -122,10 +129,7 @@ function characterLists(gameAssets, showError) {
         if (session === active) showError(error.message, "キャラクター画像を表示できませんでした。", "CHARACTER_FALLBACK_LOAD_FAILED");
       });
     },
-    reset() {
-      if (session?.imageUrl) URL.revokeObjectURL(session.imageUrl);
-      session = null;
-    },
+    reset,
   };
 }
 
