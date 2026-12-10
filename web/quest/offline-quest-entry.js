@@ -20,8 +20,9 @@ export function installOfflineQuestEntry(runtime, {
       continueTransition: admission ? undefined : continueTransition,
       deferAcquisition: Boolean(admission) || deferAcquisition,
       admission,
-      preflight: async () => {
-        const ready = await checkReady("quest_buttle", generation, admission?.signal);
+      // Staged admission validates the actual Scene and its critical resources before acquisition.
+      preflight: admission ? undefined : async () => {
+        const ready = await checkReady("quest_buttle", generation);
         return ready.ok ? ready : {...ready, error:"quest_buttle — " + ready.error};
       },
       prepare: getBattleEntry(),

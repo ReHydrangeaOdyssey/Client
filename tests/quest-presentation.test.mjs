@@ -1538,6 +1538,23 @@ test("new Quest acquires its Run only after battle Scene preparation and keeps a
   assert.deepEqual(calls,["prepare scene","prepare resources","allocate and save Wave","prepare field","commit scene"]);
 });
 
+test("staged Quest admission leaves critical asset validation to the committing Scene", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  const failed = {ok:false, error:"Battle Scene BGM unavailable"};
+  const prepare = Object.assign(acquire => {
+    assert.equal(typeof acquire, "function");
+    return failed;
+  }, {supportsDeferredAcquisition:true});
+  const enter = installOfflineQuestEntry(runtime, {
+    partyView:{editing:false}, current:() => true, getHomeVisit:() => 1,
+    getGeneration:() => 1, getBattleEntry:() => prepare,
+    checkReady:() => assert.fail("Staged entry must not decode a second copy before the transition"),
+    runAdmission:({prepare}) => prepare({origin,valid:() => true}),
+  });
+  assert.deepEqual(await enter(() => assert.fail("Scene failure must precede acquisition"), 1), failed);
+});
+
 test("Quest admission rejects a selection if the catalog changes during Scene readiness", async () => {
   const gameAssets = {questCatalogRevision:"chosen"};
   const runtime = {gameAssets, active:{scene:"quest_select"}};
