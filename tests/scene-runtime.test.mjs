@@ -2482,6 +2482,15 @@ test("Scene audio uses explicit BGM selection and invalidates old effects after 
   const view = new SceneView(renderer, assets, {audio, onError:error => errors.push(error)});
   const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
     bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
+  const initialDraws = [];
+  renderer.setNodes = nodes => initialDraws.push(nodes);
+  const expired = await view.prepare(scene, {});
+  assert.equal(view.commit(expired.value, null, () => false).ok, false);
+  assert.equal(view.current, null);
+  assert.equal(initialDraws.length, 2);
+  assert.deepEqual(initialDraws.at(-1), []);
+  assert.deepEqual(calls, []);
+  await view.dispose(expired.value);
   const implicit = await view.prepare(scene, {});
   assert.equal(implicit.ok, true, implicit.error);
   assert.equal(view.commit(implicit.value).ok, true);

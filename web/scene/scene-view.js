@@ -234,11 +234,11 @@ export class SceneView {
       this.current = old;
       this.dynamic = oldDynamic;
       this.questField = oldField;
-      if (old) {
-        try { this.refresh(); }
-        catch (restoreError) {
-          return fail(`${error.message}\n旧画面の再描画にも失敗しました: ${restoreError.message}`);
-        }
+      try {
+        if (old) this.refresh();
+        else this.renderer.setNodes([]);
+      } catch (restoreError) {
+        return fail(`${error.message}\n画面の復元にも失敗しました: ${restoreError.message}`);
       }
       return fail(error.message);
     }
