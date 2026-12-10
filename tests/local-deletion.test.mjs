@@ -982,7 +982,7 @@ test("startup rolls back an uncommitted direct batch only with matching stop evi
     const selected = {...source, useFile: use => use(input)};
     await assert.rejects(resumeImportFiles({...options, sources:[{...selected, size:13}]}));
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 1);
-    await resumeImportFiles({...options, sources:[selected]});
+    assert.deepEqual(await resumeImportFiles({...options, sources:[selected]}), {ready:false, hasIssues:true});
     assert.equal(env.imports.get("asset_import_jobs").get(job.job_id).attempt_id, 2);
     assert.equal(env.imports.get("asset_import_items").get(item.import_id).result, "failed");
     await assert.rejects(resumeImportFiles({...options, sources:[selected]}));
@@ -1052,10 +1052,11 @@ async function checkCommittedImportRepair(t, provideFile) {
   const firstRecorded = structuredClone(store.get(first.import_id));
   const results = [];
   const assets = {assetImportDictionaryGeneration:async () => null};
-  await withAssetImportJob(assets, await generation(), signal, () => resumeImportFiles({
+  const resumed = await withAssetImportJob(assets, await generation(), signal, () => resumeImportFiles({
     id:job.job_id, attemptId:1, sourceKind:"folder", label:"fixture", move:false,
     sources:[sources[1]], signal, onResult:(_source, outcome) => results.push(outcome),
   }));
+  assert.deepEqual(resumed, {ready:true, hasIssues:false});
   assert.deepEqual(results.map(result => [result.importId, result.state]), [[last.import_id, "ready"]]);
   assert.deepEqual(store.get(first.import_id), firstRecorded);
   assert.equal(env.writes.some(path => path.includes(`/${first.import_id}/`)), false);

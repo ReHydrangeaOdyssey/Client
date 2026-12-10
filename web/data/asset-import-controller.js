@@ -98,6 +98,7 @@ async function runAttempt(job, signal, work, status = completedStatus) {
   try {
     const outcome = await work();
     await finishImportJob(job, status(outcome));
+    return outcome;
   } catch (error) {
     if (error.supportCode !== "ASSET_IMPORT_RECOVERY_REQUIRED") {
       const status = signal.aborted ? "paused"

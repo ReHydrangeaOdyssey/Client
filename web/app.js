@@ -651,6 +651,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
   let reader;
   let closeProgressScene;
   let openTitle = false;
+  let resumedPlacement = false;
   let moveResult = "";
   const movedSources = createImportMove(move, signal, reportSourceDeleteFailure);
   const {message: progress, setTotal, setCompleted} = createImportProgress(importProgress, importResult, signal);
@@ -678,7 +679,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
       };
       if (resume) {
         progress("未読込みの素材を照合中…", true);
-        await resumeImportFiles({
+        const resumed = await resumeImportFiles({
           id: resume.id, attemptId: resume.attemptId, sourceKind: choice.kind ?? "file", label: choice.name, move,
           sources: found, signal, plan, preflight, place,
           onResult: resume.placementMode === "stage_only" ? onStageResult : onDirectResult,
@@ -687,6 +688,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             setTotal(count);
           },
         });
+        resumedPlacement = resume.placementMode !== "stage_only" && !resumed.hasIssues && !resumed.ready;
         if (move) moveResult = await movedSources.remove(reader);
         return;
       }
@@ -784,8 +786,9 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         moveResult = await movedSources.remove(reader);
       else if (move) moveResult = movedSources.retainedMessage();
     }, reader.hash);
-    if (initialImportScene?.allowAutomaticTitle && !resume && !stageOnly && !stopped && !signal.aborted &&
-        total > 0 && processed === total && !importEntries.some(entry => entry.kind === "失敗")) {
+    const placementComplete = resume ? resumedPlacement : !stageOnly && total > 0 && processed === total &&
+      !importEntries.some(entry => entry.kind === "失敗");
+    if (initialImportScene?.allowAutomaticTitle && placementComplete && !stopped && !signal.aborted) {
       const checked = await boundary(() => checkSavedTitle(initialImportScene.readScene, rustCore(), recoveryAssets));
       openTitle = checked.ok && checked.value.ok && !signal.aborted;
     }
