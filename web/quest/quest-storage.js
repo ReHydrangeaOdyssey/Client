@@ -403,7 +403,7 @@ class QuestStorage {
       wave.confirm_checkpoint(waveDigest, committed);
     }, current);
   }
-  retryCheckpoint(identity, capacity, validate) {
+  retryCheckpoint(identity, capacity, validate, current = () => true) {
     return this.#exclusive(async () => {
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
@@ -412,9 +412,10 @@ class QuestStorage {
       const previous = checkpointDecoder.decode(previousBytes);
       const verified = await validate(previous);
       if (!verified.ok) return verified;
-      const next = await transaction(state => reduce(state, "retryCheckpoint", previous, identity, capacity));
+      const next = await transaction(state => current() ? reduce(state, "retryCheckpoint", previous, identity, capacity)
+        : fail("クエストの再挑戦操作が更新されました。"));
       if (!next.ok) return next;
-      const saved = await this.#writeCheckpoint(directory, next.value, validate, previousBytes);
+      const saved = await this.#writeCheckpoint(directory, next.value, validate, previousBytes, null, current);
       return saved.ok ? ok(next.value) : saved;
     });
   }

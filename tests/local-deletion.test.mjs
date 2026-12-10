@@ -1501,19 +1501,26 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const capacity = {item_amounts:{}, episode_pt_by_character_id:{"1":100}};
   const validate = async () => ({ok:true});
   assert.equal((await storage.finalizeDefeat(identity, () => ({ok:true}))).ok,true);
+  assert.equal((await storage.retryCheckpoint(identity, capacity, validate, () => false)).ok,false);
+  let currentRetry = true;
+  env.beforeWrites.set(".cache/quest.write.json", () => { currentRetry = false; });
+  assert.equal((await storage.retryCheckpoint(identity, capacity, validate, () => currentRetry)).ok,false);
+  env.beforeWrites.delete(".cache/quest.write.json");
+  assert.equal(env.files.has(".cache/quest.write.json"),false);
+  assert.equal(env.files.get(path),next);
   env.failures.add(path);
   assert.equal((await storage.retryCheckpoint(identity, capacity, validate)).ok, false);
   assert.equal(env.files.get(path), next);
   env.failures.delete(path);
   const retried = await storage.retryCheckpoint(identity, capacity, validate);
   assert.equal(retried.ok, true, JSON.stringify(retried));
-  assert.deepEqual(JSON.parse(retried.value), {...JSON.parse(next), quest_run_id:4});
+  assert.deepEqual(JSON.parse(retried.value), {...JSON.parse(next), quest_run_id:5});
   assert.equal(env.files.get(path), retried.value);
   assert.equal((await storage.deleteCheckpoint(1, true, identity)).ok, false);
-  const retriedIdentity = {...identity, quest_run_id:4};
-  assert.equal((await storage.deleteCheckpoint(4, true, {...retriedIdentity, wave_index:1})).ok, false);
+  const retriedIdentity = {...identity, quest_run_id:5};
+  assert.equal((await storage.deleteCheckpoint(5, true, {...retriedIdentity, wave_index:1})).ok, false);
   assert.equal(env.files.get(path), retried.value);
-  assert.equal((await storage.deleteCheckpoint(4, false, retriedIdentity)).ok, false);
+  assert.equal((await storage.deleteCheckpoint(5, false, retriedIdentity)).ok, false);
   await storage.release();
   assert.match((await assets.startQuestWave(1, readStartInputs)).error, /検証済み/);
   assert.equal(env.held.size, 0);
@@ -1528,7 +1535,7 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   try {
     assert.deepEqual(resumed.value.wave, JSON.parse(retried.value));
     assert.equal((await acquireQuestLease()).ok, false);
-    assert.equal((await resumed.value.storage.deleteCheckpoint(4, true, retriedIdentity)).ok, true);
+    assert.equal((await resumed.value.storage.deleteCheckpoint(retriedIdentity.quest_run_id, true, retriedIdentity)).ok, true);
   } finally {
     await resumed.value.storage.release();
   }

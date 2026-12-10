@@ -67,10 +67,11 @@ export class QuestBattleController {
     try {
       const retried = await boundary(async () => {
         if (!this.#retryPrepared) {
-          const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage);
+          const restored = await this.#assets.retryQuestWave(this.#wave, this.#storage, () => !this.signal.aborted);
           if (!restored.ok) return restored;
           this.#wave.free();
           this.#wave = restored.value;
+          this.#savedWaveIndex = this.#wave.wave_index?.();
           this.#retryPrepared = true;
         }
         this.signal.throwIfAborted();
@@ -94,7 +95,6 @@ export class QuestBattleController {
         this.#endingPreparation = false;
         this.#defeatSaved = false;
         this.#defeatShown = false;
-        this.#savedWaveIndex = this.#wave.wave_index?.();
         this.#finished = false;
         return ok(null);
       });

@@ -380,7 +380,7 @@ export class GameAssets {
     if (saved.ok) this.detachQuestClock(wave);
     return saved;
   }
-  async retryQuestWave(wave, storage) {
+  async retryQuestWave(wave, storage, current) {
     const input = this.#currentWaveInput(wave);
     if (!input) return fail(QUEST_DATA_CHANGED);
     if (this.#advancingQuestWaves.has(wave)) return fail("Questの保存処理を実行中です。");
@@ -388,7 +388,7 @@ export class GameAssets {
     try {
       const identity = JSON.parse(wave.retry_identity());
       if (!identity.ok) return identity;
-      const restored = await this.#saveQuestRetry(storage, identity.value, input.marker);
+      const restored = await this.#saveQuestRetry(storage, identity.value, input.marker, current);
       if (restored.ok) {
         this.detachQuestClock(wave);
         this.#questWaves.delete(wave);
@@ -414,7 +414,7 @@ export class GameAssets {
       if (!retried?.ok) await storage.release();
     }
   }
-  async #saveQuestRetry(storage, identity, marker) {
+  async #saveQuestRetry(storage, identity, marker, current = () => true) {
     let prepared = null;
     let adopted = false;
     try {
@@ -432,7 +432,7 @@ export class GameAssets {
         }
         prepared = {text: checkpoint, wave: restored.value};
         return ok(null);
-      });
+      }, () => current() && marker === this.#published);
       if (!saved.ok) return saved;
       if (prepared?.text !== saved.value) return fail("再挑戦の保存データを確認できませんでした。");
       adopted = true;
