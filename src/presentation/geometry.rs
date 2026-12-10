@@ -55,18 +55,29 @@ fn field(args: &Value, inverse: bool) -> Outcome {
     } else {
         "invalid field transform"
     };
-    let p = point(&args[0]).ok_or(error)?;
-    let origin = point(&args[1]).ok_or(error)?;
-    let width = number(&args[2]["width"])
-        .filter(|v| *v > 0.0)
-        .ok_or(error)?;
-    let height = number(&args[2]["height"])
-        .filter(|v| *v > 0.0)
-        .ok_or(error)?;
-    let camera = point(&args[3]).ok_or(error)?;
-    let scale = number(&args[3]["scale"])
+    let position = point(&args[0]).ok_or(error)?;
+    field_point(position, &args[1], &args[2], &args[3], inverse).map(|output| json!(output))
+}
+
+pub(crate) fn field_point(
+    p: Point,
+    origin: &Value,
+    size: &Value,
+    camera: &Value,
+    inverse: bool,
+) -> Result<Point, &'static str> {
+    let error = if inverse {
+        "invalid field inverse"
+    } else {
+        "invalid field transform"
+    };
+    let origin = point(origin).ok_or(error)?;
+    let width = number(&size["width"]).filter(|v| *v > 0.0).ok_or(error)?;
+    let height = number(&size["height"]).filter(|v| *v > 0.0).ok_or(error)?;
+    let scale = number(&camera["scale"])
         .filter(|v| *v != 0.0)
         .ok_or(error)?;
+    let camera = point(camera).ok_or(error)?;
     // Forward F=T+A+scale*(P+O); inverse P=(F-T-A)/scale-O.
     let output = if inverse {
         Point {
@@ -79,7 +90,7 @@ fn field(args: &Value, inverse: bool) -> Outcome {
             y: camera.y + height / 2.0 + scale * (p.y + origin.y),
         }
     };
-    Ok(json!(output))
+    Ok(output)
 }
 
 pub fn offsets(options: &Value) -> Outcome {
@@ -135,6 +146,10 @@ pub fn draw_order(position: &Value, flags: &Value) -> Outcome {
     if flags["dead"] == true {
         return Ok(Value::Null);
     }
+    Ok(json!(draw_priority(p, side, state, boss)))
+}
+
+pub(crate) fn draw_priority(p: Point, side: bool, state: f64, boss: f64) -> Option<f64> {
     // Priority = 10*(100*clamp(900-trunc(y),0,1079)+clamp(trunc((trunc(x)+160)/16),0,99)).
     let py = (900.0 - p.y.trunc()).clamp(0.0, 1079.0);
     let px = ((p.x.trunc() + 160.0) / 16.0).trunc().clamp(0.0, 99.0);
@@ -143,11 +158,7 @@ pub fn draw_order(position: &Value, flags: &Value) -> Outcome {
     } else {
         10.0 * (100.0 * py + px)
     };
-    Ok(if priority > 0.0 {
-        json!(priority + if side { 1300002.0 } else { 1300001.0 })
-    } else {
-        Value::Null
-    })
+    (priority > 0.0).then_some(priority + if side { 1300002.0 } else { 1300001.0 })
 }
 
 pub fn body_hit(pointer: &Value, position: &Value, center: &Value) -> Outcome {

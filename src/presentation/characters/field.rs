@@ -1,5 +1,5 @@
 use super::{Characters, RETIREMENT_DRAW_STATE, RETIREMENT_SECONDS};
-use crate::presentation::{Outcome, animation, geometry, point};
+use crate::presentation::{Outcome, animation, geometry};
 use crate::serialization::value::number;
 use serde_json::{Value, json};
 
@@ -59,20 +59,25 @@ impl Characters {
             if !actor.display.visible() || actor.retirement_remaining == Some(0.0) {
                 continue;
             }
-            let world = json!(actor.current);
+            let world = actor.current;
+            if !world.x.is_finite() || !world.y.is_finite() {
+                return Err("draw ordering inputs required");
+            }
             let state = actor
                 .retirement_remaining
                 .map_or(unit.state, |_| RETIREMENT_DRAW_STATE);
-            let flags =
-                json!({"sideFlag":unit.ally,"state":state,"bossType":unit.boss_type.unwrap_or(0)});
-            let Some(z) = number(&geometry::draw_order(&world, &flags)?) else {
+            let Some(z) = geometry::draw_priority(
+                world,
+                unit.ally,
+                f64::from(state),
+                f64::from(unit.boss_type.unwrap_or(0)),
+            ) else {
                 continue;
             };
-            let projected = geometry::dispatch(
-                "fieldPosition",
-                &json!([world, layout.origin, layout.size, camera]),
-            )?;
-            let p = point(&projected).ok_or(error)?;
+            let p = geometry::field_point(world, &layout.origin, &layout.size, camera, false)?;
+            if !p.x.is_finite() || !p.y.is_finite() {
+                return Err(error);
+            }
             // Model root = parent × translate(projected) × scale(field scale × character scale).
             let s = scale * actor.scale;
             let matrix = animation::multiply(layout.parent_matrix, [s, 0.0, 0.0, s, p.x, p.y]);
