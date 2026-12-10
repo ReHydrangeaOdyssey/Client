@@ -8,12 +8,14 @@ export function readAssetVerification(path) {
   }, false, true);
 }
 
-export async function verifyStoredAsset(path, file) {
+export async function verifyStoredAsset(path, file, signal) {
+  signal?.throwIfAborted();
   const record = await readAssetVerification(path);
+  signal?.throwIfAborted();
   if (record === undefined) return null;
   if (record.schema_version !== 1 || record.path !== path ||
       typeof record.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.sha256) ||
-      record.size_bytes !== file.size || record.sha256 !== await assetHash(file))
+      record.size_bytes !== file.size || record.sha256 !== await assetHash(file, signal))
     throw Object.assign(new Error("保存済み素材が検証記録と一致しません: " + path),
       {supportCode: "ASSET_LOCAL_HASH_MISMATCH"});
   return record.sha256;

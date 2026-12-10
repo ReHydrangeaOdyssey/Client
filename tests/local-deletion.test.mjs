@@ -806,6 +806,19 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   const path = "./assets/images/valid.png";
   const original = env.files.get(path.slice(2));
   assert.equal((await sceneAssets.bytes(path)).hash, outcomes[0].sha256);
+  const cancelledRead = new AbortController();
+  const interrupted = new SceneAssets({onUnavailableAsset:() =>
+    assert.fail("Cancellation must not mark a material as unavailable")});
+  interrupted.canonicalAssetPath = async path => path;
+  interrupted.readFile = async () => ({
+    size:original.length,
+    slice:() => ({async arrayBuffer() {
+      cancelledRead.abort();
+      return new Blob([original]).arrayBuffer();
+    }}),
+  });
+  await assert.rejects(interrupted.file(path, {signal:cancelledRead.signal}), {name:"AbortError"});
+  assert.equal(cancelledRead.signal.aborted, true);
   const changed = Buffer.from(original);
   changed[changed.length - 1] ^= 1;
   env.files.set(path.slice(2), changed);

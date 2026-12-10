@@ -11,7 +11,7 @@ export async function missingInitialScenePaths(readScene, assets, signal) {
   const missing = new Set();
   for (const path of paths.value) {
     signal.throwIfAborted();
-    const source = await boundary(() => assets.file(path));
+    const source = await boundary(() => assets.file(path, {signal}));
     signal.throwIfAborted();
     if (source.ok) continue;
     const relative = path.slice("./assets/".length);

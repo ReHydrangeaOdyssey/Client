@@ -239,15 +239,19 @@ export class SceneAssets {
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
   }
-  async file(file) {
-    return (await this.#resolveFile(file)).blob;
+  async file(file, {signal} = {}) {
+    return (await this.#resolveFile(file, signal)).blob;
   }
-  async #resolveFile(file) {
-    if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file);
+  async #resolveFile(file, signal) {
+    signal?.throwIfAborted();
+    if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file, signal);
     if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
-    return navigator.locks.request("asset-storage-io", {mode: "shared"}, () => this.#readSceneAsset(file));
+    const options = {mode:"shared"};
+    if (signal) options.signal = signal;
+    return navigator.locks.request("asset-storage-io", options, () => this.#readSceneAsset(file, signal));
   }
-  async #readSceneAsset(file) {
+  async #readSceneAsset(file, signal) {
+    signal?.throwIfAborted();
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
     const requested=file.slice(9), extension=extensionOf(requested);
     if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
@@ -255,12 +259,14 @@ export class SceneAssets {
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
     if (!this.localAssetSource && !this.#activationCandidate)
       await requireSettledAssetOperations("./assets/" + path);
+    signal?.throwIfAborted();
     try {
       const blob = await this.#readPhysicalAsset(file, path);
-      const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob);
+      signal?.throwIfAborted();
+      const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
       return {blob, hash};
     } catch (error) {
-      this.onUnavailableAsset?.(pathKey(path));
+      if (!signal?.aborted) this.onUnavailableAsset?.(pathKey(path));
       throw error;
     }
   }
@@ -284,9 +290,11 @@ export class SceneAssets {
     if(!blob.size)throw new Error("Empty asset: "+file);
     return blob;
   }
-  async bytes(file) {
-    const {blob, hash} = await this.#resolveFile(file);
+  async bytes(file, {signal} = {}) {
+    const {blob, hash} = await this.#resolveFile(file, signal);
+    signal?.throwIfAborted();
     const bytes = await blob.arrayBuffer();
+    signal?.throwIfAborted();
     return {bytes, hash: hash ?? await digest(bytes), extension: extensionOf(file)};
   }
   async image(data, {signal} = {}) {
@@ -296,7 +304,7 @@ export class SceneAssets {
       if(!this.spriteDecoder)throw new Error("unsupported_format: plist sprite decoder is not connected");
       return this.spriteDecoder(data.source,this,signal);
     }
-    const {bytes,extension}=await this.bytes(data.file),signature=new Uint8Array(bytes);
+    const {bytes,extension}=await this.bytes(data.file,{signal}),signature=new Uint8Array(bytes);
     signal?.throwIfAborted();
     let mime;
     try{mime=rustCore().image_mime(extension,signature);}catch(error){throw new Error(String(error)+": "+data.file);}

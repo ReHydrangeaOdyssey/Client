@@ -58,7 +58,7 @@ export class AnimationDependencies {
   async confirmFile(file) {
     this.signal?.throwIfAborted();
     if (this.checked.has(file)) return;
-    try { await this.assets.file(file); }
+    try { await this.assets.file(file, {signal:this.signal}); }
     catch (error) { throw Object.assign(error, {assetPath:file}); }
     this.checked.add(file);
   }
@@ -116,9 +116,9 @@ async function widgetRuntime(root,key,deps) {
     })};
   };
 }
-async function readAnimation(data, assets) {
+async function readAnimation(data, assets, signal = data.signal) {
   if(typeof data.key!=="string"||!data.key)throw new Error("Animation key required");
-  const loaded=await assets.bytes(data.file);
+  const loaded=await assets.bytes(data.file,{signal});
   if (data.fingerprint !== undefined && loaded.hash !== data.fingerprint) {
     const error = new Error("Selected display model has changed");
     error.name = "StaleDisplayModelError";
@@ -146,7 +146,7 @@ async function readAnimation(data, assets) {
 }
 export async function confirmAnimationFiles(data, assets, signal) {
   signal?.throwIfAborted();
-  const {model} = await readAnimation(data, assets);
+  const {model} = await readAnimation(data, assets, signal);
   const deps = new AnimationDependencies(data.file, assets, true, signal);
   try {
     await loadDependencies(model, data.file, deps);
@@ -190,7 +190,7 @@ export async function describeDisplayModel(file, assets) {
 
 export async function prepareDisplayModel(file, assets, {signal} = {}) {
   signal?.throwIfAborted();
-  const {bytes, hash} = await assets.bytes(file);
+  const {bytes, hash} = await assets.bytes(file, {signal});
   const model = parseExportJson(bytes);
   if (model.kind !== "armature") throw new Error("Display model must contain armatures");
   const deps = new AnimationDependencies(file, assets, false, signal);
