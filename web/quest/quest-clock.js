@@ -6,8 +6,8 @@ export class QuestClock {
   get foreground() { return this.#foreground; }
 
   attach(wave) {
-    this.#wave = wave;
     wave.set_clock_foreground(this.#foreground);
+    this.#wave = wave;
   }
   detach(wave = this.#wave) {
     if (this.#wave === wave) this.#wave = null;

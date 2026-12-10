@@ -22,6 +22,18 @@ import {GameAssets} from "../web/data/game-assets.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 import {QuestFieldVisuals} from "../web/quest/quest-field-visuals.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
+import {QuestClock} from "../web/quest/quest-clock.js";
+
+test("a Wave with failed clock initialization is never ticked", () => {
+  const clock = new QuestClock();
+  const wave = {
+    set_clock_foreground() { throw new Error("Clock initialization failed"); },
+    tick_clock() { assert.fail("An uninitialized clock must not advance"); },
+  };
+  assert.throws(() => clock.attach(wave), /Clock initialization failed/);
+  assert.equal(clock.wave, null);
+  clock.tick(1);
+});
 
 test("a Wave saved at the transition deadline cannot start its clock", async t => {
   const clock = Object.getOwnPropertyDescriptor(globalThis, "performance");
