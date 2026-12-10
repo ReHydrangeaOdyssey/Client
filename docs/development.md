@@ -30,6 +30,23 @@ JavaScriptの接続層テストも生成済みWASMを使用するため、上記
 
 CIでの検査・キャッシュ・WASMサイズ制限は[workflow](../.github/workflows/wasm-size.yml)を参照。
 
+## Clientのコード配置
+
+| ディレクトリ | 担当 |
+| --- | --- |
+| `web/data/client-build/` | 固定Buildの取得、試験起動、切替、起動確認 |
+| `web/data/distribution/` | 配布目録、ファイル検証、キャッシュの確定と復旧 |
+| `web/data/dictionary/`、`web/data/game-assets/` | 独立辞書とゲームデータそれぞれの取得、検証、修復 |
+| `web/data/storage/`、`web/data/local-deletion/` | IndexedDB・OPFS、排他制御、復旧記録、利用者操作による削除 |
+| `web/data/legacy-import/` | 旧版の取込処理を扱う既存テスト用のモジュール。配布ビルドに含めない |
+| `web/economy/` | 常設ガチャ、所持一覧、確定結果照会の画面と保存の接続 |
+| `web/quest/admission/`、`battle/`、`results/` | Quest入場、戦闘表示・入力、結果・再開の各ブラウザー接続 |
+| `web/quest/party/`、`display-settings/` | 編成と表示モデル設定の編集・保存 |
+| `src/assets/`、`src/quest/`、`src/presentation/`、`src/audio/` | 配布データ検証、ゲーム・経済状態、描画計算、音声ロジック |
+| `src/platform/` | RustロジックをWebAssemblyから呼び出す境界 |
+
+JavaScriptはDOM、Canvas、WebGL、Web Audio、Service Worker、IndexedDB・OPFSとWASMの接続を担当する。音量設定の読み取りは通常WASMで検証し、WASMを初期化できない起動復旧画面でも既存設定を表示できるよう、未初期化時のみブラウザー側で検証する。Quest描画の行列は、従来の数値結果を保つJSON形式でまとめてRustへ渡す。
+
 ## 配布ビルド
 
 Scene入力はGameAssetsサブモジュールの`assets/scene/`を使う。取得にはGameAssetsへのアクセス権が必要。
