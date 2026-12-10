@@ -1,4 +1,4 @@
-import {connectTrialAssets} from "../data/trial-asset-channel.js";
+import {connectTrialAssets} from "../data/client-build/trial-asset-channel.js";
 import {fail, ok} from "../shared/io.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {validateSceneIndex} from "./scene-runtime.js";

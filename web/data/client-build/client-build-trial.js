@@ -6,8 +6,8 @@ import {offlineTransaction} from "../storage/offline-store.js";
 import {openBuildFile} from "./client-build-storage.js";
 import {CHARACTER_FALLBACK, GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {decodeFile, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
-import {openTrialAssets} from "../trial-asset-channel.js";
-import {loadTrialModules} from "../trial-module-graph.js";
+import {openTrialAssets} from "./trial-asset-channel.js";
+import {loadTrialModules} from "./trial-module-graph.js";
 import {runIsolatedTitleTrial} from "../isolated-title-trial.js";
 
 function requireSuccess(result) {

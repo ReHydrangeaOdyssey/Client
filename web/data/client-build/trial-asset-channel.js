@@ -1,4 +1,4 @@
-import {SceneAssets} from "../scene/scene-assets.js";
+import {SceneAssets} from "../../scene/scene-assets.js";
 
 const dictionaryExtensions = new Set(["png", "jpg", "hca", "usm", "plist", "exportjson"]);
 

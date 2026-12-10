@@ -14,7 +14,7 @@ import {cacheFile, staticInventory} from "../distribution/distribution-files.js"
 import {staticPrefix} from "../distribution/distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "../dictionary/build-dictionary-compatibility.js";
 import {checkDictionaryRelease, stageDictionaryRelease} from "../dictionary/dictionary-release.js";
-import {runIsolatedSaveProbe} from "../isolated-save-probe.js";
+import {runIsolatedSaveProbe} from "./isolated-save-probe.js";
 
 function defer(message, diagnostic) {
   return {...fail(message), kind:"deferred", diagnostic};
