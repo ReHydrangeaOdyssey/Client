@@ -1,9 +1,9 @@
 import {ok, apiFailure} from "./api-result.js";
 import {httpsOrigin} from "./api-policy.js";
+import {AUTH_STATE_KEY, consumeAuthorizationCallback} from "./authorization-callback.js";
 
 import {rustCore} from "../shared/rust-core.js";
 
-const AUTH_STATE_KEY = "reorsg.authorization.pending";
 const AUTH_RANDOM_BYTES = 32;
 
 export class AuthorizationFlow {
@@ -102,19 +102,16 @@ export class AuthorizationFlow {
   }
 
   #consumePending(href) {
-    const url = new URL(href);
-    if (url.origin !== this.clientOrigin || url.pathname !== "/auth/callback/") return ok(null);
-    const codes = url.searchParams.getAll("code");
-    const states = url.searchParams.getAll("state");
-    this.replaceUrl(this.clientOrigin + "/auth/callback/");
-    const saved = this.storage.getItem(AUTH_STATE_KEY);
-    this.storage.removeItem(AUTH_STATE_KEY);
-    if (!saved || codes.length !== 1 || states.length !== 1) return apiFailure("invalid_authentication_callback");
-    if (typeof this.decodeAuthorizationCode !== "function") return apiFailure("authorization_code_contract_pending");
-    const verified = this.#call("pending", saved, states[0], this.clientOrigin, this.api.origin, this.now());
-    if (!verified.ok) return verified;
-    const code = this.decodeAuthorizationCode(codes[0]);
-    return this.#call("request", code instanceof Uint8Array ? Array.from(code) : null, this.clientOrigin, verified.value);
+    return consumeAuthorizationCallback(href, {
+      clientOrigin:this.clientOrigin,
+      apiOrigin:this.api.origin,
+      replaceUrl:url => this.replaceUrl(url),
+      storage:this.storage,
+      decodeAuthorizationCode:typeof this.decodeAuthorizationCode === "function"
+        ? code => this.decodeAuthorizationCode(code) : undefined,
+      now:() => this.now(),
+      validate:(...args) => this.#call(...args),
+    });
   }
 
   async consumeCallback(href) {
