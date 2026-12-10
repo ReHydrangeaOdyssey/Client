@@ -848,7 +848,7 @@ test("first Build installation reconciles a lost adoption reply against the stor
   const id = 7, hash = "a".repeat(64), dictionaryHash = "b".repeat(64);
   const dictionary = {generation_id:3, manifest_sha256:dictionaryHash};
   for (const matching of [true, false]) {
-    let state = {initialStage:{id, manifestHash:hash, dictionary:{hash:dictionaryHash, generation_id:3}}};
+    let state = {initialStage:{phase:"staged", id, manifestHash:hash, dictionary:{hash:dictionaryHash, generation_id:3}}};
     const synced = [];
     const ok = value => ({ok:true,value});
     const context = createContext({

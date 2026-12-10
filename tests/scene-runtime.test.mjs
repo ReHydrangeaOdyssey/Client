@@ -843,6 +843,9 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   await cache.put(new URL(homePath, scope), new Response("corrupt"));
   assert.equal((await adopt()).reason,"invalid_candidate_cache");
   files.delete(new URL(homePath, scope).href);
+  assert.equal((await adopt()).ok,false);
+  state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
+    generation_id:candidate.dictionary.generation_id};
   assert.equal((await adopt()).ok,true);
   assert.equal(state.active.id,7);
   assert.equal(state.initialStage,null);

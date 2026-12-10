@@ -26,14 +26,16 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const published = await readFixedClientBuild({id, manifestHash:hash}, signal, scope);
     signal?.throwIfAborted();
     if (!published.ok) return published;
-    const matchesStage = stage => stage?.id === id && stage.manifestHash === hash;
-    const release = await checkDictionaryRelease(signal,
-      matchesStage(state.initialStage) ? state.initialStage.dictionary : undefined, scope);
+    const matchesStage = stage => stage?.phase === "staged" && stage.id === id && stage.manifestHash === hash;
+    if (!matchesStage(state.initialStage))
+      return {...fail("初回取得のBuildを確認できませんでした。起動用データを再確認してください。"),
+        diagnostic:"invalid_initial_stage"};
+    const release = await checkDictionaryRelease(signal, state.initialStage.dictionary, scope);
     signal?.throwIfAborted();
     if (!release.ok) return release;
     if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
       return fail("このClient Buildに対応する素材辞書が公開されていません。");
-    if (matchesStage(state.initialStage) && !state.initialStage.dictionary) {
+    if (!state.initialStage.dictionary) {
       const dictionary = {version:release.value.manifest.dictionary_version, hash:release.value.hash};
       const saved = await reorsgClientBuildState(current => {
         if (!current.active && matchesStage(current.initialStage) && !current.initialStage.dictionary)
@@ -44,7 +46,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     }
     signal?.throwIfAborted();
     const staged = await stageDictionaryRelease(release.value, {onProgress, signal, initialScope:scope,
-      initialGenerationId:matchesStage(state.initialStage) ? state.initialStage.dictionary?.generation_id : undefined});
+      initialGenerationId:state.initialStage.dictionary?.generation_id});
     if (!staged.ok) return staged;
     if (matchesStage(state.initialStage)) {
       const generationId = staged.value.generation.generationId;
