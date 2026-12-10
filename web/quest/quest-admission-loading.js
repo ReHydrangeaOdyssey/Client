@@ -4,7 +4,8 @@ const QUEST_LOADING_MIN_MS = 1000;
 const QUEST_LOADING_TIMEOUT_MS = 60_000;
 
 export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout,
-  now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now}) {
+  now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now,
+  visibility = globalThis.document, page = globalThis.window}) {
   let busy = false;
   return async ({origin, continueTransition, current, prepare}) => {
     if (busy || !current() || runtime.active !== origin) return fail("クエストの開始処理中です。");
@@ -50,11 +51,15 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       const valid = () => !expire() && current() && runtime.active === loading;
       // Remaining deadline = allowed duration minus time since the first committed draw.
       const timer = schedule(expire, Math.max(0, Math.ceil(QUEST_LOADING_TIMEOUT_MS - elapsed())));
+      visibility?.addEventListener("visibilitychange", expire);
+      page?.addEventListener("pageshow", expire);
       let monitoring = true;
       const stopMonitoring = () => {
         if (!monitoring) return;
         monitoring = false;
         cancel(timer);
+        visibility?.removeEventListener("visibilitychange", expire);
+        page?.removeEventListener("pageshow", expire);
       };
       const setStage = (message, code) => {
         if (!valid()) return;
@@ -67,10 +72,10 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         while (elapsed() < QUEST_LOADING_MIN_MS)
           await new Promise(resolve => schedule(resolve, Math.ceil(QUEST_LOADING_MIN_MS - elapsed())));
       };
-      setStage(stage, stageCode);
       let admitted = false;
       let battle;
       try {
+        setStage(stage, stageCode);
         const beforeDeadline = () => !expire();
         const attempt = await boundary(() => expire() ?? prepare({
           origin, valid, beforeDeadline, setStage, waitMinimum, signal:controller.signal,

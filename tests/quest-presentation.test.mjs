@@ -297,6 +297,30 @@ test("Quest admission measures its deadline from the first drawn loading frame",
   assert.equal(reports.length, 1);
 });
 
+test("Quest preparation expires on foreground return before a delayed timer runs", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  const visibility = new EventTarget();
+  const page = new EventTarget();
+  let now = 0;
+  const timeouts = [];
+  const run = questAdmissionLoading({
+    runtime, visibility, page, now:() => now, schedule:() => 1, cancel() {}, setStatus() {},
+    reportTimeout:failure => timeouts.push(failure.code),
+    enterScene(scene) { return {ok:true, value:runtime.active = {scene}}; },
+  });
+  const result = await run({origin, current:() => true, prepare(admission) {
+    now = 60_000;
+    visibility.dispatchEvent(new Event("visibilitychange"));
+    page.dispatchEvent(new Event("pageshow"));
+    assert.equal(admission.signal.aborted, true);
+    assert.deepEqual(timeouts, ["QUEST_LOADING_TIMEOUT"]);
+    return {ok:false, error:"Stopped after resuming"};
+  }});
+  assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+  assert.equal(result.sceneRestored, true);
+});
+
 test("slow Quest recovery preserves a preparation failure that happened before the deadline", async () => {
   const origin = {scene:"quest_select"};
   const runtime = {active:origin};
