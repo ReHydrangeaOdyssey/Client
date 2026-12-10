@@ -192,6 +192,7 @@ export class SceneView {
       }
       return fail(error.message);
     }
+    if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     if (old) old.bgmRequest = null;
     this.audio?.transition(state.selectedBgm?.hash ?? null, Boolean(state.bgmError));

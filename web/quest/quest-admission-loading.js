@@ -4,7 +4,7 @@ const QUEST_LOADING_MIN_MS = 1000;
 const QUEST_LOADING_TIMEOUT_MS = 60_000;
 
 export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout,
-  now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout}) {
+  now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now}) {
   let busy = false;
   return async ({origin, continueTransition, current, prepare}) => {
     if (busy || !current() || runtime.active !== origin) return fail("クエストの開始処理中です。");
@@ -16,8 +16,18 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       if (!entered.ok) return entered;
       if (entered.value === null) return {...entered, noRoute:true};
       const loading = runtime.active;
+      const restoreOrigin = async failure => {
+        const restore = await boundary(() => enterScene(origin.scene));
+        const restored = restore.ok ? restore.value : restore;
+        return restored.ok ? {...failure, sceneRestored:true}
+          : {...failure, sceneRecoveryError:restored.error};
+      };
       const controller = new AbortController();
-      const started = now();
+      const started = firstFrameTime(loading);
+      if (!Number.isFinite(started)) {
+        const failure = fail("クエスト準備画面の表示開始を確認できませんでした。");
+        return current() ? await restoreOrigin(failure) : failure;
+      }
       const elapsed = () => now() - started;
       let stage = "戦闘画面を検証中";
       let stageCode = "battle_scene_validation";
@@ -38,7 +48,8 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         return timeout;
       };
       const valid = () => !expire() && current() && runtime.active === loading;
-      const timer = schedule(expire, QUEST_LOADING_TIMEOUT_MS);
+      // Remaining deadline = allowed duration minus time since the first committed draw.
+      const timer = schedule(expire, Math.max(0, Math.ceil(QUEST_LOADING_TIMEOUT_MS - elapsed())));
       const setStage = (message, code) => {
         if (!valid()) return;
         stage = message;
@@ -55,7 +66,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       let battle;
       try {
         const beforeDeadline = () => !expire();
-        const attempt = await boundary(() => prepare({
+        const attempt = await boundary(() => expire() ?? prepare({
           origin, valid, beforeDeadline, setStage, waitMinimum, signal:controller.signal,
           trackBattle: scene => { battle = scene; },
         }));
@@ -69,10 +80,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         const failure = expired ? {...result, ...expired} : result;
         if (current() && (runtime.active === loading || (battle && runtime.active === battle)) &&
             !failure.questCleanupError) {
-          const restore = await boundary(() => enterScene(origin.scene));
-          const restored = restore.ok ? restore.value : restore;
-          return restored.ok ? {...failure, sceneRestored:true}
-            : {...failure, sceneRecoveryError:restored.error};
+          return await restoreOrigin(failure);
         }
         return failure;
       } finally {

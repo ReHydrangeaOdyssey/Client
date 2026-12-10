@@ -202,6 +202,30 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
     }
   }
 });
+
+test("Quest admission measures its deadline from the first drawn loading frame", async () => {
+  const origin = {scene:"quest_select"};
+  const runtime = {active:origin};
+  let now = 0;
+  const reports = [];
+  const run = questAdmissionLoading({
+    runtime, now:() => now, firstFrameTime:() => 10,
+    schedule(_callback, remaining) { assert.equal(remaining, 0); return 1; },
+    cancel() {}, setStatus() {}, reportTimeout:failure => reports.push(failure),
+    enterScene(scene) {
+      runtime.active = {scene};
+      if (scene === "loading") now = 60_010;
+      return {ok:true, value:runtime.active};
+    },
+  });
+  const expired = await run({origin, current:() => true,
+    prepare:() => assert.fail("The deadline has passed since the first drawing")});
+  assert.equal(expired.code, "QUEST_LOADING_TIMEOUT");
+  assert.equal(expired.timeoutDetail.elapsed_ms, 60_000);
+  assert.equal(expired.sceneRestored, true);
+  assert.equal(runtime.active.scene, origin.scene);
+  assert.equal(reports.length, 1);
+});
 const size = {width: 1280, height: 720};
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} != ${expected}`);
 

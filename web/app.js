@@ -437,6 +437,7 @@ async function start(networkOnly, signal, updateDeadline) {
   const questLoadingStatus = document.querySelector("#quest-loading-status");
   const runAdmission = questAdmissionLoading({
     runtime, enterScene:enterQuestScene, authorization:questSceneTransition,
+    firstFrameTime:loading => view.current?.scene === loading ? view.current.firstDrawAt : undefined,
     setStatus(message) {
       questLoadingStatus.textContent = message;
       questLoadingStatus.hidden = !message;
