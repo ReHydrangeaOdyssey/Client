@@ -50,6 +50,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
         }
         "imageGeometry" => image(a, &args[1]),
         "windowGeometry" => window(a, &args[1]),
+        "portraitRect" => super::geometry::portrait_rect(a, &args[1], &args[2]),
         _ => Err("unknown scene geometry operation"),
     }
 }

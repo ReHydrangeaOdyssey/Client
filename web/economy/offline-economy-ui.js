@@ -1,5 +1,6 @@
 import {boundary, fail, ok} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
+import {portraitRect} from "../graphics/scene-geometry.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
 function explainChangedDrawQuote(result) {
@@ -120,11 +121,9 @@ function characterLists(gameAssets, showError, current) {
         const thumbnail = await boundary(async () => {
           const canvas = document.createElement("canvas");
           canvas.width = canvas.height = 40;
-          // Fit the longest image edge to the square thumbnail without changing its aspect ratio.
-          const scale = canvas.width / Math.max(bitmap.width, bitmap.height);
-          const width = bitmap.width * scale;
-          const height = bitmap.height * scale;
-          canvas.getContext("2d").drawImage(bitmap, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+          const rectangle = portraitRect(bitmap, canvas.width);
+          if (!rectangle.ok) throw new Error(rectangle.error);
+          canvas.getContext("2d").drawImage(bitmap, ...rectangle.value);
           const blob = await new Promise(resolve => canvas.toBlob(resolve));
           if (!blob) throw new Error("キャラクター画像を生成できませんでした。");
           return isCurrent(active) ? URL.createObjectURL(blob) : null;

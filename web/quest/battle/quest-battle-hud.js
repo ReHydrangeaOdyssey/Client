@@ -1,4 +1,4 @@
-import {portraitRect} from "./quest-geometry.js";
+import {portraitRect} from "../../graphics/scene-geometry.js";
 
 const panelNames = {0: "通常", 1: "ゲージ＋50", 5: "攻撃×1.5", 6: "攻撃×2"};
 const statusNames = ["毒", "暗闇", "沈黙", "範囲攻撃不可", "昏睡"];
@@ -228,7 +228,7 @@ export class QuestBattleHud {
     if (!portrait) return;
     const context = canvas.getContext("2d");
     if (!context) return;
-    const rectangle = portraitRect(portrait.width, portrait.height, portraitPixels);
+    const rectangle = portraitRect(portrait, portraitPixels);
     if (!rectangle.ok) return;
     canvas.width = canvas.height = portraitPixels;
     context.drawImage(portrait, ...rectangle.value);

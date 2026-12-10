@@ -28,7 +28,7 @@ pub fn dispatch(method: &str, args: &Value) -> Outcome {
     }
 }
 
-fn portrait_rect(width: &Value, height: &Value, side: &Value) -> Outcome {
+pub(super) fn portrait_rect(width: &Value, height: &Value, side: &Value) -> Outcome {
     let positive = |value| {
         number(value)
             .filter(|v| *v > 0.0)
