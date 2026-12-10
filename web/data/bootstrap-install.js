@@ -27,11 +27,23 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const published = await readFixedClientBuild({id, manifestHash:hash}, signal, scope);
     signal?.throwIfAborted();
     if (!published.ok) return published;
-    const release = await checkDictionaryRelease(signal);
+    const matchesStage = stage => stage?.id === id && stage.manifestHash === hash;
+    const release = await checkDictionaryRelease(signal,
+      matchesStage(state.initialStage) ? state.initialStage.dictionary : undefined);
     signal?.throwIfAborted();
     if (!release.ok) return release;
     if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
       return fail("このClient Buildに対応する素材辞書が公開されていません。");
+    if (matchesStage(state.initialStage) && !state.initialStage.dictionary) {
+      const dictionary = {version:release.value.manifest.dictionary_version, hash:release.value.hash};
+      const saved = await reorsgClientBuildState(current => {
+        if (!current.active && matchesStage(current.initialStage) && !current.initialStage.dictionary)
+          return {...current, initialStage:{...current.initialStage, dictionary}};
+      });
+      if (saved.active || !matchesStage(saved.initialStage) || saved.initialStage.dictionary?.hash !== dictionary.hash)
+        return fail("初回取得の辞書世代が変更されました。");
+    }
+    signal?.throwIfAborted();
     const staged = await stageDictionaryRelease(release.value, {onProgress, signal});
     signal?.throwIfAborted();
     if (!staged.ok) return staged;

@@ -26,7 +26,7 @@ import {validateStaticSources} from "../web/data/data-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/trial-module-graph.js";
-import {repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
+import {checkDictionaryRelease, repairSavedDictionaryRelease} from "../web/data/dictionary-release.js";
 import {selectClientBuild, selectedClientBuild} from "../web/data/client-build-storage.js";
 
 test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
@@ -1255,6 +1255,26 @@ test("published dictionaries verify all ten files before exposing the runtime sn
   await assets.prepareDictionaries();
   assert.equal(assets.dictionaryGenerationId,12);
   assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+});
+
+test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const sha256 = text => createHash("sha256").update(text).digest("hex");
+  const manifest = JSON.stringify({
+    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+      .map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,sha256:sha256("{}")})),
+  });
+  const requested = [];
+  globalThis.fetch = async url => { requested.push(String(url)); return new Response(manifest); };
+  const found = await checkDictionaryRelease(undefined, {version:7,hash:sha256(manifest)});
+  assert.equal(found.ok,true);
+  assert.equal(found.value.manifest.dictionary_version,7);
+  const changed = await checkDictionaryRelease(undefined, {version:7,hash:"b".repeat(64)});
+  assert.equal(changed.diagnostic,"dictionary_manifest_conflict");
+  assert.equal(requested.length,2);
+  assert.ok(requested.every(path => path.endsWith("dictionaries/7/asset_dictionary_manifest.json")));
 });
 
 test("fixed dictionary repair follows the IndexedDB Active generation and rejects a stale view", async t => {

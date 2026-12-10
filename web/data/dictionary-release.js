@@ -17,9 +17,24 @@ async function fetchFile(path, limit, signal) {
   return ["network", "missing"].includes(first.kind) && !first.diagnostic ? request() : first;
 }
 
-export async function checkDictionaryRelease(signal) {
+export async function checkDictionaryRelease(signal, pinned) {
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
+  if (pinned) {
+    const {version, hash} = pinned;
+    if (!Number.isSafeInteger(version) || version < 1 || !/^[a-f0-9]{64}$/.test(hash))
+      return {...fail("保存した辞書の再開情報が不正です。"), diagnostic:"invalid_initial_dictionary_reference"};
+    const prefix = `dictionaries/${version}/`;
+    const fixed = await fetchFile(prefix + manifestName, limit.value, signal);
+    if (!fixed.ok) return fixed;
+    if (await digest(fixed.value) !== hash)
+      return {...fail("固定辞書目録が最初に確認した内容と一致しません。"), diagnostic:"dictionary_manifest_conflict"};
+    const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(fixed.value));
+    if (!parsed.ok) return parsed;
+    if (parsed.value.dictionary_version !== version)
+      return {...fail("固定辞書目録の世代が一致しません。"), diagnostic:"dictionary_manifest_conflict"};
+    return ok({manifest:parsed.value, prefix, hash, bytes:fixed.value});
+  }
   const latest = await fetchFile(manifestName, limit.value, signal);
   if (!latest.ok) return latest;
   const parsed = assetPolicy("dictionaryManifestV1", decoder.decode(latest.value));
