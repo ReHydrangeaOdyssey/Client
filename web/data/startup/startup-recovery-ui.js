@@ -1,4 +1,4 @@
-import {gameDataError, showMasterDiagnostics} from "./game-assets/game-data-diagnostics.js";
+import {gameDataError, showMasterDiagnostics} from "../game-assets/game-data-diagnostics.js";
 
 export function watchStartupPreparation(deadline, pending) {
   let expired = false;

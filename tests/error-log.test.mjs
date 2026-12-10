@@ -18,7 +18,7 @@ import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
 import {SceneView} from "../web/scene/scene-view.js";
-import {createStartupProgress, showStartupRecovery} from "../web/data/startup-recovery-ui.js";
+import {createStartupProgress, showStartupRecovery} from "../web/data/startup/startup-recovery-ui.js";
 
 test("normal Client startup requires the fixed Build selected by durable state", async t => {
   const root = "https://client.test/play/";

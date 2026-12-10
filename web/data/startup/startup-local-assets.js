@@ -1,5 +1,5 @@
-import {SceneAssets} from "../scene/scene-assets.js";
-import {boundary, ok} from "../shared/io.js";
+import {SceneAssets} from "../../scene/scene-assets.js";
+import {boundary, ok} from "../../shared/io.js";
 
 export async function prepareStartupLocalAssets() {
   const checked = await boundary(() => navigator.storage.getDirectory());

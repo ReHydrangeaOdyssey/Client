@@ -12,7 +12,7 @@ import {stageClientBuild} from "../web/data/client-build/client-build-candidate.
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {checkDictionaryRelease, repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
 import {checkGameplayEntry, checkSavedTitle, prepareStartupGameData} from "../web/data/game-assets/startup-game-data.js";
-import {prepareStartupLocalAssets} from "../web/data/startup-local-assets.js";
+import {prepareStartupLocalAssets} from "../web/data/startup/startup-local-assets.js";
 import {prepareStartupDictionaries} from "../web/data/dictionary/startup-dictionaries.js";
 import {installAudioSettings, readAudioSettings} from "../web/audio/audio-settings.js";
 import {QuestStartSettings, readQuestStartSettings} from "../web/quest/admission/quest-start-settings.js";

@@ -15,7 +15,7 @@ import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
 import {checkGameplayEntry, checkOnlineFormationEntry, prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
-  watchStartupPreparation} from "./data/startup-recovery-ui.js";
+  watchStartupPreparation} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
@@ -23,7 +23,7 @@ import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./da
 import {repairSavedDictionaryRelease} from "./data/dictionary/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary/dictionary-release-apply.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
-import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
+import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
 import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion/local-deletion-ui.js";

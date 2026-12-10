@@ -21,7 +21,7 @@ import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-assets/game-data-preparation.js";
-import {watchStartupPreparation} from "../web/data/startup-recovery-ui.js";
+import {watchStartupPreparation} from "../web/data/startup/startup-recovery-ui.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution/distribution.js";
