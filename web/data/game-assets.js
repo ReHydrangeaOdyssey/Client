@@ -287,7 +287,7 @@ export class GameAssets {
       this.#questWaves.delete(verified.value);
       verified.value.free();
       return ok(null);
-    });
+    }, current);
   }
   prepareQuestNormalTargets(wave, origin) {
     if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);

@@ -396,12 +396,12 @@ class QuestStorage {
       throw new Error("受取済みの報酬と再開データが一致しません。");
     await directory.removeEntry("quest.json");
   }
-  async savePreparedWave(wave, waveDigest, validate) {
+  async savePreparedWave(wave, waveDigest, validate, current) {
     const encoded = await boundary(() => wave.encode_checkpoint(waveDigest));
     if (!encoded.ok) return encoded;
     return this.saveCheckpoint(encoded.value, validate, committed => {
       wave.confirm_checkpoint(waveDigest, committed);
-    });
+    }, current);
   }
   retryCheckpoint(identity, capacity, validate) {
     return this.#exclusive(async () => {
@@ -418,7 +418,7 @@ class QuestStorage {
       return saved.ok ? ok(next.value) : saved;
     });
   }
-  saveCheckpoint(text, validate, confirm = null) {
+  saveCheckpoint(text, validate, confirm = null, current) {
     return this.#exclusive(async () => {
       const validated = await validate(text);
       if (!validated.ok) return validated;
@@ -441,12 +441,12 @@ class QuestStorage {
           confirm?.(previous);
           return ok(null);
         }
-        return this.#writeCheckpoint(directory, text, validate, previousBytes, confirm);
+        return this.#writeCheckpoint(directory, text, validate, previousBytes, confirm, current);
       });
       return result.ok ? result.value : result;
     });
   }
-  async #writeCheckpoint(directory, text, validate, previousBytes, confirm) {
+  async #writeCheckpoint(directory, text, validate, previousBytes, confirm, current) {
     const expected = new TextEncoder().encode(text);
     await writeFile(directory, "quest.pending.json", text);
     if (!await checkpointBytesMatch(directory, "quest.pending.json", expected))
@@ -465,6 +465,11 @@ class QuestStorage {
     await writeFile(directory, checkpointWriteJournal, journal);
     if (!await checkpointBytesMatch(directory, checkpointWriteJournal, journal))
       return fail("再開データの中断記録を検証できませんでした");
+    if (current && !current()) {
+      const finished = await boundary(() => finishCheckpointWrite(directory, previousBytes !== null));
+      return finished.ok ? fail("クエストの開始操作が更新されました。")
+        : {...finished, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
+    }
     // createWritable keeps the prior committed file until close succeeds.
     const written = await boundary(() => writeFile(directory, "quest.json", text));
     if (!written.ok) return {...written, code:"QUEST_CHECKPOINT_RECOVERY_REQUIRED"};
