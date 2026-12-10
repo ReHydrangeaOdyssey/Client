@@ -6,7 +6,6 @@ import {ACTIVE_DICTIONARY_PATH, syncDictionaryPointer} from "./dictionary-genera
 import {verifyAssetWriterStopped} from "./asset-writer-state.js";
 import {reportError, setErrorLogClientIdentity} from "../shared/error-log.js";
 import {verifyBuildDictionary} from "./client-build-dictionary-journal.js";
-import {staticInventory} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./offline-store.js";
 
 export async function resolveStartupBuild(pageId) {
@@ -36,17 +35,12 @@ export async function resolveStartupBuild(pageId) {
   return ok({...resolved, interrupted:state.interrupted});
 }
 
-export async function readActiveClientVersion(build, interrupted) {
-  if (!build || !await caches.has(build.cacheName)) return null;
-  const inventory = await staticInventory(await caches.open(build.cacheName), build.manifestHash, distributionBaseUrl());
-  if (inventory.buildId !== build.id) throw new Error("保存済みのClient Build IDが配布目録と一致しません。");
-  const {buildId, clientVersion} = inventory;
+export function recordActiveClientVersion(buildId, clientVersion, interrupted) {
   setErrorLogClientIdentity({buildId, clientVersion});
   if (interrupted) {
     void logInterruptedBuild(interrupted).catch(exception =>
       reportError("CLIENT_BUILD_RECOVERY_LOG_FAILED", {component:"distribution", exception}));
   }
-  return clientVersion;
 }
 
 export async function syncActiveBuildDictionary(build) {

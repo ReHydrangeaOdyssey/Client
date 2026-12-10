@@ -118,7 +118,8 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       return validated;
     }
     if (stageRevision) return completeStagedRevision(stagingCache, manifestUrl, verified.value, unavailable);
-    const distribution = {...manifest, ...readStagedDistributionMetadata(staged), readScene, repairScene};
+    const distribution = {...manifest, ...readStagedDistributionMetadata(staged),
+      clientVersion:versioned ? identity.client_version : null, readScene, repairScene};
     if (reuseActive) {
       if (activeBuild) return ok(distribution);
       const reconciled = await reconcileActiveJournal(control, journalUrl, verified.value, unavailable);

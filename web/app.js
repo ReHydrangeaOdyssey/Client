@@ -7,7 +7,7 @@ import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution.js";
 import {installClientBuildUpdate, STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build-update.js";
-import {readActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
+import {recordActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build-startup.js";
 import {selectClientBuild, selectedClientBuild} from "./data/client-build-storage.js";
 import {recoverBuildDictionary} from "./data/client-build-dictionary-journal.js";
 import {recordInitialClientBuild} from "./data/client-build-initial.js";
@@ -226,8 +226,9 @@ async function start(networkOnly, signal, updateDeadline) {
     onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
   });
   if (!distribution.ok) return distribution;
-  const version = await readActiveClientVersion(versioned, startupBuild.value?.interrupted);
-  if (version !== null) document.querySelector("#active-client-version").textContent = `Client バージョン ${version}`;
+  const {clientVersion} = distribution.value;
+  recordActiveClientVersion(versioned.id, clientVersion, startupBuild.value.interrupted);
+  document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
   const activeBuild = {
     id: pageId,
     manifestHash: distribution.value.version,
