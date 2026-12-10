@@ -3,6 +3,7 @@ import importlib.util
 import hashlib
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -78,11 +79,18 @@ class AssetRouting(unittest.TestCase):
             for path, artifact in server.BOOTSTRAP_FILES.items():
                 write(path, "")
                 write(f"builds/7/{artifact}", artifact)
-            for path in ("sw.js", "build-state.js", "config.cfg"):
-                write(path, "")
+            write("config.cfg", "")
+            local_files = {"sw.js":"worker", "build-state.js":"build state",
+                           "index.html":'<meta name="client-build-id" content="7">'}
             fixed_files = [{"path": f"./{artifact}", "size_bytes": len(artifact.encode()),
                             "sha256": hashlib.sha256(artifact.encode()).hexdigest()}
                            for artifact in server.BOOTSTRAP_FILES.values()]
+            for path, content in local_files.items():
+                write(f"builds/7/{path}", content)
+                if path != "index.html":
+                    write(path, content)
+                fixed_files.append({"path":f"./{path}", "size_bytes":len(content.encode()),
+                                    "sha256":hashlib.sha256(content.encode()).hexdigest()})
             wasm_path = "builds/7/pkg/reorsg_client_bg.wasm"
             write(wasm_path, "wasm")
             fixed_files.append({"path":"./pkg/reorsg_client_bg.wasm", "size_bytes":4,
@@ -91,7 +99,7 @@ class AssetRouting(unittest.TestCase):
                                          "supported_dictionary_schema_versions": [1], "files": fixed_files})
             write("static_manifest.json", build_manifest)
             write("builds/7/static_manifest.json", build_manifest)
-            fixed_entry = write("builds/7/index.html", '<meta name="client-build-id" content="7">')
+            fixed_entry = root / "builds/7/index.html"
             dictionary_entries = [{"path":f"{extension}/assets_dict.json", "size_bytes":2,
                                    "sha256":hashlib.sha256(b"{}").hexdigest()}
                                   for extension in server.DICTIONARY_EXTENSIONS]
@@ -103,6 +111,11 @@ class AssetRouting(unittest.TestCase):
                 write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
 
             self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            for path in ("sw.js", "build-state.js"):
+                write(path, "x" * len(local_files[path]))
+                with self.assertRaisesRegex(ValueError, rf"{re.escape(path)} の SHA-256"):
+                    server.required_distribution_manifest(root)
+                write(path, local_files[path])
             write(wasm_path, "oops")
             with self.assertRaisesRegex(ValueError, r"reorsg_client_bg\.wasm の SHA-256"):
                 server.required_distribution_manifest(root)
