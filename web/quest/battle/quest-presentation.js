@@ -52,7 +52,11 @@ export class QuestPresentation {
   motionCommand(...args) { return JSON.parse(this.#core.call("motionCommand", JSON.stringify(args))); }
   hitCharacter(...args) { return JSON.parse(this.#core.call("hitCharacter", JSON.stringify(args))); }
   drawOrder(...args) { return JSON.parse(this.#core.call("drawOrder", JSON.stringify(args))); }
-  fieldModels(actors, layout) { return JSON.parse(this.#core.call("fieldModels", JSON.stringify([actors, layout]))); }
+  fieldModels(actors, layout) {
+    const roster = typeof actors === "string" ? actors : JSON.stringify(actors) ?? "null";
+    const placement = JSON.stringify(layout) ?? "null";
+    return JSON.parse(this.#core.call("fieldModels", `[${roster},${placement}]`));
+  }
   beginRetirement(ids) { return JSON.parse(this.#core.call("beginRetirement", JSON.stringify([ids]))); }
   retirementPending() { return JSON.parse(this.#core.call("retirementPending", "[]")).value; }
   renderField(view, scene, actors, layout, localNodes) {

@@ -4,7 +4,7 @@ import {readCharacterMovementModel} from "../display-settings/character-display-
 import {readEnemyMovementModel} from "../display-settings/enemy-display-settings.js";
 
 export class QuestFieldVisuals {
-  #fieldActors = [];
+  #fieldActorsJson = "[]";
   #actorById = new Map();
   #visuals = new Map();
   #models = new Map();
@@ -45,8 +45,8 @@ export class QuestFieldVisuals {
         if (shown.value.display.visible) await this.#load(questId, actor, shown.value.display.name, current);
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-      this.#fieldActors = actors.map(({instance_id, ally, boss_type, state}) =>
-        ({instance_id, ally, boss_type, state}));
+      this.#fieldActorsJson = JSON.stringify(actors.map(({instance_id, ally, boss_type, state}) =>
+        ({instance_id, ally, boss_type, state})));
       this.#actorById = new Map();
       for (const actor of actors) {
         if (!this.#actorById.has(actor.instance_id)) this.#actorById.set(actor.instance_id, actor);
@@ -59,7 +59,7 @@ export class QuestFieldVisuals {
   }
 
   initialNodes() {
-    return this.presentation.fieldNodes(this.#fieldActors, this.layout, id => {
+    return this.presentation.fieldNodes(this.#fieldActorsJson, this.layout, id => {
       const resource = this.#visuals.get(id)?.resource;
       return resource?.evaluate ? this.#visualNodes(id, resource, resource.evaluate(0).nodes)
         : resource ? [resource] : [];
@@ -232,7 +232,7 @@ export class QuestFieldVisuals {
       return this.#motionFailure;
     }
     const completed = [];
-    const rendered = this.presentation.renderField(this.view, this.scene, this.#fieldActors, this.layout, id => {
+    const rendered = this.presentation.renderField(this.view, this.scene, this.#fieldActorsJson, this.layout, id => {
       const visual = this.#visuals.get(id);
       if (!visual) return [];
       if (!visual.resource.evaluate) {
@@ -303,7 +303,7 @@ export class QuestFieldVisuals {
       this.#fallback = null;
     }
     this.#visuals.clear();
-    this.#fieldActors = [];
+    this.#fieldActorsJson = "[]";
     this.#actorById.clear();
   }
 }

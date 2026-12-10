@@ -2649,7 +2649,9 @@ test("Quest fallback completes both missing damage and knockout movements", asyn
     conditions:{hp:5,maxHp:5,statuses:[],incapacitated:false,defenseWait:false}}];
   const wave = {wave_index:() => 1,presentation_roster:() => JSON.stringify(actors)};
   presentation.renderField = (_view,_scene,roster,_layout,nodes) => {
-    for (const actor of roster) nodes(actor.instance_id);
+    const entries = JSON.parse(roster);
+    assert.deepEqual(entries, [{instance_id:1, ally:true, state:0}]);
+    for (const actor of entries) nodes(actor.instance_id);
     return {ok:true};
   };
   const gameAssets = {readCharacterFallbackImage:async () => ({ok:true,value:{close(){}}})};
