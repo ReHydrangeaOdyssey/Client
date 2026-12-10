@@ -6,7 +6,7 @@ import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {allocateLocalId,guardedWrite,generation,withLocks} from "./offline-store.js";
 import {acquireQuestLease, questBlocksDataSwitch, resumeQuestCheckpoint} from "../quest/quest-storage.js";
 import {presentQuestRetirement} from "../quest/quest-retirement.js";
-import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "./offline-economy.js";
+import {checkOfflineDrawStorage, readOfflineHomeProgress, saveOfflineDraw} from "../economy/offline-economy.js";
 import {DisplayModelSessions} from "./display-model-sessions.js";
 import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, replaceVerifiedAssets, sameInventory} from "./managed-asset-publication.js";
 import {managedAssetMarker} from "./managed-asset-paths.js";

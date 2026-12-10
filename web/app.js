@@ -27,7 +27,7 @@ import {prepareStartupLocalAssets} from "./data/startup-local-assets.js";
 import {offlineTransaction} from "./data/offline-store.js";
 import {LocalDeletion} from "./data/local-deletion.js";
 import {LocalDeletionUI} from "./data/local-deletion-ui.js";
-import {installOfflineEconomyUI} from "./data/offline-economy-ui.js";
+import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/quest-party-storage.js";
 import {QuestPartyView} from "./quest/quest-party-view.js";
 import {createQuestRecovery} from "./quest/quest-recovery.js";

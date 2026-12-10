@@ -206,7 +206,7 @@ import {collectDistributionFiles} from "../web/data/distribution-downloads.js";
 import {assetPolicy, opfsDirectory} from "../web/shared/io.js";
 import {projectBuildMetadata} from "../web/data/distribution-manifest-projection.js";
 import {checkOfflineDrawStorage, prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt, readOfflineHomeProgress,
-  saveOfflineDraw} from "../web/data/offline-economy.js";
+  saveOfflineDraw} from "../web/economy/offline-economy.js";
 import {readEnemyDisplaySettings, saveEnemyDisplaySelection} from "../web/quest/enemy-display-settings.js";
 import {installDisplayModelSettings} from "../web/quest/display-model-settings-ui.js";
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/character-display-settings.js";

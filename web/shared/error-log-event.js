@@ -45,7 +45,7 @@ function safePath(value) {
       relative.split("/").some(part => !part || part.startsWith("."))) return undefined;
   // Only distribution and validated application paths are eligible.
   return /^(?:assets\/(?:scene|data|quest|gacha|dict|fallback_assets)\/|pkg\/|game\/)/.test(relative) ||
-    /^(?:api|audio|data|graphics|quest|scene|shared|video)\/[a-zA-Z0-9_./-]+\.(?:js|css)$/.test(relative) ||
+    /^(?:api|audio|data|economy|graphics|quest|scene|shared|video)\/[a-zA-Z0-9_./-]+\.(?:js|css)$/.test(relative) ||
     /^(?:dictionaries\/[1-9][0-9]{0,15}\/)?(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json)$/.test(relative) ||
     /^builds\/[1-9][0-9]{0,15}\/static_manifest\.json$/.test(relative) ||
     /^(?:index\.html|app\.js|startup\.js|sw\.js|build-state\.js|config\.cfg|static_manifest\.json|runtime_config\.json|game_assets_source\.json|game_assets_manifest\.json|asset_dictionary_sha256\.json)$/.test(relative)
@@ -112,7 +112,7 @@ function safeStack(stack, origin) {
     if (!frame) continue;
     try {
       const url = new URL(frame[1]);
-      const module = /(?:^|\/)(((?:api|audio|data|graphics|pkg|quest|scene|shared|video)\/[a-z0-9_/.-]+\.js)|(?:app|startup|sw)\.js)$/.exec(url.pathname);
+      const module = /(?:^|\/)(((?:api|audio|data|economy|graphics|pkg|quest|scene|shared|video)\/[a-z0-9_/.-]+\.js)|(?:app|startup|sw)\.js)$/.exec(url.pathname);
       if (url.origin === origin && module)
         frames.push(`${module[1]}:${frame[2]}:${frame[3]}`);
     } catch { /* No diagnostic location can be verified. */ }
