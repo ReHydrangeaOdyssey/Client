@@ -319,26 +319,28 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     },
     async drawFromScene(code) {
       const active = runtime.active;
-      const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active;
+      const assets = runtime.gameAssets;
+      const stillDisplayed = () => current() && active?.scene === "gacha" && runtime.active === active && runtime.gameAssets === assets;
       if (!stillDisplayed() || operationInProgress() || browsing()) return fail("ガチャを実行できません。");
       if (needsInventoryRecovery(runtime.offlineEconomy)) {
         renderEconomy(runtime.offlineEconomy, true);
         const message = "所持データの同期を再試行してから抽選してください。";
         return {...fail(message), code:"GACHA_INVENTORY_SYNC_REQUIRED", userMessage:message};
       }
-      const drawRequest = runtime.gameAssets.gachaButtonDraw(code);
+      const drawRequest = assets.gachaButtonDraw(code);
       if (!drawRequest.ok) return drawRequest;
       const {kind, id, draws} = drawRequest.value;
       drawing = true;
       if (runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       try {
-        const quoted = await runtime.gameAssets.quoteDraw(kind, id, draws);
+        const quoted = await assets.quoteDraw(kind, id, draws);
         if (!stillDisplayed()) return fail("画面が変更されました。");
         if (!quoted.ok) return quoted;
         const {cost, balance, free_slots} = quoted.value.capacity;
         const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
-        const result = await runtime.gameAssets.saveDraw(kind, id, draws, quoted.value);
+        if (!stillDisplayed()) return fail("画面が変更されました。");
+        const result = await assets.saveDraw(kind, id, draws, quoted.value);
         if (!current()) return result;
         const operationId = result.ok ? result.value.gacha_operation_id
           : result.kind === "recovery_required" ? result.operationId ?? null : null;

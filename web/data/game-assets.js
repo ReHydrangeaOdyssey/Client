@@ -107,16 +107,18 @@ export class GameAssets {
     const quote = await boundary(() => checkOfflineDrawStorage(input.value.currency, draws));
     if (!quote.ok) return quote;
     if (marker !== this.#published) return fail("抽選データが更新されました。");
-    return ok({capacity: quote.value, revision: marker.revision});
+    return ok({capacity:quote.value, revision:marker.revision, kind, id, draws});
   }
   async saveDraw(kind, id, draws, quote) {
     const marker = this.#published;
     if (!marker) return fail("検証済みの抽選データがありません。");
-    if (quote?.revision !== marker.revision) return fail("抽選データが更新されました。");
+    if (quote?.revision !== marker.revision || quote.kind !== kind || quote.id !== id || quote.draws !== draws)
+      return {...fail("確認した抽選条件が変わりました。"), code:"GACHA_QUOTE_CHANGED"};
     const input = JSON.parse(this.#core.gacha_draw_input(kind, id, "null"));
     if (!input.ok) return input;
     const verifyTable = () => {
-      if (this.#published !== marker) throw new Error("抽選データが更新されました。");
+      if (this.#published !== marker)
+        throw Object.assign(new Error("抽選データが更新されました。"), {supportCode:"GACHA_QUOTE_CHANGED"});
     };
     const saved = await boundary(() => saveOfflineDraw({
       currency: input.value.currency,
