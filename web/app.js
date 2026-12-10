@@ -410,7 +410,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
   });
   const economyUI = installOfflineEconomyUI(runtime, {
-    current: isCurrentRuntime, showError, returnHome:() => returnHome(),
+    current: isCurrentRuntime, showError,
     repairGameData: redownload => {
       if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
       return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();
@@ -438,25 +438,19 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
     location.replace(target.href);
     return ok(null);
   };
-  const homeView = installOfflineHomeView(runtime, {
-    current:isCurrentRuntime, onError:showSceneError,
-    navigate:name => runRepairableSceneAction(async () => {
-      const from = runtime.active;
-      if (name !== "title") {
-        const recovery = await readQuestRecovery();
-        if (!recovery.ok) return recovery;
-        if (recovery.value.kind === "reward") {
-          await restoreQuest();
-          return ok(null);
-        }
-      }
-      if (!isCurrentRuntime() || runtime.active !== from) return fail("画面が変更されました。");
-      return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
-    }),
-  });
+  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
+  const checkEntry = view.checkEntry;
+  view.checkEntry = async name => {
+    if (runtime.active?.scene === "home" && !["home", "title", "result_quest"].includes(name)) {
+      const recovery = await readQuestRecovery();
+      if (!recovery.ok) return recovery;
+      if (recovery.value.kind === "reward") return fail("先にクエストの確定報酬を確認してください。");
+    }
+    return checkEntry(name);
+  };
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
-    returnHome, checkGameDataRevision,
+    checkGameDataRevision,
     () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
       : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
   const partyView = new QuestPartyView(document.querySelector("#offline-quest-party"),
@@ -544,11 +538,8 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   const commitEconomyScene = view.onCommit;
   view.onCommit = name => {
     commitEconomyScene(name);
-    const buttons = Object.values(view.current?.scene?.assets?.ui?.button ?? {});
-    const fixedDestinations = new Set(buttons.filter(button => button.transition?.mode === "normal")
-      .map(button => button.transition.scene));
-    economyUI.setScene(name, fixedDestinations);
-    homeView.setScene(name, fixedDestinations);
+    economyUI.setScene(name);
+    homeView.setScene(name);
   };
   installCommit(view, {
     partyView, questSelection,

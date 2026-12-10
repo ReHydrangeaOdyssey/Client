@@ -138,7 +138,7 @@ function characterLists(gameAssets, showError, current) {
   };
 }
 
-export function installOfflineEconomyUI(runtime, {current, showError, returnHome, repairGameData,
+export function installOfflineEconomyUI(runtime, {current, showError, repairGameData,
   readDrawReceipt = readOfflineDrawReceipt}) {
   const controls = document.querySelector("#offline-gacha-controls");
   const drawButtons = [...controls.querySelectorAll("[data-draw-action]")];
@@ -146,7 +146,6 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
   const repairStatus = controls.querySelector("[data-gacha-data-status]");
-  const home = controls.querySelector("[data-gacha-home]");
   const drawResult = document.querySelector("#offline-draw-result");
   const inventoryRetry = document.querySelector("#offline-inventory-retry");
   const history = drawResult.querySelector("#offline-draw-history");
@@ -180,7 +179,6 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       ? `聖王石 ${snapshot.balances["1"]}・騎士ポイント ${snapshot.balances["3"]}・所持 ${ownedSlots} / ${snapshot.owned.length}・空き ${free}`
       : "残高・所持データを確認できません。";
     const busy = operationInProgress();
-    home.disabled = busy;
     const issues = new Set();
     const summaries = [];
     for (const button of drawButtons) {
@@ -246,7 +244,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     if (economyRefresh) return economyRefresh;
     inventoryRetry.disabled = true;
     lookup.disabled = true;
-    home.disabled = repair.disabled = true;
+    repair.disabled = true;
     for (const button of drawButtons) button.disabled = true;
     const receiptId = readingDrawReceipt = pendingDrawReceipt;
     const resultWasOpen = drawResult.open;
@@ -359,12 +357,11 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         if (stillDisplayed() && runtime.offlineEconomy) renderControls(runtime.offlineEconomy);
       }
     },
-    setScene(name, fixedDestinations = new Set()) {
+    setScene(name) {
       const visit = ++sceneVisit;
       pendingDrawReceipt = null;
       scene = name;
       repairStatus.textContent = "";
-      home.hidden = fixedDestinations.has("home");
       drawResult.hidden = scene !== "gacha";
       drawResult.open = false;
       displayedDrawResult = false;
@@ -390,7 +387,6 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
       scene = null;
       inventoryRetry.onclick = lookup.onclick = drawResult.ontoggle = inventory.ontoggle = null;
       for (const button of drawButtons) button.onclick = null;
-      home.onclick = null;
       repair.onclick = null;
       characters.reset();
     },
@@ -404,7 +400,6 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
   }
   for (const button of drawButtons)
     button.onclick = () => { if (!button.disabled && !button.hidden) return run(() => ui.drawFromScene(button.dataset.drawAction)); };
-  home.onclick = () => { if (!home.disabled && !home.hidden) return run(returnHome); };
   repair.onclick = async () => {
     if (scene !== "gacha" || !current() || repair.disabled || !repairMode) return;
     const active = runtime.active;

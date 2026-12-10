@@ -9,17 +9,15 @@ function repairOperation({kind}) {
 export class QuestSelectionView {
   #visit = null;
 
-  constructor(panel, start, leave, checkRevision, retryDownload) {
+  constructor(panel, start, checkRevision, retryDownload) {
     this.panel = panel;
     this.list = panel.querySelector("select");
     this.status = panel.querySelector("[role=status]");
     this.start = panel.querySelector("#offline-quest-start");
-    this.back = panel.querySelector("#offline-quest-selection-back");
     this.revision = panel.querySelector("#offline-quest-check-revision");
     this.alternative = panel.querySelector("#offline-quest-repair-alternative");
     this.list.onchange = () => this.#renderSelection();
     this.start.onclick = () => this.startSelected(start);
-    this.back.onclick = () => this.#run(leave, "ホームに戻れませんでした。");
     const repair = button => {
       if (button.hidden) return;
       return button.dataset.operation === "revision"
@@ -95,7 +93,6 @@ export class QuestSelectionView {
     const entry = this.#selected();
     const available = visit.entries.some(candidate => candidate.readiness.ok);
     this.list.disabled = visit.busy || !visit.entries.length;
-    this.back.disabled = visit.busy;
     this.start.disabled = visit.busy || !visit.canStart || !entry?.readiness.ok;
     const issue = this.#repairIssue();
     this.#renderRepairs(visit, issue);

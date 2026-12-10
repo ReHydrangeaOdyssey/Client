@@ -42,19 +42,13 @@ function resultText(record, itemLabel) {
   return [identity, state, ...details].join("・");
 }
 
-export function installOfflineHomeView(runtime, {current, navigate, onError}) {
+export function installOfflineHomeView(runtime, {current}) {
   const panel = document.querySelector("#offline-home-tools");
-  const links = new Map([
-    ["quest_select", panel.querySelector("[data-home-quest]")],
-    ["gacha", panel.querySelector("[data-home-gacha]")],
-    ["title", panel.querySelector("[data-return-title]")],
-  ]);
   const details = panel.querySelector("details");
   const status = panel.querySelector("[role=status]");
   const content = panel.querySelector("[data-home-progress]");
   let home = false;
   let request = 0;
-  let navigating = false;
 
   async function refresh() {
     if (!home || !current() || !details.open) return;
@@ -85,28 +79,12 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
     if (details.open) return refresh();
     request++;
   };
-  for (const [name, button] of links) {
-    button.onclick = async () => {
-      if (!home || !current() || navigating || button.hidden) return;
-      navigating = true;
-      for (const link of links.values()) link.disabled = true;
-      try {
-        const attempt = await boundary(() => navigate(name));
-        const result = attempt.ok ? attempt.value : attempt;
-        if (home && current() && !result.ok) onError(result.error, result.code ?? "SCENE_ACTION_FAILED", result);
-      } finally {
-        navigating = false;
-        for (const link of links.values()) link.disabled = false;
-      }
-    };
-  }
   return {
     refresh,
-    setScene(name, fixedDestinations = new Set()) {
+    setScene(name) {
       request++;
       home = name === "home";
       panel.hidden = !home;
-      for (const [destination, button] of links) button.hidden = fixedDestinations.has(destination);
       details.open = false;
       content.replaceChildren();
     },
@@ -115,7 +93,6 @@ export function installOfflineHomeView(runtime, {current, navigate, onError}) {
       document.removeEventListener("visibilitychange", foreground);
       saveChannel?.close();
       details.ontoggle = null;
-      for (const button of links.values()) button.onclick = null;
     },
   };
 }

@@ -43,9 +43,9 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   const inventory = {querySelector:selector => selector === "ol" ? owned : {}};
   nodes.set("#offline-gacha-inventory", inventory);
   const fallbackDraw = {dataset:{drawAction:"GACHA_RARE_1"}};
-  const balances = {}, gachaHome = {}, dataRepair = {}, repairStatus = {};
+  const balances = {}, dataRepair = {}, repairStatus = {};
   const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
-  const gachaNodes = new Map([["[data-gacha-balances]", balances], ["[data-gacha-home]", gachaHome],
+  const gachaNodes = new Map([["[data-gacha-balances]", balances],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
     ["[data-gacha-fixed-options]", fixedOptions]]);
   const gachaControls = {querySelectorAll:() => [fallbackDraw],
@@ -104,11 +104,10 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(fixedOptions.hidden,true);
   assert.match(status.textContent, /確認しています/);
   runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
-  ui.setScene("gacha", new Set(["home"]));
+  ui.setScene("gacha");
   assert.equal(fallbackDraw.hidden, true);
   assert.equal(fixedOptions.hidden,false);
   assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
-  assert.equal(gachaHome.hidden, true);
   assert.deepEqual(history.options, []);
   assert.equal(lookup.disabled, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
@@ -116,14 +115,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(fallbackDraw.disabled, true);
   assert.equal(dataRepair.hidden, false);
   const repairing = dataRepair.onclick();
-  assert.equal(gachaHome.disabled, true);
   assert.equal(ui.canLeave().ok, false);
   runtime.active.scene = "gacha";
   const drawDuringRepair = ui.drawFromScene("GACHA_RARE_1");
   runtime.active.scene = "title";
   assert.equal((await drawDuringRepair).ok, false);
   await repairing;
-  assert.equal(gachaHome.disabled, false);
   assert.equal(ui.canLeave().ok, true);
   runtime.gameAssets.gachaReady = () => ({ok:false,kind:"invalid_published_data"});
   ui.setScene("gacha");
@@ -213,39 +210,30 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(result.open, false);
 });
 
-test("Home navigation supplies only missing fixed Scene links", async t => {
+test("Home progress ignores reads from an obsolete catalog or visit", async t => {
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
   const createElement = () => ({children:[], append(...nodes) { this.children.push(...nodes); }});
   const progress = {...createElement(), replaceChildren() { this.children = []; }};
-  const controls = new Map([["[data-return-title]", {}], ["[data-home-quest]", {}],
-    ["[data-home-gacha]", {}], ["details", {}],
+  const controls = new Map([["details", {}],
     ["[role=status]", {}], ["[data-home-progress]", progress]]);
   const panel = {hidden:true, querySelector:selector => controls.get(selector)};
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
     querySelector:() => panel, addEventListener(){}, removeEventListener(){}, createElement,
   }});
-  const transitions = [];
   const pending = [];
   const gameAssets = {questCatalogRevision:"first", homeProgress() {
     return new Promise(resolve => pending.push(resolve));
   }};
   const runtime = {gameAssets};
   const view = installOfflineHomeView(runtime, {
-    current:() => true, navigate:name => { transitions.push(name); return {ok:true}; },
+    current:() => true,
   });
   try {
-    const back = controls.get("[data-return-title]");
     view.setScene("title");
-    await back.onclick();
     assert.equal(panel.hidden,true);
-    assert.deepEqual(transitions,[]);
-    view.setScene("home", new Set(["quest_select"]));
-    await controls.get("[data-home-quest]").onclick();
-    await controls.get("[data-home-gacha]").onclick();
-    await back.onclick();
+    view.setScene("home");
     assert.equal(panel.hidden,false);
-    assert.deepEqual(transitions,["gacha","title"]);
     const details = controls.get("details");
     details.open = true;
     const load = details.ontoggle();
@@ -1796,6 +1784,8 @@ test("a registered Gacha action requires the current Gacha Scene and no JSON tra
   const saveParty = actions.get("save_quest_party");
   assert.equal(saveParty.scene,"edit_quest_formation");
   assert.equal(actions.has("open_quest_party"),false);
+  assert.equal(actions.has("open_quest_select"),false);
+  assert.equal(actions.has("return_home"),false);
   runtime.active = {scene:"quest_select"};
   assert.equal((await saveParty.execute({})).ok,false);
   runtime.active = {scene:"edit_quest_formation"};

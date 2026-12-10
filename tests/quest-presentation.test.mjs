@@ -244,7 +244,7 @@ test("Quest selection disables unavailable entries and starts only the selected 
     if (failOnStart) return {ok:false,dataType:"game_assets",kind:"corrupt",
       path:"./assets/quest/9.json",error:"SHA-256 不一致"};
     return {ok:true};
-  }, () => assert.fail("Home was not selected"), async () => { checks++; return {ok:true}; },
+  }, async () => { checks++; return {ok:true}; },
   async () => { downloads++; return {ok:!failOnDownload}; });
   view.show([{quest_id:7,readiness:{ok:false,kind:"missing",error:"データ不足"}},
     {quest_id:9,wave_count:2,readiness:{ok:true}}],true,"first");
