@@ -429,7 +429,7 @@ async function start(networkOnly, signal, updateDeadline, confirmPreparedTitle) 
   });
   const sceneVersion = distribution.value.version;
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
-  runtime.returnHomeForQuestRecovery = returnHome;
+  runtime.returnForQuestRecovery = name => runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
   const homeView = installOfflineHomeView(runtime, {
     current:isCurrentRuntime, onError:showSceneError,
     navigate:name => runRepairableSceneAction(async () => {

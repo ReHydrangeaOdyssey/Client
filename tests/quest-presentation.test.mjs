@@ -1003,7 +1003,7 @@ test("Quest admission rejects a selection if the catalog changes during Scene re
   assert.deepEqual(reports,[result.error]);
 });
 
-test("Quest entry recovery returns Home only after the saved state can be checked", async t => {
+test("Quest recovery returns through the title only after the saved state can be checked", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
   t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
   const controls = new Map(["#quest-wave-retry", "#quest-wave-recover", "#quest-wave-status", "#error"]
@@ -1013,12 +1013,13 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   const events = [];
   let readable = false;
   let homeReady = false;
-  const runtime = {active:{scene:"quest_buttle"}, async returnHomeForQuestRecovery() {
-    events.push("home");
+  let savedState = {kind:"resume_confirmation",wave_index:3};
+  const runtime = {active:{scene:"quest_buttle"}, async returnForQuestRecovery(name) {
+    events.push(name);
     return {ok:homeReady};
   }};
   const lifecycle = installQuestBattleLifecycle(runtime, () => events.push("error"), {
-    async readRecovery() { events.push("read"); return {ok:readable,value:{kind:"resume_confirmation",wave_index:3}}; },
+    async readRecovery() { events.push("read"); return {ok:readable,value:savedState}; },
   });
   const enter = installOfflineQuestEntry(runtime, {});
   const attemptEntry = () => enter(() => assert.fail("Unverified recovery must block Quest admission"), 1);
@@ -1038,7 +1039,7 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.equal((await attemptEntry()).ok,false);
   readable = true;
   await recover.onclick();
-  assert.deepEqual(events,["read","error","read","home","error"]);
+  assert.deepEqual(events,["read","error","read","title","error"]);
   assert.match(controls.get("#quest-wave-status").textContent, /Wave 3 の再開データを確認しました/);
   homeReady = true;
   await recover.onclick();
@@ -1056,7 +1057,12 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   assert.match(controls.get("#quest-wave-status").textContent, /Wave 2/);
   assert.deepEqual(events, ["detach","free"]);
   await recover.onclick();
-  assert.deepEqual(events, ["detach","free","release","read","home"]);
+  assert.deepEqual(events, ["detach","free","release","read","title"]);
+  savedState = {kind:"reward"};
+  runtime.offerQuestEntryRecovery({savedWaveIndex:3});
+  await recover.onclick();
+  assert.deepEqual(events.slice(-2), ["read","home"]);
+  savedState = {kind:"resume_confirmation",wave_index:3};
   runtime.attachQuestBattle({wave:{wave_index:() => 2, free() {}},
     storage:{async release() { events.push("release failed"); throw new Error("lease unconfirmed"); }}}, {});
   assert.equal(lifecycle.stopForPresentationFailure(), true);
@@ -1075,7 +1081,7 @@ test("Quest entry recovery returns Home only after the saved state can be checke
   let markTransition;
   const transitioning = new Promise(resolve => { markTransition = resolve; });
   let failTransition;
-  runtime.returnHomeForQuestRecovery = () => {
+  runtime.returnForQuestRecovery = () => {
     markTransition();
     return new Promise(resolve => { failTransition = resolve; });
   };

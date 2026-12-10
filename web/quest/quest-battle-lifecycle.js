@@ -136,7 +136,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           waveStatus.textContent = `Wave ${recovery.wave_index} の再開データを確認しました。未保存の進行は失われる場合があります。`;
         else waveStatus.textContent = "再開待ちのクエストはありません。";
         if (battle) runtime.questBattle = null;
-        return runtime.returnHomeForQuestRecovery();
+        return runtime.returnForQuestRecovery(recovery.kind === "reward" ? "home" : "title");
       });
       const result = recovered.ok ? recovered.value : recovered;
       if (battle ? failedBattle !== battle : failedEntry !== entry) return;
@@ -147,7 +147,7 @@ export function installQuestBattleLifecycle(runtime, showError, {readRecovery = 
           waveRecover.hidden = waveRetry.hidden = true;
           waveStatus.textContent = `${savedWaveStatus(battle)} 実行権の解放を確認できませんでした。`;
         }
-        showError(result.error, "保存済みデータを確認してホームへ戻れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
+        showError(result.error, "保存済みデータを確認して復旧画面へ移れませんでした。", "QUEST_RECOVERY_RETURN_FAILED");
         return;
       }
       failedBattle = null;

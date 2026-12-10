@@ -57,7 +57,7 @@ export function installOfflineQuestEntry(runtime, {
       const message = started.userMessage ?? (started.questCleanupError
         ? "クエストの安全な停止を確認できませんでした。復旧案内を確認してください。"
         : started.savedWaveIndex !== undefined
-        ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。ホームからクエストを再開してください。`
+        ? `Wave ${started.savedWaveIndex} の開始データは保存済みです。復旧案内に従ってクエストを再開してください。`
         : started.code === "QUEST_CHECKPOINT_RECOVERY_REQUIRED" ? "保存の確定結果を確認してください。"
         : Object.hasOwn(questPartyMessages, started.code) ? questPartyMessages[started.code]
         : started.dataType === "game_assets" || Object.hasOwn(sceneErrors, started.code) ||
