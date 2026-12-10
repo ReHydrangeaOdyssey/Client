@@ -54,10 +54,10 @@ async function prepare({networkOnly,clientBuildId,validateCandidate,onProgress,o
       code: "CLIENT_DISTRIBUTION_MANIFEST_MISSING",
       startupMessage: "起動ページのビルド情報がありません。テスト配信の最初のページから開き直してください。"};
   const manifestUrl = new URL("./" + manifestPath, baseUrl);
-  const control = await caches.open(activeCacheName);
-  if (!activeBuild) await recoverStaticRevision(control, baseUrl);
+  const control = activeBuild ? null : await caches.open(activeCacheName);
+  if (control) await recoverStaticRevision(control, baseUrl);
   const activeUrl = new URL(activeCacheKey, baseUrl);
-  const activeName = await readActiveCacheName(control, activeUrl);
+  const activeName = control ? await readActiveCacheName(control, activeUrl) : null;
   if (activeName === null && !activeBuild) onInitial();
   if (activeName !== null && (!activeName.startsWith(staticPrefix) || !revisionPattern.test(activeName.slice(staticPrefix.length))))
     return {...corruptData("manifest", manifestPath, "invalid_active_reference"),

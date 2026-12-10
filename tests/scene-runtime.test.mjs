@@ -604,7 +604,7 @@ test("offline startup reconciles an interrupted activation only after OPFS readb
 });
 
 test("fixed Build Scene repair requires the durable Active reference and requests its pinned URL", async t => {
-  const globals = ["location", "navigator", "fetch", "reorsgClientBuildState"];
+  const globals = ["location", "navigator", "fetch", "caches", "reorsgClientBuildState"];
   const original = globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
   const previousBuild = selectedClientBuild();
   t.after(() => {
@@ -623,6 +623,12 @@ test("fixed Build Scene repair requires the durable Active reference and request
     value:new URL("builds/7/index.html", baseUrl)});
   Object.defineProperty(globalThis, "navigator", {configurable:true,
     value:{locks:{request:(_name, _options, work) => work({})}}});
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async name => {
+    assert.equal(name, build.cacheName, "Fixed startup must not read the obsolete Active pointer");
+    return {match:async () => undefined};
+  }}});
+  const startup = await prepareDistribution({activeBuild:build, clientBuildId:String(build.id)});
+  assert.equal(startup.diagnostic,"missing_cached_file");
   let fetched;
   let sceneResponse = () => new Response(null, {status:404});
   Object.defineProperty(globalThis, "fetch", {configurable:true,
