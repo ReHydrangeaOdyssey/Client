@@ -102,20 +102,20 @@ async function readFixedStorage(id, path, limit) {
   }
 }
 
-async function restoreFixedManifest(cache, active) {
+async function restoreFixedManifest(cache, active, persist = true) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
   if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
   const manifest = JSON.parse(new TextDecoder().decode(bytes));
   if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
     return null;
-  await cache.put(manifestUrl().href, new Response(bytes, {headers:{
+  if (persist) await cache.put(manifestUrl().href, new Response(bytes, {headers:{
     "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":active.manifestHash,
   }}));
   return manifest;
 }
 
-async function restoreFixedEntry(cache, id, entry) {
+async function restoreFixedEntry(cache, id, entry, persist = true) {
   if (!self.navigator?.storage?.getDirectory) return null;
   const path = entry.path.slice(2);
   const bytes = await readFixedStorage(id, path, entry.size_bytes);
@@ -125,7 +125,7 @@ async function restoreFixedEntry(cache, id, entry) {
     wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
   const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
   const response = new Response(bytes, {headers:{"Content-Type":type}});
-  await cache.put(url.href, response.clone());
+  if (persist) await cache.put(url.href, response.clone());
   return response;
 }
 
@@ -366,12 +366,13 @@ async function serveBootstrapInstallFile(clientId, hash, request) {
   }
   const relative = request.url.slice(bootstrapUrl(`__bootstrap_install/${hash}/`).length);
   const cache = await caches.open(name);
-  const manifest = await cachedManifest(cache, hash);
+  const manifest = await cachedManifest(cache, hash) ??
+    (install ? null : await restoreFixedManifest(cache, recovery, false));
   const entry = manifest?.files.find(file => file.path === "./" + relative);
   if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
   if (await bootEntryVerified(cache, entry)) return await cache.match(bootstrapUrl(relative)) ?? Response.error();
   if (!install) return manifest.schema_version === 3
-    ? await restoreFixedEntry(cache, recovery.id, entry) ?? Response.error() : Response.error();
+    ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
   const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
   const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
   const bytes = await readBootstrapBytes(received, entry.size_bytes);
@@ -386,10 +387,10 @@ async function prepareBootstrapRecovery(clientId) {
   if (!clientId || !active || pending || preparing || dictionaryJournal)
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   const cache = await caches.open(active.cacheName);
-  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
+  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active, false);
   const entry = manifest?.files.find(file => file.path === "./data/bootstrap-quest-recovery.js");
   if (manifest?.client_build_id !== active.id || !entry || (!await bootEntryVerified(cache, entry) &&
-      (manifest.schema_version !== 3 || !await restoreFixedEntry(cache, active.id, entry))))
+      (manifest.schema_version !== 3 || !await restoreFixedEntry(cache, active.id, entry, false))))
     return {ok:false, reason:"saved_recovery_build_unavailable"};
   bootstrapInstallers.delete(clientId);
   bootstrapRecoveryReaders.set(clientId, active);

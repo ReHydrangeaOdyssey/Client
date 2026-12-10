@@ -561,11 +561,14 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
     files:[{path:"./"+path, sha256:digest(bytes), size_bytes:Buffer.byteLength(bytes)}]});
   const hash = digest(raw);
   let recoverySource = bytes;
+  let manifestCached = true;
   let active = {id:42, manifestHash:hash, cacheName:"saved"};
   let storedSource = bytes;
   function directory() {
     return {getDirectoryHandle:async () => directory(),
-      getFileHandle:async () => ({getFile:async () => new Blob([storedSource])})};
+      getFileHandle:async name => ({getFile:async () => new Blob([
+        name === "static_manifest.json" ? raw : storedSource,
+      ])})};
   }
   const context = createContext({
     URL, Response, TextDecoder, crypto:globalThis.crypto,
@@ -573,8 +576,9 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
       navigator:{storage:{getDirectory:async () => directory()}},
       reorsgClientBuildState:async () => ({active})},
     caches:{has:async name => name === "saved", open:async () => ({
-      match:async url => url === root + "static_manifest.json" ? new Response(raw) : new Response(recoverySource),
-      put:async (_url, response) => { recoverySource = await response.text(); },
+      match:async url => url === root + "static_manifest.json"
+        ? (manifestCached ? new Response(raw) : undefined) : new Response(recoverySource),
+      put:async () => assert.fail("Quest recovery must not need a writable executable cache"),
     })},
     fetch:async () => assert.fail("Recovery must not read a different Build from the network"),
     file:{url:`${root}__bootstrap_install/${hash}/${path}`}, hash,
@@ -583,7 +587,9 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   const getModule = () => runInContext('serveBootstrapInstallFile("owner", hash, file)', context);
   assert.equal(await (await getModule()).text(), bytes);
+  manifestCached = false;
   recoverySource += " ";
+  assert.equal((await runInContext('prepareBootstrapRecovery("owner")', context)).hash, hash);
   assert.equal(await (await getModule()).text(), bytes);
   recoverySource += " ";
   storedSource += " ";

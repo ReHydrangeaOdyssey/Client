@@ -107,6 +107,10 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   } catch (exception) {
     reportBootFailure("check_active_build", exception);
     status.textContent = exception.message;
+    if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {
+      questRecovery.textContent = "クエストの保存データを確認";
+      questRecovery.hidden = false;
+    }
     retry.hidden = false;
   } finally {
     clearTimeout(timer);
