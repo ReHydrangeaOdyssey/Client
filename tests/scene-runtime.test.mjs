@@ -212,6 +212,16 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   receiptRequests.get(12)(receipt(12));
   await refreshOpenReceipt;
   assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
+  const lookupFailure = ui.refreshOfflineEconomy(12, true);
+  receiptRequests.get(12)({ok:false,error:"sync failed",kind:"recovery_required"});
+  await lookupFailure;
+  assert.equal(history.value,"12");
+  assert.equal(retry.hidden,false);
+  assert.equal(runtime.offlineEconomy.value.latestDraw,null);
+  const retryLookup = retry.onclick();
+  receiptRequests.get(12)(receipt(12));
+  await retryLookup;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
   const lookupBeforeClosing = ui.refreshOfflineEconomy(15, true);
   result.open = false;
   result.ontoggle();

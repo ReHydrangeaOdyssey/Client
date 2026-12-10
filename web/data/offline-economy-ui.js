@@ -19,7 +19,8 @@ function showOfflineDraw(panel, economy, renderCharacters, allowOpen) {
     option.textContent = String(id);
     return option;
   }));
-  if (receipt && ids.includes(receipt.gacha_operation_id)) history.value = String(receipt.gacha_operation_id);
+  const selectedId = receipt?.gacha_operation_id ?? economy.value?.lookupId;
+  if (ids.includes(selectedId)) history.value = String(selectedId);
   history.disabled = lookup.disabled = !ids.length;
   lookup.textContent = "結果を照会";
   retry.hidden = !syncFailure && (!lookupFailure || missing);
@@ -270,13 +271,13 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
           }
           if (receipt.kind === "receipt_missing") {
             return ok({...receipt.snapshot, latestDraw:null, recoveredDraw:null,
-              inventory:receipt.snapshot?.inventory ?? ok(null), lookupFailure:receipt});
+              inventory:receipt.snapshot?.inventory ?? ok(null), lookupFailure:receipt, lookupId:receiptId});
           }
           return ok({receiptIds:runtime.offlineEconomy?.value?.receiptIds ?? [],
             balances:null, owned:null,
             latestDraw:null, recoveredDraw:null,
             inventory:receipt.kind === "recovery_required" ? receipt : ok(null),
-            lookupFailure:receipt.kind !== "recovery_required" ? receipt : null});
+            lookupFailure:receipt.kind !== "recovery_required" ? receipt : null, lookupId:receiptId});
         })();
       if (!valid() || economy === null || (receiptId === null && pendingDrawReceipt !== null)) return;
       if (economy.ok && economy.value === null) {
