@@ -44,6 +44,7 @@ export class GameAssets {
   #playerId;
   #metadata;
   #clientBuild;
+  #fixedPreparation = Promise.resolve();
   #unreadableFixedFeatures = new Map();
   static #rejectedRevision = null;
   constructor(wasm, source, build, playerId = () => null, metadata = null, clientBuild = null) {
@@ -515,7 +516,14 @@ export class GameAssets {
 
   async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
     if (this.#questClock.wave) return redownload ? deferredGameAssetsSwitch() : this.status;
-    if (this.#clientBuild) return this.#prepareBuildData(redownload, onProgress, signal, repairKinds);
+    if (this.#clientBuild) {
+      // A later scan must see any repairs completed by the preceding preparation.
+      const prepared = this.#fixedPreparation.then(() => this.#questClock.wave
+        ? (redownload ? deferredGameAssetsSwitch() : this.status)
+        : this.#prepareBuildData(redownload, onProgress, signal, repairKinds));
+      this.#fixedPreparation = prepared;
+      return prepared;
+    }
     if (!navigator.locks) return fail("ゲームデータの排他保存を利用できません。");
     const result = await withGameAssetsWriter(async () => {
       const prepared = await boundary(() => this.#prepare(redownload, onProgress, signal));
