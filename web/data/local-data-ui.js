@@ -12,8 +12,9 @@ export function installLocalDataUI(view, {stopVoice, itemBalances}) {
     stopVoice();
     view.assets.invalidateDictionaries({generation:generationId, reason:"dictionary_generation_changed"});
   };
-  const deletion = new LocalDeletion(()=>{
-    stopVoice();view.assets.invalidateDictionaries({reason:"local_data_deleted"});
+  const deletion = new LocalDeletion(categories=>{
+    stopVoice();
+    if (categories.includes("cache")) view.assets.invalidateRuntimeAssets("local_cache_deleted");
     deletionChannel.postMessage({changed:true});
   },state=>{
     const balances=itemBalances(state);

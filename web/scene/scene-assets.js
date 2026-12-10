@@ -234,14 +234,21 @@ export class SceneAssets {
   }
   invalidateDictionaries({generation = this.dictionaryGenerationId, reason = "dictionary_invalidated"} = {}) {
     const previousGeneration = this.dictionaryGenerationId;
-    const tracked = [...this.#contentHashes];
-    const revision = ++this.#localChangeRevision;
-    this.#validation.clear();
-    this.#contentHashes.clear();
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
+    this.#invalidateRuntimeAssets(previousGeneration, generation, reason);
+  }
+  invalidateRuntimeAssets(reason) {
+    const generation = this.dictionaryGenerationId;
+    this.#invalidateRuntimeAssets(generation, generation, reason);
+  }
+  #invalidateRuntimeAssets(previousGeneration, generation, reason) {
+    const tracked = [...this.#contentHashes];
+    const revision = ++this.#localChangeRevision;
+    this.#validation.clear();
+    this.#contentHashes.clear();
     for (const [path, {hash}] of tracked)
       this.#notifyInvalidation(path, hash, hash, previousGeneration, generation, reason, revision);
   }
