@@ -6,7 +6,7 @@ export async function missingInitialScenePaths(readScene, assets, signal) {
   signal.throwIfAborted();
   if (!bytes.ok) return new Set();
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes.value);
-  const paths = assetPolicy("sceneDictionaryPaths", text, "scene_downloading");
+  const paths = assetPolicy("initialProgressAssetPaths", text);
   if (!paths.ok) return new Set();
   const missing = new Set();
   for (const path of paths.value) {

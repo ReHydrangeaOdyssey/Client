@@ -3,7 +3,7 @@ mod prepare;
 
 use crate::serialization::value::{Outcome, number};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct View {
@@ -16,6 +16,38 @@ pub struct View {
 impl View {
     pub fn validate_definition(scene: &Value) -> Result<(), &'static str> {
         Self::prepare(scene).map(drop)
+    }
+
+    pub fn initial_progress_asset_paths(scene: &Value) -> Outcome {
+        use super::scene::{collect_placed_dictionary_paths, select_bgm};
+
+        let view = Self::prepare(scene)?;
+        let visibility = view.visibility()?;
+        let mut paths = BTreeSet::new();
+        let critical = scene["critical"]
+            .as_array()
+            .ok_or("Invalid Scene critical references")?;
+        for entry in visibility["visible"]
+            .as_array()
+            .ok_or("Invalid Scene visibility")?
+        {
+            if (entry[1] == true || critical.contains(&entry[0]))
+                && let Some(reference) = entry[0].as_str()
+                && let Some(model) = view.models.get(reference)
+            {
+                collect_placed_dictionary_paths(&model["data"], &mut paths);
+            }
+        }
+        let selected = select_bgm(&scene["assets"]["bgm"], None)?;
+        for reference in critical.iter().chain(std::iter::once(&selected)) {
+            if let Some((kind @ ("bgm" | "se"), name)) = reference
+                .as_str()
+                .and_then(|reference| reference.split_once('.'))
+            {
+                collect_placed_dictionary_paths(&scene["assets"][kind][name], &mut paths);
+            }
+        }
+        Ok(json!(paths))
     }
 
     pub fn snapshot(&self) -> Value {

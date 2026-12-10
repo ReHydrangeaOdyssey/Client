@@ -60,6 +60,30 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
 }
 
 #[test]
+fn initial_progress_discovers_only_visible_and_required_assets() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut scene = json!({
+        "version":2, "scene":"scene_downloading",
+        "assets":{
+            "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{"idle":{"file":"./assets/audio/idle.hca"}},
+            "background":{"main":{"file":"./assets/ui/progress.png"}},
+            "ui":{"image":{}, "button":{}, "toggle button":{}, "window":{}},
+            "animation":{}
+        },
+        "asset_order":[], "critical":[], "prefetch":["se.idle"]
+    });
+    assert_eq!(
+        dispatch("initialProgressAssetPaths", &json!([scene.to_string()])).unwrap(),
+        json!(["./assets/audio/theme.hca", "./assets/ui/progress.png"])
+    );
+    scene["assets"]["bgm"]["other"] = json!({"file":"./assets/audio/other.hca"});
+    assert_eq!(
+        dispatch("initialProgressAssetPaths", &json!([scene.to_string()])).unwrap(),
+        json!(["./assets/ui/progress.png"])
+    );
+}
+
+#[test]
 fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
     use reorsg_client::assets::browser_policy::dispatch;
     let mut batch = json!({

@@ -80,13 +80,14 @@ export class SceneView {
         if (selected.value !== null) required.add(selected.value);
       }
       const eager = new Set(required);
-      if (!criticalOnly) for (const reference of scene.prefetch ?? []) eager.add(reference);
+      const prefetch = !criticalOnly && !this.requireVisibleAssets;
+      if (prefetch) for (const reference of scene.prefetch ?? []) eager.add(reference);
       for (const model of state.models.values()) {
-        if (eager.has(model.ref) || (!criticalOnly && model.prefetch)) this.load(state, model);
+        if (eager.has(model.ref) || (prefetch && model.prefetch)) this.load(state, model);
       }
       for (const reference of required) prepareSceneAudio(state, reference);
       if (!criticalOnly) {
-        for (const reference of scene.prefetch ?? []) prepareSceneAudio(state, reference);
+        if (prefetch) for (const reference of scene.prefetch ?? []) prepareSceneAudio(state, reference);
         if (selected.value !== null) prepareSceneAudio(state, selected.value);
       }
       for (const ref of required) {

@@ -304,14 +304,7 @@ fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a s
     }
 }
 
-fn collect_dictionary_asset_paths<'a>(
-    entry: &'a Value,
-    paths: &mut BTreeSet<&'a str>,
-    depth: usize,
-) -> Result<(), &'static str> {
-    if depth > MAX_ASSET_DEPTH {
-        return Err("Invalid nested asset reference");
-    }
+pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
     insert_dictionary_asset_path(entry, paths);
     if let Some(states) = entry["state"].as_object() {
         for state in states.values() {
@@ -325,6 +318,17 @@ fn collect_dictionary_asset_paths<'a>(
                 .filter_map(|texture| texture["plist"].as_str()),
         );
     }
+}
+
+fn collect_dictionary_asset_paths<'a>(
+    entry: &'a Value,
+    paths: &mut BTreeSet<&'a str>,
+    depth: usize,
+) -> Result<(), &'static str> {
+    if depth > MAX_ASSET_DEPTH {
+        return Err("Invalid nested asset reference");
+    }
+    collect_placed_dictionary_paths(entry, paths);
     for asset in shown_assets(entry) {
         collect_dictionary_asset_paths(&asset["data"], paths, depth + 1)?;
     }
