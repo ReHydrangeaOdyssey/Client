@@ -289,10 +289,11 @@ export class SceneView {
   }
 
   playAudio(state, reference, kind) {
-    prepareSceneAudio(state, reference)?.then(resource => {
-      if (resource && this.current === state && !state.disposed) {
-        this.audio?.play(resource, kind).catch(error => this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED"));
-      }
+    const isCurrent = () => this.current === state && !state.disposed;
+    return prepareSceneAudio(state, reference)?.then(resource => {
+      if (resource && isCurrent()) return this.audio?.play(resource, kind, null, isCurrent);
+    }).catch(error => {
+      if (isCurrent()) this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
     });
   }
   async playVideo(file,placement,layer,options={}) {

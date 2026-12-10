@@ -1523,7 +1523,7 @@ test("a registered Gacha action requires the current Gacha Scene and no JSON tra
   assert.deepEqual(draws,["GACHA_NORMAL_10"]);
 });
 
-test("Scene BGM selection has no implicit choice among multiple registrations", async () => {
+test("Scene audio uses explicit BGM selection and invalidates old effects after commit", async () => {
   const renderer = {canvas:{addEventListener(){},removeEventListener(){}},
     lost:false,setNodes(){},destroy(){}};
   const calls = [];
@@ -1587,6 +1587,26 @@ test("Scene BGM selection has no implicit choice among multiple registrations", 
   assert.equal(optional.value.selectedBgm,null);
   assert.match(optional.value.bgmError.message,/initial PCM unavailable/);
   await view.dispose(optional.value);
+
+  const sceneWithEffect = {...scene, assets:{...scene.assets, se:{tap:{file:"tap"}}}};
+  const effectScene = await view.prepare(sceneWithEffect, {});
+  assert.equal(view.commit(effectScene.value).ok, true);
+  let startEffect;
+  const admitted = new Promise(resolve => { startEffect = resolve; });
+  let finishEffect;
+  audio.play = async (_resource, kind, _prepared, isCurrent) => {
+    assert.equal(kind,"se");
+    startEffect(isCurrent);
+    await new Promise(resolve => { finishEffect = resolve; });
+  };
+  const effect = view.playAudio(effectScene.value,"se.tap","se");
+  const isEffectCurrent = await admitted;
+  assert.equal(isEffectCurrent(),true);
+  const next = await view.prepare(scene, {});
+  assert.equal(view.commit(next.value).ok,true);
+  assert.equal(isEffectCurrent(),false);
+  finishEffect();
+  await effect;
 });
 
 test("Rust Scene models update sprite state while JS retains image handles", async () => {
