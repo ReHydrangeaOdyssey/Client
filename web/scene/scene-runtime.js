@@ -19,6 +19,7 @@ export class SceneRuntime {
   #conditions = new Map();
   #bgmSelector = null;
   #questAuthorization;
+  #questLoadingOrigin;
   constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json"), questAuthorization = null) {
     this.#wasm = wasm;
     this.#adapters = adapters;
@@ -105,16 +106,20 @@ export class SceneRuntime {
   async transition(name, version, generation, authorization, stage) {
     const permitted = this.#adapters.canTransition?.(name, authorization);
     if (permitted?.ok === false) return permitted;
-    const questContinuation = this.#questAuthorization !== null && authorization === this.#questAuthorization
-      && this.#active?.scene === "loading" && name === "quest_buttle";
+    const previous = this.#active;
+    const inQuestLoading = this.#questAuthorization !== null && authorization === this.#questAuthorization
+      && previous?.scene === "loading";
+    const questContinuation = inQuestLoading && name === this.#questLoadingOrigin
+      ? "return" : inQuestLoading && name === "quest_buttle";
     const started = this.#call("beginTransition", name, version, generation, questContinuation);
     if (!started.ok) return started;
     const ticket = started.value;
-    this.#adapters.setLoading(true);
+    this.#adapters.setLoading(true, previous?.scene !== "loading");
     const prepared = await boundary(() => this.#prepare(ticket, stage));
     const result = prepared.ok ? prepared.value : prepared;
     const finished = this.#call("finishTransition", ticket, result.ok);
     if (!finished.ok) return finished;
+    if (result.ok) this.#questLoadingOrigin = name === "loading" ? previous?.scene : undefined;
     this.#adapters.setLoading(false);
     return result;
   }
@@ -174,6 +179,7 @@ export class SceneRuntime {
         const result = await stage(prepared.value, current);
         if (!result.ok) return result;
         staged = result.value;
+        if (result.canCommit && !result.canCommit()) return fail("Scene準備要求が失効しました");
         if (!current()) return fail("Scene準備中に配布データが変更されました");
       }
       // The Scene and its prepared Controller resources become visible in the same commit.
@@ -204,6 +210,7 @@ export class SceneRuntime {
     const scene = this.#active;
     if (reference === "start_game")
       return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
+    if (scene.scene === "loading") return fail("クエストの準備中です。");
     if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
     const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
     const button = this.#adapters.buttonData

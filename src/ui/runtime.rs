@@ -14,6 +14,7 @@ pub struct Runtime {
     json_owns_transition: bool,
     activation_transition_issued: bool,
     activation_quest_loading_committed: bool,
+    activation_quest_battle_attempted: bool,
 }
 fn index_names(value: &Value) -> Result<Vec<String>, &'static str> {
     let scenes = value["scenes"].as_array().ok_or("invalid Scene index")?;
@@ -64,8 +65,8 @@ impl Runtime {
                 if self.pending.as_ref() != Some(&a[0]) {
                     return Err("stale Scene completion");
                 }
-                if self.activating && a[1] == true && a[0]["name"] == "loading" {
-                    self.activation_quest_loading_committed = true;
+                if self.activating && a[1] == true {
+                    self.activation_quest_loading_committed = a[0]["name"] == "loading";
                 }
                 self.pending = None;
                 Ok(Value::Null)
@@ -82,6 +83,7 @@ impl Runtime {
                 self.activating = true;
                 self.activation_transition_issued = false;
                 self.activation_quest_loading_committed = false;
+                self.activation_quest_battle_attempted = false;
                 Ok(Value::Null)
             }
             "finishActivation" => {
@@ -171,8 +173,11 @@ impl Runtime {
         if self.json_owns_transition {
             return Err("この入力の遷移先はScene JSONで指定されています");
         }
-        let quest_continuation =
-            self.activation_quest_loading_committed && a[0] == "quest_buttle" && a[3] == true;
+        let quest_continuation = self.activation_quest_loading_committed
+            && ((a[0] == "quest_buttle"
+                && a[3] == true
+                && !self.activation_quest_battle_attempted)
+                || a[3] == "return");
         if self.activating && self.activation_transition_issued && !quest_continuation {
             return Err("同じ入力から複数の画面遷移はできません");
         }
@@ -194,7 +199,11 @@ impl Runtime {
             .ok_or("invalid Scene generation")?;
         if self.activating {
             self.activation_transition_issued = true;
-            self.activation_quest_loading_committed = false;
+            if quest_continuation && a[3] == true {
+                self.activation_quest_battle_attempted = true;
+            } else if a[3] == "return" {
+                self.activation_quest_loading_committed = false;
+            }
         }
         let ticket =
             json!({"request":self.serial,"version":a[1],"generation":generation,"name":name});

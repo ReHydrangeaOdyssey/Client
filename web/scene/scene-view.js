@@ -34,10 +34,10 @@ export class SceneView {
     this.input = new SceneInput(this);
   }
 
-  setLoading(value) {
+  setLoading(value, overlay = true) {
     this.loading = value;
     this.cancelPointer();
-    this.setLoadingUI(value);
+    this.setLoadingUI(value && overlay);
   }
 
   command(state, method, ...args) { return JSON.parse(state.core.call(method, JSON.stringify(args))); }

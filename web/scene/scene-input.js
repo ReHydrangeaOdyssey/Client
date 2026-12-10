@@ -37,6 +37,7 @@ export class SceneInput {
 
   press(event) {
     const view = this.view;
+    if (view.current?.scene?.scene === "loading") return;
     if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
     try {
       if (view.renderer.preparePointerDown?.() === false) return;
@@ -126,7 +127,8 @@ export class SceneInput {
 
   wheel(event) {
     const view = this.view;
-    if (view.loading || !view.current || !view.renderer.view || event.deltaMode !== 0) return;
+    if (view.loading || !view.current || view.current.scene?.scene === "loading" ||
+        !view.renderer.view || event.deltaMode !== 0) return;
     const viewport = view.renderer.view;
     const origin = view.renderer.pointerOrigin();
     if (!origin) return;
