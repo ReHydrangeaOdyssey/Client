@@ -33,7 +33,8 @@ export async function checkAndActivateGameDataRevision({
       return confirmCriticalSceneFiles(schema.value, assets);
     },
   };
-  const activated = await activateStagedDistribution(startup.value.version, startup.value.clientBuildId, dictionaryCandidate);
+  const activated = await activateStagedDistribution(
+    startup.value.version, startup.value.clientBuildId, dictionaryCandidate, current);
   if (!activated.ok) return {...activated, userMessage:gameDataError(activated, "STATIC_REVISION_ACTIVATION_FAILED",
     "修正版を適用できませんでした。別のタブで Client を開いている場合は閉じてから再試行してください。")};
   location.reload();

@@ -3521,8 +3521,13 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   assert.deepEqual(await activeDictionary(), first);
   assert.equal(await control.get(activeUrl).clone().text(), oldName);
   operatorAllowsUpdate = true;
+  const stale = await activateStagedDistribution(next.version,8,candidate, () => false);
+  assert.equal(stale.diagnostic, "revision_view_changed");
+  assert.equal(activationRequests, 0);
+  assert.deepEqual(await activeDictionary(), first);
+  assert.equal(await control.get(activeUrl).clone().text(), oldName);
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,false);
-  assert.equal(titleChecks,2);
+  assert.equal(titleChecks,3);
   assert.equal(activationRequests,1);
   assert.deepEqual(await activeDictionary(),first);
   assert.deepEqual(Buffer.from(env.files.get(obsoletePath)),userBytes);
@@ -3534,7 +3539,7 @@ async function checkDictionaryGroupActivation(t, keepAllSources) {
   assert.equal(await control.get(activeUrl).clone().text(),oldName);
   accepted = true;
   assert.equal((await activateStagedDistribution(next.version,8,candidate)).ok,true);
-  assert.equal(titleChecks,3);
+  assert.equal(titleChecks,4);
   assert.equal(activationRequests,2);
   const publishedDictionary = await activeDictionary();
   assert.equal(publishedDictionary.generation_id,2);

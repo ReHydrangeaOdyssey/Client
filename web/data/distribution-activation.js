@@ -18,11 +18,11 @@ import {activeCacheKey, staticUpdateJournalKey, activeCacheName, revisionPattern
   staticManifestPath} from "./distribution-cache-names.js";
 
 
-export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null) {
+export async function activateStagedDistribution(version, clientBuildId, dictionaryCandidate = null, current = () => true) {
   const locks = ["reorsg-quest-run", "offline-economy-write", "reorsg-quest-party", ...ASSET_STORAGE_WRITE_LOCKS];
   const result = await boundary(() => withLocks(locks, async () => {
     if (await questBlocksDataSwitch()) return {...fail("クエストの再開データや未確認の報酬があるため、配布データの切り替えを保留しています。"), kind:"deferred"};
-    return publishStagedDistribution(version, clientBuildId, dictionaryCandidate);
+    return publishStagedDistribution(version, clientBuildId, dictionaryCandidate, current);
   }));
   return result.ok ? result.value : result;
 }
@@ -61,7 +61,7 @@ async function prepareActivationCache(staging, next, version, baseUrl) {
   return cache;
 }
 
-async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate) {
+async function publishStagedDistribution(version, clientBuildId, dictionaryCandidate, current) {
   if (!revisionPattern.test(version)) return fail("起動データの識別情報が不正です。");
   const baseUrl = distributionBaseUrl();
   const control = await caches.open(activeCacheName);
@@ -100,6 +100,8 @@ async function publishStagedDistribution(version, clientBuildId, dictionaryCandi
     if (!operator.value.enabled) return {...fail("運営が素材辞書の更新を停止しています。"),
       kind:"deferred", diagnostic:"operator_dictionary_update_disabled"};
   }
+  if (!current()) return {...fail("配布データの確認画面が更新されました。"),
+    kind:"deferred", diagnostic:"revision_view_changed"};
   await writeStaticJournalStage(control, journalUrl, journal, "staging");
   try {
     await trackDestinationWrites(operationId, destinations, async () => {
