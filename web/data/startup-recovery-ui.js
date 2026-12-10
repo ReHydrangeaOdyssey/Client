@@ -64,7 +64,7 @@ export function showStartupDistributionStatus(outcome) {
   if (outcome.publication) {
     const {stored, total} = outcome.publication;
     distributionStatus.textContent = "配布ファイルの保存 " + stored + "/" + total + " 件" +
-      (stored < total ? "。一部の機能はデータを取得するまで利用できません。" : "。");
+      (stored < total ? "。残りの配布ファイルを取得すると準備が完了します。" : "。");
   }
   showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), outcome);
 }
@@ -73,9 +73,8 @@ export function showStartupRecovery(outcome, {
   signal, startupPhase, retry, redownload, recoveryDescription, message, startupErrorContext,
 }) {
   document.querySelector("#loading").hidden=true;
-  if (outcome.setup) retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行" : "タイトルへ進む";
-  if (outcome.setup && outcome.publication && outcome.publication.stored < outcome.publication.total)
-    retry.textContent = "準備済みの機能を利用";
+  retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行"
+    : outcome.setup ? "初回準備を再試行" : "起動を再試行";
   recoveryDescription.textContent = outcome.setup
     ? "初回準備が完了するとタイトルが開きます。以下の案内を確認してください。"
     : "タイトルを準備できませんでした。";
@@ -85,11 +84,14 @@ export function showStartupRecovery(outcome, {
     ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
     : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
-  startupErrorContext.hidden = signal.aborted || typeof outcome.path !== "string";
+  const path = outcome.path ?? outcome.logContext?.path;
+  startupErrorContext.hidden = signal.aborted || typeof path !== "string";
   if (!startupErrorContext.hidden) {
-    const cause = typeof outcome.diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(outcome.diagnostic)
-      ? `\n原因コード：${outcome.diagnostic}` : "";
-    startupErrorContext.querySelector("p").textContent = `処理：${startupPhase}\n対象：${outcome.path}${cause}`;
+    const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
+    const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
+      ? `\n原因コード：${diagnostic}` : "";
+    const phase = outcome.logContext?.stage ?? startupPhase;
+    startupErrorContext.querySelector("p").textContent = `処理：${phase}\n対象：${path}${cause}`;
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";

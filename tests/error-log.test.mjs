@@ -16,6 +16,29 @@ import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
 import {SceneView} from "../web/scene/scene-view.js";
+import {showStartupRecovery} from "../web/data/startup-recovery-ui.js";
+
+test("startup recovery displays the failed step and resets the retry label", (t) => {
+  const globals = ["document", "window", "navigator"];
+  const descriptors = globals.map(name => Object.getOwnPropertyDescriptor(globalThis,name));
+  t.after(() => globals.forEach((name,index) => descriptors[index]
+    ? Object.defineProperty(globalThis,name,descriptors[index]) : delete globalThis[name]));
+  const loading = {};
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{querySelector:() => loading}});
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{isSecureContext:true}});
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{storage:{getDirectory(){}}}});
+  const details = {};
+  const ui = {signal:{aborted:false},startupPhase:"previous step",retry:{},redownload:{},
+    recoveryDescription:{},message:{},startupErrorContext:{querySelector:() => details}};
+  showStartupRecovery({setup:true,publication:{stored:1,total:2}},ui);
+  assert.equal(ui.retry.textContent,"初回準備を再試行");
+  showStartupRecovery({kind:"deferred",logContext:{stage:"sync_active_dictionary_pointer",
+    path:"./assets/dict/active.json",diagnostic:"readback_failed"}},ui);
+  assert.equal(ui.retry.textContent,"起動を再試行");
+  assert.equal(ui.startupErrorContext.hidden,false);
+  assert.equal(details.textContent,
+    "処理：sync_active_dictionary_pointer\n対象：./assets/dict/active.json\n原因コード：readback_failed");
+});
 
 test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
   const document = {querySelector: () => ({content:"42"})};
