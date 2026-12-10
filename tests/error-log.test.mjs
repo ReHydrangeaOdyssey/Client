@@ -473,8 +473,9 @@ test("Build trials commit the Build and dictionary together only on a matching s
   let state = {active:old, pending, dictionaryJournal:journal};
   const notifications = [];
   const warnings = [];
+  let now = 1000;
   const context = createContext({
-    performance:{timeOrigin:0, now:() => 1000},
+    performance:{timeOrigin:0, now:() => now},
     console:{warn:code => warnings.push(code)},
     self:{addEventListener(){}, reorsgClientBuildState:async change => (state = change(state) ?? state),
       clients:{async get(id) {
@@ -491,6 +492,14 @@ test("Build trials commit the Build and dictionary together only on a matching s
   const handle = () => runInContext("handleBuildMessage(event)", context);
   assert.equal((await handle()).ok, false);
   assert.equal(state.active, old);
+  now = pending.expiresAt;
+  context.event.data.dictionaryHash = candidate.dictionary.manifest_sha256;
+  assert.equal((await handle()).reason, "candidate_startup_timeout");
+  assert.equal(state.active, old);
+  assert.equal(state.pending, null);
+  assert.equal(state.interrupted.diagnostic, "candidate_startup_timeout");
+  now = 1000;
+  state = {active:old, pending, dictionaryJournal:journal};
   context.event.data.type = "client-build-rollback";
   context.event.data.path = "./assets/scene/title.json";
   context.event.data.diagnostic = "missing_cached_file";

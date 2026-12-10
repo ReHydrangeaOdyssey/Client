@@ -670,9 +670,17 @@ async function handleBuildMessage(event) {
   }
   let peers;
   let handled = false;
+  let expired = false;
   await self.reorsgClientBuildState(current => {
     const pending = current.pending;
     if (!pending || pending.id !== event.data.trialId || pending.candidate?.id !== buildId) return;
+    if ((type === "client-build-confirm" && pending.bootClient === clientId ||
+         type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) &&
+        trialClock() >= pending.expiresAt) {
+      handled = expired = true;
+      peers = current.preparing?.peers;
+      return interruptedTrial(current, pending, "candidate_startup_timeout");
+    }
     if (type === "client-build-confirm" && pending.bootClient === clientId &&
         event.data.manifestHash === pending.candidate.manifestHash &&
         event.data.dictionaryGeneration === pending.candidate.dictionary?.generation_id &&
@@ -702,6 +710,7 @@ async function handleBuildMessage(event) {
   if (!handled) return {ok:false};
   trialWatchdogs.get(event.data.trialId)?.();
   if (peers) await notifyBuildPeers(peers, "client-build-reload");
+  if (expired && type === "client-build-confirm") return {ok:false, reason:"candidate_startup_timeout"};
   return {ok:true};
 }
 
