@@ -69,9 +69,11 @@ export async function cacheFile(cache, entry, baseUrl) {
   return result.value;
 }
 
-export async function storeStaticFile(parts, bytes, entry, kind) {
+export async function storeStaticFile(parts, bytes, entry, kind, signal) {
+  signal?.throwIfAborted();
   const parent = await opfsDirectory(parts.slice(0, -1), true);
-  const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), undefined, entry.sha256);
+  signal?.throwIfAborted();
+  const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), signal, entry.sha256);
   return verifiedBytes(await handle.getFile(), entry, kind);
 }
 

@@ -11,11 +11,11 @@ import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-nam
 import {buildStorageParts} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
 
-async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive, signal, onBytes}) {
+async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
   signal?.throwIfAborted();
   const url = new URL(entry.path, scope);
   const parts = buildStorageParts(candidate.id, entry.path);
-  const stored = repairActive && await readOpfsFileIfPresent(parts);
+  const stored = reuseStored && await readOpfsFileIfPresent(parts);
   const verifiedStored = stored && await verifiedBytes(stored, entry, "static");
   let collected = await verifyCachedStaticFile(cache, url, entry, "static");
   if (!collected.ok) {
@@ -36,7 +36,7 @@ async function prepareFile(cache, candidate, entry, scope, contentType, {readSou
   }
   if (verifiedStored?.ok) return verifiedStored;
   signal?.throwIfAborted();
-  return storeStaticFile(parts, collected.value, entry, "static");
+  return storeStaticFile(parts, collected.value, entry, "static", signal);
 }
 
 function validateBuildMarkers(candidate, contents) {
@@ -120,12 +120,12 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   await cacheDistributionManifest(cache, manifestUrl, candidate.bytes, candidate.manifestHash);
   if (!manifestMatches) {
     const savedManifest = await storeStaticFile(manifestParts, candidate.bytes,
-      {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest");
+      {path:staticManifestPath, size_bytes:candidate.bytes.byteLength, sha256:candidate.manifestHash}, "manifest", signal);
     if (!savedManifest.ok) return savedManifest;
   }
   const contents = new Map();
   const unavailable = new Map();
-  const sourceOptions = {readSource, repairActive, signal};
+  const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
   let received = 0;
   const progress = bytes => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
     {received:received + bytes});

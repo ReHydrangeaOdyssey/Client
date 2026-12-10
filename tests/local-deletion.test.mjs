@@ -6,6 +6,8 @@ import test from "node:test";
 import {importSelectedAsset, recoverAssetOperations, repairCommittedImportedAsset, repairCommittedImportedAssets,
   requireSettledAssetOperations, withAssetImportJob} from "../web/data/asset-operation-recovery.js";
 import {LocalDeletion} from "../web/data/local-deletion.js";
+import {storeStaticFile} from "../web/data/distribution-files.js";
+import {stageClientBuild} from "../web/data/client-build-candidate.js";
 import {installAssetSettingsUI} from "../web/data/asset-settings-ui.js";
 import {repairSavedDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary-release.js";
 import {checkGameplayEntry, prepareStartupGameData} from "../web/data/startup-game-data.js";
@@ -320,6 +322,48 @@ function browser() {
     if(idbDescriptor)Object.defineProperty(globalThis,"indexedDB",idbDescriptor);else delete globalThis.indexedDB;
   }};
 }
+
+test("cancelling a static distribution write preserves the previous committed file", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const parts = ["game", "versions", "7", "index.html"];
+  const path = parts.join("/");
+  const bytes = new TextEncoder().encode("new shell");
+  const entry = {path:"index.html", size_bytes:bytes.length, sha256:createHash("sha256").update(bytes).digest("hex")};
+  const controller = new AbortController();
+  env.files.set(path, "previous shell");
+  env.beforeWrites.set(path, () => controller.abort());
+  await assert.rejects(storeStaticFile(parts, bytes, entry, "static", controller.signal), {name:"AbortError"});
+  assert.equal(env.files.get(path), "previous shell");
+  assert.deepEqual(env.writes, []);
+});
+
+test("initial distribution rebuilds a missing cache entry from a verified staged OPFS file", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const prior = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => prior ? Object.defineProperty(globalThis, "caches", prior) : delete globalThis.caches);
+  const entries = new Map();
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async () => ({
+    put:async (url, response) => entries.set(String(url), response),
+    match:async url => entries.get(String(url))?.clone(),
+  })}});
+  const root = "https://client.invalid/";
+  const bytes = new TextEncoder().encode("pinned manifest");
+  const hash = data => createHash("sha256").update(data).digest("hex");
+  const html = "verified shell";
+  env.files.set("game/versions/7/static_manifest.json", new Blob([bytes]));
+  env.files.set("game/versions/7/index.html", html);
+  const candidate = {id:7, bytes, manifestHash:hash(bytes),
+    files:[{path:"./index.html", size_bytes:html.length, sha256:hash(html)}]};
+  const staged = await stageClientBuild(candidate, root, () => {}, {
+    initial:true, readSource:() => assert.fail("Verified staged bytes must be reused"),
+  });
+  assert.equal(staged.ok, false);
+  assert.match(staged.error, /Service Worker/);
+  assert.equal(await entries.get(root + "index.html").text(), html);
+  assert.deepEqual(env.writes, []);
+});
 
 test("fixed dictionary repair downloads only files missing from the verified local generation", async t => {
   const env = browser();
