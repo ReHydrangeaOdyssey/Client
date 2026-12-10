@@ -215,7 +215,7 @@ import {installDisplayModelSettings} from "../web/quest/display-settings/display
 import {readCharacterMovementModel, resolveCharacterDisplay, saveCharacterDisplaySelection, removeCharacterDisplaySelection} from "../web/quest/display-settings/character-display-settings.js";
 import {activateDictionaryGeneration, activeDictionaryMatchesManifest, planStaticDictionaryReplacement,
   prepareDictionaryFromRevision, repairActiveDictionaryGeneration} from "../web/data/dictionary/dictionary-staging.js";
-import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-generation.js";
+import {syncDictionaryPointer} from "../web/data/dictionary/dictionary-pointer.js";
 import {appendImportItems, completeImportEnumeration, createImportJob, listWaitingImportJobs} from "../web/data/legacy-import/asset-import-records.js";
 import {commitDirectImportBatch, prepareDirectImportBatch} from "../web/data/legacy-import/asset-import-batches.js";
 import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFiles} from "../web/data/legacy-import/asset-import-controller.js";

@@ -7,9 +7,6 @@ import {managedAssetInventory, managedAssetMarker} from "../managed-assets/manag
 import {policy} from "./dictionary-policy.js";
 import {ACTIVE_RECORD_FILENAME, readActiveRecord} from "./dictionary-pointer.js";
 
-export {policy} from "./dictionary-policy.js";
-export {ACTIVE_DICTIONARY_PATH, readActiveRecord, syncDictionaryPointer} from "./dictionary-pointer.js";
-
 const EXTENSIONS = ["png", "jpg", "hca", "usm", "plist", "ExportJson"];
 const FILENAME = "assets_dict.json";
 const STAGING_PATH = ["cache", "temp", "asset_dictionary"];

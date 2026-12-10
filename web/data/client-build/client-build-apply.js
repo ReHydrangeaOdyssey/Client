@@ -2,7 +2,8 @@ import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} f
 import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
-import {prepareVersionedDictionary, readActiveRecord} from "../dictionary/dictionary-generation.js";
+import {prepareVersionedDictionary} from "../dictionary/dictionary-generation.js";
+import {readActiveRecord} from "../dictionary/dictionary-pointer.js";
 import {planStaticDictionaryReplacement} from "../dictionary/dictionary-staging.js";
 import {managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {openBuildFile} from "./client-build-storage.js";
