@@ -28,13 +28,6 @@ function relativeAssetPath(path) {
   return path.slice(ASSET_PATH_PREFIX.length);
 }
 
-function matchesRelocationSource(record, path, evidence) {
-  return record?.schema_version === 1 && record.path === path &&
-    record.import_id === evidence.import_id && record.original_filename === evidence.original_filename &&
-    record.candidate_group_sha256 === evidence.source_group &&
-    record.size_bytes === evidence.size_bytes && record.sha256 === evidence.sha256;
-}
-
 async function relocationEvidence(previous, next, extension, path, size, sha256, group = null, snapshotReceipt) {
   const receipt = snapshotReceipt === undefined ? await readAssetVerification(path) : snapshotReceipt;
   if (!receipt) return null;
@@ -121,14 +114,14 @@ async function verifyRecordedRelocation(entry, {
     if (targetSet.has(source)) {
       const snapshot = existing[source];
       if (!snapshot || snapshot.size_bytes !== entry.size_bytes || snapshot.sha256 !== entry.sha256 ||
-          !matchesRelocationSource(snapshot.receipt, source, evidence))
+          !policy("dictionaryRelocationSourceMatches", snapshot.receipt, source, evidence))
         throw new Error("保持する複製先が旧辞書・取込記録と一致しません。");
       continue;
     }
     const member = byPath.get(source);
     if (member?.relocation_source !== entry.path || member.size_bytes !== entry.size_bytes ||
         member.sha256 !== entry.sha256 ||
-        !matchesRelocationSource(await readAssetVerification(source), source, evidence))
+        !policy("dictionaryRelocationSourceMatches", await readAssetVerification(source), source, evidence))
       throw new Error("素材の複製先が旧辞書・取込記録と一致しません。");
   }
 }

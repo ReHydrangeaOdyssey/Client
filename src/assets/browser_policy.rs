@@ -125,6 +125,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
+        "dictionaryRelocationSourceMatches" => Ok(Value::Bool(
+            dictionary_revision::relocation_source_matches(&a[0], &a[1], &a[2]),
+        )),
         "dictionaryRelocationTargetSnapshots" => Ok(
             dictionary_revision::valid_relocation_target_snapshots(&a[0], &a[1]),
         ),

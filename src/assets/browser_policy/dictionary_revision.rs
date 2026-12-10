@@ -450,3 +450,17 @@ pub(super) fn dictionary_relocation_evidence(a: &Value) -> Result<Value, &'stati
         "source_paths":old["paths"],"source_group":group,"import_id":receipt["import_id"]
     }))
 }
+
+pub(super) fn relocation_source_matches(receipt: &Value, path: &Value, evidence: &Value) -> bool {
+    receipt["schema_version"] == 1
+        && receipt["path"] == *path
+        && [
+            ("import_id", "import_id"),
+            ("original_filename", "original_filename"),
+            ("candidate_group_sha256", "source_group"),
+            ("size_bytes", "size_bytes"),
+            ("sha256", "sha256"),
+        ]
+        .into_iter()
+        .all(|(stored, expected)| receipt.get(stored) == evidence.get(expected))
+}
