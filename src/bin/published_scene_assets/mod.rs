@@ -58,10 +58,14 @@ pub(crate) fn missing_feature_scenes(
     includes_feature: impl Fn(&str) -> bool,
 ) -> Vec<String> {
     let mut missing = Vec::new();
-    if (includes_feature("gacha_json") || includes_feature("quest_json"))
-        && !published.contains("home")
-    {
-        missing.push("./assets/scene/home.json: offline_required_scene_missing".to_owned());
+    if includes_feature("gacha_json") || includes_feature("quest_json") {
+        for name in ["home", "unit_enhancement"] {
+            if !published.contains(name) {
+                missing.push(format!(
+                    "./assets/scene/{name}.json: offline_required_scene_missing"
+                ));
+            }
+        }
     }
     for (feature, required) in [
         ("gacha_json", &["gacha", "unit", "unit_list"][..]),
@@ -359,6 +363,7 @@ mod tests {
         assert!(missing_scenes.contains("gacha.json: gacha_json_required_scene_missing"));
         assert!(missing_scenes.contains("unit_list.json: gacha_json_required_scene_missing"));
         assert!(missing_scenes.contains("home.json: offline_required_scene_missing"));
+        assert!(missing_scenes.contains("unit_enhancement.json: offline_required_scene_missing"));
         assert!(missing_scenes.contains("unit.json: quest_json_required_scene_missing"));
         assert!(
             missing_scenes.contains("edit_quest_formation.json: quest_json_required_scene_missing")
