@@ -64,7 +64,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
           async onInitialScene(definition) {
             if (!progressCanvas) return;
             const preview = await displayInitialProgressScene(wasm, {
-              ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError,
+              ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError, signal,
             });
             if (preview.ok) closePreview = preview.value;
             else onError(preview.error, preview.code);

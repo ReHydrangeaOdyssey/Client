@@ -797,6 +797,13 @@ test("an unparseable initial progress index leaves the HTML progress available",
   });
   assert.equal(failed.ok,false);
   assert.equal(canvas.hidden,true);
+  const controller = new AbortController();
+  controller.abort();
+  const cancelled = await displayInitialProgressScene(core, {
+    canvas, index:{scenes:[]}, version:"candidate", onError() {}, signal:controller.signal,
+  });
+  assert.equal(cancelled.ok,false);
+  assert.equal(canvas.hidden,true);
 });
 
 test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {

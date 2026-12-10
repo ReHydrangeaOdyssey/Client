@@ -767,7 +767,7 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
             component:"startup", operation:"display_import_progress", detail,
           });
           const attempt = await boundary(() => displayInitialProgressScene(rustCore(), {
-            canvas, index, version, sceneBytes:scene.value, onError,
+            canvas, index, version, sceneBytes:scene.value, onError, signal,
           }));
           const preview = attempt.ok ? attempt.value : attempt;
           if (preview.ok) closeProgressScene = preview.value;
