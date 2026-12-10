@@ -67,6 +67,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   let postponed = null;
   let attempted = null;
   let peerStopped = false;
+  let peerStopFailed = false;
 
   function show(message) {
     for (const element of status) element.textContent = message;
@@ -186,7 +187,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   async function check(manual = false, startup = null) {
-    if (checking || applying || peerStopped || (!manual && !activeBuild)) return;
+    if (checking || applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
     checking = true;
     const expected = activeBuild;
     let release;
@@ -210,7 +211,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   }
 
   async function applyPrepared() {
-    if (!prepared || checking || applying || peerStopped) return;
+    if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
     const selection = prepared;
     applying = true;
     const previousInert = document.body.inert;
@@ -237,14 +238,14 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
 
   for (const button of apply) button.addEventListener("click", () => void applyPrepared());
   for (const button of defer) button.addEventListener("click", () => {
-    if (!prepared || applying) return;
+    if (!prepared || checking || applying || peerStopped || peerStopFailed) return;
     postponed = prepared.candidate.manifestHash;
     prepared = null;
     showActions();
     show("Clientの更新を延期しました。");
   });
   for (const button of discard) button.addEventListener("click", async () => {
-    if (!attempted || checking || applying || peerStopped ||
+    if (!attempted || checking || applying || peerStopped || peerStopFailed ||
         !window.confirm("取得した更新候補を削除しますか？")) return;
     const candidate = attempted;
     applying = true;
@@ -266,18 +267,19 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
     if (event.data?.type === "client-build-close-window")
       show("別の画面でClientを更新しようとしています。このタブまたはウィンドウを閉じてください。");
     if (event.data?.type === "client-build-freeze") {
-      if (!checking && !applying && canApply()) {
-        peerStopped = true;
+      if (!peerStopped && !peerStopFailed && !checking && !applying && canApply()) {
         document.body.inert = true;
-        try { stopRuntime(); }
-        catch {
-          event.ports[0]?.postMessage({stopped:false});
-          return;
+        try {
+          stopRuntime();
+          peerStopped = true;
+        } catch (exception) {
+          peerStopFailed = true;
+          logFailure({exception}, "stop_peer_runtime", activeBuild);
         }
       }
       event.ports[0]?.postMessage({stopped:peerStopped});
     }
-    if (event.data?.type === "client-build-reload" && peerStopped) location.reload();
+    if (event.data?.type === "client-build-reload" && (peerStopped || peerStopFailed)) location.reload();
   });
   for (const button of buttons) {
     button.disabled = false;

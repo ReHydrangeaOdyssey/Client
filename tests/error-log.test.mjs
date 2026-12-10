@@ -607,6 +607,33 @@ test("startup update discovery expires and aborts its requests without waiting f
   assert.equal(signals.length, requests);
 });
 
+test("a failed peer Runtime stop cannot acknowledge a subsequent Client update freeze", t => {
+  let receive;
+  let stops = 0;
+  let reloads = 0;
+  const globals = {
+    window:{isSecureContext:true,addEventListener(){}},
+    document:{body:{inert:false},querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
+    navigator:{locks:{},serviceWorker:{addEventListener(_type, listener) { receive = listener; }}},
+    location:{reload() { reloads++; }},
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  installClientBuildUpdate(() => true, () => { stops++; throw new Error("Runtime stop failed"); });
+  const replies = [];
+  const freeze = {data:{type:"client-build-freeze"},ports:[{postMessage:reply => replies.push(reply)}]};
+  receive(freeze);
+  receive(freeze);
+  assert.equal(stops,1);
+  assert.deepEqual(replies,[{stopped:false},{stopped:false}]);
+  assert.equal(document.body.inert,true);
+  receive({data:{type:"client-build-reload"}});
+  assert.equal(reloads,1);
+});
+
 test("automatic dictionary application stops before contacting the operator when disabled locally", async t => {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   t.after(() => {
