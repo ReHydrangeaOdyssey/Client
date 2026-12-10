@@ -20,23 +20,29 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
       const started = now();
       const elapsed = () => now() - started;
       let stage = "戦闘画面を検証中";
+      let stageCode = "battle_scene_validation";
       let timeout;
       const expire = () => {
-        if (timeout || elapsed() < QUEST_LOADING_TIMEOUT_MS) return timeout;
-        const message = `クエストの準備が時間内に終わりませんでした（${stage}）。安全な停止を確認しています。`;
-        timeout = {...fail(message), code:"QUEST_LOADING_TIMEOUT", userMessage:message};
+        if (timeout) return timeout;
+        const elapsedMs = elapsed();
+        if (elapsedMs < QUEST_LOADING_TIMEOUT_MS) return undefined;
+        const message = `クエストの準備が時間内に終わりませんでした（${stage}）。`;
+        timeout = {...fail(message), code:"QUEST_LOADING_TIMEOUT", userMessage:message,
+          timeoutDetail:{stage:stageCode, elapsed_ms:Math.floor(elapsedMs),
+            timeout_ms:QUEST_LOADING_TIMEOUT_MS, origin_scene:origin.scene}};
         controller.abort();
         if (current()) {
-          setStatus(message);
+          setStatus(message + "安全な停止を確認しています。");
           reportTimeout(timeout);
         }
         return timeout;
       };
       const valid = () => !expire() && current() && runtime.active === loading;
       const timer = schedule(expire, QUEST_LOADING_TIMEOUT_MS);
-      const setStage = message => {
+      const setStage = (message, code) => {
         if (!valid()) return;
         stage = message;
+        stageCode = code;
         setStatus(message);
       };
       const waitMinimum = async () => {
@@ -44,7 +50,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         while (elapsed() < QUEST_LOADING_MIN_MS)
           await new Promise(resolve => schedule(resolve, Math.ceil(QUEST_LOADING_MIN_MS - elapsed())));
       };
-      setStage(stage);
+      setStage(stage, stageCode);
       let admitted = false;
       let battle;
       try {

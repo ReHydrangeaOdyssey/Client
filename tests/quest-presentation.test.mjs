@@ -1,6 +1,7 @@
 import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
@@ -148,7 +149,14 @@ test("Quest admission waits for the loading Scene and invalidates late prepared 
         callback();
         return 2;
       },
-      cancel() {}, setStatus() {}, reportTimeout:() => events.push("timeout"),
+      cancel() {}, setStatus() {}, reportTimeout:({code, timeoutDetail}) => {
+        const event = createErrorEvent(code, {component:"quest", operation:"admission", detail:timeoutDetail});
+        assert.deepEqual(event.context, {
+          stage:"battle_scene_validation", elapsed_ms:60_000, timeout_ms:60_000,
+          origin_scene:"quest_select", support_code:"QUEST_LOADING_TIMEOUT",
+        });
+        events.push("timeout");
+      },
       enterScene(scene) {
         events.push(scene);
         runtime.active = {scene};

@@ -441,7 +441,10 @@ async function start(networkOnly, signal, updateDeadline) {
       questLoadingStatus.textContent = message;
       questLoadingStatus.hidden = !message;
     },
-    reportTimeout:failure => showError(failure.error, failure.userMessage, failure.code),
+    reportTimeout:failure => {
+      reportError(failure.code, {component:"quest", operation:"admission", detail:failure.timeoutDetail});
+      showError(failure.timeoutDetail, failure.userMessage, failure.code);
+    },
   });
   const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
   runtime.returnForQuestRecovery = name => {

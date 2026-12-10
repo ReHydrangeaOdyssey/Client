@@ -15,11 +15,11 @@ export function installQuestFieldController(runtime, view) {
     let prepared = false;
     try {
       if (prepareNormalEffects) {
-        setStage("全 Wave の通常攻撃エフェクトを準備中");
+        setStage("全 Wave の通常攻撃エフェクトを準備中", "attack_effects");
         effects = await prepareQuestNormalEffects(wave, options);
         if (!effects.ok) return effects;
       }
-      setStage("クエストのボイスを準備中");
+      setStage("クエストのボイスを準備中", "quest_voice");
       voices = await prepareQuestVoices(wave, options);
       if (!voices.ok) return voices;
       prepared = true;
