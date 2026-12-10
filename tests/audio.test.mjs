@@ -108,6 +108,23 @@ test("an obsolete Quest audio request cannot schedule its first PCM buffer", asy
   } finally { audio.destroy(); }
 });
 
+test("leaving a Scene aborts a transient decoder before it opens", async () => {
+  const audio = new AudioSystem();
+  audio.context = {state:"running", destination:{}, close(){},
+    createGain:() => ({gain:{}, connect(){}, disconnect(){}})};
+  let opening;
+  const voice = audio.play({hash:"voice", open(signal) {
+    opening = signal;
+    return new Promise((_resolve,reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  }}, "voice");
+  assert.equal(opening.aborted,false);
+  audio.transition();
+  assert.equal(opening.aborted,true);
+  assert.deepEqual(await voice, {ok:false,error:"stale_audio",state:"not_requested"});
+  assert.equal(audio.playbacks.size,0);
+  audio.destroy();
+});
+
 test("hiding during an audio resume still leaves the audio context suspended", async () => {
   const audio = new AudioSystem();
   const calls = [];

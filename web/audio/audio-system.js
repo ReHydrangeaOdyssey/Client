@@ -139,11 +139,12 @@ export class AudioSystem {
     }
     catch(error){prepared?.dispose();this.#policy("stop",decision.id);gain?.disconnect();throw error;}
     const playback={id:decision.id,kind,hash:resource.hash,assetPath:resource.assetPath,gain,nodes:new Set(),stopped:false,started:false,worker:null,timer:null,clock:null,
+      cancellation:new AbortController(),
       state:prepared ? "ready" : "preparing",
       stop: () => this.#stopPlayback(playback, gain)};
     this.playbacks.add(playback);if(kind==="bgm")this.bgm=playback;
     try {
-      playback.worker=prepared?.worker ?? await resource.open();
+      playback.worker=prepared?.worker ?? await resource.open(playback.cancellation.signal);
       if (playback.stopped || !isCurrent() || !this.#policy("current",playback.id,decision.epoch)) {
         if (playback.stopped) playback.worker.close();
         else playback.stop();
@@ -197,7 +198,7 @@ export class AudioSystem {
         }
         // Refill below 250 ms; each worker pull supplies at most ~500 ms plus one codec frame.
         if (playback.clock.refill(context.currentTime)) {
-          const part = await playback.worker.request("pull");
+          const part = await playback.worker.request("pull", {}, [], playback.cancellation.signal);
           if (playback.stopped) return;
           if (!playback.started && !isCurrent()) { playback.stop(); return; }
           validatePcm(part.pcm, resource.sampleRate);
@@ -207,7 +208,7 @@ export class AudioSystem {
             playback.started = true;
           }
           if (part.eof) {
-            if (kind === "bgm") await playback.worker.request("reset");
+            if (kind === "bgm") await playback.worker.request("reset", {}, [], playback.cancellation.signal);
             else eof = true;
           }
         }
@@ -226,6 +227,7 @@ export class AudioSystem {
   #stopPlayback(playback, gain) {
     if (playback.stopped) return;
     playback.stopped = true;
+    playback.cancellation.abort();
     if (playback.state !== "failed" && playback.state !== "ended") playback.state = "not_requested";
     this.#policy("stop", playback.id);
     playback.clock?.free();
