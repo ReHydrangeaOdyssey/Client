@@ -814,20 +814,22 @@ async function importRecoveryFiles(move = false, resume = null, stageOnly = fals
         afterPriority:initialImportScene && (async () => {
           signal.throwIfAborted();
           const {readScene, index, version} = initialImportScene;
-          const scene = await readScene("scene_downloading");
-          signal.throwIfAborted();
-          if (!scene.ok) return;
-          const canvas = document.querySelector("#recovery-progress-scene");
           const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
             component:"startup", operation:"display_import_progress", detail,
           });
-          const attempt = await boundary(() => displayInitialProgressScene(rustCore(), {
-            canvas, index, version, sceneBytes:scene.value, onError, signal,
-          }));
+          const attempt = await boundary(async () => {
+            const scene = await readScene("scene_downloading");
+            signal.throwIfAborted();
+            if (!scene.ok) return scene;
+            return displayInitialProgressScene(rustCore(), {
+              canvas:document.querySelector("#recovery-progress-scene"),
+              index, version, sceneBytes:scene.value, onError, signal,
+            });
+          });
+          signal.throwIfAborted();
           const preview = attempt.ok ? attempt.value : attempt;
           if (preview.ok) closeProgressScene = preview.value;
           else onError(preview.error, preview.code);
-          signal.throwIfAborted();
           return preview.missingPaths;
         }),
       });
