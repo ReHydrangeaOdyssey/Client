@@ -51,7 +51,7 @@ export async function checkGameplayEntry(name, sceneAssets, gameAssets, session,
 export async function prepareStartupGameData({
   gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
   pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
-  onVerifiedInitial, onFallbackFailure,
+  onVerifiedInitial,
 }) {
   let initiallyPrepared = null;
   if (!pendingDeletion) {
@@ -61,12 +61,11 @@ export async function prepareStartupGameData({
     ));
     const fallback = attempt.ok ? attempt.value : attempt;
     signal.throwIfAborted();
-    if (!fallback.ok) {
-      if (firstConnection || networkOnly) return {...fallback,
-        startupCode:"CHARACTER_FALLBACK_LOAD_FAILED",
-        startupMessage:"キャラクター表示に必要な代替画像を読み込めませんでした。"};
-      onFallbackFailure?.(fallback);
-    }
+    if (!fallback.ok) return Object.assign(fallback, {
+      path:fallback.path ?? CHARACTER_FALLBACK,
+      startupCode:"CHARACTER_FALLBACK_LOAD_FAILED",
+      startupMessage:"キャラクター表示に必要な代替画像を読み込めませんでした。",
+    });
     const firstGameData = hasSource &&
       (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
     if (firstGameData) startupDownloadCancel.hidden = false;
@@ -80,7 +79,7 @@ export async function prepareStartupGameData({
       if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
       if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
     }
-    if (initiallyPrepared?.ok && fallback.ok && (!publication || publication.stored === publication.total))
+    if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
       await onVerifiedInitial?.();
     const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
     if (!checked.ok) {

@@ -264,10 +264,6 @@ async function start(networkOnly, signal, updateDeadline) {
     wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion, firstConnection,
     signal, startupDownloadCancel,
     onProgress:startupProgress,
-    onFallbackFailure(failure) {
-      reportError("CHARACTER_FALLBACK_LOAD_FAILED", {component:"distribution", operation:"prepare_title",
-        exception:failure.exception, detail:{path:failure.path, diagnostic:failure.diagnostic}});
-    },
     async onVerifiedInitial() {
       if (versioned) return;
       const saved = await recordInitialClientBuild(pageId, distribution.value.version, startupProgress);

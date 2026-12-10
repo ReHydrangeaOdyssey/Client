@@ -761,19 +761,17 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   assert.equal((await checkGameplayEntry("edit_guild_formation", assets, gameAssets, {connected:true})).ok, true);
 });
 
-test("a displayable saved title can open with a missing gameplay fallback", async () => {
-  const title = {version:2, scene:"title", assets:{bgm:{}, se:{}, background:{}, animation:{},
-    ui:{image:{}, button:{}, "toggle button":{}, window:{}}}, asset_order:[], critical:[], prefetch:[]};
-  const failure = {ok:false, diagnostic:"fallback_not_ready"};
+test("startup enters recovery before reading a title when the required fallback is missing", async () => {
   const inputs = {
-    gameAssets:{prepareCharacterFallback:async () => failure},
-    files:[], readScene:async () => ({ok:true, value:new TextEncoder().encode(JSON.stringify(title))}),
+    gameAssets:{prepareCharacterFallback:async () => ({ok:false, diagnostic:"fallback_not_ready"})},
+    files:[], readScene:async () => assert.fail("Title must wait for common Client resources"),
     wasm:core, recoveryAssets:{}, signal:new AbortController().signal, startupDownloadCancel:{hidden:true},
   };
-  assert.deepEqual(await prepareStartupGameData({...inputs, onFallbackFailure:seen => assert.equal(seen, failure)}),
-    {ok:true,value:null});
-  const explicitRepair = await prepareStartupGameData({...inputs, networkOnly:true});
-  assert.equal(explicitRepair.startupCode, "CHARACTER_FALLBACK_LOAD_FAILED");
+  for (const networkOnly of [false, true]) {
+    const failure = await prepareStartupGameData({...inputs, networkOnly});
+    assert.equal(failure.startupCode, "CHARACTER_FALLBACK_LOAD_FAILED");
+    assert.equal(failure.path, "./assets/fallback_assets/character.png");
+  }
 });
 
 test("startup reports a missing fixed Build dictionary without starting a new acquisition", async () => {
