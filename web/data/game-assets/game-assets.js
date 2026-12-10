@@ -2,7 +2,6 @@ import {QuestClock} from "../../quest/battle/quest-clock.js";
 import {readCharacterNameCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory, writeFile} from "../../shared/io.js";
-import {reportError} from "../../shared/error-log.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
 import {QUEST_RUN_LOCK, allocateLocalId,guardedWrite,generation,withLocks} from "../storage/offline-store.js";
 import {questBlocksDataSwitch, resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
@@ -17,6 +16,7 @@ import {inspectManagedRevision, publishVerifiedAssets, recoverManagedRevision, r
 import {managedAssetMarker} from "../managed-assets/managed-asset-paths.js";
 import {DECODER, MANIFEST, collectSavedEntries, parseGameAssetsManifest, readFile, readVerifiedCatalogManifest, stagePath} from "./game-assets-files.js";
 import {collectStagedEntries} from "./game-assets-staging.js";
+import {describeCatalogFailure, validateCatalog} from "./game-assets-catalog-validation.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
 import {repairFixedFeatureFiles} from "./game-assets-fixed-repair.js";
 
@@ -436,11 +436,10 @@ export class GameAssets {
     }
     const candidate = new this.#wasm.GameAssetsCore();
     try {
-      const result = JSON.parse(candidate.validate(text, JSON.stringify(files)));
+      const result = validateCatalog(candidate, text, files, failures);
       if (result.kind === "corrupt") {
         return this.#catalogFailure(result, {revision, build: this.#build, source}, failures);
       }
-      if (failures.length) result.failures = failures;
       if (stageOnly) {
         if (!result.ok) return result;
         const ready = JSON.parse(candidate.revision_feature_status());
@@ -525,24 +524,17 @@ export class GameAssets {
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
     if (candidate === this.#core && this.#questClock.wave) return this.status;
-    const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
+    const result = validateCatalog(candidate, manifest, files, failures);
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
-    if (failures.length) result.failures = failures;
     if (marker.materialized) result.publication = {stored:total - failures.length, total};
     candidate.set_status(JSON.stringify(result));
     if (candidate === this.#core) this.#published = marker;
     return result;
   }
   #catalogFailure(result, {source, revision, build}, failures) {
-    const duplicate = result.diagnostic === "duplicate_id";
-    const independentCsvFailure = duplicate || result.invalidCsv?.length > 0;
-    if (failures.length && !independentCsvFailure) return {...failures[0], failures};
-    const failure = invalidPublishedData(result.dataType, result.path, result.diagnostic);
-    if (duplicate) failure.code = "MASTER_DUPLICATE_ID";
-    const outcome = {...result, ...failure,
-      commitSha: source.commit_sha, previousActive: this.#published !== null};
-    if (failures.length) outcome.failures = [{...outcome}, ...failures];
-    else GameAssets.#rejectedRevision = {revision, build, source, failure: outcome};
+    const {outcome, rejectRevision} = describeCatalogFailure(result, source.commit_sha, failures,
+      this.#published !== null);
+    if (rejectRevision) GameAssets.#rejectedRevision = {revision, build, source, failure:outcome};
     return outcome;
   }
 }
