@@ -2759,7 +2759,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const initial = await original.prepare();
     assert.equal(initial.failures?.length, 2, JSON.stringify(initial));
     assert.equal(initial.failures.find(({path}) => path === paths[1])?.kind,"network");
+    assert.equal(initial.failures.find(({path}) => path === paths[1])?.exception?.name,"TypeError");
     assert.equal(initial.failures.find(({path}) => path === paths[2])?.kind,"missing");
+    assert.equal(initial.failures.find(({path}) => path === paths[2])?.httpStatus,404);
     interruptedTransfers.clear();
     assert.deepEqual(initial.publication, {stored:entries.length - 2, total:entries.length});
     assert.equal(requestedPaths.includes(fallbackPath), false);

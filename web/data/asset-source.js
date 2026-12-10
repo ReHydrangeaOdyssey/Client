@@ -15,7 +15,8 @@ export async function download(url, limit, {signal, onBytes} = {}) {
     return fail("Client と同じ配布元の URL が必要です。");
   const connectionFailure = error => {
     signal?.throwIfAborted();
-    return {...fail(error?.message ?? error), kind:"network"};
+    const failure = {...fail(error?.message ?? error), kind:"network"};
+    return Object.defineProperty(failure, "exception", {value:error});
   };
   let response;
   try {
@@ -26,8 +27,8 @@ export async function download(url, limit, {signal, onBytes} = {}) {
   }
   if (!response.ok || !response.body)
     return response.status === 404
-      ? {...fail("必要な配布ファイルが見つかりません。"),kind:"missing"}
-      : {...fail(`配布ファイルを取得できませんでした（HTTP ${response.status}）。`),kind:"network"};
+      ? {...fail("必要な配布ファイルが見つかりません。"), kind:"missing", httpStatus:response.status}
+      : {...fail(`配布ファイルを取得できませんでした（HTTP ${response.status}）。`), kind:"network", httpStatus:response.status};
   if (new URL(response.url).origin !== location.origin) {
     await response.body.cancel();
     return fail("Client と同じ配布元からの応答が必要です。");

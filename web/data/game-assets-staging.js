@@ -45,7 +45,7 @@ export async function collectStagedEntries(wasm, entries, stage, {previousStage,
     signal?.throwIfAborted();
     const outcome = prepared.ok ? prepared.value : prepared;
     if (!outcome.ok) {
-      failures.push({...outcome, path: entry.path});
+      failures.push(Object.assign(outcome, {path:entry.path}));
       if (isRequiredEntryFailure(entry, outcome)) sharedFailure = true;
     } else {
       onProgress("ゲームデータを取得・検証中", ++completed, total);
