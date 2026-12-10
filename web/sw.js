@@ -887,6 +887,7 @@ async function fetchDistributionFile(request, event) {
     });
     const recovery = confirmed ?? await readBootstrapFile(bootstrapPath);
     if (recovery && (local !== "manifest.webmanifest" || request.mode !== "navigate")) return recovery;
+    if (bootstrapPath === BOOTSTRAP_STYLE) return Response.error();
   }
   const name = await cacheForClient(event);
   if (name === false)
