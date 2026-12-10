@@ -15,6 +15,7 @@ import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {appendLogLine, initializeLogFile, snapshotLog} from "../web/shared/error-log-storage.js";
 import {installErrorLogExport} from "../web/shared/error-log-export.js";
 import {reportError, startErrorLog} from "../web/shared/error-log.js";
+import {SceneView} from "../web/scene/scene-view.js";
 
 test("diagnostics preserve the verified active version and ignore candidate page identity", () => {
   const document = {querySelector: () => ({content:"42"})};
@@ -856,4 +857,19 @@ test("OPFS log preserves committed bytes, serializes appends and exports a stabl
   failClose = false;
   assert.equal(await reportError("CLIENT_BUILD_UPDATE_FAILED"),true);
   assert.match(stored,/CLIENT_BUILD_UPDATE_FAILED/);
+  const state = {scene:{assets:{se:{broken:{file:"broken"},absent:{file:"absent"}}}},
+    audio:new Map(),ready:new Set(),
+    assets:{async audio({file}) {
+      if (file === "absent") throw new DOMException("Optional file missing", "NotFoundError");
+      throw new Error("Decoder rejected input");
+    }}};
+  const view = Object.assign(Object.create(SceneView.prototype), {current:state,
+    onError:() => assert.fail("Optional audio must not interrupt the Scene")});
+  await view.playAudio(state,"se.broken","se");
+  await view.playAudio(state,"se.broken","se");
+  await view.playAudio(state,"se.absent","se");
+  await reportError("CLIENT_BUILD_UPDATE_FAILED");
+  const diagnostics = stored.split("\n").filter(line => line.includes('"diagnostic":"scene_audio_preparation_failed"'));
+  assert.equal(diagnostics.length,1);
+  assert.equal(JSON.parse(diagnostics[0]).context.data_type,"se");
 });

@@ -28,6 +28,7 @@ const messages = {
   display_model_fingerprint_changed:"The selected display model no longer matches the verified structure fingerprint.",
   display_model_animation_unavailable:"The selected display model or one of its animation dependencies could not be loaded.",
   display_model_selection_unreadable:"The saved display model selection could not be read or validated.",
+  scene_audio_preparation_failed:"The requested Scene audio could not be prepared. The Scene action can continue.",
 };
 
 function safePath(value) {

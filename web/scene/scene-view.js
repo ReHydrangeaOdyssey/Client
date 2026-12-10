@@ -3,6 +3,7 @@ import {SceneInput} from "./scene-input.js";
 import {multiply} from "../graphics/sprite-animation.js";
 import {UsmPlayer} from "../video/usm-player.js";
 import {fail, ok} from "../shared/io.js";
+import {reportError} from "../shared/error-log.js";
 import {transform, imageGeometry} from "../graphics/scene-geometry.js";
 import {disposeSceneResources, loadSceneModel, prepareSceneAudio} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./scene-resources.js";
@@ -293,7 +294,15 @@ export class SceneView {
   playAudio(state, reference, kind) {
     const isCurrent = () => this.current === state && !state.disposed;
     return prepareSceneAudio(state, reference)?.then(resource => {
-      if (resource && isCurrent()) return this.audio?.play(resource, kind, null, isCurrent);
+      if (!isCurrent()) return;
+      if (resource) return this.audio?.play(resource, kind, null, isCurrent);
+      const error = state.audioErrors?.get(reference);
+      if (error && error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError") {
+        reportError(error.supportCode ?? "SCENE_AUDIO_PREPARATION_FAILED", {
+          component:"scene", operation:"prepare_audio", exception:error, occurrence:error,
+          detail:{stage:"prepare_audio", data_type:kind, diagnostic:"scene_audio_preparation_failed"},
+        });
+      }
     }).catch(error => {
       if (isCurrent()) this.onError(error.message, error.supportCode ?? "AUDIO_PLAYBACK_FAILED");
     });
