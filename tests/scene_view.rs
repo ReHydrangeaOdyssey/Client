@@ -86,6 +86,45 @@ fn toggle_only_waits_for_critical_assets_that_become_visible() {
 }
 
 #[test]
+fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
+    let mut definition = scene();
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
+        {"type":"show","asset":{"group":"image","name":"hidden","layer":2,
+            "critical":false,"prefetch":true,"data":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}}
+    ]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    let a = "ui.toggle button.a";
+    let b = "ui.toggle button.b";
+    let hidden = "ui.image.hidden";
+    let bgm = "bgm.theme";
+    let se = "se.prefetched";
+    let input = json!({"critical":[a, a], "prefetch":[b, se]});
+
+    let normal = state
+        .call("loadPlan", &json!([input, bgm, false, false]))
+        .unwrap();
+    assert_eq!(normal["required"], json!([a]));
+    assert_eq!(normal["models"], json!([hidden, a, b]));
+    assert_eq!(normal["audio"], json!([a, b, se, bgm]));
+
+    let validation = state
+        .call("loadPlan", &json!([input, bgm, true, false]))
+        .unwrap();
+    assert_eq!(validation["required"], json!([a]));
+    assert_eq!(validation["models"], json!([a]));
+    assert_eq!(validation["audio"], json!([a]));
+
+    let preview = state
+        .call("loadPlan", &json!([input, bgm, false, true]))
+        .unwrap();
+    assert_eq!(preview["required"], json!([a, b, bgm]));
+    assert_eq!(preview["models"], json!([a, b]));
+    assert_eq!(preview["groupVisibility"], json!([["list", true]]));
+    assert!(!preview["audio"].as_array().unwrap().contains(&json!(se)));
+}
+
+#[test]
 fn animation_clock_starts_at_first_visible_evaluation() {
     let mut state = View::default();
     state.call("initialize", &json!([scene()])).unwrap();
