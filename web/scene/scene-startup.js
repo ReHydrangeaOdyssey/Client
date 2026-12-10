@@ -34,7 +34,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
     SCENE_ANIMATION_FAILED: "画面のアニメーションを続けられませんでした。",
   };
   const showSceneError = (detail, code, failure) => {
-    const text = Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined;
+    const text = failure?.userMessage ?? (Object.hasOwn(sceneErrors, code) ? sceneErrors[code] : undefined);
     const message = failure?.dictionaryRepair && text
       ? text + "タイトルの設定から「使用中の辞書を再取得」をお試しください。"
       : text;

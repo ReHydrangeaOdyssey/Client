@@ -310,6 +310,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
         const operationId = result.ok ? result.value.gacha_operation_id
           : result.kind === "recovery_required" ? result.operationId ?? null : null;
         await refreshOfflineEconomy(operationId, true);
+        if (result.code === "GACHA_QUOTE_CHANGED")
+          return {...result, userMessage:"残高または所持の状態が変わりました。抽選を選び直して、最新の条件を確認してください。"};
         return result;
       } finally {
         drawing = false;
@@ -351,7 +353,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     const attempt = await boundary(action);
     const result = attempt.ok ? attempt.value : attempt;
     if (!result.ok && scene === "gacha" && current())
-      showError(result.error, "ガチャの操作を完了できませんでした。", result.code ?? "GACHA_ACTION_FAILED");
+      showError(result.error, result.userMessage ?? "ガチャの操作を完了できませんでした。", result.code ?? "GACHA_ACTION_FAILED");
   }
   for (const button of drawButtons)
     button.onclick = () => { if (!button.disabled && !button.hidden) return run(() => ui.drawFromScene(button.dataset.drawAction)); };
