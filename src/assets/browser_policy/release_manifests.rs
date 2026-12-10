@@ -17,6 +17,11 @@ const DICTIONARY_PATHS: [&str; 10] = [
     "png/assets_dict.json",
     "usm/assets_dict.json",
 ];
+const SCENE_INDEX_PATH: &str = "assets/scene/scene_index.json";
+
+fn managed_build_path(path: &str) -> bool {
+    path.starts_with("assets/") && path != SCENE_INDEX_PATH
+}
 
 pub(super) fn dictionary_extension(extension: &str) -> bool {
     DICTIONARY_PATHS.iter().any(|path| {
@@ -174,10 +179,10 @@ pub(super) fn reserved_build_path(path: &str) -> bool {
 }
 
 fn program_kind(path: &str) -> Option<&'static str> {
-    if path == "assets/scene/scene_index.json" {
+    if path == SCENE_INDEX_PATH {
         return Some("scene_index");
     }
-    if path.starts_with("assets/") {
+    if managed_build_path(path) {
         return None;
     }
     Some(match path {
@@ -260,7 +265,7 @@ pub(super) fn static_manifest(text: &str) -> Result<Value, &'static str> {
         "pkg/reorsg_client_bg.wasm",
         "assets/scene/title.json",
         "assets/scene/scene_downloading.json",
-        "assets/scene/scene_index.json",
+        SCENE_INDEX_PATH,
         "assets/fallback_assets/character.png",
     ];
     if common.iter().any(|path| {
@@ -298,8 +303,8 @@ pub(super) fn project_build_metadata(manifest: &Value) -> Result<Value, &'static
         .filter(|entry| {
             entry["path"]
                 .as_str()
-                .is_some_and(|path| path.starts_with("./assets/"))
-                && entry["kind"] != "scene_index"
+                .and_then(|path| path.strip_prefix("./"))
+                .is_some_and(managed_build_path)
         })
         .collect();
     // Preserve the wrapper field order because the projected inventory is hashed when persisted.
