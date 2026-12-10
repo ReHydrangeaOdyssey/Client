@@ -22,7 +22,7 @@ import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/qu
 import {installOfflineQuestEntry} from "../web/quest/offline-quest-entry.js";
 import {installQuestBattleLifecycle} from "../web/quest/quest-battle-lifecycle.js";
 import {createQuestRecovery} from "../web/quest/quest-recovery.js";
-import {installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
+import {createQuestRecoveryUI, installQuestRecoveryActions} from "../web/quest/quest-recovery-ui.js";
 import {QuestVoiceController} from "../web/quest/quest-voice.js";
 import {prepareQuestVoices} from "../web/quest/quest-voice-preparation.js";
 import {fieldPosition, fieldPointer, characterOffsets, armatureAnchor, localZOrder,
@@ -1752,6 +1752,31 @@ test("Home Quest recovery ignores obsolete checkpoint verification", async () =>
   checks.pop()({ok:false,kind:"corrupt"});
   await older;
   assert.deepEqual(reports,[null,{kind:"resume_verified",waveIndex:3,checkpointDigest:"digest"}]);
+});
+
+test("Home Quest recovery retries a busy lease without offering deletion", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{querySelector:() => ({})}});
+  const runtime = {};
+  const options = {current:() => true, getHomeVisit:() => 1, getBattleEntry:() => null,
+    questRecoveryPanel:{}, questRecoveryStatus:{}, questRecoveryRetry:{},
+    questRecoveryDelete:{}, questResume:{}, isBusy:() => false};
+  const showQuestRecovery = createQuestRecoveryUI(runtime, options);
+  let busy = true;
+  const recovery = createQuestRecovery(runtime, {...options, showQuestRecovery,
+    showError:() => assert.fail("Lease contention should show the recovery action"),
+    readRecovery:async () => busy ? {ok:false, code:"STORAGE_BUSY"} : {ok:true,value:{kind:"home"}},
+  });
+  installQuestRecoveryActions(runtime, {...options, ...recovery, showQuestRecovery});
+  assert.equal(await recovery.restoreQuest(), false);
+  assert.equal(options.questRecoveryPanel.hidden, false);
+  assert.equal(options.questRecoveryRetry.hidden, false);
+  assert.equal(options.questRecoveryDelete.hidden, true);
+  assert.match(options.questRecoveryStatus.textContent, /ほかのタブ/);
+  busy = false;
+  await options.questRecoveryRetry.onclick();
+  assert.equal(options.questRecoveryPanel.hidden, true);
 });
 
 test("Home Quest recovery repairs a missing result Scene before reopening a saved reward", async () => {
