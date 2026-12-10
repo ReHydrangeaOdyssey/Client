@@ -400,7 +400,11 @@ export class SceneAssets {
     try{blob=await this.readFile(["assets",...path.split('/')]);}
     catch(error){
       if(this.localAssetSource)throw error;
-      if(error.name==="NotFoundError")throw new Error("辞書で許可された素材がブラウザー内の保存領域（OPFS）にありません: "+file+"。辞書とは別に、素材本体の読込みも必要です。",{cause:error});
+      if(error.name==="NotFoundError") {
+        const assetPath = "./assets/" + path;
+        throw Object.assign(new Error("端末に保存された素材が見つかりません: " + assetPath, {cause:error}),
+          {supportCode:"ASSET_LOCAL_MISSING", assetPath});
+      }
       throw new Error("素材を読み込めません: "+file+"（"+error.name+": "+error.message+"）");
     }
     if(!blob.size)throw new Error("Empty asset: "+file);

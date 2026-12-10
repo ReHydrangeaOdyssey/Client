@@ -93,6 +93,8 @@ export function showStartupRecovery(outcome, {
   }
   redownload.disabled=!window.isSecureContext||!navigator.storage?.getDirectory;
   if (outcome.kind === "invalid_published_data") redownload.textContent = "修正版を確認";
+  if (outcome.code === "ASSET_LOCAL_MISSING" || outcome.startupCode === "ASSET_LOCAL_MISSING")
+    redownload.hidden = true;
   if (outcome.reason === "writer_stop_unconfirmed") {
     retry.textContent = "復旧を再試行";
     redownload.hidden = true;

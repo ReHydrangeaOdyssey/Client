@@ -94,7 +94,7 @@ export async function prepareStartupGameData({
 
 export async function checkSavedTitle(readScene, wasm, assets, signal) {
   signal?.throwIfAborted();
-  const title = await readScene("title");
+  const title = await readScene("title", signal);
   signal?.throwIfAborted();
   if (!title.ok) return {...title, startupCode:"SCENE_DATA_MISSING",
     startupMessage:"タイトルの画面データを確認できませんでした。"};

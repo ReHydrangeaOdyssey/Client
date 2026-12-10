@@ -15,7 +15,8 @@ export const sceneDataMessages = {
   ASSET_DICTIONARY_READ_FAILED: "画像や音声を読み込むための素材辞書を開けませんでした。",
   ASSET_DICTIONARY_INVALID: "画像や音声を読み込むための素材辞書に問題があります。",
   ASSET_DICTIONARY_UNAVAILABLE: "画面に必要な画像や音声の情報を読み込めませんでした。",
-  ASSET_DISTRIBUTION_UNCONFIGURED: "必要な素材の配信元が設定されていません。",
+  ASSET_LOCAL_MISSING: "画面に必要な素材本体が端末にありません。配布データや辞書の再取得では、この素材は追加されません。",
+  ASSET_DISTRIBUTION_UNCONFIGURED: "ゲームデータの配信元が設定されていません。",
   SCENE_DATA_MISSING: "画面を表示するためのデータがありません。",
   SCENE_DATA_READ_FAILED: "画面のデータを読み込めませんでした。",
   SCENE_DATA_INVALID: "画面のデータを利用できません。",
@@ -28,7 +29,7 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
   const detail = {error: failure.error, path: failure.path, diagnostic: failure.diagnostic,
     blockers: failure.blockers};
   const options = {
-    record:failure.kind !== "deferred" && failure.code !== "ASSET_DICTIONARY_RELOCATION_REQUIRED",
+    record:failure.kind !== "deferred",
     component:failure.dataType === "manifest" ? "static_distribution" : "game_data",
     operation:failure.logContext?.stage ?? "prepare",
     detail:{...failure.logContext, path:failure.path ?? failure.logContext?.path,
@@ -51,17 +52,6 @@ export function gameDataError(failure, fallbackCode, fallbackMessage) {
   }
   if (failure.code === "ASSET_DICTIONARY_REVISION_MISMATCH")
     return userError(failure.code, "修正版には異なる素材辞書が含まれています。現在の配布データを保持しました。", detail);
-  if (failure.code === "ASSET_DICTIONARY_RELOCATION_REQUIRED") {
-    const {validated_paths, candidate_paths, verified_original_name} = failure.diagnostic;
-    const candidates = validated_paths ?? candidate_paths;
-    const visibleCandidates = candidates.slice(0, 5);
-    if (candidates.length > visibleCandidates.length)
-      visibleCandidates.push(`ほか ${candidates.length - visibleCandidates.length} 件`);
-    const source = verified_original_name ? `取込時のファイル名 ${verified_original_name}`
-      : "保存済み素材と取込記録の一致を確認できませんでした。";
-    return userError(failure.code, [failure.error, source, `現在の保存先 ${failure.path}`,
-      "新しい辞書の候補", ...visibleCandidates].join("\n"), detail);
-  }
   if (failure.kind === "invalid_published_data")
     return userError(failure.code, failure.error, detail);
   switch (failure.code === "GAME_DATA_MISSING" ? "missing" : failure.kind) {

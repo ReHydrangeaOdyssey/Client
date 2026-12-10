@@ -340,9 +340,10 @@ test("Quest admission rejects changed bytes even without a legacy verification r
   const env = browser();
   t.after(() => env.restore());
   const path = "./assets/images/actor.png";
-  env.files.set(path.slice(2), "original bytes");
   const assets = new SceneAssets();
   assets.canonicalAssetPath = async requested => requested;
+  await assert.rejects(assets.file(path), {supportCode:"ASSET_LOCAL_MISSING", assetPath:path});
+  env.files.set(path.slice(2), "original bytes");
   const {signal} = new AbortController();
   const tracked = assets.trackAdmissionAssets(signal);
   await assets.file(path, {signal});

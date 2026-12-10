@@ -502,7 +502,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
   const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0);
   if (!entered.ok) return {...entered,
-    startupCode: "TITLE_DISPLAY_FAILED",
+    startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
   if (updateCheck) {
     if (performance.now() < updateDeadline) startupTask(signal, "ダウンロードチェック中", 0, null);

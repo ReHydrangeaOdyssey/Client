@@ -49,7 +49,8 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
           else await assets.file(path, {signal});
         } catch (error) {
           signal?.throwIfAborted();
-          return {...fail(error.message), path:error.assetPath ?? path, code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+          return {...fail(error.message), exception:error, path:error.assetPath ?? path,
+            code:error.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
         }
       }
     } catch (error) {

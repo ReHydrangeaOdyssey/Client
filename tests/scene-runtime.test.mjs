@@ -1623,7 +1623,7 @@ test("missing dictionary, invalid dictionary and missing asset report distinct l
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(assets.dictionaryGenerationId,null);
     releaseWriter();
-    await assert.rejects(waiting,/辞書で許可された素材.*assets\/images\/background.png/);
+    await assert.rejects(waiting,{supportCode:"ASSET_LOCAL_MISSING",assetPath:"./assets/images/background.png"});
     operation = {schema_version:2, operation_id:1, kind:"multi_path_import", phase:"restoring", entries:[
       {destination_path:"./assets/images/background.png",new_sha256:"a".repeat(64),new_size_bytes:2,
         previous_existed:false,backup_path:null,previous_sha256:null},
