@@ -245,7 +245,7 @@ export class GameAssets {
     return resumeQuestCheckpoint(checkpointDigest,
       checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
   }
-  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, setStage, beforeAllocation,
+  async startQuestWave(questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
     // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
     readClock = () => BigInt(Date.now()) * 1000n} = {}) {
     if (!current()) return fail("クエストの開始操作が更新されました。");
@@ -253,13 +253,13 @@ export class GameAssets {
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
     const attempt = await boundary(() => this.#startQuestWave(questId, readStartInputs, storage,
-      {current, verifyParty, readClock, setStage, beforeAllocation}));
+      {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
     const started = attempt.ok ? attempt.value : attempt;
     if (started.ok) return ok({wave: started.value, storage});
     const released = await boundary(() => storage.release());
     return released.ok ? started : {...started, questCleanupError:released.error};
   }
-  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, readClock, setStage, beforeAllocation}) {
+  async #startQuestWave(questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}) {
     const marker = this.#published;
     if (!marker) return fail("検証済みのQuestデータがありません。");
     const ready = this.questReady(questId);
@@ -289,7 +289,10 @@ export class GameAssets {
       const party = {schema_version:3, ...party_snapshot, revision:party_revision};
       const capacity = this.questRewardCapacity(questId, JSON.stringify(party));
       if (!capacity.ok) return capacity;
-      const verify = verifyParty && (() => verifyParty(party_revision));
+      const verify = async () => {
+        const partyCheck = verifyParty ? await verifyParty(party_revision) : ok(null);
+        return partyCheck.ok && verifyResources ? verifyResources() : partyCheck;
+      };
       if (beforeAllocation) {
         const candidates = JSON.parse(this.#core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
         if (!candidates.ok) return candidates;
@@ -479,7 +482,7 @@ export class GameAssets {
       if (!capacity.ok) return capacity;
       const saved = await storage.retryCheckpoint(identity, capacity.value, async checkpoint => {
         if (marker !== this.#published) return fail(QUEST_DATA_CHANGED);
-        if (prepared?.text === checkpoint) return ok(null);
+        if (prepared?.text === checkpoint) return beforeAllocation?.verifyLocked?.() ?? ok(null);
         const restored = await this.verifyQuestCheckpoint(checkpoint, {restore:true});
         if (!restored.ok) return restored;
         const first = prepared === null;
@@ -490,8 +493,10 @@ export class GameAssets {
         prepared = {text: checkpoint, wave: restored.value};
         if (first && beforeAllocation) {
           if (!active()) return fail("クエストの再挑戦操作が更新されました。");
-          const resources = await beforeAllocation(undefined, active, prepared.wave);
+          const resources = await beforeAllocation(undefined, active, prepared.wave, true);
           if (!resources.ok) return resources;
+          const verified = await beforeAllocation.verifyLocked?.();
+          if (verified && !verified.ok) return verified;
         }
         return ok(null);
       }, active);

@@ -337,6 +337,29 @@ test("startup opens local storage without modifying legacy material import data"
   assert.deepEqual(env.writes, []);
 });
 
+test("Quest admission rejects changed bytes even without a legacy verification record", async t => {
+  const env = browser();
+  t.after(() => env.restore());
+  const path = "./assets/images/actor.png";
+  env.files.set(path.slice(2), "original bytes");
+  const assets = new SceneAssets();
+  assets.canonicalAssetPath = async requested => requested;
+  const {signal} = new AbortController();
+  const tracked = assets.trackAdmissionAssets(signal);
+  await assets.file(path, {signal});
+  assert.equal((await tracked.verify()).ok, true);
+  env.files.set(path.slice(2), "modified bytes");
+  assert.equal((await tracked.verify()).code, "QUEST_ADMISSION_ASSETS_CHANGED");
+  assert.equal(tracked.active(), false);
+  tracked.close();
+
+  const next = assets.trackAdmissionAssets(signal);
+  await assets.file(path, {signal});
+  assets.invalidateDictionaries();
+  assert.equal(next.active(), false);
+  next.close();
+});
+
 test("cancelling a static distribution write preserves the previous committed file", async t => {
   const env = browser();
   t.after(() => env.restore());

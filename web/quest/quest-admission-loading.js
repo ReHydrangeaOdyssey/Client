@@ -36,7 +36,7 @@ async function enterLoading({enter, origin, current, now, schedule, cancel, visi
     page?.removeEventListener("pageshow", expire);
   }
 }
-export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout, captureIdentity = () => () => true,
+export function questAdmissionLoading({runtime, enterScene, authorization, setStatus, reportTimeout, captureIdentity = () => () => true, captureResources,
   now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout, firstFrameTime = now,
   visibility = globalThis.document, page = globalThis.window}) {
   let busy = false;
@@ -83,7 +83,8 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         }
         return timeout;
       };
-      const stillCurrent = () => !expire() && current() && identityCurrent();
+      const resources = captureResources?.(controller.signal);
+      const stillCurrent = () => !expire() && current() && identityCurrent() && (resources?.active() ?? true);
       const valid = () => stillCurrent() && runtime.active === loading;
       // Remaining deadline = allowed duration minus time since the first committed draw.
       const timer = schedule(expire, Math.max(0, Math.ceil(QUEST_LOADING_TIMEOUT_MS - elapsed())));
@@ -114,7 +115,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         setStage(stage, stageCode);
         const beforeDeadline = () => !expire();
         const attempt = await boundary(() => expire() ?? prepare({
-          origin, valid, beforeDeadline, stillCurrent, setStage, waitMinimum, signal:controller.signal,
+          origin, valid, beforeDeadline, stillCurrent, setStage, resources, waitMinimum, signal:controller.signal,
           trackBattle: scene => { battle = scene; },
         }));
         const result = attempt.ok ? attempt.value : attempt;
@@ -135,6 +136,7 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
         return failure;
       } finally {
         stopMonitoring();
+        resources?.close();
         if (!admitted) controller.abort();
         if (current()) setStatus("");
       }
@@ -144,13 +146,21 @@ export function questAdmissionLoading({runtime, enterScene, authorization, setSt
   };
 }
 
-export function waitForQuestAdmissionStage(stage, {valid, waitMinimum, signal}) {
+export function waitForQuestAdmissionStage(stage, {valid, waitMinimum, signal, resources}) {
   const staged = async (target, current) => {
     const active = () => current() && valid();
     if (!active()) return fail("クエストの開始操作が失効しました。");
     const prepared = stage ? await stage(target, active) : ok(null);
     if (!prepared.ok) return prepared;
     await waitMinimum();
+    if (active() && resources) {
+      const attempted = await boundary(resources.verify);
+      const verified = attempted.ok ? attempted.value : attempted;
+      if (!verified.ok) {
+        prepared.value?.dispose();
+        return verified;
+      }
+    }
     if (active()) return {...prepared, canCommit:active};
     prepared.value?.dispose();
     return fail("クエストの開始操作が失効しました。");

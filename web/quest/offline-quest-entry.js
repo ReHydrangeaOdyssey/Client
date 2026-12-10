@@ -57,7 +57,8 @@ export function installOfflineQuestEntry(runtime, {
       if (!canEnter()) return fail("クエストの開始操作が更新されました。");
       return ok({...entrance.value, settings});
     }, {current:canEnter, beforeAllocation, setStage:admission?.setStage,
-      verifyParty:revision => runtime.questParty.checkStartRevision(revision)}),
+      verifyParty:revision => runtime.questParty.checkStartRevision(revision),
+      verifyResources:admission?.resources?.verifyLocked}),
     visit, scene, continueTransition, true, selected);
     const sameScreen = runtime.active === scene && getHomeVisit() === visit;
     const returned = started.sceneRestored && runtime.active?.scene === scene?.scene;

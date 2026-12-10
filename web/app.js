@@ -345,6 +345,7 @@ async function start(networkOnly, signal, updateDeadline) {
       return () => selectedClientBuild() === build && sceneAssets.dictionaryGenerationId === dictionary &&
         runtime.gameAssets.questCatalogRevision === catalog;
     },
+    captureResources:signal => sceneAssets.trackAdmissionAssets(signal),
     firstFrameTime:loading => view.current?.scene === loading ? view.current.firstDrawAt : undefined,
     setStatus(message) {
       questLoadingStatus.textContent = message;

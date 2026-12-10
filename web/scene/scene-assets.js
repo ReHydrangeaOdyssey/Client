@@ -1,7 +1,8 @@
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {digest, assetPolicy, opfsDirectory} from "../shared/io.js";
+import {digest, assetPolicy, fail, ok, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/asset-operation-guard.js";
+import {assetHash} from "../data/asset-blob.js";
 import {verifyStoredAsset} from "../data/asset-verification.js";
 import {selectedClientBuild} from "../data/client-build-storage.js";
 
@@ -40,6 +41,8 @@ export class SceneAssets {
   #dictionaryPreparation = null;
   #activationCandidate = false;
   #readBuildAsset;
+  #admissionAssets = new WeakMap();
+  #localChangeRevision = 0;
   constructor({spriteDecoder,animationDecoder,audioDecoder,onUnavailableAsset,readBuildAsset,localAssetSource=false}={}) {
     this.spriteDecoder=spriteDecoder??decodePlistSprite;this.animationDecoder=animationDecoder??decodeAnimation;this.audioDecoder=audioDecoder;
     this.dictionaries=new Map();
@@ -237,17 +240,57 @@ export class SceneAssets {
     }
   }
   invalidateDictionaries() {
+    this.#localChangeRevision++;
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
     this.dictionaries.clear();
+  }
+  trackAdmissionAssets(signal) {
+    const files = new Map();
+    const revision = this.#localChangeRevision;
+    const active = () => !signal.aborted && revision === this.#localChangeRevision && !tracked.changed;
+    const failChanged = () => ({...fail("準備済みのクエスト素材が変更されました。"),
+      code:"QUEST_ADMISSION_ASSETS_CHANGED"});
+    const tracked = {files, changed:false, writerHeld:false};
+    this.#admissionAssets.set(signal, tracked);
+    const verifyLocked = async () => {
+      if (!active()) return failChanged();
+      for (const [path, expectedHash] of files) {
+        let actualHash;
+        try {
+          const blob = await this.#readPhysicalAsset("./assets/" + path, path);
+          actualHash = await assetHash(blob, signal);
+        } catch (error) {
+          if (error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError" && !signal.aborted)
+            throw error;
+        }
+        if (!active() || actualHash !== expectedHash) {
+          tracked.changed = true;
+          return failChanged();
+        }
+      }
+      return active() ? ok(null) : failChanged();
+    };
+    return {
+      active, verifyLocked,
+      verify:() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, verifyLocked),
+      // Retry validation runs inside the storage writer's exclusive lock.
+      async withAssetWriter(work) {
+        tracked.writerHeld = true;
+        try { return await work(); }
+        finally { tracked.writerHeld = false; }
+      },
+      close:() => this.#admissionAssets.delete(signal),
+    };
   }
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
   }
   async #resolveFile(file, signal) {
     signal?.throwIfAborted();
-    if (this.localAssetSource || this.#activationCandidate) return this.#readSceneAsset(file, signal);
+    if (this.localAssetSource || this.#activationCandidate || this.#admissionAssets.get(signal)?.writerHeld)
+      return this.#readSceneAsset(file, signal);
     if (!navigator.locks) throw new Error("排他保存に対応したブラウザーが必要です。");
     const options = {mode:"shared"};
     if (signal) options.signal = signal;
@@ -272,7 +315,16 @@ export class SceneAssets {
       }
       const blob = await this.#readPhysicalAsset(file, path);
       signal?.throwIfAborted();
-      const hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
+      let hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
+      const tracked = this.#admissionAssets.get(signal);
+      if (tracked) {
+        hash ??= await assetHash(blob, signal);
+        if (tracked.files.has(path) && tracked.files.get(path) !== hash) {
+          tracked.changed = true;
+          throw new Error("クエスト素材の内容が準備中に変わりました: " + file);
+        }
+        tracked.files.set(path, hash);
+      }
       return {blob, hash};
     } catch (error) {
       if (!signal?.aborted) this.onUnavailableAsset?.(pathKey(path));

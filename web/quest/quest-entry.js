@@ -8,11 +8,14 @@ export function questBattleEntry({scene, enterScene, currentScene, mount, stageF
   };
   const stageAdmissionField = async (acquire, target, active, admission) => {
     let resources;
-    const beforeAllocation = admission && prepareResources && (async (plan, current, wave = null) => {
-      const prepared = await prepareAdmissionResources(wave, current, admission, plan);
+    const beforeAllocation = admission && prepareResources && (async (plan, current, wave = null, writerHeld = false) => {
+      const prepare = () => prepareAdmissionResources(wave, current, admission, plan);
+      const prepared = writerHeld && admission.resources ? await admission.resources.withAssetWriter(prepare) : await prepare();
       if (prepared.ok) resources = prepared.value;
       return prepared;
     });
+    if (beforeAllocation && admission.resources)
+      beforeAllocation.verifyLocked = admission.resources.verifyLocked;
     let installed = false;
     try {
       const acquired = await acquire(active, beforeAllocation);
