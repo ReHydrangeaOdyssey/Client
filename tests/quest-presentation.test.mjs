@@ -621,7 +621,18 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.equal(controls.get("[data-party-discard]").hidden, false);
   const movedRow = controls.get("[data-party-members]").children[1];
   assert.equal(movedRow.children[3].children[0].value, "5");
-  const moveBack = movedRow.children[4].children[0];
+  controls.get("[data-party-discard]").onclick();
+  assert.equal(panel.hidden, false);
+  assert.equal(party.requestClose().ok, true);
+  assert.equal(controls.get("[data-party-members]").children[0].children[3].children[0].value, "5");
+  const addAgain = controls.get("[data-party-members]").children[1].children[1].children[0];
+  addAgain.value = "9";
+  addAgain.onchange();
+  const moveAgain = controls.get("[data-party-members]").children[0].children[4].children[0];
+  moveAgain.value = "4";
+  moveAgain.onchange();
+  const movedAgain = controls.get("[data-party-members]").children[1];
+  const moveBack = movedAgain.children[4].children[0];
   moveBack.value = "3";
   moveBack.onchange();
   controls.get("[data-party-members]").children[1].children.at(-1).onclick();
@@ -653,6 +664,8 @@ test("Quest party editor loads a saved Formation and preserves the second Abilit
   assert.equal((await controls.get("[data-party-save]").onclick()).ok,false);
   assert.equal(saveCalls,callsBeforeRetry);
   assert.equal(party.requestClose().ok,true);
+  assert.equal(panel.hidden,false);
+  party.close();
   assert.equal(panel.hidden,true);
 });
 

@@ -475,6 +475,11 @@ async function start(networkOnly, signal, updateDeadline) {
     runtime.questParty, () => runtime.gameAssets.questPartyCharacterAbilities(),
     saved => { runtime.questPartyState = saved; }, () => runtime.gameAssets.questCatalogRevision,
     () => runtime.questRecoveryReadOnly?.());
+  const setSceneLoading = view.setLoading.bind(view);
+  view.setLoading = (loading, overlay) => {
+    partyView.panel.inert = loading;
+    setSceneLoading(loading, overlay);
+  };
   const canLeaveScene = view.canTransition;
   view.canTransition = (name, authorization) => {
     if (runtime.questRecoveryReadOnly?.())

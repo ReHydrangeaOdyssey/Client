@@ -45,7 +45,18 @@ export class QuestPartyView {
     this.save.onclick = () => this.saveParty();
     this.replace.onclick = () => this.open(true);
     this.discard = panel.querySelector("[data-party-discard]");
-    this.discard.onclick = () => { if (!this.#edit?.saving) this.close(); };
+    this.discard.onclick = () => {
+      const edit = this.#edit;
+      if (!edit?.dirty || edit.saving) return;
+      edit.draft = edit.original;
+      edit.dirty = false;
+      this.discard.hidden = true;
+      this.formation.value = String(edit.draft.formation_id ?? "");
+      if (!edit.conflict) {
+        this.#renderRows();
+        this.status.textContent = "未保存の変更を破棄しました。";
+      }
+    };
     this.reload = panel.querySelector("[data-party-reload]");
     this.reload.onclick = () => {
       if (this.reload.hidden || this.#edit?.saving) return;
@@ -63,7 +74,6 @@ export class QuestPartyView {
       this.discard.hidden = false;
       return fail(this.status.textContent);
     }
-    this.close();
     return {ok:true};
   }
 
@@ -94,7 +104,7 @@ export class QuestPartyView {
     Object.assign(edit, catalog.value, {replace, token:replace ? opened.value : opened.value.token});
     const party = replace ? null : opened.value.party;
     edit.draft = {formation_id:party?.formation_id ?? null, members:party?.members ?? []};
-    edit.original = draftIdentity(edit.draft);
+    edit.original = edit.draft;
     options(this.formation, edit.formations.map(item => [item.formation_id, item.name]),
       party?.formation_id, {value:"",label:"陣形を選択"});
     this.formation.disabled = false;
@@ -115,7 +125,7 @@ export class QuestPartyView {
       JSON.stringify([edit.draft, action, formation?.positions ?? []])));
     if (result.ok) {
       edit.draft = result.value;
-      edit.dirty = draftIdentity(edit.draft) !== edit.original;
+      edit.dirty = draftIdentity(edit.draft) !== draftIdentity(edit.original);
     }
     this.status.textContent = result.ok ? "" : result.error;
     this.formation.value = String(edit.draft.formation_id ?? "");
@@ -198,7 +208,7 @@ export class QuestPartyView {
     edit.saving = false;
     if (saved.ok) {
       edit.replace = false;
-      edit.original = draftIdentity(snapshot);
+      edit.original = snapshot;
       edit.dirty = false;
       this.discard.hidden = true;
       this.status.textContent = "編成を保存しました。";
