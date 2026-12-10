@@ -8,6 +8,7 @@ import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
+import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
 import {resolveBindings} from "../web/scene/scene-bindings.js";
 import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
 import {SceneInput} from "../web/scene/scene-input.js";
@@ -756,6 +757,15 @@ test("initial distribution requests the index and progress Scene before other Sc
   requested.length = 0;
   assert.equal((await collectDistributionFiles(source)).ok,true);
   assert.deepEqual(requested, paths);
+});
+
+test("an unparseable initial progress index leaves the HTML progress available", async () => {
+  const canvas = {hidden:true, getContext:() => assert.fail("Unverified progress must not render")};
+  const failed = await displayInitialProgressScene(core, {
+    canvas, indexBytes:new TextEncoder().encode("{"), version:"candidate", onError() {},
+  });
+  assert.equal(failed.ok,false);
+  assert.equal(canvas.hidden,true);
 });
 
 test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {

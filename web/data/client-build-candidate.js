@@ -9,7 +9,7 @@ import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, stor
 import {checkPublishedClientBuild} from "./distribution-metadata.js";
 import {buildCandidatePrefix, staticManifestPath} from "./distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
+import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene, prioritizeInitialScenes} from "./distribution-scenes.js";
 
 async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, repairActive}) {
   const url = new URL(entry.path, scope);
@@ -88,6 +88,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
 
 export async function stageClientBuild(candidate, scope, onProgress, {
   readSource = null, repairActive = false, allowUnavailableFeatures = false, initial = false,
+  onInitialScene,
 } = {}) {
   let cacheName = buildCandidatePrefix + candidate.manifestHash;
   if (repairActive) {
@@ -124,12 +125,14 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) {
       const scene = entry.kind === "scene_json" && isOptionalScene(entry.path);
       if (!allowUnavailableFeatures || (!scene && !FEATURE_FILES.has(entry.kind)) ||
-          !["missing", "network"].includes(saved.kind)) return saved;
+          (entry.path !== INITIAL_PROGRESS_SCENE && !["missing", "network"].includes(saved.kind))) return saved;
       await cache.delete(new URL(entry.path, scope));
       unavailable.set(entry.path, saved);
       continue;
     }
     contents.set(entry.path, saved.value);
+    if (initial && entry.path === INITIAL_PROGRESS_SCENE && contents.has(SCENE_INDEX))
+      await onInitialScene?.({indexBytes:contents.get(SCENE_INDEX), sceneBytes:saved.value});
     onProgress("Clientを取得・検証中", contents.size, manifest.files.length);
   }
   if (!contents.has("index.html") || !contents.has("sw.js"))
@@ -137,7 +140,9 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const marks = validateBuildMarkers(candidate, contents);
   if (!marks.ok) return marks;
   if (candidate.generation) projectBuildMetadata(candidate.generation, contents);
-  const validated = await validateStaticSources(rustCore(), contents, unavailable, new Set(unavailable.keys()));
+  const optionalScenes = new Set(unavailable.keys());
+  if (initial) optionalScenes.add(INITIAL_PROGRESS_SCENE);
+  const validated = await validateStaticSources(rustCore(), contents, unavailable, optionalScenes);
   if (!validated.ok) return validated;
   const managed = await prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable);
   if (!managed.ok) return managed;

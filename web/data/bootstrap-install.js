@@ -10,8 +10,11 @@ import {requireSettledAssetOperations} from "./asset-operation-guard.js";
 import {requestBuildWorker} from "./distribution-worker.js";
 import {verifyBuildDictionaryCompatibility} from "./build-dictionary-compatibility.js";
 import {applyClientBuild} from "./client-build-apply.js";
+import {reportError} from "../shared/error-log.js";
+import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
+import {INITIAL_PROGRESS_SCENE} from "./distribution-scenes.js";
 
-export async function installFirstBuild({id, hash, onProgress}) {
+export async function installFirstBuild({id, hash, onProgress, progressCanvas}) {
   await init();
   setRustCore(wasm);
   return withLocks(["reorsg-bootstrap-install"], async () => {
@@ -22,9 +25,6 @@ export async function installFirstBuild({id, hash, onProgress}) {
     if (!published.ok) return published;
     const scope = (await navigator.serviceWorker.getRegistration())?.scope;
     if (!scope) return fail("初回取得の配信範囲を確認できません。");
-    const built = await withLocks(ASSET_STORAGE_WRITE_LOCKS, () => stageClientBuild(published.value, scope, onProgress,
-      {allowUnavailableFeatures:true, initial:true}));
-    if (!built.ok) return built;
     const release = await checkDictionaryRelease();
     if (!release.ok) return release;
     if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
@@ -37,17 +37,37 @@ export async function installFirstBuild({id, hash, onProgress}) {
       const {record} = await checkedDictionaryReplacement(dictionary.generation, {
         commitSha:dictionary.sourceCommit, releaseTag:null, release:dictionary,
       }, null);
-      const compatible = await verifyBuildDictionaryCompatibility({
-        ...published.value, cacheName:built.value.cacheName,
-      }, scope, record, {unavailableScenes:built.value.unavailable});
-      if (!compatible.ok) return compatible;
-      const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
-        id, manifestHash:hash, cacheName:built.value.cacheName, dictionary:record,
-        gameAssetsHash:built.value.managed.revision, active_revision:1,
-      }});
-      if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
-      await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(record));
-      return ok(null);
+      let closePreview;
+      const onError = (detail, code) => reportError(code ?? "INITIAL_PROGRESS_SCENE_UNAVAILABLE", {
+        component:"bootstrap", operation:"display_initial_progress", detail,
+      });
+      try {
+        const built = await stageClientBuild(published.value, scope, onProgress, {
+          allowUnavailableFeatures:true, initial:true,
+          async onInitialScene(definition) {
+            if (!progressCanvas) return;
+            const preview = await displayInitialProgressScene(wasm, {
+              ...definition, canvas:progressCanvas, version:hash, dictionary:record, onError,
+            });
+            if (preview.ok) closePreview = preview.value;
+            else onError(preview.error, preview.code);
+          },
+        });
+        if (!built.ok) return built;
+        const compatible = await verifyBuildDictionaryCompatibility({
+          ...published.value, cacheName:built.value.cacheName,
+        }, scope, record, {unavailableScenes:new Set([INITIAL_PROGRESS_SCENE, ...built.value.unavailable.keys()])});
+        if (!compatible.ok) return compatible;
+        const request = await requestBuildWorker("client-build-adopt-fixed", {candidate:{
+          id, manifestHash:hash, cacheName:built.value.cacheName, dictionary:record,
+          gameAssetsHash:built.value.managed.revision, active_revision:1,
+        }});
+        if (!request?.ok) return {...fail("初回取得した配布データを確定できませんでした。"), diagnostic:request?.reason};
+        await writeFile(await opfsDirectory(["assets", "dict"]), "active.json", JSON.stringify(record));
+        return ok(null);
+      } finally {
+        closePreview?.();
+      }
     });
   });
 }

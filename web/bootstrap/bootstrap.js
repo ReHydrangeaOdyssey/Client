@@ -185,7 +185,7 @@ async function acquirePrepared(prepared, repairing) {
   const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
   let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
   if (prepared.replacing) action = installer.prepareReplacementBuild;
-  return action({...prepared, onProgress(task, done, total) {
+  return action({...prepared, progressCanvas:document.querySelector("#boot-progress-scene"), onProgress(task, done, total) {
     const determinate = Number.isSafeInteger(total) && total > 0;
     status.textContent = determinate ? `${task} ${done} / ${total}` : task;
     if (determinate) {

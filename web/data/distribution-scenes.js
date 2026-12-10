@@ -7,9 +7,12 @@ import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-s
 import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, isActiveBuildWritable} from "./client-build-storage.js";
 
+export const INITIAL_PROGRESS_SCENE = "assets/scene/scene_downloading.json";
+export const SCENE_INDEX = "assets/scene/scene_index.json";
+
 export function prioritizeInitialScenes(files) {
-  const index = files.findIndex(entry => entry.path === "assets/scene/scene_index.json");
-  const progress = files.findIndex(entry => entry.path === "assets/scene/scene_downloading.json");
+  const index = files.findIndex(entry => entry.path === SCENE_INDEX);
+  const progress = files.findIndex(entry => entry.path === INITIAL_PROGRESS_SCENE);
   const priority = [index, progress].filter(position => position !== -1);
   return [...priority, ...[...files.keys()].filter(position => !priority.includes(position))];
 }
