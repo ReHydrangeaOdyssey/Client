@@ -137,7 +137,12 @@ export class AudioSystem {
       await this.#pumpPlayback(context, gain, playback, resource, kind, isCurrent);
       if (playback.stopped && !isCurrent()) return {ok:false,error:"stale_audio"};
       return playback.stopped ? {ok: false, error: "audio_output_failed"} : {ok: true, playback};
-    }catch(error){playback.stop();throw error;}
+    } catch (error) {
+      const stale = playback.stopped || (!playback.started && !isCurrent());
+      playback.stop();
+      if (stale) return {ok:false,error:"stale_audio"};
+      throw error;
+    }
   }
   #pumpPlayback(context, gain, playback, resource, kind, isCurrent) {
     let eof = false;
@@ -170,9 +175,10 @@ export class AudioSystem {
             else eof = true;
           }
         }
-        playback.timer = setTimeout(pump, REFILL_POLL_MS);
+        if (!playback.stopped) playback.timer = setTimeout(pump, REFILL_POLL_MS);
       } catch (error) {
-        if (!playback.stopped) this.onError(error.message, error.supportCode ?? "audio_output_failed");
+        if (!playback.stopped && (playback.started || isCurrent()))
+          this.onError(error.message, error.supportCode ?? "audio_output_failed");
         playback.stop();
       }
     };

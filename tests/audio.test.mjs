@@ -24,7 +24,8 @@ test("failed Web Audio setup releases Rust playback slots", async () => {
 });
 
 test("an obsolete Quest audio request cannot schedule its first PCM buffer", async () => {
-  const audio = new AudioSystem();
+  const errors = [];
+  const audio = new AudioSystem({onError:error => errors.push(error)});
   audio.context = {state:"running", currentTime:0, destination:{}, close() {},
     createGain:() => ({gain:{}, connect(){}, disconnect(){}}),
     createBuffer() { assert.fail("stale PCM reached Web Audio"); }};
@@ -45,6 +46,19 @@ test("an obsolete Quest audio request cannot schedule its first PCM buffer", asy
     finishPull({pcm:new Float32Array([0,0]), eof:true});
     assert.deepEqual(await voice, {ok:false,error:"stale_audio"});
     assert.equal(closed,1);
+    current = true;
+    let failRequest;
+    const failingPull = new Promise(resolve => {
+      worker.request = () => new Promise((_resolve, reject) => { failRequest = reject; resolve(); });
+    });
+    const obsolete = audio.play({hash:"quest-voice", sampleRate:22050, open:async () => worker},
+      "voice", null, () => current);
+    await failingPull;
+    current = false;
+    failRequest(new Error("Decoder rejected obsolete request"));
+    assert.deepEqual(await obsolete, {ok:false,error:"stale_audio"});
+    assert.deepEqual(errors,[]);
+    assert.equal(closed,2);
   } finally { audio.destroy(); }
 });
 
