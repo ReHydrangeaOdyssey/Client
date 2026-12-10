@@ -457,6 +457,7 @@ export class QuestBattleController {
 
   async #prepareNextWave(current, signal) {
     const expired = () => fail("次の Wave の準備要求が失効しました。");
+    if (!current()) return expired();
     await this.#display.waitForForeground(signal);
     if (!current()) return expired();
     if (!this.#waveRetired) {

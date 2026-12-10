@@ -67,6 +67,30 @@ test("a Wave saved at the transition deadline cannot start its clock", async t =
   assert.deepEqual(timeouts,[result.timeoutDetail]);
 });
 
+test("an expired Wave request cannot enter foreground preparation", async t => {
+  const clock = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  let now = 0;
+  Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  t.after(() => Object.defineProperty(globalThis, "performance", clock));
+  let waits = 0;
+  const battle = new QuestBattleController({
+    questForeground:true,
+    detachQuestClock(){},
+    advanceQuestWave:() => assert.fail("Expired preparation must not write a checkpoint"),
+  }, {storage:{}, wave:{
+    quest_id() { now = 30_000; return 7; },
+    evaluate_wave_end:() => '{"ok":true,"value":"next_wave"}',
+  }}, {
+    readiness:() => ({}), clear:async () => {},
+    async waitForForeground() { waits++; },
+  });
+  const result = await battle.update();
+  assert.equal(result.code,"QUEST_WAVE_TRANSITION_TIMEOUT");
+  assert.equal(result.timeoutDetail.stage,"prepare_wave_checkpoint");
+  assert.equal(waits,0);
+  assert.equal(battle.acceptsInput,false);
+});
+
 test("a Wave timeout observed on page return holds its lease until the in-flight save settles", async t => {
   let now = 0;
   const page = new EventTarget();
