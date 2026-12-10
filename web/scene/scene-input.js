@@ -93,7 +93,7 @@ export class SceneInput {
 
   move(event) {
     if (!this.policy("matches",event.pointerId)) return;
-    if (!this.stayedInside(event)) this.cancel();
+    if (this.pressedState !== this.view.current || !this.stayedInside(event)) this.cancel();
   }
 
   stayedInside(event) {
@@ -104,9 +104,11 @@ export class SceneInput {
   }
 
   release(event) {
+    if (!this.policy("matches", event.pointerId)) return;
     const view = this.view;
+    const current = this.pressedState === view.current;
     const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
-      this.pressedState === view.current,this.stayedInside(event));
+      current,current && this.stayedInside(event));
     if(!released)return;
     const {pointer,valid}=released;
     const origin = this.pressedState;

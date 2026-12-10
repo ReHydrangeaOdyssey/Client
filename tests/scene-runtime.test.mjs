@@ -1660,7 +1660,7 @@ test("pointer release activates once and releases browser capture", async () => 
   try {
     input.press(event);
     assert.equal(input.pointer.ref,"button.a");
-    input.release({...event,pointerId:2});
+    input.release({...event,pointerId:2,getCoalescedEvents:() => assert.fail("Only the owning Pointer is hit-tested")});
     assert.equal(captures.has(1),true);
     input.release(event);
     input.release(event);
