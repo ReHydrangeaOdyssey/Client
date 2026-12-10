@@ -234,6 +234,8 @@ export function installOfflineEconomyUI(runtime, {current, showError, returnHome
     const visit = sceneVisit;
     const source = runtime.gameAssets;
     const valid = () => current() && sceneVisit === visit && runtime.gameAssets === source;
+    if (operationId === null && pendingDrawReceipt === null && !economyRefresh && scene === "gacha" && drawResult.open)
+      operationId = runtime.offlineEconomy?.value?.latestDraw?.gacha_operation_id ?? null;
     if (operationId !== null) {
       if (economyRefresh && readingDrawReceipt === operationId && pendingDrawReceipt === operationId)
         return economyRefresh;

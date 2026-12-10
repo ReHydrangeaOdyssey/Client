@@ -187,12 +187,19 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(awards.rows.map(row => row.children[0]),
     ["Character ID 1001・所持個体 3", "Character ID 11001・所持個体 4"]);
+  const selectOlder = ui.refreshOfflineEconomy(12, true);
+  receiptRequests.get(12)(receipt(12));
+  await selectOlder;
+  const refreshOpenReceipt = ui.refreshOfflineEconomy();
+  receiptRequests.get(12)(receipt(12));
+  await refreshOpenReceipt;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
   const obsoleteReceipt = ui.refreshOfflineEconomy(16, true);
   ui.setScene("title");
   ui.setScene("gacha");
   receiptRequests.get(16)(receipt(16));
   await obsoleteReceipt;
-  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
   assert.equal(result.open,false);
   ui.setScene("title");
   assert.equal(result.hidden, true);
