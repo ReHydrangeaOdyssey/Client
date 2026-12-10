@@ -1668,7 +1668,8 @@ test("Quest checkpoint save waits for asynchronous input and readback checks", a
   const capacity = {item_amounts:{}, episode_pt_by_character_id:{"1":100}};
   const validate = async () => ({ok:true});
   assert.equal((await storage.finalizeDefeat(identity, () => ({ok:true}))).ok,true);
-  assert.equal((await storage.retryCheckpoint(identity, capacity, validate, () => false)).ok,false);
+  assert.equal((await storage.retryCheckpoint(identity, capacity,
+    () => assert.fail("Expired retry must not validate the old checkpoint"), () => false)).ok,false);
   let currentRetry = true;
   env.beforeWrites.set(".cache/quest.write.json", () => { currentRetry = false; });
   assert.equal((await storage.retryCheckpoint(identity, capacity, validate, () => currentRetry)).ok,false);

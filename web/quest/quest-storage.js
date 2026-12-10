@@ -405,16 +405,19 @@ class QuestStorage {
     }, current);
   }
   retryCheckpoint(identity, capacity, validate, current = () => true) {
+    const expired = () => fail("クエストの再挑戦操作が更新されました。");
     return this.#exclusive(async () => {
+      if (!current()) return expired();
       const directory = await opfsDirectory([".cache"]);
       const restored = await recoverCheckpointWrite(directory);
       if (!restored.ok) return restored;
       const previousBytes = await readCheckpointBytes(directory, "quest.json");
+      if (!current()) return expired();
       const previous = checkpointDecoder.decode(previousBytes);
       const verified = await validate(previous);
       if (!verified.ok) return verified;
       const next = await transaction(state => current() ? reduce(state, "retryCheckpoint", previous, identity, capacity)
-        : fail("クエストの再挑戦操作が更新されました。"));
+        : expired());
       if (!next.ok) return next;
       const saved = await this.#writeCheckpoint(directory, next.value, validate, previousBytes, null, current);
       return saved.ok ? ok(next.value) : saved;
@@ -449,6 +452,7 @@ class QuestStorage {
     });
   }
   async #writeCheckpoint(directory, text, validate, previousBytes, confirm, current) {
+    if (current && !current()) return fail(expiredCheckpointWrite);
     const expected = new TextEncoder().encode(text);
     await writeFile(directory, "quest.pending.json", text);
     if (!await checkpointBytesMatch(directory, "quest.pending.json", expected))

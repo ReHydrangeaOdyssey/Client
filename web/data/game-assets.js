@@ -437,20 +437,24 @@ export class GameAssets {
     }
   }
   async retrySavedQuest(expectedDigest, current = () => true) {
+    const expired = () => fail("クエストの再挑戦操作が更新されました。");
+    if (!current()) return expired();
     const acquired = await acquireQuestLease();
     if (!acquired.ok) return acquired;
     const storage = acquired.value;
-    let retried;
-    try {
+    const attempt = await boundary(async () => {
+      if (!current()) return expired();
       const saved = await storage.recoveryState();
       if (!saved.ok) return saved;
       if (saved.value.kind !== "defeat_confirmation" || saved.checkpointDigest !== expectedDigest)
         return fail("再挑戦する保存データが更新されました。");
-      retried = await this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party}, this.#published, current);
-      return retried.ok ? ok({wave:retried.value, storage}) : retried;
-    } finally {
-      if (!retried?.ok) await storage.release();
-    }
+      if (!current()) return expired();
+      return this.#saveQuestRetry(storage, {...saved.value.result, party:saved.value.party}, this.#published, current);
+    });
+    const retried = attempt.ok ? attempt.value : attempt;
+    if (retried.ok) return ok({wave:retried.value, storage});
+    const released = await boundary(() => storage.release());
+    return released.ok ? retried : {...retried, questCleanupError:released.error};
   }
   async #saveQuestRetry(storage, identity, marker, current = () => true) {
     let prepared = null;
