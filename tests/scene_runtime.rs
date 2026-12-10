@@ -65,6 +65,10 @@ fn title_removes_event_created_gameplay_buttons_before_route_validation() {
         parsed.scroll_groups["menu"]["members"],
         json!(["ui.button.login"])
     );
+    let mut invalid = scene.clone();
+    invalid["assets"]["ui"]["toggle button"]["menu"]["events"][2]["asset"]["data"]["events"][0]["asset"]
+        ["layer"] = json!(4);
+    assert!(Scene::parse(&invalid.to_string(), "title").is_err());
     scene["scene"] = json!("home");
     let parsed = Scene::parse(&scene.to_string(), "home").unwrap();
     assert_eq!(

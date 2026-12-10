@@ -61,9 +61,9 @@ pub struct Route {
 }
 
 impl Scene {
-    fn remove_title_gameplay_buttons(&mut self) {
+    fn remove_title_gameplay_buttons(&mut self) -> Result<(), String> {
         if self.scene != "title" {
-            return;
+            return Ok(());
         }
         let original_order =
             title_order_with_event_assets(&self.asset_order, &self.assets.ui.toggle);
@@ -94,9 +94,8 @@ impl Scene {
                     .retain(|member| !member.as_str().is_some_and(|name| removed.contains(name)));
             }
         }
-        if !removed.is_empty()
-            && let Some(order) = original_order
-        {
+        if !removed.is_empty() {
+            let order = original_order.ok_or("Invalid child layer")?;
             let layers = order
                 .into_iter()
                 .filter(|reference| !removed.contains(reference))
@@ -107,6 +106,7 @@ impl Scene {
                 update_title_event_layers(toggle, &layers);
             }
         }
+        Ok(())
     }
 
     pub fn parse(text: &str, expected_name: &str) -> Result<Self, String> {
@@ -125,7 +125,7 @@ impl Scene {
             return Err("scene version or name mismatch".into());
         }
         scene.validate_references()?;
-        scene.remove_title_gameplay_buttons();
+        scene.remove_title_gameplay_buttons()?;
         Ok(scene)
     }
     pub fn entries(&self) -> BTreeMap<String, &Value> {
