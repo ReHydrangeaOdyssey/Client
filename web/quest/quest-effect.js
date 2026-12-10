@@ -7,6 +7,11 @@ function missingMovement(error) {
     || error?.cause?.name === "NotFoundError";
 }
 
+function missingEffect(failure) {
+  if (failure.code?.startsWith("ASSET_DICTIONARY_")) return false;
+  return failure.kind === "missing" || missingMovement(failure.exception ?? failure);
+}
+
 async function loadResolvedNormalEffect(name, load, current) {
   const loaded = await boundary(() => load(name));
   const effect = loaded.ok ? loaded.value : null;
@@ -48,7 +53,7 @@ export async function startNormalEffect({selection, load, start, current}) {
       const attempt = await boundary(() => start(effect, name, current));
       const result = attempt.ok ? attempt.value : attempt;
       if (!result.ok) {
-        if (result.kind === "missing" || missingMovement(result.exception ?? result)) continue;
+        if (missingEffect(result)) continue;
         return result;
       }
       started = true;
@@ -64,7 +69,7 @@ export async function prepareQuestEffect(prepare, fallback) {
   const missing = () => ({ok:true, value:fallback, effectMissing:true});
   try {
     const result = await prepare();
-    return result?.ok === false && (result.kind === "missing" || missingMovement(result))
+    return result?.ok === false && missingEffect(result)
       ? missing() : result;
   } catch (error) {
     if (missingMovement(error)) return missing();

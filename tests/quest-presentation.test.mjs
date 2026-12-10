@@ -5,7 +5,7 @@ import {createErrorEvent} from "../web/shared/error-log-event.js";
 import {QuestPresentation} from "../web/quest/quest-presentation.js";
 import {presentNormalAction} from "../web/quest/quest-normal-motion.js";
 import {presentQuestSkill} from "../web/quest/quest-skill-motion.js";
-import {prepareQuestNormalEffects, startNormalEffect} from "../web/quest/quest-effect.js";
+import {prepareNormalEffect, prepareQuestNormalEffects, startNormalEffect} from "../web/quest/quest-effect.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {presentQuestRetirement} from "../web/quest/quest-retirement.js";
 import {QuestBattleController} from "../web/quest/quest-battle-controller.js";
@@ -81,6 +81,15 @@ test("expired Quest admission does not start another all-Wave resource scan", as
   for (const prepare of [prepareQuestDisplayModels, prepareQuestNormalEffects, prepareQuestVoices]) {
     assert.equal((await prepare(wave, options)).ok, false);
   }
+});
+
+test("wrapped missing attack movement uses zero delays while a missing dictionary blocks playback", async () => {
+  const missing = {ok:false, error:"No movement",
+    exception:Object.assign(new Error("No movement"), {name:"MissingMovementError"})};
+  const prepared = await prepareNormalEffect(() => missing, 1);
+  assert.deepEqual(prepared, {ok:true, effectMissing:true, value:{type:1, attackEffect:{effect:null}}});
+  const dictionary = {...missing, kind:"missing", code:"ASSET_DICTIONARY_MISSING"};
+  assert.equal(await prepareNormalEffect(() => dictionary, 1), dictionary);
 });
 
 test("normal attack borrows the backup when an admitted primary cannot start", async () => {
