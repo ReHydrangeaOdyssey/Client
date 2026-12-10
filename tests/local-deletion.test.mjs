@@ -2110,7 +2110,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
         "ID,Name,Description,TP,Target,LimitType,Limit,Effect,EffectLevel,Talent\n1,,,0,PARTY_ALL,Time,5,BUFF_ATK_DEF,7,0\n"],
       ["./assets/data/formation/formation.csv", "formation_csv",
         "ID,Name,Description,GridID1,Effect,GridID2,Effect,GridID3,Effect,GridID4,Effect,GridID5,Effect\n1,Example,,1,BATTLE_ALL_ATKUP1,,,,,,,,\n"],
-      ["./assets/data/rewards.json", "quest_rewards_json", '{"quest_rewards":{"1":[{"item_id":2,"count":5}]}}'],
+      ["./assets/data/rewards.json", "quest_rewards_json", JSON.stringify({quest_rewards:{1:[
+        {item_id:1,count:55},{item_id:2,count:5},{item_id:3,count:1100},
+      ]}})],
       ["./assets/data/quest_metadata/1.json", "quest_metadata_json", JSON.stringify({
         schema_version:1,quest_id:1,enemy_metadata:{9:{objecttype:0,animationeffect:null}},
         waves:{wave1:{mode:"fixed",slots:{1:{bosstype:null}}},wave2:{mode:"fixed",slots:{1:{bosstype:null}}}},
@@ -2489,6 +2491,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     const {reward:receipt} = cleared;
     assert.deepEqual(receipt.gold_reward,{item_id:2,count:11});
     assert.deepEqual(receipt.gold_breakdown,{enemy:6,fixed:5,drop:0});
+    assert.deepEqual(receipt.fixed_rewards,[{item_id:1,count:55},{item_id:3,count:1100}]);
+    assert.equal(env.records.get("state").balances[1],0);
+    assert.equal(env.records.get("state").balances[3],0);
     const originalGold = env.records.get("state").balances[2];
     const rewardControls = new Map();
     const rewardPanel = {querySelector(selector) {
@@ -2506,7 +2511,9 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     reopenedReward.show(pendingReward.value.result);
     const rewardAction = rewardControls.get("#offline-quest-reward-action");
     assert.equal(rewardAction.textContent,"受け取る");
-    assert.match(rewardControls.get("#offline-quest-reward-items").children[0].textContent,/11/);
+    const awardLabels = rewardControls.get("#offline-quest-reward-items").children.map(item => item.textContent);
+    assert.ok(awardLabels.some(label => /ゴールド.*11/.test(label)));
+    assert.ok(awardLabels.some(label => /騎士ポイント.*1100/.test(label)));
     await rewardAction.onclick();
     assert.equal(rewardAction.textContent,"閉じる");
     assert.equal((await updateQuestReward(receipt.quest_run_id,false)).value.reward_applied,true);
@@ -2518,6 +2525,26 @@ test("managed catalog resumes offline and accepts only same-build gap filling", 
     assert.equal(homeVisits,1);
     assert.equal(rewardPanel.hidden,true);
     assert.equal((await readQuestRecovery()).value.kind,"home");
+    const receivedEconomy = env.records.get("state");
+    assert.equal(receivedEconomy.balances[1],55);
+    assert.equal(receivedEconomy.balances[3],1100);
+    const ownedCount = records => records.filter(record => record !== null).length;
+    const initialOwned = ownedCount(receivedEconomy.owned_characters);
+    for (const [currency, count, cost] of [["rare",1,5],["rare",10,50],["normal",1,100],["normal",10,1000]]) {
+      const quote = await newBuild.quoteDraw(currency, 0, count);
+      assert.equal(quote.ok,true,JSON.stringify(quote));
+      assert.equal(quote.value.capacity.cost,cost);
+      const paid = await newBuild.saveDraw(currency, 0, count, quote.value);
+      assert.equal(paid.ok,true,JSON.stringify(paid));
+      assert.equal(paid.value.awarded.length,count);
+      const reopened = await readOfflineDrawReceipt(paid.value.gacha_operation_id);
+      assert.deepEqual(reopened.value,paid.value);
+    }
+    assert.equal(env.records.get("state").balances[1],0);
+    assert.equal(env.records.get("state").balances[3],0);
+    const syncedInventory = JSON.parse(env.files.get("settings/gacha/owned_characters.json"));
+    assert.equal(ownedCount(syncedInventory),initialOwned + 22);
+    assert.deepEqual(syncedInventory,env.records.get("state").owned_characters);
     const losing = await startQuest();
     assert.equal(losing.ok,true,JSON.stringify(losing));
     const {storage} = losing.value;
