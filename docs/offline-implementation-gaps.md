@@ -1,63 +1,22 @@
-# オフライン版の確認事項
+# オフライン版の未確定事項
 
-## Specifications `5b5a6d7` の残作業と検証状況
+確認した仕様は `88734be`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
-- Client が参照する GameAssets `2f9a292` には `scene/title.json` と `scene/loading.json` があります。`scene/scene_downloading.json`、`scene/edit_quest_formation.json`、`scene/quest_buttle.json`、`scene/gacha.json` は Git ツリーに見つかりません。初回準備Sceneの定義は配布ビルドと固定Build目録の必須項目で、この素材セットでの配布ビルド再生成には正式な定義の追加が必要です。
-- Quest の画面結線には、戦闘フィールドの配置・レイヤー、固定 UI の業務 Action 対応、Skill エフェクトと SE の実素材対応が残っています。通常攻撃エフェクト、通常 Quest の番号指定 Voice、表示モデルは、入場準備で解決した素材を戦闘で再利用します。 [Quest 画面仕様](../../Specifications/design/client/quest_scene.md) [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
-- 初回取得の中止・再開・部分利用、素材の読込みと配置の進捗、選択再試行、配置待ちの破棄は自動テストで確認しました。1万件・4万件の検証はメタデータの候補集計と一時停止が対象です。同規模の実ファイル配置、スマートフォン PWA の再起動、WebGL 描画、素材配置からタイトルまでの実機試験が残っています。 [ローディング仕様](../../Specifications/design/client/loading.md)
-- Client `c1ba685` で、ネイティブの全ターゲット・全機能のテスト、Rustフォーマット検査、ネイティブとWASMのClippy、リリースWASMビルド、CIのJavaScriptテスト10スイート、WASMのQuest・PRNG・リプレイ契約、Pythonのローカル配信ツールテスト15件が通過しました。WASMのビルドとClippyには、対象環境をインストール済みのnightlyを使いました。Clientが固定参照するGameLogicは `c64fc6b` です。独立したGameLogicリポジトリの `95256a5` でもネイティブテストが通過しました。
-- 9スライスは、ウィンドウ定義に拡縮後も角の寸法を保持する記述があり、生成処理には角を含む形状全体に拡縮を適用する記述があります。どちらを採用するか判断待ちです。 [Sceneアセット仕様](../../Specifications/design/client/scene_asset_manifest.md)
+## 仕様から判断できない事項
 
-## PWA継続更新の確認事項
-
-- OF-AUDIT-79～86 の個別判定を照合するため、ローカルの仕様ツリーにないオフライン受入試験台帳の配置先または対象コミットを確認したいです。 [受入台帳](../../Specifications/design/test/offline_acceptance_matrix.md)
-- 更新用URLの同一Originリダイレクトで、Fetchの手動リダイレクト応答から転送先を検査できない場合の配信契約を確認したいです。対象の公開URLが直接応答する運用に固定できるか、許可された転送先を事前に確認できる配布方法を用意するかを指定してください。 [Web配布](../../Specifications/design/programming/client/web_delivery.md)
-
-対象は Client と GameLogic のオフライン機能です。以下の確認事項には、以前の仕様差分を調査した際の記録を含みます。
-
-- BGMを複数登録する本番Sceneについて、遷移時に選ぶ登録名と、同一Scene内で明示的に切り替える契機・登録名を確認したいです。 [シーン遷移仕様](../../Specifications/design/client/scene_transition.md)
-
-## 今回の仕様差分で確認したい配布・受入情報
-
-- 合成 CharacterID に対応した肩書用辞書について、`display_dictionary` のどの配布パスが肩書用か、および本番配布の固定コミットと検証値を確認したいです。 [Character CSV 仕様](../../Specifications/design/game/character_master_csv.md)
-- OF-AUDIT-70～78 の受入台帳を確認したいです。ローカルの仕様リポジトリには参照先のファイルがありません。 [受入台帳](../../Specifications/design/test/offline_acceptance_matrix.md)
-
-## 本番配備時に残る確認
-
-| 項目 | 提示・確認してほしい情報 |
+| 項目 | 確認したいこと |
 | --- | --- |
-| キャラクター代替画像 | 本番採用する PNG の権利者表示と、公開目録に載せる最終配布バイト列。 |
-| モデル・演出素材 | 同梱するモデルがある場合のみ、再配布可能な構造入力と既存の登録 ID。実データでの確認には、利用者供給モデルと採用済み Movement・Voice・SE の対応が必要。 |
-| 同一 Origin 配信・数値 Master | 本番公開先での取得・照合を確認するため、対象 Origin と配布対象の固定コミットの指定。 |
-| 常設オフラインガチャ | 聖王石・騎士ポイントの ID 0 の本番排出テーブルと、それぞれを含む固定 GameAssets コミット。 |
+| 9スライスの倍率 | [ウィンドウ定義](../../Specifications/design/client/scene_asset_manifest.md)では倍率適用後も四隅の寸法を保持し、同じ文書の生成処理では四隅を含む形状全体に倍率を適用します。どちらを正本とするか確認が必要です。 |
+| 元ゲーム由来の実素材・名称の供給 | 新規供給経路が未確定です。画像・音声・構造モデルやCharacterの正式名が既存の参照先にない場合に、どこから供給するかを確認する必要があります。 [基本方針](../../Specifications/design/project_policy.md) |
+| 旧保留素材と割当記録 | 通常キャッシュの対象は派生物と通常一時ファイルです。旧版が `cache/unknown_resource/` に残した素材本体と `assignments.json` の明示的な処理方法は確認できません。 [通常キャッシュ](../../Specifications/design/client/local_asset_storage.md#通常キャッシュクリア) |
+| 更新URLのリダイレクト | 同一Originかつ許可Pathの検証が必要ですが、ブラウザーが転送先を公開しない応答を受けた場合の配信運用は未確定です。公開URLが直接応答する運用とするか、転送先を事前検証できる配布契約を設けるかを確認する必要があります。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) |
+| 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
 
-## 取り込みの受入項目
+## 本番データまたは受入資料で確認する事項
 
-- テスト設計と追跡表が参照する OF-AUDIT-40～42 の項目が、`d4ee417` の受入台帳にありません。素材名照合と耐久取込の合否を台帳で確認するため、各IDの項目と判定条件を提示してほしいです。 [受入台帳](../../Specifications/design/test/offline_acceptance_matrix.md)
-- `462b606` の追跡表が参照する OF-AUDIT-43～48 も受入台帳に見当たりません。直接配置、Writer 引継ぎ、限定修復の各受入項目と合否条件を確認したいです。 [受入台帳](../../Specifications/design/test/offline_acceptance_matrix.md)
-
-## ホームからオフライン Quest を開く入口
-
-- 確定済みの論理 Action を結線するため、タイトル・ホーム・クエスト選択・戦闘・結果の実 Scene JSON に対応する固定ボタン登録名、または確認済みの対応表を提示してください。 [Quest 画面仕様](../../Specifications/design/client/quest_scene.md)
-- 条件付き遷移を使う本番ボタンについて、実 Scene の条件名と Controller が評価する条件を確認したいです。また、戦闘フィールドを接続する Scene のレイヤーと上位座標変換の指定を確認したいです。 [Scene 遷移仕様](../../Specifications/design/client/scene_transition.md) [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
-- ブラウザーで起動から報酬受取まで確認するため、現行 Schema 2 の `game_assets_source.json`、タイトル・ホーム・クエストの Scene と Action 対応、Ability・Tactics CSV を含む合成配布一式を提示してほしいです。現在の `tests/test_assets` は `release_id` を持つ配布元情報と部分データのため、この検証に使う完全な目録と配布データの組合せを確認したいです。 [Web 配布仕様](../../Specifications/design/programming/client/web_delivery.md)
-
-## Quest の計算用 Skill 補助データ
-
-- 本番配布に使う `skill_quest_logic.json` の固定コミットと、対象 Skill ID ごとの固定威力補正可否・反応率を確認したいです。 [Skill CSV 仕様](../../Specifications/design/game/skill_master_csv.md)
-
-## ローディング専用素材
-
-- 本番配布で使用する8コマのローディング素材のパスを確認したいです。 [ローディング仕様](../../Specifications/design/client/loading.md)
-
-## 最新差分の受入条件
-
-- `e716db9` で参照する OF-AUDIT-65～69 の合格条件を確認したいです。参照先の受入台帳ファイルがローカルの仕様リポジトリにありません。 [テスト設計](../../Specifications/design/programming/test/test_design.md)
-
-## 追撃の選択済み対象レコード
-
-- 追撃が複製する「親攻撃の選択済み対象集合の先頭レコード」に、初版で bit6 を設定する条件を確認したいです。現行の対象選択には表示フラグがなく、通常HITの確定時に生成する振動フラグは複製元と区別されています。 [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
-
-## 攻撃エフェクトの本番表示
-
-- 戦闘Sceneでエフェクトを描画するレイヤーと配置の指定を確認したいです。論理名が同じExportJsonに配布先が複数ある場合は、初版で採用する配布先の指定も必要です。 [戦闘カメラ・モーション仕様](../../Specifications/design/client/quest_battle_camera_motion.md)
+| 項目 | 確認したいこと |
+| --- | --- |
+| ガチャの正式コード | 実Sceneまたは既存Button実装で、`GACHA_RARE_1`、`GACHA_RARE_10`、`GACHA_NORMAL_1`、`GACHA_NORMAL_10` が確定操作から返る箇所。ボタン登録名との一致は仮定しません。ID 0の両排出テーブルを含む固定配布集合も必要です。 [ガチャ仕様](../../Specifications/specification/game/gacha.md) |
+| Questの画面と演出 | 実Sceneの固定ボタン・遷移・条件名と業務処理の対応、および条件の意味。戦闘フィールドと効果のレイヤー・座標変換、同名候補があるSkill効果・SE等の正式な参照を確認します。 [Quest画面](../../Specifications/design/client/quest_scene.md) [Scene遷移](../../Specifications/design/client/scene_transition.md) |
+| 固定配布と実機 | 対象Origin、Build・独立辞書とGameAssetsの固定目録、初回準備・戦闘・ガチャの実Scene、数値MasterとSkill補助データ、正式な代替画像の配布バイト列と権利者表示。ローディング用スプライトの実Pathと、同梱モデルがある場合の明示登録宣言・構造入力も該当します。 [Web配布](../../Specifications/design/programming/client/web_delivery.md) [ローディング](../../Specifications/design/client/loading.md) |
+| 受入台帳 | ローカルの仕様ツリーには参照先の `design/test/offline_acceptance_matrix.md` がありません。現行の受入IDと正式な判定条件を照合できる台帳の配置先を確認する必要があります。 [テスト設計](../../Specifications/design/programming/test/test_design.md) |
