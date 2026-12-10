@@ -162,6 +162,12 @@ test("a fixed Build is read from its verified Active cache and projects only man
   assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "missing");
   responseStatus = 503;
   assert.equal((await readFixedClientBuild({id:buildId, manifestHash:hash})).kind, "network");
+  const resumed = await readFixedClientBuild({id:buildId, manifestHash:hash}, undefined, "https://client.test/play/");
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  assert.equal(resumed.value.generation.client_version, clientVersion);
+  const corrupt = await readFixedClientBuild({id:buildId, manifestHash:"c".repeat(64)}, undefined,
+    "https://client.test/play/");
+  assert.equal(corrupt.diagnostic, "raw_manifest_hash_mismatch");
 });
 
 test("manifest diagnostics include verification facts without copying exception text or URL secrets", () => {
