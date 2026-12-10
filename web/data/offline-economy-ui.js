@@ -143,6 +143,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
   const controls = document.querySelector("#offline-gacha-controls");
   const balanceStatus = controls.querySelector("[data-gacha-balances]");
   const fixedOptions = controls.querySelector("[data-gacha-fixed-options]");
+  const bindingStatus = controls.querySelector("[data-gacha-binding-status]");
   const repair = controls.querySelector("[data-gacha-data-repair]");
   const repairStatus = controls.querySelector("[data-gacha-data-status]");
   const drawResult = document.querySelector("#offline-draw-result");
@@ -182,7 +183,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     const busy = operationInProgress();
     const issues = new Set();
     const summaries = [];
-    for (const code of ["GACHA_RARE_1", "GACHA_RARE_10", "GACHA_NORMAL_1", "GACHA_NORMAL_10"]) {
+    const actions = ["GACHA_RARE_1", "GACHA_RARE_10", "GACHA_NORMAL_1", "GACHA_NORMAL_10"];
+    const bound = new Set(actions.filter(code => runtime.hasSceneAction?.("gacha", code)));
+    for (const code of actions) {
       const input = runtime.gameAssets?.gachaButtonDraw(code);
       if (!input?.ok) continue;
       const {kind, id, draws, item_id, cost} = input.value;
@@ -194,7 +197,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
         : free === null || !snapshot?.balances ? "所持・残高未確認"
         : snapshot.balances[item_id] < cost ? "残高不足" : free < draws ? "空き枠不足" : "";
       const description = `${currency}で${draws}連（${cost}）${reason ? "・" + reason : ""}`;
-      if (runtime.hasSceneAction?.("gacha", code)) {
+      if (bound.has(code)) {
         const summary = document.createElement("li");
         summary.textContent = description;
         summaries.push(summary);
@@ -202,6 +205,9 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
     }
     fixedOptions.replaceChildren(...summaries);
     fixedOptions.hidden = summaries.length === 0;
+    bindingStatus.hidden = bound.size === actions.length;
+    bindingStatus.textContent = bound.size === 0 ? "この配布では抽選ボタンを利用できません。"
+      : bound.size < actions.length ? "この配布では一部の抽選ボタンを利用できません。" : "";
     repairMode = ["missing", "corrupt", "unavailable"].some(kind => issues.has(kind)) ? "download"
       : issues.has("invalid_published_data") ? "revision" : null;
     repair.hidden = !repairMode;

@@ -50,9 +50,10 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   nodes.set("#offline-unit-enhancement-status", enhancement);
   const balances = {}, dataRepair = {}, repairStatus = {};
   const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
+  const bindingStatus = {};
   const gachaNodes = new Map([["[data-gacha-balances]", balances],
     ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
-    ["[data-gacha-fixed-options]", fixedOptions]]);
+    ["[data-gacha-fixed-options]", fixedOptions], ["[data-gacha-binding-status]", bindingStatus]]);
   const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
   nodes.set("#offline-gacha-controls", gachaControls);
   Object.defineProperty(globalThis, "document", {configurable:true, value:{
@@ -103,10 +104,12 @@ test("the title hides economy controls and Gacha entry waits for verified receip
   assert.equal(gachaControls.hidden, false);
   current = true;
   assert.equal(fixedOptions.hidden,true);
+  assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
   assert.match(status.textContent, /確認しています/);
   runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
   ui.setScene("gacha");
   assert.equal(fixedOptions.hidden,false);
+  assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
   assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
   assert.deepEqual(history.options, []);
   assert.equal(lookup.disabled, true);
