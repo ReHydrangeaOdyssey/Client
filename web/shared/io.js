@@ -25,14 +25,21 @@ export async function digest(bytes) {
 }
 export function localPath(path) { return typeof path === "string" && rustCore().local_asset_path(path); }
 export function assetPolicy(method, ...args) { return JSON.parse(rustCore().asset_policy(method, JSON.stringify(args))); }
-export async function readBoundedBody(response, limit, onBytes = () => {}) {
+export async function readBoundedBody(response, limit, onBytes = () => {}, signal) {
+  signal?.throwIfAborted();
   if (!response.body) return ok(new Uint8Array());
   const buffer = new (rustCore().ApiResponseBody)(Math.max(1, limit));
   const reader = response.body.getReader();
+  const abortRead = () => {
+    // A native Fetch body may already be errored by its own abort signal.
+    void reader.cancel(signal.reason).catch(() => {});
+  };
+  signal?.addEventListener("abort", abortRead, {once:true});
   let received = 0;
   try {
     while (true) {
       const {done, value} = await reader.read();
+      signal?.throwIfAborted();
       if (done) return ok(buffer.take());
       if ((limit === 0 && value.length > 0) || !buffer.append(value)) {
         await reader.cancel();
@@ -41,8 +48,10 @@ export async function readBoundedBody(response, limit, onBytes = () => {}) {
       }
       received += value.length;
       onBytes(received);
+      signal?.throwIfAborted();
     }
   } finally {
+    signal?.removeEventListener("abort", abortRead);
     reader.releaseLock();
     buffer.free();
   }
@@ -70,10 +79,11 @@ export async function fetchBytes(path, {
     kind:httpStatus === 404 ? "missing" : "network", path, httpStatus};
   const bytes = await boundary(() => limit === null
     ? response.value.arrayBuffer().then(bytes => {
+      signal?.throwIfAborted();
       onBytes?.(bytes.byteLength);
       return ok(bytes);
     })
-    : readBoundedBody(response.value, limit, onBytes));
+    : readBoundedBody(response.value, limit, onBytes, signal));
   return bytes.ok ? {...bytes.value, path, httpStatus} : Object.assign(bytes, {kind:"network", path, httpStatus});
 }
 export function isClientBuildTrial() {

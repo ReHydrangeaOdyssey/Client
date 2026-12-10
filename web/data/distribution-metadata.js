@@ -78,7 +78,7 @@ async function readInitialCandidateManifest(hash, scope, limit, signal) {
   const response = await cache.match(new URL(staticManifestPath, scope));
   if (!response) return missingData("manifest", staticManifestPath, "initial_candidate_manifest_missing");
   signal?.throwIfAborted();
-  const read = await boundary(() => readBoundedBody(response, limit, () => signal?.throwIfAborted()));
+  const read = await boundary(() => readBoundedBody(response, limit, undefined, signal));
   signal?.throwIfAborted();
   return read.ok ? read.value : read;
 }

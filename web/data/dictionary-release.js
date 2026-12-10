@@ -18,7 +18,7 @@ export function clearInitialDictionaryCache(hash) {
 async function cachedDictionaryBytes(cache, url, limit, signal) {
   const response = await cache.match(url);
   if (!response) return null;
-  const read = await boundary(() => readBoundedBody(response, limit, () => signal?.throwIfAborted()));
+  const read = await boundary(() => readBoundedBody(response, limit, undefined, signal));
   signal?.throwIfAborted();
   return read.ok && read.value.ok ? read.value.value : null;
 }

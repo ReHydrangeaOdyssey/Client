@@ -20,6 +20,23 @@ test("static body buffering cancels a stream when it exceeds its manifest size",
   assert.equal((await readBoundedBody(new Response("a"), 0)).ok, false);
 });
 
+test("aborting a bounded download cancels a stalled body without returning partial data", async () => {
+  const controller = new AbortController();
+  let cancelled;
+  let firstChunk;
+  const receiving = new Promise(resolve => { firstChunk = resolve; });
+  const stream = new ReadableStream({
+    start(source) { source.enqueue(Uint8Array.of(1)); },
+    cancel(reason) { cancelled = reason; },
+  });
+  const read = readBoundedBody(new Response(stream), 2, firstChunk, controller.signal);
+  assert.equal(await receiving, 1);
+  controller.abort();
+  await assert.rejects(read, {name:"AbortError"});
+  assert.equal(cancelled, controller.signal.reason);
+  assert.equal(stream.locked, false);
+});
+
 test("WASM static manifest policy uses the original JSON text", () => {
   const hash = "a".repeat(64);
   const valid = JSON.stringify({version:hash, files:[{path:"app.js", size_bytes:1, sha256:hash}]});
