@@ -145,6 +145,8 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         .as_array()
         .ok_or("Invalid Build manifest")?;
     let runtime = verify_scene_index(build, entries)?;
+    // The shipped Client currently registers no named transition conditions.
+    let conditions = BTreeSet::new();
     for item in entries {
         let path = item["path"].as_str().ok_or("Invalid Build path")?;
         if let Some(relative) = path.strip_prefix("./assets/")
@@ -164,10 +166,15 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
         View::validate_definition(&definition)
             .map_err(|error| format!("{path}: scene_definition_error: {error}"))?;
         let issue = runtime
-            .transition_issue(&scene, None)
+            .transition_issue(&scene, Some(&conditions))
             .map_err(|error| format!("{path}: {error}"))?;
         if !issue.is_null() {
-            return Err(format!("{path}: scene_transition_target_missing: {issue}"));
+            let diagnostic = if issue["missingCondition"] == true {
+                "scene_transition_condition_missing"
+            } else {
+                "scene_transition_target_missing"
+            };
+            return Err(format!("{path}: {diagnostic}: {issue}"));
         }
         let references = scene
             .dictionary_asset_paths()
@@ -264,6 +271,13 @@ mod tests {
         let mut wrong_scene: Value = serde_json::from_str(&scene).unwrap();
         wrong_scene["scene"] = json!("gacha");
         let wrong_scene_name = check_events(&wrong_scene);
+        let mut unknown_condition: Value = serde_json::from_str(&scene).unwrap();
+        unknown_condition["asset_order"] = json!(["ui.button.confirm"]);
+        unknown_condition["assets"]["ui"]["button"]["confirm"] = json!({
+            "px":0,"py":0,"sx":1,"sy":1,"rotate":0,
+            "transition":{"mode":"conditional","routes":[{"condition":"unregistered","scene":"title"}]}
+        });
+        let unknown_condition = check_events(&unknown_condition);
         fs::write(&scene_path, &scene).unwrap();
         let feature_failure = |features: &[&str]| {
             let mut feature_manifest = manifest.clone();
@@ -317,5 +331,11 @@ mod tests {
         assert!(missing_scenes.contains("quest_buttle.json: quest_json_required_scene_missing"));
         assert!(missing_scenes.contains("result_quest.json: quest_json_required_scene_missing"));
         assert!(invalid_id.unwrap_err().contains("invalid SceneID"));
+        let condition_error = unknown_condition.unwrap_err();
+        assert!(
+            condition_error.contains("scene_transition_condition_missing"),
+            "{condition_error}"
+        );
+        assert!(condition_error.contains("ui.button.confirm"));
     }
 }
