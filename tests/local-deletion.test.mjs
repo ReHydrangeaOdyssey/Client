@@ -868,7 +868,9 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
   };
   env.files.set("assets/" + otherPath, "existing data");
   await withAssetImportJob(changedDictionary, await generation(), signal, async (_file, _plan, _preflight, place, readyPlan) => {
+    const placements = [];
     const options = {id:waiting.id, attemptId:waiting.attemptId, signal, readyPlan, place,
+      onProgress:(_total, _read, placed) => placements.push(placed),
       onResult:(_source, outcome) => assert.equal(outcome.result, "new_saved")};
     assert.deepEqual(await placeReadyImports(options), {placed:0, waiting:1, complete:false});
     assert.equal(env.files.has("assets/" + placedPath), false);
@@ -877,6 +879,7 @@ test("file and ZIP direct placement write once and reject invalid format or CRC"
     env.writes.length = 0;
     const results = await placeReadyImports(options);
     assert.deepEqual(results, {placed:1, waiting:0, complete:false});
+    assert.deepEqual(placements, [0, 0, 1]);
     assert.deepEqual(env.writes.filter(path => path.startsWith("assets/")), ["assets/" + placedPath]);
   });
   assert.deepEqual(Buffer.from(env.files.get("assets/" + placedPath)), png);

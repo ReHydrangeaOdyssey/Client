@@ -1,5 +1,5 @@
 import {appendImportItems, completeImportEnumeration, createImportJob,
-  finishImportJob, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
+  finishImportJob, isPlacedImportResult, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../shared/io.js";
 import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
@@ -189,19 +189,17 @@ export async function placeReadyImports({id, attemptId, selectedIds = null, sign
   const eligible = selected === null ? saved.items : saved.items.filter(item => selected.has(item.import_id));
   if (selected !== null && (!selected.size || selected.size !== selectedIds.length || selected.size !== eligible.length))
     throw new Error("選択した配置待ち素材の状態が更新されました。");
-  let finished = saved.finished;
-  const progress = () => onProgress(saved.total, saved.read, finished);
+  let placed = 0;
+  const progress = () => onProgress(saved.total, saved.read, saved.placed + placed);
   progress();
   const entries = await planReadyPlacements(eligible, {signal, readyPlan, chooseGroup, approveOverwrite});
   if (!entries.length) return {placed:0, waiting:saved.items.length, complete:false};
   const job = await startReadyPlacement(saved.job);
-  let placed = 0;
   const waiting = saved.items.length - entries.length;
   const issues = await runAttempt(job, signal, async () => {
     const issues = await placeRegistered(job, entries, signal, place, (source, outcome) => {
-      if (["new_saved", "overwritten", "identical"].includes(outcome.result)) placed++;
+      if (isPlacedImportResult(outcome.result)) placed++;
       onResult(source, outcome);
-      finished++;
       progress();
     });
     return issues || saved.hasIssues;

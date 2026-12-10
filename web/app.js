@@ -940,12 +940,12 @@ async function placeWaitingAssets(job, selectedIds = null, retry = false) {
   try {
     const placed = await placeReadyAssets(recoveryAssets, job, selectedIds, {
       signal: controller.signal, importResult, retry,
-      onProgress(count, read, finished) {
+      onProgress(count, read, placed) {
         if (count !== total) {
           total = count;
           progress.setTotal(count);
         }
-        progress.setCompleted(read, finished);
+        progress.setCompleted(read, placed);
       },
       chooseGroup: (name, groups) => chooseImportGroup(name, groups, importJob),
       approveOverwrite: async (name, receipt) => await chooseImportOverwrite(name, receipt, 1, importJob) === "overwrite",
