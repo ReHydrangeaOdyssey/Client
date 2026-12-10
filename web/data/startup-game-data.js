@@ -25,9 +25,11 @@ export function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
     if (!dictionaries.ok)
       return {...dictionaries, path:dictionaries.exception?.assetPath,
         code:dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
-    if (![...sceneAssets.dictionaries.values()].some(dictionary => dictionary.paths.size))
+    const empty = [...sceneAssets.dictionaries].find(([, dictionary]) => dictionary.paths.size === 0);
+    if (empty || !sceneAssets.dictionaries.size)
       return {...fail("利用できる素材辞書の項目がありません。"),
-        code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true};
+        code:"ASSET_DICTIONARY_UNAVAILABLE", dictionaryRepair:true,
+        path:empty && `${empty[0]}/assets_dict.json`, diagnostic:"empty_asset_dictionary"};
     const fallback = await gameAssets.readCharacterFallbackImage();
     if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
     fallback.value.close();

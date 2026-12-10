@@ -393,6 +393,13 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   assert.deepEqual(events, ["dictionary"]);
   events.length = 0;
   assets.dictionaries.get("png").paths.add("test.png");
+  assets.dictionaries.set("hca", {paths:new Set()});
+  const incomplete = await checkGameplayEntry("home", assets, gameAssets);
+  assert.equal(incomplete.code, "ASSET_DICTIONARY_UNAVAILABLE");
+  assert.equal(incomplete.path, "hca/assets_dict.json");
+  assert.deepEqual(events, ["dictionary"]);
+  events.length = 0;
+  assets.dictionaries.get("hca").paths.add("test.hca");
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).ok, true);
   assert.deepEqual(events, ["dictionary","fallback","closed"]);
   Object.defineProperty(navigator, "onLine", {value:true, configurable:true});
