@@ -404,6 +404,18 @@ test("gameplay entry rejects an empty dictionary set and checks the fallback ima
   assert.equal((await checkGameplayEntry("edit_guild_formation", assets, gameAssets, {connected:true})).code,
     "ONLINE_FORMATION_CONNECTION_REQUIRED");
   assert.deepEqual(events, []);
+  env.held.add("asset-storage-io");
+  assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "STORAGE_BUSY");
+  env.held.delete("asset-storage-io");
+  const locks = navigator.locks;
+  navigator.locks = undefined;
+  try {
+    assert.equal((await checkGameplayEntry("title", assets, gameAssets)).ok, true);
+    assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "STORAGE_LOCK_UNAVAILABLE");
+  } finally {
+    navigator.locks = locks;
+  }
+  assert.deepEqual(events, []);
   assert.equal((await checkGameplayEntry("home", assets, gameAssets)).code, "ASSET_DICTIONARY_UNAVAILABLE");
   assert.deepEqual(events, ["dictionary"]);
   events.length = 0;

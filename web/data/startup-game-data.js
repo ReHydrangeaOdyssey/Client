@@ -14,12 +14,14 @@ export function checkOnlineFormationEntry(name, session) {
   return ok(null);
 }
 
-export function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
+export async function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
   if (name === "title") return ok(null);
   const online = checkOnlineFormationEntry(name, session);
   if (!online.ok) return online;
-  return navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
-    if (!lock) return {...fail("素材データを更新しています。"), code:"ASSET_IMPORT_RECOVERY_REQUIRED"};
+  if (!navigator.locks)
+    return {...fail("このブラウザーでは素材データの排他確認を利用できません。"), code:"STORAGE_LOCK_UNAVAILABLE"};
+  const checked = await boundary(() => navigator.locks.request("asset-storage-io", {mode:"shared", ifAvailable:true}, async lock => {
+    if (!lock) return {...fail("素材データを更新しています。"), code:"STORAGE_BUSY"};
     await requireSettledAssetOperations();
     const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
     if (!dictionaries.ok)
@@ -34,6 +36,10 @@ export function checkGameplayEntry(name, sceneAssets, gameAssets, session) {
     if (!fallback.ok) return {...fallback, code:"CHARACTER_FALLBACK_LOAD_FAILED"};
     fallback.value.close();
     return ok(null);
+  }));
+  return checked.ok ? checked.value : Object.assign(checked, {
+    code:checked.code ?? "SCENE_ENTRY_STORAGE_FAILED",
+    diagnostic:checked.reason ?? "gameplay_storage_check_failed",
   });
 }
 
