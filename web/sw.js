@@ -359,6 +359,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
   const available = state => !state.active && !state.pending && !state.preparing && !state.dictionaryJournal;
   const unavailable = () => ({ok:false, reason:"initial_install_unavailable"});
   let state = await self.reorsgClientBuildState(current => {
+    signal?.throwIfAborted();
     if (available(current) && !current.initialStage)
       return {...current, initialStage:{phase:"selecting"}};
   });
@@ -369,6 +370,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
     const stage = {phase:"staged", id:release.manifest.client_build_id, manifestHash:release.hash};
     await cacheInitialManifest(stage, release.raw);
     state = await self.reorsgClientBuildState(current => {
+      signal?.throwIfAborted();
       if (available(current) && current.initialStage?.phase === "selecting")
         return {...current, initialStage:stage};
     });
@@ -381,6 +383,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
   const {id, manifestHash:hash} = stage;
   const cache = await caches.open(UPDATE_PREFIX + hash);
   const manifest = await cachedManifest(cache, hash) ?? await restoreFixedManifest(cache, stage);
+  signal?.throwIfAborted();
   if (manifest?.schema_version !== 3 || manifest.client_build_id !== id) {
     const fixed = await fixedActiveBootstrapRelease(stage, signal);
     if (!fixed.raw) return fixed;

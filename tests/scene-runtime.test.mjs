@@ -771,7 +771,8 @@ test("fixed first install adopts verified startup files with unavailable Scene a
     }))});
   let manifest = makeManifest(shell.slice(0, -1));
   const files = new Map();
-  const cache = {put:async (url, response) => { files.set(String(url), response); },
+  let afterCacheWrite;
+  const cache = {put:async (url, response) => { files.set(String(url), response); afterCacheWrite?.(); },
     match:async url => files.get(String(url))?.clone()};
   const handlers = new Map();
   let state = {committed:{}};
@@ -810,6 +811,13 @@ test("fixed first install adopts verified startup files with unavailable Scene a
   assert.equal(cancelled.reason,"AbortError");
   assert.equal(files.size,0);
   abortFetch = false;
+  afterCacheWrite = () => port.onmessage({data:{type:"abort"}});
+  handlers.get("message")({source:{id:"bootstrap"}, data:{type:"bootstrap-prepare",protocol:1}, ports:[port],
+    waitUntil:task => { cancelledTask = task; }});
+  await cancelledTask;
+  afterCacheWrite = undefined;
+  assert.equal(cancelled.reason,"AbortError");
+  assert.equal(state.initialStage.phase,"selecting");
   let prepared = await message({type:"bootstrap-prepare", protocol:1});
   assert.equal(prepared.ok,true);
   const candidate = {id:7,
