@@ -1,4 +1,4 @@
-import {assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPathKeys, assetPolicy, boundary, fail, ok, opfsDirectory, readOpfsFileIfPresent} from "../../shared/io.js";
 import {questBlocksDataSwitch} from "../../quest/storage/quest-storage.js";
 import {QUEST_RUN_LOCK, ASSET_STORAGE_WRITE_LOCKS, offlineTransaction, withLocks} from "../storage/offline-store.js";
 import {requireSettledAssetOperations} from "../storage/asset-operation-guard.js";
@@ -130,13 +130,14 @@ async function planDictionary(dictionary, source, entries, release, activeDictio
 
 async function validateManagedDestinations(entries) {
   const known = await managedAssetPathKeys();
-  for (const entry of entries) {
-    const path = entry.path.slice("./assets/".length);
-    const key = assetPolicy("assetPathKey", path);
-    if (!key.ok || known.has(key.value)) continue;
+  const paths = entries.map(entry => entry.path.slice("./assets/".length));
+  const keys = assetPathKeys(paths);
+  for (const [index, path] of paths.entries()) {
+    const key = keys[index];
+    if (key === null || known.has(key)) continue;
     if (await readOpfsFileIfPresent(["assets", ...path.split("/")]))
       return {...defer("取り込み済み素材と候補Buildの保存先が重なっています。", "managed_asset_destination_conflict"),
-        path:entry.path};
+        path:entries[index].path};
   }
   return ok(null);
 }
