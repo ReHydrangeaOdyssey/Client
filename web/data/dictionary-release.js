@@ -210,16 +210,22 @@ export async function repairSavedDictionaryRelease({signal, onProgress = () => {
       const location = [...parts, extension];
       const existing = await readOpfsFileIfPresent([...location, name]);
       if (existing && (await verifiedBytes(existing, entry, "dictionary")).ok) continue;
-      const directory = await opfsDirectory(location, true);
-      await writeFile(directory, name, acquired.value.get(entry.path));
-      const checked = await verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
-      if (!checked.ok) return checked;
+      const saved = await boundary(async () => {
+        const directory = await opfsDirectory(location, true);
+        await writeFile(directory, name, acquired.value.get(entry.path), () => signal?.throwIfAborted());
+        return verifiedBytes(await readDirectoryFile(directory, name), entry, "dictionary");
+      });
+      signal?.throwIfAborted();
+      const checked = saved.ok ? saved.value : saved;
+      if (!checked.ok) return {...checked, exception:checked.exception, path:prefix + entry.path,
+        logContext:{...checked.logContext, stage:saved.ok ? "verify_dictionary_repair" : "write_dictionary_repair",
+          expected_size:entry.size_bytes, expected_sha256:entry.sha256}};
     }
     signal?.throwIfAborted();
     const existingManifest = await readOpfsFileIfPresent([...parts, manifestName]);
     if (existingManifest?.size !== release.bytes.byteLength || await digest(await existingManifest.arrayBuffer()) !== hash) {
       const root = await opfsDirectory(parts);
-      await writeFile(root, manifestName, release.bytes);
+      await writeFile(root, manifestName, release.bytes, () => signal?.throwIfAborted());
       if (await digest(await (await readDirectoryFile(root, manifestName)).arrayBuffer()) !== hash)
         return {...fail("保存した辞書目録の読戻しに失敗しました。"), diagnostic:"dictionary_manifest_readback_failed"};
     }

@@ -606,6 +606,13 @@ test("fixed dictionary repair downloads only files missing from the verified loc
     return new Response("{}");
   };
   const dictionaryProgress = [];
+  const cancelRepair = new AbortController();
+  env.beforeWrites.set(root + "png/assets_dict.json", () => cancelRepair.abort());
+  await assert.rejects(repairSavedDictionaryRelease({signal:cancelRepair.signal}), {name:"AbortError"});
+  assert.equal(env.files.has(root + "png/assets_dict.json"),false);
+  assert.equal(env.files.has("assets/dict/active.json"),false);
+  env.beforeWrites.delete(root + "png/assets_dict.json");
+  requests.length = 0;
   assert.equal((await repairSavedDictionaryRelease({
     onProgress:(_task, done, total, bytes) => dictionaryProgress.push({done, total, bytes}),
   })).ok, true);
