@@ -18,6 +18,13 @@ impl CatalogInputs {
         let manifest = game_assets::manifest(manifest)?;
         let inputs: BTreeMap<String, Option<String>> =
             serde_json::from_str(files).map_err(|error| error.to_string())?;
+        Ok(Self::from_files(manifest, inputs))
+    }
+
+    pub(crate) fn from_files(
+        manifest: game_assets::Manifest,
+        inputs: BTreeMap<String, Option<String>>,
+    ) -> Self {
         let mut invalid_text = BTreeSet::new();
         let files = inputs
             .into_iter()
@@ -29,11 +36,11 @@ impl CatalogInputs {
                 }
             })
             .collect();
-        Ok(Self {
+        Self {
             manifest,
             files,
             invalid_text,
-        })
+        }
     }
 }
 

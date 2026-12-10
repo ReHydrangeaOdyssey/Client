@@ -296,7 +296,44 @@ impl GameAssetsCore {
         crate::platform::response(self.0.resolve_character_display(saved, key, models))
     }
     pub fn validate(&mut self, manifest: &str, files: &str) -> String {
-        let validated = crate::assets::catalog::CatalogInputs::parse(manifest, files).and_then(|inputs| {
+        self.validate_catalog_inputs(crate::assets::catalog::CatalogInputs::parse(
+            manifest, files,
+        ))
+    }
+    pub fn validate_file_entries(
+        &mut self,
+        manifest: &str,
+        paths: Vec<String>,
+        files: Vec<JsValue>,
+    ) -> String {
+        let inputs = (|| {
+            let manifest = crate::assets::game_assets::manifest(manifest)?;
+            if paths.len() != files.len() {
+                return Err("Invalid catalog file entries".into());
+            }
+            let files = paths
+                .into_iter()
+                .zip(files)
+                .map(|(path, value)| {
+                    let text = if value.is_null() {
+                        None
+                    } else {
+                        Some(value.as_string().ok_or("Invalid catalog file text")?)
+                    };
+                    Ok((path, text))
+                })
+                .collect::<Result<_, &str>>()?;
+            Ok(crate::assets::catalog::CatalogInputs::from_files(
+                manifest, files,
+            ))
+        })();
+        self.validate_catalog_inputs(inputs)
+    }
+    fn validate_catalog_inputs(
+        &mut self,
+        inputs: Result<crate::assets::catalog::CatalogInputs, String>,
+    ) -> String {
+        let validated = inputs.and_then(|inputs| {
             let (diagnostics, invalid_csv) =
                 crate::assets::master_diagnostics::inspect(&inputs.manifest, &inputs.files);
             if let Some(first) = diagnostics.first() {

@@ -3,6 +3,7 @@ import {rustCore} from "../../shared/rust-core.js";
 import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
 import {decodeFile, isCatalogFeatureKind, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
+import {validateCatalog} from "../game-assets/game-assets-catalog-validation.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
@@ -98,7 +99,7 @@ async function prepareManagedAssets(cache, candidate, scope, contents, onProgres
   const core = new wasm.GameAssetsCore();
   try {
     sourceOptions.signal?.throwIfAborted();
-    const result = JSON.parse(core.validate(parsed.value.text, JSON.stringify(files)));
+    const result = validateCatalog(core, parsed.value.text, files);
     const deferredQuest = entries.some(entry => ["quest_json", "quest_metadata_json"].includes(entry.kind)
       && unavailable.has(entry.path.slice(2)));
     const onlyQuestMissing = deferredQuest && result.kind === "missing" &&

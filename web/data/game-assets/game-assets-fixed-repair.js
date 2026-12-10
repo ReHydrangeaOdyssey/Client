@@ -4,6 +4,7 @@ import {trackDestinationWrites} from "../storage/asset-writer-state.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {catalogFeatureKinds, decodeFile, isCatalogFeatureKind} from "./game-assets-files.js";
+import {validateCatalog} from "./game-assets-catalog-validation.js";
 import {boundary, fail, fetchBytes, ok} from "../../shared/io.js";
 import {distributionBaseUrl} from "../../shared/distribution-url.js";
 import {corruptData, invalidPublishedData} from "../distribution/distribution-errors.js";
@@ -11,7 +12,7 @@ import {corruptData, invalidPublishedData} from "../distribution/distribution-er
 function validateFeature(wasm, manifest, files, entry) {
   const catalog = new wasm.GameAssetsCore();
   try {
-    const candidate = JSON.parse(catalog.validate(manifest, JSON.stringify(files)));
+    const candidate = validateCatalog(catalog, manifest, files);
     if (candidate.kind === "corrupt")
       return invalidPublishedData("game_assets", candidate.path ?? entry.path, candidate.diagnostic);
     const checked = JSON.parse(catalog.fixed_feature_diagnostic(entry.path));

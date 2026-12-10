@@ -1,7 +1,8 @@
 import {invalidPublishedData} from "../distribution/distribution-errors.js";
 
-export function validateCatalog(candidate, manifest, files, failures) {
-  const result = JSON.parse(candidate.validate(manifest, JSON.stringify(files)));
+export function validateCatalog(candidate, manifest, files, failures = []) {
+  const paths = Object.keys(files).filter(path => files[path] !== undefined);
+  const result = JSON.parse(candidate.validate_file_entries(manifest, paths, paths.map(path => files[path])));
   if (result.kind !== "corrupt" && failures.length) result.failures = failures;
   return result;
 }
