@@ -241,26 +241,48 @@ async function acquire(repairing, allowPartial = false) {
   }
 }
 
+function bootstrapPreparationFailure(prepared) {
+  const messages = {
+    fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
+    replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
+    fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
+    published_build_manifest_request_failed:"公開中の配布目録を取得できませんでした。時間をおいて再試行してください。",
+    fixed_build_manifest_request_failed:"固定世代の配布目録を取得できませんでした。時間をおいて再試行してください。",
+    invalid_json:"配布目録をJSONとして読み込めませんでした。",
+    json_size_limit_exceeded:"配布目録が読み込み上限を超えています。",
+    invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
+    client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
+    invalid_initial_stage:"中断した初回取得の記録が不正です。",
+  };
+  return {ok:false, path:prepared?.path ?? "static_manifest.json",
+    logContext:prepared?.logContext,
+    httpStatus:prepared?.httpStatus,
+    diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
+    exception:prepared?.exception,
+    error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
+}
+
+function showAcquisitionProgress(signal, task, done, total, bytes) {
+  if (signal?.aborted) return;
+  const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
+  // Percentage = floor(verified files × 100 / total files).
+  status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
+  if (Number.isSafeInteger(bytes?.received) && (bytes.received > 0 || Number.isSafeInteger(bytes.total))) {
+    status.textContent += ` ／ 今回受信 ${bytes.received.toLocaleString("ja-JP")} バイト`;
+    if (Number.isSafeInteger(bytes.total))
+      status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
+  }
+  if (determinate) {
+    progress.max = total;
+    progress.value = done;
+  } else {
+    progress.removeAttribute("value");
+  }
+}
+
 async function acquirePrepared(prepared, repairing, signal, allowPartial) {
   if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash)) {
-    const messages = {
-      fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
-      replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
-      fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
-      published_build_manifest_request_failed:"公開中の配布目録を取得できませんでした。時間をおいて再試行してください。",
-      fixed_build_manifest_request_failed:"固定世代の配布目録を取得できませんでした。時間をおいて再試行してください。",
-      invalid_json:"配布目録をJSONとして読み込めませんでした。",
-      json_size_limit_exceeded:"配布目録が読み込み上限を超えています。",
-      invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
-      client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
-      invalid_initial_stage:"中断した初回取得の記録が不正です。",
-    };
-    return {ok:false, path:prepared?.path ?? "static_manifest.json",
-      logContext:prepared?.logContext,
-      httpStatus:prepared?.httpStatus,
-      diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
-      exception:prepared?.exception,
-      error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
+    return bootstrapPreparationFailure(prepared);
   }
   const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
   signal?.throwIfAborted();
@@ -271,22 +293,9 @@ async function acquirePrepared(prepared, repairing, signal, allowPartial) {
       installCancel.disabled = true;
       status.textContent = "検証済みの配布データを確定しています…";
     }, onProgress(task, done, total, bytes) {
-    if (signal?.aborted) return;
-    const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
-    // Percentage = floor(verified files × 100 / total files).
-    status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
-    if (Number.isSafeInteger(bytes?.received) && (bytes.received > 0 || Number.isSafeInteger(bytes.total))) {
-      status.textContent += ` ／ 今回受信 ${bytes.received.toLocaleString("ja-JP")} バイト`;
-      if (Number.isSafeInteger(bytes.total))
-        status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
-    }
-    if (determinate) {
-      progress.max = total;
-      progress.value = done;
-    } else {
-      progress.removeAttribute("value");
-    }
-  }});
+      showAcquisitionProgress(signal, task, done, total, bytes);
+    },
+  });
 }
 
 install.addEventListener("click", () => void acquire(false));
