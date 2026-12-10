@@ -2,6 +2,7 @@ use crate::serialization::valid_sha256;
 use crate::serialization::value::MAX_SAFE_INTEGER;
 use serde_json::{Value, json};
 
+mod catalog_staging;
 mod dependency;
 mod dictionary;
 mod dictionary_digests;
@@ -41,6 +42,9 @@ pub fn hash(value: &Value) -> bool {
 
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
     match method {
+        "catalogStagingFailure" => {
+            catalog_staging::stage_failures(&a[0], &a[1], a[2] == true, a[3] == true)
+        }
         "distributionDownloadPlan" => distribution::download_plan(&a[0], a[1] == true),
         "optionalDistributionScene" => Ok(Value::Bool(
             a[0].as_str().is_some_and(distribution::is_optional_scene),

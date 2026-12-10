@@ -124,15 +124,20 @@ export async function stageCatalogCandidate(context, {source, manifest, sharedAs
   const unavailable = failures.map(failure => failure.path);
   // A missing installed copy can be repaired even if the list of files
   // already unavailable in this revision stays the same.
-  const preservesPrevious = sameInventory(previous, {revision, source}) && previous.build === context.build
-    && unavailable.every(path => previous.unavailable.includes(path));
-  if (failures.length && (stageOnly || sharedFailure || (previous && !preservesPrevious))) {
-    const invalid = failures.find(failure => failure.kind === "invalid_published_data");
-    const failure = {...(invalid ?? failures[0]), failures, previousActive:previous !== null};
-    if (invalid && failures.every(entry => entry.kind === "invalid_published_data")) {
-      context.rejectRevision({revision, build:context.build, source, failure});
+  const preservesRevision = sameInventory(previous, {revision, source}) && previous.build === context.build;
+  if (failures.length) {
+    const decision = assetPolicy("catalogStagingFailure",
+      failures.map(failure => [failure.path, failure.kind]),
+      previous === null ? null : previous.unavailable ?? [],
+      preservesRevision, stageOnly || sharedFailure);
+    if (!decision.ok) throw new Error(decision.error);
+    if (decision.value) {
+      const {failureIndex, rejectRevision} = decision.value;
+      const failure = {...failures[failureIndex], failures, previousActive:previous !== null};
+      if (rejectRevision)
+        context.rejectRevision({revision, build:context.build, source, failure});
+      return failure;
     }
-    return failure;
   }
   const candidate = new context.wasm.GameAssetsCore();
   try {
