@@ -646,11 +646,11 @@ async function applyDictionaryUpdate(release = null) {
     const result = attempt.ok ? attempt.value : attempt;
     status.textContent = result.ok
       ? result.value.changed ? "素材辞書を更新しました。" : "適用できる新しい素材辞書はありません。"
-      : result.error;
-    if (!result.ok && result.kind !== "deferred")
+      : [result.error, result.path].filter(Boolean).join("\n");
+    if (!result.ok && (result.kind !== "deferred" || result.logContext?.stage === "verify_build_dictionary_compatibility"))
       reportError("ASSET_DICTIONARY_UPDATE_FAILED", {
         component:"distribution", operation:"apply_dictionary_generation", exception:result.exception,
-        detail:{path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
+        detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
       });
   } finally {
     if (manual) assetSettings.inert = false;

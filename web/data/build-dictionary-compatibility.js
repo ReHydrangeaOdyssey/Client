@@ -10,7 +10,11 @@ const extensions = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
 const decoder = new TextDecoder("utf-8", {fatal:true});
 
 function incompatible(path, diagnostic) {
-  return {...fail("素材辞書とClient Buildの素材参照が一致しません。"), kind:"deferred", path, diagnostic};
+  const message = diagnostic === "dictionary_managed_path_conflict"
+    ? "素材辞書の参照先がClient Buildの管理ファイルと重複しています。"
+    : "素材辞書とClient Buildの素材参照が一致しません。";
+  return {...fail(message), kind:"deferred", path, diagnostic,
+    logContext:{stage:"verify_build_dictionary_compatibility"}};
 }
 
 async function checkScene(bytes, name, candidate, previous) {
