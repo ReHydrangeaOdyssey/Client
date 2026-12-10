@@ -129,11 +129,11 @@ export class QuestPartyStorage {
     return this.#saveLocked(edit.epoch, currentEdit, async () => {
       const revision = JSON.parse(rustCore().quest_party_edit(JSON.stringify([null,null,edit.revision]), true));
       if (!revision.ok) return revision;
-      const current = await readText();
+      const current = await readFile();
       if (!current.ok) return current;
       let previous = null;
       if (current.value !== null) {
-        const checked = this.#validate(current.value);
+        const checked = this.#validate(await current.value.text());
         if (!checked.ok) return checked;
         previous = checked.value;
       }
@@ -182,8 +182,27 @@ export class QuestPartyStorage {
     });
     const readback = await boundary(readText);
     const saved = readback.ok ? readback.value : readback;
-    if (!saved.ok || saved.value !== staged) return {...fail("編成の読戻し確認が必要です。"), kind: "recovery_required"};
+    if (!saved.ok || saved.value !== staged || !currentEdit()) {
+      const restored = await boundary(() => this.#restorePrevious(settings, previous));
+      if (!restored.ok) return {...fail("編成の読戻し確認が必要です。"), kind:"recovery_required",
+        exception:restored.exception};
+      return currentEdit() ? fail("編成の読戻しに失敗したため、前回の保存内容に戻しました。") : conflict();
+    }
     const verified = this.#validate(saved.value);
     return verified.ok ? ok(structuredClone(verified.value)) : verified;
+  }
+
+  async #restorePrevious(settings, previous) {
+    if (previous === null) {
+      await settings.removeEntry(FILE);
+      const restored = await readFile();
+      if (restored.ok && restored.value === null) return;
+    } else {
+      await writeFile(settings, FILE, previous);
+      const restored = await readFile();
+      if (restored.ok && restored.value &&
+          await digest(await restored.value.arrayBuffer()) === await digest(await previous.arrayBuffer())) return;
+    }
+    throw new Error("前回の編成が復元されたことを確認できませんでした。");
   }
 }
