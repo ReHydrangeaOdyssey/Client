@@ -98,6 +98,8 @@ Client `13c6631` までのローカル検証では、Rustの全ターゲット�
 
 Client `7b5d329` では、リリース用WASMをオフラインでビルドし、生成し直したWASMでQuest・PRNG・圧縮Replayの共通契約試験が通過した。固定GameAssetsのgitlinkは `2f9a292`。この実行環境ではGitがサブモジュールの所有者不一致を報告し、Pythonも起動できなかったため、固定配布ビルドとHTTPS配信試験は未実施。
 
+Client `d4e7eba` では、現行Rustコードから契約試験用WASMを再生成し、同じWASMで共通契約試験とJavaScriptの10スイートが通過した。実配布データの受入範囲は[未確定事項](offline-implementation-gaps.md)を参照。
+
 ## 主なソース
 
 - [Rustの公開入口](../src/lib.rs)、[入力データ](../src/assets/)、[Quest](../src/quest/)
