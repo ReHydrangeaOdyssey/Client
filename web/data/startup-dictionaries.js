@@ -15,19 +15,29 @@ export async function prepareStartupDictionaries(options) {
     startupMessage: "素材辞書を準備できませんでした。配布データを再ダウンロードしてください。"};
 }
 
+export async function requireStartupDictionarySnapshot(sceneAssets) {
+  await sceneAssets.prepareDictionaries();
+  const empty = [...sceneAssets.dictionaries].find(([, dictionary]) => dictionary.paths.size === 0);
+  if (empty || !sceneAssets.dictionaries.size)
+    throw Object.assign(new Error("起動に必要な素材辞書が空です。"), {
+      supportCode:"ASSET_DICTIONARY_UNAVAILABLE",
+      assetPath:empty ? `./assets/dict/${empty[0]}/assets_dict.json` : "./assets/dict/active.json",
+    });
+}
+
 async function prepareDictionaries({
   sceneAssets, source, metadata, activeBuild, networkOnly, signal,
   onCancelable, onDownload, onProgress,
 }) {
   try {
-    await sceneAssets.prepareDictionaries();
+    await requireStartupDictionarySnapshot(sceneAssets);
     return ok(null);
   } catch (error) {
     if (networkOnly) {
       const repaired = await repairSavedDictionaryRelease({signal, onProgress});
       if (repaired && !repaired.ok) return repaired;
       if (repaired?.ok || (!activeBuild && await repairActiveDictionaryGeneration())) {
-        await sceneAssets.prepareDictionaries();
+        await requireStartupDictionarySnapshot(sceneAssets);
         return ok(null);
       }
     }
@@ -65,7 +75,7 @@ async function activateInitialDictionary(sceneAssets, generation, identity) {
     channel.postMessage({generation_id: activated.generation_id});
     channel.close();
   }
-  await sceneAssets.prepareDictionaries();
+  await requireStartupDictionarySnapshot(sceneAssets);
   return ok(null);
 }
 

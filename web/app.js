@@ -20,7 +20,7 @@ import {createStartupProgress, showStartupDistributionStatus, showStartupRecover
 import {checkAndActivateGameDataRevision} from "./data/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-data-preparation.js";
-import {prepareStartupDictionaries} from "./data/startup-dictionaries.js";
+import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/startup-dictionaries.js";
 import {repairSavedDictionaryRelease} from "./data/dictionary-release.js";
 import {applyPublishedDictionary} from "./data/dictionary-release-apply.js";
 import {installAssetSettingsUI} from "./data/asset-settings-ui.js";
@@ -285,18 +285,13 @@ async function start(networkOnly, signal, updateDeadline) {
   audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
   await audioSettings.loadSaved(audio);
   if (!pendingDeletion) {
-    const dictionaries = await boundary(() => sceneAssets.prepareDictionaries());
-    if (!dictionaries.ok) {
-      if (!versioned || networkOnly) return {...dictionaries,
-        startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
-        startupMessage:"タイトル画面で使用する素材辞書を読み込めませんでした。",
-        logContext:{stage:"prepare_title_dictionaries"},
-      };
-      reportError(dictionaries.code ?? "ASSET_DICTIONARY_UNAVAILABLE", {
-        component:"distribution", operation:"prepare_title_dictionaries", exception:dictionaries.exception,
-        detail:{path:dictionaries.exception?.assetPath},
-      });
-    }
+    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets));
+    if (!dictionaries.ok) return Object.assign(dictionaries, {
+      path:dictionaries.exception?.assetPath,
+      startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
+      startupMessage:"タイトル画面で使用する素材辞書を読み込めませんでした。",
+      logContext:{stage:"prepare_title_dictionaries"},
+    });
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;

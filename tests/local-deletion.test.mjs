@@ -785,6 +785,13 @@ test("startup reports a missing fixed Build dictionary without starting a new ac
   assert.equal(result.startupCode, "ASSET_DICTIONARY_UNAVAILABLE");
   assert.equal(result.path, path);
   assert.equal(result.exception, error);
+  const empty = await prepareStartupDictionaries({
+    activeBuild:{id:7},
+    sceneAssets:{prepareDictionaries:async () => {}, dictionaries:new Map([["png",{paths:new Set()}]])},
+    onCancelable:() => assert.fail("An empty fixed dictionary must be reported without acquisition"),
+  });
+  assert.equal(empty.startupCode, "ASSET_DICTIONARY_UNAVAILABLE");
+  assert.equal(empty.path, "./assets/dict/png/assets_dict.json");
 });
 
 test("audio settings can be saved before any Scene or AudioContext is started", async t => {
