@@ -343,6 +343,11 @@ test("the fixed entry is served from verified recovery bytes without the game ca
   const styleRequest = 'fetchDistributionFile({url:new URL("bootstrap.css", self.registration.scope).href, headers:new Map()}, {})';
   const offlineStyle = await runInContext(styleRequest, context);
   assert.equal(await offlineStyle.text(), files.get("bootstrap/bootstrap.css"));
+  context.oversizedBootstrapResponse = {clone:() => ({blob:async () => ({
+    size:8_000_001, arrayBuffer:() => assert.fail("Oversized Bootstrap bytes must not be materialized"),
+  })})};
+  assert.equal(await runInContext(
+    "verifiedCachedBootResponse(oversizedBootstrapResponse, {size_bytes:10})", context), null);
   await cache("reorsg-bootstrap").put(root + "bootstrap.css", new Response("corrupted stylesheet"));
   assert.equal((await runInContext(styleRequest, context)).type, "error");
   const response = await runInContext(

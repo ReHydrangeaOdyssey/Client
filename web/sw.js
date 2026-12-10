@@ -90,10 +90,13 @@ async function bootEntryVerified(cache, entry) {
 async function verifiedBootEntry(cache, entry) {
   const url = new URL(entry.path, self.location);
   if (url.origin !== self.location.origin) return null;
-  const response = await cache.match(url.href);
+  return verifiedCachedBootResponse(await cache.match(url.href), entry);
+}
+async function verifiedCachedBootResponse(response, entry) {
   if (!response) return null;
-  const bytes = await response.clone().arrayBuffer();
-  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256 ? response : null;
+  const body = await response.clone().blob();
+  if (body.size !== entry.size_bytes) return null;
+  return await sha256(await body.arrayBuffer()) === entry.sha256 ? response : null;
 }
 
 async function readFixedStorage(id, path, limit) {
@@ -482,10 +485,8 @@ async function readBootstrapFile(path) {
   if (!VERSION.test(revision)) return null;
   const manifest = await cachedManifest(cache, revision);
   const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
-  const response = await cache.match(bootstrapUrl(path));
-  if (!entry || !response) return null;
-  const bytes = await response.clone().arrayBuffer();
-  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256 ? response : null;
+  if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+  return verifiedCachedBootResponse(await cache.match(bootstrapUrl(path)), entry);
 }
 
 async function readActiveBootstrapFile(path) {
@@ -500,10 +501,8 @@ async function readActiveBootstrapFile(path) {
     const entry = manifest.files.find(file => file.path === relative);
     if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
     if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
-    const response = await cache.match(bootstrapUrl(relative));
+    const response = await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
     if (!response) return null;
-    const bytes = await response.clone().arrayBuffer();
-    if (bytes.byteLength !== entry.size_bytes || await sha256(bytes) !== entry.sha256) return null;
     if (name === path) selected = response;
   }
   return selected;
