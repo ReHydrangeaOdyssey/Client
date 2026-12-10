@@ -196,7 +196,13 @@ async function start(networkOnly, signal, updateDeadline) {
     validateStaticSources(wasm, files, unavailable, scenePaths);
   setRustCore(wasm);
   await recoverBuildDictionary();
-  await syncActiveBuildDictionary(versioned);
+  const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
+  if (!dictionaryPointer.ok) return {...dictionaryPointer,
+    exception:dictionaryPointer.exception,
+    startupCode:dictionaryPointer.code ?? "DICTIONARY_POINTER_SYNC_FAILED",
+    startupMessage:"使用中の素材辞書の参照情報を確認できませんでした。",
+    logContext:{stage:"sync_active_dictionary_pointer", path:"./assets/dict/active.json"},
+  };
   const saved = versioned ?? await readSavedClientBuild(pageId).catch(() => null);
   let updateCheck = saved ? setActiveClientBuild(saved, updateDeadline) : null;
   const localRecovery = await prepareStartupLocalAssets();
