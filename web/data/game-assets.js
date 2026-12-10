@@ -128,7 +128,8 @@ export class GameAssets {
     if (!input.ok) return input;
     const quote = await boundary(() => checkOfflineDrawStorage(input.value.currency, draws));
     if (!quote.ok) return quote;
-    if (marker !== this.#published) return fail("抽選データが更新されました。");
+    if (marker !== this.#published)
+      return {...fail("抽選データが更新されました。"), code:"GACHA_QUOTE_CHANGED"};
     return ok({capacity:quote.value, revision:marker.revision, kind, id, draws});
   }
   async saveDraw(kind, id, draws, quote, current = () => true) {

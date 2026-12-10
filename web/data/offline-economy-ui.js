@@ -2,6 +2,12 @@ import {boundary, fail, ok} from "../shared/io.js";
 import {storageError, userError} from "../shared/user-error.js";
 import {prepareOfflineEconomy, readOfflineDrawHistory, readOfflineDrawReceipt} from "./offline-economy.js";
 
+function explainChangedDrawQuote(result) {
+  return result.code === "GACHA_QUOTE_CHANGED"
+    ? {...result, userMessage:"抽選条件が変わりました。抽選を選び直して、最新の条件を確認してください。"}
+    : result;
+}
+
 function inventorySyncError(failure, message) {
   const storageFailure = failure.exception?.name === "QuotaExceededError"
     ? {...failure, kind:"storage_full"} : failure;
@@ -371,7 +377,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
       try {
         const quoted = await assets.quoteDraw(kind, id, draws);
         if (!stillDisplayed()) return fail("画面が変更されました。");
-        if (!quoted.ok) return quoted;
+        if (!quoted.ok) return explainChangedDrawQuote(quoted);
         const {cost, balance, free_slots} = quoted.value.capacity;
         const currency = kind === "rare" ? "聖王石" : "騎士ポイント";
         if (!window.confirm(`${draws}連ガチャ\n消費：${currency} ${cost}\n現在の残高：${balance}\n所持枠の空き：${free_slots}`)) return ok(null);
@@ -383,9 +389,7 @@ export function installOfflineEconomyUI(runtime, {current, showError, repairGame
           : result.kind === "recovery_required" ? result.operationId ?? null : null;
         showDrawProgress("確定結果と所持データを確認しています。");
         await refreshOfflineEconomy(operationId, true);
-        if (result.code === "GACHA_QUOTE_CHANGED")
-          return {...result, userMessage:"残高または所持の状態が変わりました。抽選を選び直して、最新の条件を確認してください。"};
-        return result;
+        return explainChangedDrawQuote(result);
       } finally {
         drawing = false;
         if (stillDisplayed()) {
