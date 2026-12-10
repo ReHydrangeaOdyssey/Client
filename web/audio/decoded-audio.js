@@ -1,5 +1,5 @@
 import {rustCore} from "../shared/rust-core.js";
-import {opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
+import {boundary, opfsDirectory, readDirectoryFile, writeFile} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
 import {generation, guardedWrite} from "../data/offline-store.js";
 import {HcaWorker} from "./decode-worker-client.js";
@@ -23,6 +23,14 @@ async function keyCache() {
     if (error.name !== "NotFoundError") throw error;
     return cachePolicy("normalize", "");
   }
+}
+
+async function cachedKey(id, filename, hash) {
+  const read = await boundary(keyCache);
+  if (read.ok) return cachePolicy("select", read.value, id, filename, hash);
+  reportError("HCA_KEY_CACHE_READ_FAILED", {component:"audio", operation:"read_key_cache",
+    exception:read.exception});
+  return "";
 }
 
 async function saveKey(epoch, id, filename, hash, key, expected) {
@@ -60,7 +68,7 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
   const writeKey = usesKeyCache && persistKey;
   const epoch = writeKey ? await generation() : null;
   const id = usesKeyCache ? cachePolicy("id", filename, hash) : null;
-  const cached = usesKeyCache ? cachePolicy("select", await keyCache(), id, filename, hash) : "";
+  const cached = usesKeyCache ? await cachedKey(id, filename, hash) : "";
   signal?.throwIfAborted();
   const worker = new HcaWorker();
   try {

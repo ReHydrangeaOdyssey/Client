@@ -34,8 +34,10 @@ test("audio preparation evicts a cached key only after explicit key verification
   const previous = Object.getOwnPropertyDescriptor(globalThis, "Worker");
   t.after(() => previous ? Object.defineProperty(globalThis, "Worker", previous) : delete globalThis.Worker);
   let code = "pcm_decode_failed";
+  let keyPassedToWorker;
   Object.defineProperty(globalThis, "Worker", {configurable:true, value:class {
-    postMessage({id}) {
+    postMessage({id,cachedKey}) {
+      keyPassedToWorker = cachedKey;
       queueMicrotask(() => this.onmessage({data:{id, ok:false, error:"fixture failure", code}}));
     }
     terminate() {}
@@ -50,6 +52,11 @@ test("audio preparation evicts a cached key only after explicit key verification
   await assert.rejects(read(), {supportCode:"pcm_decode_failed"});
   assert.equal(env.files.get(path), cache);
   code = "key_not_found";
+  env.readbacks.set(path, () => { throw new DOMException("Cache unavailable", "NotReadableError"); });
+  await assert.rejects(read(), {supportCode:"key_not_found"});
+  assert.equal(keyPassedToWorker, "");
+  assert.equal(env.files.get(path), cache);
+  env.readbacks.delete(path);
   const stagedPath = "cache/temp/decode/keys.pending.json";
   env.readbacks.set(stagedPath, "bad readback");
   await assert.rejects(read(), {supportCode:"key_not_found"});
