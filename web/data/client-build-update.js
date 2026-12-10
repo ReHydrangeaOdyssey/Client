@@ -67,6 +67,7 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   let activeBuild = null;
   let checking = false;
   let foregroundCheckPending = false;
+  let deferredStartupCheck = null;
   let applying = false;
   let prepared = null;
   let postponed = null;
@@ -196,7 +197,8 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   async function check(manual = false, startup = null) {
     if (applying || peerStopped || peerStopFailed || (!manual && !activeBuild)) return;
     if (checking) {
-      if (!manual && !startup) foregroundCheckPending = true;
+      if (startup) deferredStartupCheck = {build:activeBuild, discovery:startup};
+      else if (!manual) foregroundCheckPending = true;
       return;
     }
     checking = true;
@@ -212,13 +214,19 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
           await inspect(manual, expected, startupChecks, candidate => { release = candidate; });
       });
     } catch (exception) {
-      show("Clientの更新を確認できませんでした。");
-      logFailure({exception}, "check_lock", activeBuild);
+      if (activeBuild === expected) {
+        show("Clientの更新を確認できませんでした。");
+        logFailure({exception}, "check_lock", expected);
+      }
     } finally {
       checking = false;
       for (const button of buttons) button.disabled = false;
       if (release && activeBuild === expected) onDictionaryRelease?.(release);
-      if (foregroundCheckPending) {
+      const deferred = deferredStartupCheck;
+      deferredStartupCheck = null;
+      if (deferred?.build === activeBuild) {
+        void check(false, deferred.discovery);
+      } else if (foregroundCheckPending) {
         foregroundCheckPending = false;
         void check();
       }

@@ -1003,6 +1003,21 @@ test("startup update discovery expires and aborts its requests without waiting f
   finishPolicy(new Response(null, {status:503}));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(foregroundRequests,2,"one foreground check requests the Build and dictionary policy");
+
+  let rejectOldLock;
+  let lockRequests = 0;
+  mocks.navigator.locks.request = async (_name,_options,run) => {
+    if (++lockRequests === 1) return new Promise((_resolve,reject) => { rejectOldLock = reject; });
+    return run({});
+  };
+  globalThis.fetch = async () => new Response(null,{status:503});
+  await begin(active,performance.now() + 500);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lockRequests,1);
+  await begin({...active,active_revision:2},performance.now() + 500);
+  rejectOldLock(new Error("superseded lock"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(lockRequests,2,"the new Active retains its startup results while the old check stops");
 });
 
 test("a failed peer Runtime stop cannot acknowledge a subsequent Client update freeze", t => {
