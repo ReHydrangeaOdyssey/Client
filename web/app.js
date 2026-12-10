@@ -2,7 +2,7 @@ import {ServerRuntime} from "./api/server-runtime.js";
 import {installAudioSettings} from "./audio/audio-settings.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
-import {validateStaticSources} from "./data/data-validation.js";
+import {validateStaticSources} from "./data/distribution/static-source-validation.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";

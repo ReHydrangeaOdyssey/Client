@@ -1,5 +1,5 @@
-import {ok} from "../shared/io.js";
-import {invalidPublishedData, missingData} from "./distribution/distribution-errors.js";
+import {ok} from "../../shared/io.js";
+import {invalidPublishedData, missingData} from "./distribution-errors.js";
 
 function staticInventoryFailure({dataType, path, error}, unavailable) {
   if (unavailable.has(path)) return unavailable.get(path);

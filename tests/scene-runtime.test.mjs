@@ -28,7 +28,7 @@ import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from 
 import {createDistributionScenes} from "../web/data/distribution/distribution-scenes.js";
 import {collectDistributionFiles} from "../web/data/distribution/distribution-downloads.js";
 import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../web/data/legacy-import/asset-import-plan.js";
-import {validateStaticSources} from "../web/data/data-validation.js";
+import {validateStaticSources} from "../web/data/distribution/static-source-validation.js";
 import {connectTrialAssets, serveTrialAssets} from "../web/data/client-build/trial-asset-channel.js";
 import {allocateLocalId, assetWriterTransaction} from "../web/data/storage/offline-store.js";
 import {collectTrialModules, rewriteTrialImports} from "../web/data/client-build/trial-module-graph.js";
