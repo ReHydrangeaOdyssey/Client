@@ -1137,6 +1137,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   const scope = "https://client.invalid/play/";
   const old = JSON.stringify({schema_version:3,client_build_id:7,files:[]});
   const latest = JSON.stringify({schema_version:3,client_build_id:8,files:[]});
+  let published = latest;
   const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
   const active = {id:7,manifestHash:sha256(old)};
   const requests = [];
@@ -1156,7 +1157,7 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
       const path = String(url).slice(scope.length);
       requests.push(path);
       if (path === "builds/7/static_manifest.json") return new Response(oldBody,{status:oldStatus});
-      if (path === "static_manifest.json") return new Response(latest);
+      if (path === "static_manifest.json") return new Response(published);
       if (path === "builds/8/static_manifest.json") return new Response(latestFixed);
       assert.fail(path);
     },
@@ -1189,6 +1190,11 @@ test("Bootstrap checks a pinned replacement only when the active Build is no lon
   latestFixed = latest;
   assert.equal((await prepare("bootstrap-replacement-prepare")).replacing,true);
   assert.deepEqual(requests,["static_manifest.json","builds/8/static_manifest.json"]);
+  published = old;
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"fixed_build_unavailable");
+  published = oldBody = old + " ";
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"fixed_build_manifest_conflict");
+  assert.deepEqual(state,{active});
   state = {active,pending:{id:"trial"}};
   assert.equal((await prepare()).reason,"initial_install_unavailable");
 });
