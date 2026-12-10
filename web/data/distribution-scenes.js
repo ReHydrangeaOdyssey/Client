@@ -1,6 +1,6 @@
 import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
 import {trackDestinationWrites} from "./asset-writer-state.js";
-import {invalidPublishedData} from "./data-validation.js";
+import {corruptData, invalidPublishedData} from "./data-validation.js";
 import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributionPath, storeStaticFile,
   verifiedBytes} from "./distribution-files.js";
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "./offline-store.js";
@@ -53,6 +53,11 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
       const publishedPath = activeBuild ? `builds/${activeBuild.id}/${path}` : path;
       const bytes = await fetchBytes(publishedPath, {networkOnly:true,
         updateRevision:activeBuild?.manifestHash, limit:entry.size_bytes});
+      if (bytes.diagnostic === "size_mismatch")
+        return {...corruptData("scene", path, "size_mismatch"), logContext:{
+          stage:"fetch_scene", expected_size:entry.size_bytes, actual_size:bytes.actualSize,
+          http_status:bytes.httpStatus,
+        }};
       if (!bytes.ok) return bytes;
       const verified = await verifiedBytes(bytes.value, entry, "scene");
       if (!verified.ok) return verified;

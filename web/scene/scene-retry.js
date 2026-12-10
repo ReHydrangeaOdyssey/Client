@@ -35,7 +35,7 @@ export function installSceneRetry(view, {runtime, distribution, sceneVersion, sc
               sceneRetry.hidden = true;
               showSceneError(repaired.error, "PUBLISHED_SCENE_INVALID", repaired);
             } else {
-              showError({error:repaired.error, path:repaired.path, diagnostic:repaired.diagnostic},
+              showError(repaired,
                 "画面のデータを再取得できませんでした。", "SCENE_DOWNLOAD_FAILED");
             }
             return;

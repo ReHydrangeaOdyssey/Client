@@ -624,10 +624,11 @@ test("fixed Build Scene repair requires the durable Active reference and request
   Object.defineProperty(globalThis, "navigator", {configurable:true,
     value:{locks:{request:(_name, _options, work) => work({})}}});
   let fetched;
+  let sceneResponse = () => new Response(null, {status:404});
   Object.defineProperty(globalThis, "fetch", {configurable:true,
     value:async (url, options) => {
       fetched = {url, revision:options.headers["X-ReORSG-Update-Revision"]};
-      return new Response(null, {status:404});
+      return sceneResponse();
     }});
   selectClientBuild(build);
   const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
@@ -639,6 +640,12 @@ test("fixed Build Scene repair requires the durable Active reference and request
   const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
   assert.equal(repaired.kind, "missing");
   assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
+  sceneResponse = () => new Response("x".repeat(257));
+  const oversized = await distribution.repairScene("home", () => assert.fail("Oversized Scene must not be decoded"));
+  assert.equal(oversized.kind, "corrupt");
+  assert.equal(oversized.path, path);
+  assert.equal(oversized.diagnostic, "size_mismatch");
+  assert.deepEqual(oversized.logContext, {stage:"fetch_scene", expected_size:256, actual_size:257, http_status:200});
   fetched = undefined;
   persisted = {active:{...build, id:8}};
   assert.equal((await distribution.repairScene("home", () => assert.fail("Stale Build"))).ok, false);
