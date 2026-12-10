@@ -117,6 +117,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             a[1].as_str().ok_or("Invalid dictionary generation text")?,
         ),
         "dictionaryPublicationRevision" => dictionary_publication_revision(&a[0], &a[1], &a[2]),
+        "dictionaryPublicationRecord" => {
+            dictionary_revision::dictionary_publication_record(&a[0], &a[1], &a[2], &a[3], &a[4])
+        }
         "dictionaryImportPlan" => dictionary_import_plan(a),
         "dictionaryRelocationEvidence" => dictionary_relocation_evidence(a),
         "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),

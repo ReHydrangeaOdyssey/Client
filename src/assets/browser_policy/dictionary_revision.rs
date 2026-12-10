@@ -9,9 +9,48 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn dictionary_generation(text: &str) -> Result<Value, &'static str> {
     let record: Value = crate::serialization::json::parse(text)
         .map_err(|_| "Invalid dictionary generation JSON")?;
-    validate_generation_metadata(&record)?;
-    validate_generation_files(&record["files"])?;
+    validate_generation(&record)?;
     Ok(record)
+}
+
+pub(super) fn dictionary_publication_record(
+    staged: &Value,
+    revision: &Value,
+    commit: &Value,
+    tag: &Value,
+    release: &Value,
+) -> Result<Value, &'static str> {
+    let files = DICTIONARY_EXTENSIONS
+        .iter()
+        .map(|extension| {
+            let file = &staged["files"][*extension];
+            (
+                (*extension).to_owned(),
+                json!({"sha256":file["sha256"], "size_bytes":file["sizeBytes"]}),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let mut record = json!({
+        "generation_id":staged["generationId"], "active_revision":revision,
+        "commit_sha":commit, "release_tag":tag,
+        "validation_level":staged["validationLevel"], "files":files,
+    });
+    for (source, target) in [
+        ("version", "dictionary_version"),
+        ("schema", "dictionary_schema_version"),
+        ("hash", "manifest_sha256"),
+    ] {
+        if let Some(value) = release.get(source) {
+            record[target] = value.clone();
+        }
+    }
+    validate_generation(&record)?;
+    Ok(record)
+}
+
+fn validate_generation(record: &Value) -> Result<(), &'static str> {
+    validate_generation_metadata(record)?;
+    validate_generation_files(&record["files"])
 }
 
 fn next_revision(current: u64) -> Option<u64> {

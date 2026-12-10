@@ -15,7 +15,6 @@ export async function checkedDictionaryReplacement(generation, {commitSha, relea
     generation.validationLevel, active?.active_revision ?? null);
   const directory = await opfsDirectory([...GENERATIONS_PATH, String(generation.generationId)]);
   const previous = active && await opfsDirectory([...GENERATIONS_PATH, String(active.generation_id)]);
-  const files = {};
   const transitions = {};
   const decoder = new TextDecoder("utf-8", {fatal:true});
   for (const extension of EXTENSIONS) {
@@ -31,17 +30,9 @@ export async function checkedDictionaryReplacement(generation, {commitSha, relea
       }
     }
     if (!legacyRecovery || !previous) policy("dictionaryText", text, extension);
-    files[key] = {sha256: metadata.sha256, size_bytes: metadata.sizeBytes};
   }
-  const record = {
-    generation_id: generation.generationId, active_revision: revision,
-    commit_sha: commitSha, release_tag: releaseTag,
-    validation_level: generation.validationLevel, files,
-  };
-  if (release) Object.assign(record, {
-    dictionary_version:release.version, dictionary_schema_version:release.schema, manifest_sha256:release.hash,
-  });
-  return {record:policy("dictionaryGeneration", JSON.stringify(record)), transitions};
+  const record = policy("dictionaryPublicationRecord", generation, revision, commitSha, releaseTag, release);
+  return {record, transitions};
 }
 
 export async function activateDictionaryGeneration(generation, {
