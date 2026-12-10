@@ -2228,11 +2228,19 @@ test("an authored Quest entry returns to its origin when the deadline expires af
   const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"loading"}]}};
   const events = [];
   let now = 0;
+  let expireDuringBattleDraw = false;
   const runtime = new SceneRuntime(core, {
     checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
     prepare:async scene => ({ok:true, value:{scene, ready:new Set()}}),
     dispose() {},
-    commit({scene}) { events.push(scene.scene); return {ok:true}; },
+    commit({scene}, _previous, drawCurrent) {
+      events.push(scene.scene);
+      if (expireDuringBattleDraw && scene.scene === "quest_buttle") {
+        now = 60_000;
+        return drawCurrent() ? {ok:true} : {ok:false,error:"Expired during draw"};
+      }
+      return {ok:true};
+    },
     buttonData:() => button, applyEvents:() => ({ok:true}),
   }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
     version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
@@ -2253,20 +2261,31 @@ test("an authored Quest entry returns to its origin when the deadline expires af
     schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },
     reportTimeout:failure => events.push(failure.code),
   });
-  const origin = runtime.active;
-  assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
-    runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
-      assert.equal((await enterScene("quest_buttle", waitForQuestAdmissionStage(undefined, admission))).ok, true);
-      now = 60_000;
-      admission.trackBattle(runtime.active);
-      assert.equal(admission.beforeDeadline(), false);
-      return {ok:false, error:"Deadline expired before clock activation"};
-    }})).ok, true);
-  const result = await runtime.activate("ui.button.begin", {activationId:1, version:"version", generation:1});
-  assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
-  assert.equal(result.sceneRestored, true);
-  assert.equal(runtime.active.scene, "quest_select");
-  assert.deepEqual(events, ["quest_select", "loading", "quest_buttle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
+  for (const activationId of [1, 2]) {
+    expireDuringBattleDraw = activationId === 2;
+    const origin = runtime.active;
+    assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
+      runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
+        const entered = await enterScene("quest_buttle", waitForQuestAdmissionStage(undefined, admission));
+        if (expireDuringBattleDraw) {
+          assert.equal(entered.ok, false);
+          assert.equal(runtime.active.scene, "loading");
+          return entered;
+        }
+        assert.equal(entered.ok, true);
+        now = 60_000;
+        admission.trackBattle(runtime.active);
+        assert.equal(admission.beforeDeadline(), false);
+        return {ok:false, error:"Deadline expired before clock activation"};
+      }})).ok, true);
+    const result = await runtime.activate("ui.button.begin", {activationId, version:"version", generation:1});
+    assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+    assert.equal(result.sceneRestored, true);
+    assert.equal(runtime.active.scene, "quest_select");
+    assert.deepEqual(events, ["quest_select", "loading", "quest_buttle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
+    events.splice(0, events.length - 1);
+    now = 0;
+  }
 });
 
 test("Quest loading preparation expires at the boundary before the first draw", async () => {

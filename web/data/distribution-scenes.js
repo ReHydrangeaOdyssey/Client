@@ -34,8 +34,8 @@ export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl
       repairableScenes.set(entry.path, index);
   });
   const scenePaths = new Set(repairableScenes.keys());
-  const readScene = name => unavailable.get(sceneDistributionPath(name))
-    ?? readVerifiedScene(cache, sceneFiles, baseUrl, name);
+  const readScene = (name, signal) => unavailable.get(sceneDistributionPath(name))
+    ?? readVerifiedScene(cache, sceneFiles, baseUrl, name, signal);
   async function currentDistribution() {
     if (!activeBuild) return await readActiveCacheName(control, activeUrl) === staticPrefix + manifest.version;
     return activeBuild.manifestHash === manifest.version && await isActiveBuildWritable(activeBuild);

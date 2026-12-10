@@ -20,7 +20,7 @@ export class SceneRuntime {
   #bgmSelector = null;
   #questAuthorization;
   #questLoadingOrigin;
-  constructor(wasm, adapters, readScene = name => fetchBytes("assets/scene/" + name + ".json"), questAuthorization = null) {
+  constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}), questAuthorization = null) {
     this.#wasm = wasm;
     this.#adapters = adapters;
     this.#readScene = readScene;
@@ -140,7 +140,7 @@ export class SceneRuntime {
     const ready = await this.#adapters.checkEntry(name, signal);
     signal?.throwIfAborted();
     if (!ready.ok) return ready;
-    const bytes = await this.#readScene(name);
+    const bytes = await this.#readScene(name, signal);
     signal?.throwIfAborted();
     if (!bytes.ok) {
       if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
@@ -184,8 +184,9 @@ export class SceneRuntime {
     stage?.signal?.throwIfAborted();
     const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal:stage?.signal});
     if (!prepared.ok) return prepared;
-    const current = () => this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
+    const current = () => !stage?.signal?.aborted && this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
     let staged;
+    let canCommit;
     let committed = false;
     try {
       if (!current()) return fail("Scene準備中に配布データが変更されました");
@@ -195,12 +196,14 @@ export class SceneRuntime {
         const result = await stage(prepared.value, current);
         if (!result.ok) return result;
         staged = result.value;
-        if (result.canCommit && !result.canCommit()) return fail("Scene準備要求が失効しました");
+        canCommit = result.canCommit;
         if (!current()) return fail("Scene準備中に配布データが変更されました");
       }
       // The Scene and its prepared Controller resources become visible in the same commit.
-      if (stage?.beforeDrawDeadline && !stage.beforeDrawDeadline()) return fail("Scene準備要求が失効しました");
-      const result = this.#adapters.commit(prepared.value, this.#active, stage?.beforeDrawDeadline);
+      const drawCurrent = stage && (() => current() && (!canCommit || canCommit()) &&
+        (!stage.beforeDrawDeadline || stage.beforeDrawDeadline()));
+      if (drawCurrent && !drawCurrent()) return fail("Scene準備要求が失効しました");
+      const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
       if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
       if (!result.ok) return result;
       committed = true;

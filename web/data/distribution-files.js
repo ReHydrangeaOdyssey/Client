@@ -93,9 +93,12 @@ export async function verifyCachedStaticFile(cache, url, entry, kind, missing = 
   return verifiedBytes(await response.blob(), entry, kind);
 }
 
-export async function readVerifiedScene(cache, files, baseUrl, name) {
+export async function readVerifiedScene(cache, files, baseUrl, name, signal) {
+  signal?.throwIfAborted();
   const path = sceneDistributionPath(name);
   const entry = files instanceof Map ? files.get(path) : files.find(file => file.path === path);
   if (!entry) return corruptData("scene", path, "unlisted_scene");
-  return verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene", "missing_file");
+  const result = await verifyCachedStaticFile(cache, new URL("./" + path, baseUrl), entry, "scene", "missing_file");
+  signal?.throwIfAborted();
+  return result;
 }

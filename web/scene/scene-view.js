@@ -210,13 +210,13 @@ export class SceneView {
   applyScroll(state,model,node) {
     Object.assign(node,this.logic(state,"scrollNode",model.ref,{matrix:node.matrix,clip:node.clip}));
   }
-  commit(state, _previous, beforeDrawDeadline) {
+  commit(state, _previous, drawCurrent) {
     if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
     const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
     this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
     try {
       this.refresh();
-      if (beforeDrawDeadline && !beforeDrawDeadline()) throw new Error("Scene準備要求が失効しました");
+      if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
     } catch (error) {
       this.current = old;
       this.dynamic = oldDynamic;
