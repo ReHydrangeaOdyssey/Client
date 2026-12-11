@@ -133,7 +133,12 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
         assert!(ability_source::parse(&attacked(0)).is_err());
         assert!(ability_source::parse(&attacked(6)).is_err());
         let incoming_damage = csv(effect, 5).replace("ALWAYS", "ON_INCOMING_DAMAGE");
-        assert!(ability_source::parse(&incoming_damage).is_err());
+        let Err(error) = ability_source::parse(&incoming_damage) else {
+            panic!("an attacked reaction accepted ON_INCOMING_DAMAGE");
+        };
+        assert!(error.contains(&format!(
+            "ID=1, Effect={effect}, Condition=ON_INCOMING_DAMAGE, EffectLevel=5"
+        )));
     }
     use ability_source::Magnitude;
     let records = ability_source::parse(&csv("SELF_BUFF_ATK_DEF", 7)).unwrap();

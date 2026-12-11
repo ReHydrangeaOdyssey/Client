@@ -163,20 +163,21 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         } else {
             MAX_PROBABILITY_LEVEL
         };
+        if matches!(
+            effect.as_str(),
+            "SELF_EVADE" | "SELF_COUNTER" | "SELF_EVADE_COUNTER"
+        ) && (condition != "ON_ENEMY_ATTACK"
+            || !(1..=MAX_PROBABILITY_LEVEL).contains(&effect_level))
+        {
+            return Err(format!(
+                "invalid_ability: ID={id}, Effect={effect}, Condition={condition}, EffectLevel={effect_level}; attacked reaction requires ON_ENEMY_ATTACK and level 1–{MAX_PROBABILITY_LEVEL}"
+            ));
+        }
         if effect_level > max_level {
             return Err("invalid_ability: level out of range".into());
         }
         if effect == "SELF_BUFF_FLAT_SKILL_DAMAGE" && (condition != "ALWAYS" || effect_level == 0) {
             return Err("invalid_ability: fixed Skill damage requires ALWAYS and level 1–7".into());
-        }
-        if matches!(
-            effect.as_str(),
-            "SELF_EVADE" | "SELF_COUNTER" | "SELF_EVADE_COUNTER"
-        ) && (condition != "ON_ENEMY_ATTACK" || effect_level == 0)
-        {
-            return Err(
-                "invalid_ability: attacked reaction requires ON_ENEMY_ATTACK and level 1–5".into(),
-            );
         }
         let allowed_attributes = match attribute.as_str() {
             "" => vec![0, 1, 2, 3],
