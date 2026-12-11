@@ -13,7 +13,7 @@ export async function displayInitialProgressScene(wasm, {
   canvas, indexBytes, index, sceneBytes, version, dictionary, readBuildAsset, closeBuildAssets, onError, signal,
 }) {
   const sceneName = "scene_downloading";
-  let audio, renderer, view;
+  let audio, renderer, view, assets;
   let displaying = false;
   let disposed = false;
   const missingPaths = new Set();
@@ -27,8 +27,11 @@ export async function displayInitialProgressScene(wasm, {
     } finally {
       try { audio?.destroy(); }
       finally {
-        closeBuildAssets?.();
-        canvas.hidden = true;
+        try { assets?.invalidateDictionaries(); }
+        finally {
+          closeBuildAssets?.();
+          canvas.hidden = true;
+        }
       }
     }
   };
@@ -54,7 +57,7 @@ export async function displayInitialProgressScene(wasm, {
         onUnavailableAsset:path => missingPaths.add(path),
         readBuildAsset,
       });
-      const assets = await source.forDictionaryGeneration(dictionary);
+      assets = await source.forDictionaryGeneration(dictionary);
       signal?.throwIfAborted();
       canvas.hidden = false;
       renderer = new WebGLRenderer(canvas, reportPreviewError);
