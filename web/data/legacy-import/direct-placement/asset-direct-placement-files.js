@@ -1,8 +1,8 @@
-import {opfsDirectory} from "../../shared/io.js";
-import {assetHash, assetMatches, writeAssetBlob} from "../storage/asset-blob.js";
-import {validateImportFormat} from "./asset-import-format.js";
-import {trackDestinationWrites} from "../storage/asset-writer-state.js";
-import {importPayloadPath, removeCommittedPayload, restoreImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
+import {opfsDirectory} from "../../../shared/io.js";
+import {assetHash, assetMatches, writeAssetBlob} from "../../storage/asset-blob.js";
+import {validateImportFormat} from "../asset-import-format.js";
+import {trackDestinationWrites} from "../../storage/asset-writer-state.js";
+import {importPayloadPath, removeCommittedPayload, restoreImportPayload, verifiedPayloadHandle} from "../asset-import-payloads.js";
 
 export async function exists(directory, name) {
   try {

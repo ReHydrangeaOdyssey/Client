@@ -1,16 +1,17 @@
-import {opfsDirectory} from "../../shared/io.js";
-import {allocateLocalId} from "../storage/offline-store.js";
-import {assetHash, assetMatches, writeAssetSource} from "../storage/asset-blob.js";
-import {validateImportFormat} from "./asset-import-format.js";
+import {opfsDirectory} from "../../../shared/io.js";
+import {allocateLocalId} from "../../storage/offline-store.js";
+import {assetHash, assetMatches, writeAssetSource} from "../../storage/asset-blob.js";
+import {validateImportFormat} from "../asset-import-format.js";
 import {commitDirectImportBatch, finishDirectImportBatch, pendingImportBatches,
   prepareDirectImportBatch, readDirectRecoveryItems,
-  transitionPlannedImportBatch} from "./asset-import-batches.js";
-import {trackDestinationWrites, verifyBatchWriterStopped} from "../storage/asset-writer-state.js";
-import {isManagedAssetPath, managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
-import {importPayloadPath, readImportPayload, verifiedPayloadHandle} from "./asset-import-payloads.js";
+  transitionPlannedImportBatch} from "../asset-import-batches.js";
+import {trackDestinationWrites, verifyBatchWriterStopped} from "../../storage/asset-writer-state.js";
+import {isManagedAssetPath, managedAssetPathKeys} from "../../managed-assets/managed-asset-paths.js";
+import {importPayloadPath, readImportPayload, verifiedPayloadHandle} from "../asset-import-payloads.js";
 import {backupPrevious, cleanPlacement, ensureMovePayload, exists, moveReadyPayload, readDestination, revertPath,
   verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";
-import {checkRecoveryDictionary, recoverCommittedRepairs} from "./asset-direct-placement-repair.js";
+import {recoverCommittedRepairs} from "./asset-direct-placement-repair.js";
+import {checkRecoveryDictionary} from "./recovery-dictionary.js";
 
 export {prepareProvidedAssetRepair} from "./asset-direct-placement-repair.js";
 

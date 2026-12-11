@@ -10,7 +10,7 @@ import {createAssetImportDictionaries} from "./asset-import-dictionaries.js";
 import {managedAssetPathKeys} from "../managed-assets/managed-asset-paths.js";
 import {beginAssetWriterRecovery, verifyAssetWriterStopped} from "../storage/asset-writer-state.js";
 import {pendingImportBatches, readDirectRecoveryItems} from "./asset-import-batches.js";
-import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./asset-direct-placement.js";
+import {placeDirectImportBatch, prepareProvidedAssetRepair, recoverDirectImportBatches} from "./direct-placement/asset-direct-placement.js";
 import {verificationMetadata} from "../storage/asset-verification.js";
 import {pauseInterruptedImportJobs} from "./asset-import-records.js";
 import {recoveryRequired, requireSettledAssetOperations, requireSettledDictionaryReplacement,
