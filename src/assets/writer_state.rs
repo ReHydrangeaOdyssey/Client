@@ -1,6 +1,6 @@
 use super::browser_policy::local_path;
 use crate::serialization::value::positive_safe_u64 as id;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub fn destination_paths(destinations: &Value) -> Result<Value, &'static str> {
@@ -112,6 +112,43 @@ fn validated_tickets(record: &Value) -> Result<&[Value], &'static str> {
         previous_ticket = validate_ticket(ticket, previous_ticket)?;
     }
     Ok(tickets)
+}
+
+pub fn issue(
+    record: &Value,
+    missing_on_fresh_store: bool,
+    request: &Value,
+) -> Result<Value, &'static str> {
+    if !(missing_on_fresh_store && record.is_null())
+        && validated_tickets(record)?
+            .iter()
+            .any(|ticket| ticket["state"] == "issued")
+    {
+        return Ok(Value::Null);
+    }
+    let epoch = &request["writer_epoch"];
+    let identity =
+        json!({"ticket_id": request["ticket_id"], "writer_epoch": epoch, "worker_slot": 0});
+    let ticket = json!({
+        "ticket_id": identity["ticket_id"],
+        "writer_epoch": epoch,
+        "worker_slot": identity["worker_slot"],
+        "operation_id": request["operation_id"],
+        "paths": request["paths"],
+        "state": "issued",
+        "job_id": request["job_id"],
+        "attempt_id": request["attempt_id"],
+    });
+    let owner =
+        json!({"schema_version": 1, "writer_epoch": epoch, "state": "active", "tickets": [ticket]});
+    validate_record(&owner)?;
+    Ok(json!({"owner": owner, "answer": identity}))
+}
+
+pub fn finish(record: &Value, identity: &Value) -> Result<Value, &'static str> {
+    let mut updated = drain(record, identity)?;
+    updated["state"] = Value::from("draining");
+    Ok(updated)
 }
 
 pub fn drain(record: &Value, identity: &Value) -> Result<Value, &'static str> {

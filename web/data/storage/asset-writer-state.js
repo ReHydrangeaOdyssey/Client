@@ -8,12 +8,6 @@ function unconfirmed(cause) {
   });
 }
 
-function validate(owner) {
-  const result = assetPolicy("assetWriterState", owner);
-  if (!result.ok) throw unconfirmed(result.error);
-  return result.value;
-}
-
 export function verifyAssetWriterStopped(path = null, operationId = null) {
   return assetWriterTransaction((owner, fresh) => {
     if (owner === undefined && fresh && operationId === null) return {};
@@ -55,24 +49,21 @@ export async function beginAssetWriterRecovery() {
 async function issueDestinationWrite(operationId, paths, job) {
   const epoch = await allocateLocalId("operation_id");
   const ticketId = await allocateLocalId("operation_id");
-  const identity = {ticket_id: ticketId, writer_epoch: epoch, worker_slot: 0};
   return assetWriterTransaction((owner, fresh) => {
-    if (owner !== undefined || !fresh) {
-      const previous = validate(owner);
-      if (previous.tickets.some(ticket => ticket.state === "issued")) throw unconfirmed();
-    }
-    const ticket = {...identity, operation_id: operationId, paths, state: "issued",
+    const request = {ticket_id: ticketId, writer_epoch: epoch, operation_id: operationId, paths,
       job_id: job?.job_id ?? null, attempt_id: job?.attempt_id ?? null};
-    const active = validate({schema_version: 1, writer_epoch: epoch, state: "active", tickets: [ticket]});
-    return {owner: active, answer: identity};
+    const result = assetPolicy("issueAssetWriterTicket", owner, owner === undefined && fresh, request);
+    if (!result.ok) throw unconfirmed(result.error);
+    if (result.value === null) throw unconfirmed();
+    return result.value;
   }, true);
 }
 
 function drainDestinationWrite(identity) {
   return assetWriterTransaction(owner => {
-    const result = assetPolicy("drainAssetWriterTicket", owner, identity);
+    const result = assetPolicy("finishAssetWriterTicket", owner, identity);
     if (!result.ok) throw unconfirmed(result.error);
-    return {owner: {...result.value, state: "draining"}};
+    return {owner: result.value};
   }, true);
 }
 
