@@ -1,49 +1,15 @@
-import {assetPolicy, digest, fail, fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {assetPolicy, digest, fail, ok, readOpfsFileIfPresent} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
-import {GAME_ASSETS_MANIFEST_PATH} from "../game-assets/asset-source.js";
 import {projectBuildMetadata} from "../distribution/distribution-manifest-projection.js";
-import {decodeFile, isCatalogFeatureKind, parseGameAssetsManifest} from "../game-assets/game-assets-files.js";
-import {validateCatalog} from "../game-assets/game-assets-catalog-validation.js";
-import {corruptData} from "../distribution/distribution-errors.js";
+import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
-import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
-  verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
+import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from "../distribution/distribution-files.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, distributionDownloadPlan, isOptionalScene} from "../distribution/distribution-scenes.js";
-
-async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
-  signal?.throwIfAborted();
-  const url = new URL(entry.path, scope);
-  const parts = buildStorageParts(candidate.id, entry.path);
-  const stored = reuseStored && await readOpfsFileIfPresent(parts);
-  const verifiedStored = stored && await verifiedBytes(stored, entry, "static");
-  let collected = await verifyCachedStaticFile(cache, url, entry, "static");
-  if (!collected.ok) {
-    if (verifiedStored?.ok) collected = verifiedStored;
-    else {
-      const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
-      const downloaded = readSource ? await readSource(entry)
-        : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal, onBytes});
-      signal?.throwIfAborted();
-      if (downloaded.diagnostic === "size_mismatch")
-        return {...corruptData("static", entry.path, downloaded.diagnostic),
-          logContext:{stage:"read_file", expected_size:entry.size_bytes, actual_size:downloaded.actualSize,
-            expected_sha256:entry.sha256, http_status:downloaded.httpStatus}};
-      if (!downloaded.ok) return downloaded;
-      collected = await verifiedBytes(downloaded.value, entry, "static");
-      if (!collected.ok) return collected;
-    }
-    signal?.throwIfAborted();
-    await cacheStaticFile(cache, url, collected.value, contentType);
-    collected = await verifyCachedStaticFile(cache, url, entry, "static");
-    if (!collected.ok) return collected;
-  }
-  if (verifiedStored?.ok) return verifiedStored;
-  signal?.throwIfAborted();
-  return storeStaticFile(parts, collected.value, entry, "static", signal);
-}
+import {prepareFile} from "./staging/build-file.js";
+import {prepareManagedAssets} from "./staging/managed-assets.js";
 
 function validateBuildMarkers(candidate, contents) {
   const decoder = new TextDecoder("utf-8", {fatal:true});
@@ -55,62 +21,6 @@ function validateBuildMarkers(candidate, contents) {
     return {...fail("起動ページまたはService WorkerのBuild IDが配布目録と一致しません。"),
       diagnostic:"client_build_id_mismatch"};
   return ok(null);
-}
-
-async function prepareManagedAssets(cache, candidate, scope, contents, onProgress, sourceOptions, unavailable) {
-  const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
-  if (!raw) return fail("GameAssets全量目録がありません。");
-  const wasm = rustCore();
-  const parsed = parseGameAssetsManifest(wasm, raw);
-  if (!parsed.ok) return parsed;
-  const staticEntries = new Map(candidate.files.map(entry => [entry.path, entry]));
-  const files = Object.create(null);
-  const entries = parsed.value.files;
-  const totalBytes = entries.reduce((total, entry) =>
-    total + (staticEntries.has(entry.path) ? 0 : entry.size_bytes), 0);
-  let prepared = 0;
-  let received = 0;
-  const progress = () => onProgress("ゲームデータを取得・検証中", prepared, entries.length,
-    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
-  progress();
-  for (const entry of entries) {
-    sourceOptions.signal?.throwIfAborted();
-    const path = entry.path.slice(2);
-    const shared = staticEntries.get(entry.path);
-    if (shared && (shared.sha256 !== entry.sha256 || shared.size_bytes !== entry.size_bytes))
-      return {...fail("静的配布目録とGameAssets全量目録が一致しません。"), path};
-    if (unavailable.has(path)) continue;
-    const priorReceived = received;
-    const saved = contents.has(path) ? ok(contents.get(path))
-      : await prepareFile(cache, candidate, {...entry, path}, scope, "application/octet-stream", {
-        ...sourceOptions,
-        onBytes(bytes) {
-          // The reader reports a cumulative byte count for this response.
-          received = priorReceived + bytes;
-          progress();
-        },
-      });
-    if (!saved.ok) return saved;
-    const decoded = await decodeFile(wasm, entry, saved.value, files, false);
-    if (!decoded.ok) return decoded;
-    prepared++;
-    progress();
-  }
-  const core = new wasm.GameAssetsCore();
-  try {
-    sourceOptions.signal?.throwIfAborted();
-    const result = validateCatalog(core, parsed.value.text, files);
-    const deferredQuest = entries.some(entry => ["quest_json", "quest_metadata_json"].includes(entry.kind)
-      && unavailable.has(entry.path.slice(2)));
-    const onlyQuestMissing = deferredQuest && result.kind === "missing" &&
-      result.blockers?.length === 1 && result.blockers[0] === "missing_quest_json";
-    if (!result.ok && !onlyQuestMissing) return result;
-    const features = JSON.parse(core.revision_feature_status(deferredQuest));
-    if (!features.ok) return features;
-    return ok({revision:await digest(raw), entries, manifest:parsed.value.text, files});
-  } finally {
-    core.free();
-  }
 }
 
 function initialSceneAssetSource(acquire) {

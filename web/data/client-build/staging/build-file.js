@@ -1,0 +1,36 @@
+import {fetchBytes, readOpfsFileIfPresent} from "../../../shared/io.js";
+import {corruptData} from "../../distribution/distribution-errors.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "../../distribution/distribution-files.js";
+import {buildStorageParts} from "../client-build-storage.js";
+
+export async function prepareFile(cache, candidate, entry, scope, contentType, {readSource, reuseStored, signal, onBytes}) {
+  signal?.throwIfAborted();
+  const url = new URL(entry.path, scope);
+  const parts = buildStorageParts(candidate.id, entry.path);
+  const stored = reuseStored && await readOpfsFileIfPresent(parts);
+  const verifiedStored = stored && await verifiedBytes(stored, entry, "static");
+  let collected = await verifyCachedStaticFile(cache, url, entry, "static");
+  if (!collected.ok) {
+    if (verifiedStored?.ok) collected = verifiedStored;
+    else {
+      const publishedPath = candidate.generation ? `builds/${candidate.id}/${entry.path}` : entry.path;
+      const downloaded = readSource ? await readSource(entry)
+        : await fetchBytes(publishedPath, {updateRevision:candidate.manifestHash, limit:entry.size_bytes, signal, onBytes});
+      signal?.throwIfAborted();
+      if (downloaded.diagnostic === "size_mismatch")
+        return {...corruptData("static", entry.path, downloaded.diagnostic),
+          logContext:{stage:"read_file", expected_size:entry.size_bytes, actual_size:downloaded.actualSize,
+            expected_sha256:entry.sha256, http_status:downloaded.httpStatus}};
+      if (!downloaded.ok) return downloaded;
+      collected = await verifiedBytes(downloaded.value, entry, "static");
+      if (!collected.ok) return collected;
+    }
+    signal?.throwIfAborted();
+    await cacheStaticFile(cache, url, collected.value, contentType);
+    collected = await verifyCachedStaticFile(cache, url, entry, "static");
+    if (!collected.ok) return collected;
+  }
+  if (verifiedStored?.ok) return verifiedStored;
+  signal?.throwIfAborted();
+  return storeStaticFile(parts, collected.value, entry, "static", signal);
+}
