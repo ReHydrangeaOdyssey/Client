@@ -37,6 +37,18 @@ pub struct QuestVoice {
 }
 
 impl QuestVoice {
+    pub(super) fn set_playing(&mut self, playing: bool) {
+        self.playing = playing;
+    }
+
+    pub(super) fn discard_events(&mut self) {
+        self.events.clear();
+    }
+
+    pub(super) fn take_events(&mut self) -> Value {
+        json!(std::mem::take(&mut self.events))
+    }
+
     pub fn call(&mut self, method: &str, a: &Value, characters: &mut Characters) -> Outcome {
         match method {
             "initializeAction" => {
@@ -72,7 +84,7 @@ impl QuestVoice {
             "clearSpeaker" => self.clear_speaker(&a[0], &a[1], characters),
             "beginTalk" => self.begin_talk(&a[0], &a[1], characters),
             "voicePlaying" => {
-                self.playing = matches!(a[0].as_u64(), Some(1 | 2));
+                self.set_playing(matches!(a[0].as_u64(), Some(1 | 2)));
                 Ok(Value::Null)
             }
             "skipTalk" => {
@@ -86,7 +98,7 @@ impl QuestVoice {
                 }
                 Ok(Value::Null)
             }
-            "voiceEvents" => Ok(json!(std::mem::take(&mut self.events))),
+            "voiceEvents" => Ok(self.take_events()),
             "beginCutin" => self.begin_cutin(&a[0], &a[1], &a[2], characters),
             "cutinVoice" => {
                 let id = a[0].as_u64().ok_or("invalid cutin opening")?;

@@ -39,6 +39,17 @@ impl QuestPresentation {
         self.elapsed_seconds += seconds;
         Ok(())
     }
+
+    fn advance_frame(&mut self, timestamp: &Value) -> Result<(), &'static str> {
+        let now = number(timestamp).ok_or("invalid animation timestamp")?;
+        let seconds = self.clock.sample(now)?;
+        self.advance(seconds)?;
+        if self.visible {
+            self.characters.finish_missing_movements()?;
+        }
+        Ok(())
+    }
+
     pub fn call(&mut self, method: &str, a: &Value) -> Outcome {
         match method {
             "elapsedSeconds" => Ok(json!(self.elapsed_seconds)),
@@ -59,13 +70,19 @@ impl QuestPresentation {
                 Ok(Value::Null)
             }
             "advance" => {
-                let now = number(&a[0]).ok_or("invalid animation timestamp")?;
-                let seconds = self.clock.sample(now)?;
-                self.advance(seconds)?;
-                if self.visible {
-                    self.characters.finish_missing_movements()?;
-                }
+                self.advance_frame(&a[0])?;
                 Ok(self.camera())
+            }
+            "tickVoice" => {
+                self.voice.set_playing(matches!(a[1].as_u64(), Some(1 | 2)));
+                // Voice still drains queued events when presentation advancement fails.
+                let _ = self.advance_frame(&a[0]);
+                if a[2] == true {
+                    self.voice.discard_events();
+                    Ok(Value::Null)
+                } else {
+                    Ok(self.voice.take_events())
+                }
             }
             "changeSpeed" => {
                 let now = number(&a[0]).ok_or("invalid animation timestamp")?;

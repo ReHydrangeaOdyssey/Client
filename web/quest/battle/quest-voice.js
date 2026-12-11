@@ -103,12 +103,17 @@ export class QuestVoiceController {
   }
   tick(now, discardEvents = false) {
     if(this.closed)return;
-    this.call("voicePlaying",this.pending?1:(this.voice&&!this.voice.stopped?2:0));
-    this.presentation.advance(now);
-    if (discardEvents) this.call("voiceEvents");
-    else this.drain();
+    const playing = this.pending ? 1 : (this.voice && !this.voice.stopped ? 2 : 0);
+    const events = this.call("tickVoice", now, playing, Boolean(discardEvents));
+    if (!discardEvents) this.drain(events);
   }
-  drain(){for(const event of this.call("voiceEvents")){this.onEvent(event);if(event.kind==="showConversation")this.stop();if(event.voice)this.request(event.voice);}}
+  drain(events = this.call("voiceEvents")) {
+    for (const event of events) {
+      this.onEvent(event);
+      if (event.kind === "showConversation") this.stop();
+      if (event.voice) this.request(event.voice);
+    }
+  }
   skip(){this.call("skipTalk");}
   async #waitForForeground(current) {
     while (!this.foreground && current()) await new Promise(resolve => this.resumeWaiters.add(resolve));
