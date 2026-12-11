@@ -15,3 +15,10 @@ export function isOptionalScene(path) {
   if (!optional.ok) throw new Error(optional.error);
   return optional.value;
 }
+
+export function distributionSceneInventory(files, activeBuild) {
+  const inventory = assetPolicy("distributionSceneInventory",
+    files.map(({path, required_for, kind}) => [path, required_for, kind]), activeBuild);
+  if (!inventory.ok) throw new Error(inventory.error);
+  return inventory.value;
+}

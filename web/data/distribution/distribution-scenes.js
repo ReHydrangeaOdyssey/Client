@@ -6,19 +6,14 @@ import {cacheStaticFile, readActiveCacheName, readVerifiedScene, sceneDistributi
 import {ASSET_STORAGE_WRITE_LOCKS, allocateLocalId, withLocks} from "../storage/offline-store.js";
 import {staticPrefix} from "./distribution-cache-names.js";
 import {buildStorageParts, isActiveBuildWritable} from "../client-build/client-build-storage.js";
-import {isOptionalScene} from "./distribution-plan.js";
+import {distributionSceneInventory} from "./distribution-plan.js";
 
 export function createDistributionScenes({cache, manifest, plannedFiles, baseUrl, control, activeUrl, activeBuild = null}) {
   const unavailable = new Map();
-  const sceneFiles = new Map();
-  const repairableScenes = new Map();
-  manifest.files.forEach((entry, index) => {
-    if (!entry.path.startsWith("assets/scene/") || !entry.path.endsWith(".json")) return;
-    if (!sceneFiles.has(entry.path)) sceneFiles.set(entry.path, entry);
-    if ((entry.required_for === "scene" || (activeBuild && entry.kind === "scene_json")) &&
-        isOptionalScene(entry.path))
-      repairableScenes.set(entry.path, index);
-  });
+  const {files} = manifest;
+  const {scenes, repairable} = distributionSceneInventory(files, Boolean(activeBuild));
+  const sceneFiles = new Map(scenes.map(index => [files[index].path, files[index]]));
+  const repairableScenes = new Map(repairable.map(index => [files[index].path, index]));
   const scenePaths = new Set(repairableScenes.keys());
   const readScene = (name, signal) => unavailable.get(sceneDistributionPath(name))
     ?? readVerifiedScene(cache, sceneFiles, baseUrl, name, signal);

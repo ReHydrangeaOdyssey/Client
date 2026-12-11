@@ -69,6 +69,28 @@ pub(super) fn is_optional_scene(path: &str) -> bool {
         })
 }
 
+pub(super) fn scene_inventory(files: &Value, active_build: bool) -> Result<Value, &'static str> {
+    let files = files.as_array().ok_or("invalid_distribution_files")?;
+    let mut listed = BTreeSet::new();
+    let mut scenes = Vec::new();
+    let mut repairable = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let path = file[0].as_str().ok_or("invalid_distribution_file_path")?;
+        if !path.starts_with(SCENE_DIRECTORY) || !path.ends_with(".json") {
+            continue;
+        }
+        if listed.insert(path) {
+            scenes.push(index);
+        }
+        if (file[1] == "scene" || active_build && file[2] == "scene_json")
+            && is_optional_scene(path)
+        {
+            repairable.push(index);
+        }
+    }
+    Ok(json!({"scenes":scenes,"repairable":repairable}))
+}
+
 pub fn manifest(value: &Value) -> Result<Value, &'static str> {
     placement(value, false)
 }
