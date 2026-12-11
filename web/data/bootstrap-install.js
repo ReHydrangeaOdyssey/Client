@@ -10,9 +10,10 @@ import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./storage/offline-store.js";
 import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js";
 import {requestBuildWorker} from "./distribution/distribution-worker.js";
 import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
-import {applyClientBuild} from "./client-build/client-build-apply.js";
 import {reportError} from "../shared/error-log.js";
 import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
+
+export {repairInstalledBuild, prepareReplacementBuild} from "./client-build/bootstrap-build-recovery.js";
 
 export async function installFirstBuild({id, hash, onProgress, progressCanvas, signal, onCommitStart, allowPartial = false}) {
   await init();
@@ -130,52 +131,5 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         if (!closed.ok) onError(null, "INITIAL_PROGRESS_SCENE_CLOSE_FAILED", closed.exception);
       }
     });
-  });
-}
-
-export async function repairInstalledBuild({id, hash, onProgress}) {
-  await init();
-  setRustCore(wasm);
-  return withLocks(["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-    const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-    if (active?.id !== id || active.manifestHash !== hash || pending || preparing || dictionaryJournal)
-      return fail("修復対象のBuildが変更されたか、ほかの更新処理が実行中です。");
-    await requireSettledAssetOperations();
-    const fixed = await readFixedClientBuild({id, manifestHash:hash});
-    if (!fixed.ok) return fixed;
-    const scope = (await navigator.serviceWorker.getRegistration())?.scope;
-    if (!scope) return fail("修復するBuildの配信範囲を確認できません。");
-    return stageClientBuild(fixed.value, scope, onProgress, {repairActive:true});
-  });
-}
-
-export async function prepareReplacementBuild({id, hash, previousId, previousHash, onProgress}) {
-  await init();
-  setRustCore(wasm);
-  const expected = active => active?.id === previousId && active.manifestHash === previousHash;
-  const checked = await withLocks(
-    ["reorsg-bootstrap-install", "reorsg-client-build-check", ...ASSET_STORAGE_WRITE_LOCKS], async () => {
-      const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
-      if (!expected(active) || active.id === id || pending || preparing || dictionaryJournal)
-        return fail("使用中のBuildが変更されたか、ほかの更新処理が実行中です。");
-      await requireSettledAssetOperations();
-      const published = await readFixedClientBuild({id, manifestHash:hash});
-      if (!published.ok) return published;
-      const scope = (await navigator.serviceWorker.getRegistration())?.scope;
-      if (!scope) return fail("更新候補の配信範囲を確認できません。");
-      const staged = await stageClientBuild(published.value, scope, onProgress);
-      return staged.ok ? ok({candidate:published.value, staged:staged.value, active, scope}) : staged;
-    },
-  );
-  if (!checked.ok) return checked;
-  return ok({
-    id, hash, previousId, previousHash,
-    async apply() {
-      const state = await reorsgClientBuildState();
-      if (!expected(state.active) || state.active.active_revision !== checked.value.active.active_revision ||
-          state.pending || state.preparing || state.dictionaryJournal)
-        return fail("使用中の配布データが変更されました。候補Buildを再確認してください。");
-      return applyClientBuild({...checked.value, canApply:() => true});
-    },
   });
 }
