@@ -1,4 +1,4 @@
-import {multiplyBatch} from "../graphics/sprite-animation.js";
+import {multiplyBatch} from "../graphics/animation/sprite-animation.js";
 
 export function buildSceneNodes(view, state, visible, pressedReference, pendingEffects) {
   const nodes = [];

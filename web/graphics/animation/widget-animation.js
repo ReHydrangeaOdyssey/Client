@@ -1,4 +1,4 @@
-import {rustCore} from "../shared/rust-core.js";
+import {rustCore} from "../../shared/rust-core.js";
 import {prepareAnimationPose} from "./sprite-animation.js";
 
 function evaluate(method, args) {

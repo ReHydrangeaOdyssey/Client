@@ -1,4 +1,4 @@
-import {rustCore} from "../shared/rust-core.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 export function parseExportJson(bytes) {
   const parsed = JSON.parse(rustCore().parse_export_json(new Uint8Array(bytes)));
