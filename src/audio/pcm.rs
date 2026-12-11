@@ -13,25 +13,33 @@ pub fn collect<E>(
     }
     Ok(pcm)
 }
+const INVALID_PCM: &str = "Invalid worker PCM";
+
+fn validate_format(pcm: &[f32], rate: f64) -> Result<(), &'static str> {
+    if !pcm.len().is_multiple_of(2) || !rate.is_finite() || rate <= 0.0 || rate.fract() != 0.0 {
+        return Err(INVALID_PCM);
+    }
+    Ok(())
+}
+
 pub fn validate(pcm: &[f32], rate: f64) -> Result<(), &'static str> {
-    if !pcm.len().is_multiple_of(2)
-        || !rate.is_finite()
-        || rate <= 0.0
-        || rate.fract() != 0.0
-        || pcm.iter().any(|v| !v.is_finite())
-    {
-        return Err("Invalid worker PCM");
+    validate_format(pcm, rate)?;
+    if pcm.iter().any(|v| !v.is_finite()) {
+        return Err(INVALID_PCM);
     }
     Ok(())
 }
 pub fn channels(pcm: &[f32], rate: f64) -> Result<[Vec<f32>; 2], &'static str> {
-    validate(pcm, rate)?;
+    validate_format(pcm, rate)?;
     let mut channels = [
         Vec::with_capacity(pcm.len() / 2),
         Vec::with_capacity(pcm.len() / 2),
     ];
     // Interleaved stereo index = frame * 2 + channel.
     for [left, right] in pcm.as_chunks::<2>().0 {
+        if !left.is_finite() || !right.is_finite() {
+            return Err(INVALID_PCM);
+        }
         channels[0].push(*left);
         channels[1].push(*right);
     }

@@ -203,12 +203,13 @@ export class AudioSystem {
           const part = await playback.worker.request("pull", {}, [], playback.cancellation.signal);
           if (playback.stopped) return;
           if (!playback.started && !isCurrent()) { playback.stop(); return; }
-          validatePcm(part.pcm, resource.sampleRate);
+          if (!(part.pcm instanceof Float32Array) || typeof resource.sampleRate !== "number")
+            throw new Error("Invalid worker PCM");
           if (part.pcm.length) {
             const node = pcmNode(context, part.pcm, resource.sampleRate);
             schedulePcm(context, gain, playback, node, resource.sampleRate);
             playback.started = true;
-          }
+          } else validatePcm(part.pcm, resource.sampleRate);
           if (part.eof) {
             if (kind === "bgm") await playback.worker.request("reset", {}, [], playback.cancellation.signal);
             else eof = true;
@@ -248,7 +249,9 @@ export class AudioSystem {
   destroy(){if(!this.#core)return;this.#discardPendingBgm();this.#policy("clearPending");for(const p of [...this.playbacks])p.stop();this.context?.close();this.#core.free();this.#core=null;}
 }
 function pcmNode(context, samples, rate) {
-  const pcm = new (rustCore().StereoPcm)(samples, rate);
+  let pcm;
+  try { pcm = new (rustCore().StereoPcm)(samples, rate); }
+  catch (error) { throw typeof error === "string" ? new Error(error) : error; }
   try {
     const buffer = context.createBuffer(2, pcm.frames(), rate);
     for (let channel = 0; channel < 2; channel++) {
