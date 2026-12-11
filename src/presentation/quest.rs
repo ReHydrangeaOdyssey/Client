@@ -146,6 +146,7 @@ impl QuestPresentation {
             "beginAttack" => self.characters.begin_attack(&a[0], &a[1], &a[2]),
             "startNormalAttack" => self.characters.start_normal_attack(&a[0], &a[1]),
             "startReactionAttack" => self.characters.start_reaction_attack(&a[0], &a[1], &a[2]),
+            "releaseKnockoutCounter" => self.characters.release_knockout_counter(&a[0]),
             "scheduleReactionHit" => self
                 .characters
                 .schedule_reaction_hit(&a[0], &a[1], &a[2], &a[3]),

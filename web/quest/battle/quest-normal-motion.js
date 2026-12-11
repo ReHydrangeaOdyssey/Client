@@ -63,10 +63,15 @@ export function presentNormalAction(presentation, visuals, actor, plan, applyHit
     },
     async afterAttackStart(hits) {
       for (const {hit} of hits) {
-        for (const kind of ["counter", "pursuit"]) {
-          if (hit[kind]) await presentReaction(presentation, visuals, hit[kind], kind, {
-            nextFrame, prepareReaction, signal,
-          });
+        for (const kind of ["pursuit", "counter"]) {
+          if (!hit[kind]) continue;
+          const knockoutCounter = kind === "counter" && hit.knocked_out &&
+            hit.counter.attacker_instance === hit.target_instance;
+          try {
+            await presentReaction(presentation, visuals, hit[kind], kind, {nextFrame, prepareReaction, signal});
+          } finally {
+            if (knockoutCounter) value(presentation.releaseKnockoutCounter(hit.counter.attacker_instance));
+          }
         }
       }
       onConfirmedHits?.(hits);

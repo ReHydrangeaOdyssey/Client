@@ -92,6 +92,9 @@ export class QuestPresentation {
   startReactionAttack(id, options, kind) {
     return JSON.parse(this.#core.call("startReactionAttack", JSON.stringify([id, options, kind])));
   }
+  releaseKnockoutCounter(id) {
+    return JSON.parse(this.#core.call("releaseKnockoutCounter", JSON.stringify([id])));
+  }
   scheduleReactionHit(movement, timing, hit) {
     return JSON.parse(this.#core.call("scheduleReactionHit", JSON.stringify([movement.id, movement.request, timing, hit])));
   }

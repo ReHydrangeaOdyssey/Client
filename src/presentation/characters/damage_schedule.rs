@@ -88,7 +88,25 @@ impl Characters {
             request,
             &normal_target_timing(target, timing),
             hit,
-        )
+        )?;
+        let id = &target["target_instance"];
+        if hit["knocked_out"] == true && hit["counter"]["attacker_instance"] == *id {
+            self.values
+                .get_mut(&id.to_string())
+                .ok_or("unknown counter actor")?
+                .display
+                .call("pendingReaction", &json!(1))?;
+        }
+        Ok(Value::Null)
+    }
+
+    pub fn release_knockout_counter(&mut self, id: &Value) -> Outcome {
+        let actor = self
+            .values
+            .get_mut(&id.to_string())
+            .ok_or("unknown counter actor")?;
+        actor.display.call("pendingReaction", &json!(-1))?;
+        actor.display.call("checkLife", &Value::Null)
     }
 
     pub fn schedule_reaction_hit(
