@@ -23,6 +23,9 @@ function pathKey(path) {
   return result.value;
 }
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
+function releaseDictionaryIndex(dictionary) {
+  dictionary?.audio?.free?.();
+}
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
   if (!result.ok) throw new Error(result.error);
@@ -86,9 +89,13 @@ export class SceneAssets {
       const epoch = this.#dictionaryEpoch;
       const dictionary = await readRuntimeDictionary(parts => this.readFile(parts), extension,
         {optional, localAssetSource:this.localAssetSource});
-      if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      if (epoch !== this.#dictionaryEpoch) {
+        releaseDictionaryIndex(dictionary);
+        throw new Error("素材辞書の読込中に保存状態が変更されました。");
+      }
       if (!dictionary) return new Set();
       if (!this.dictionaries.has(extension)) this.dictionaries.set(extension, dictionary);
+      else releaseDictionaryIndex(dictionary);
     }
     return this.dictionaries.get(extension).paths;
   }
@@ -155,11 +162,17 @@ export class SceneAssets {
     const publishedPaths = active?.dictionary_version !== undefined
       ? await verifyPublishedDictionary(active, parts => this.readFile(parts)) : new Map();
     const dictionaries = new Map();
-    for (const extension of EXTENSIONS) {
-      dictionaries.set(extension, await readRuntimeDictionary(parts => this.readFile(parts), extension,
-        {active, localAssetSource:this.localAssetSource}));
+    try {
+      for (const extension of EXTENSIONS) {
+        dictionaries.set(extension, await readRuntimeDictionary(parts => this.readFile(parts), extension,
+          {active, localAssetSource:this.localAssetSource}));
+      }
+      if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+    } catch (error) {
+      releaseDictionaryIndex(dictionaries.get("hca"));
+      throw error;
     }
-    if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
+    releaseDictionaryIndex(this.dictionaries.get("hca"));
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
     this.#publishedDictionaryPaths = publishedPaths;
@@ -170,6 +183,7 @@ export class SceneAssets {
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
+    releaseDictionaryIndex(this.dictionaries.get("hca"));
     this.dictionaries.clear();
     this.#publishedDictionaryPaths.clear();
     this.#invalidateRuntimeAssets(previousGeneration, generation, reason);

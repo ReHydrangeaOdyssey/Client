@@ -561,13 +561,18 @@ test("one successful audio use does not validate another and invalidation discar
   assert.deepEqual(invalidations, [{path, old_hash:hash, new_hash:hash, old_generation:null, new_generation:2,
     reason:"dictionary_generation_changed", local_change_revision:1}]);
   assert.equal(assets.useValidation(path, hash, "se").state, "not_checked");
-  const dictionary = {paths:new Set(["test.hca"])};
+  let released = 0;
+  const dictionary = {paths:new Set(["test.hca"]), audio:{free() { released++; }}};
   assets.dictionaries.set("hca",dictionary);
   await assets.decodeForUse(path, "voice", undefined, () => audio, () => {});
   assets.invalidateRuntimeAssets("local_cache_deleted");
   assert.equal(assets.dictionaries.get("hca"),dictionary);
   assert.equal(assets.useValidation(path, hash, "voice").state,"not_checked");
   assert.equal(voice.isCurrentAsset(), false);
+  assert.equal(released, 0);
+  assets.invalidateDictionaries();
+  assets.invalidateDictionaries();
+  assert.equal(released, 1);
 });
 
 test("cancelling a static distribution write preserves the previous committed file", async t => {
