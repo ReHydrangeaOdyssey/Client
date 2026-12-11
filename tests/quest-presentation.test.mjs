@@ -1881,7 +1881,10 @@ test("Quest Wave setup applies the saved side and primary cell once per individu
   const image = {};
   const localNodes = () => [{image, matrix:[1,0,0,1,0,0]}];
   assert.equal(view.prepareField(actors, layout).ok, true);
-  assert.deepEqual(view.preparedFieldNodes(localNodes), view.fieldNodes(actors, layout, localNodes));
+  const expectedField = view.fieldNodes(actors, layout, localNodes);
+  assert.deepEqual(view.preparedFieldNodes(localNodes), expectedField);
+  assert.equal(view.prepareInitialField(JSON.stringify(roster), layout).ok, true);
+  assert.deepEqual(view.preparedFieldNodes(localNodes), expectedField);
   const renderer = {setQuestField(active, layer, nodes) {
     assert.equal(active,scene);
     assert.equal(layer,1);

@@ -12,6 +12,13 @@ struct FormationActor {
 }
 
 #[derive(serde::Deserialize)]
+struct InitialFieldActor {
+    instance_id: u32,
+    ally: bool,
+    boss_type: Option<u8>,
+}
+
+#[derive(serde::Deserialize)]
 struct FieldActor {
     instance_id: u32,
     ally: bool,
@@ -36,6 +43,24 @@ impl PreparedField {
         let error = "Invalid Quest field layout";
         Ok(Self {
             units: serde::Deserialize::deserialize(roster).map_err(|_| error)?,
+            layout: serde::Deserialize::deserialize(layout).map_err(|_| error)?,
+        })
+    }
+
+    pub(crate) fn initial(roster: &Value, layout: &Value) -> Result<Self, &'static str> {
+        let error = "Invalid Quest field layout";
+        let roster: Vec<InitialFieldActor> =
+            serde::Deserialize::deserialize(roster).map_err(|_| error)?;
+        Ok(Self {
+            units: roster
+                .into_iter()
+                .map(|actor| FieldActor {
+                    instance_id: actor.instance_id,
+                    ally: actor.ally,
+                    boss_type: actor.boss_type,
+                    state: 0,
+                })
+                .collect(),
             layout: serde::Deserialize::deserialize(layout).map_err(|_| error)?,
         })
     }

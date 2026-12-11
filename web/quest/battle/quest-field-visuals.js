@@ -44,8 +44,7 @@ export class QuestFieldVisuals {
         if (shown.value.display.visible) await this.#load(questId, actor, shown.value.display.name, current);
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-      const field = this.presentation.prepareField(actors.map(({instance_id, ally, boss_type, state}) =>
-        ({instance_id, ally, boss_type, state})), this.layout);
+      const field = this.presentation.prepareInitialField(readRoster(), this.layout);
       if (!field.ok) throw new Error(field.error);
       this.#actorById = new Map();
       for (const actor of actors) {

@@ -70,6 +70,10 @@ export class QuestPresentation {
   prepareField(actors, layout) {
     return JSON.parse(this.#core.call("prepareField", JSON.stringify([actors, layout])));
   }
+  prepareInitialField(roster, layout) {
+    const placement = JSON.stringify(layout) ?? "null";
+    return JSON.parse(this.#core.call("prepareInitialField", `[${roster},${placement}]`));
+  }
   preparedFieldNodes(localNodes) {
     const result = JSON.parse(this.#core.call("preparedFieldModels", "[]"));
     return result.ok ? ok(buildQuestFieldNodes(result.value, localNodes)) : result;

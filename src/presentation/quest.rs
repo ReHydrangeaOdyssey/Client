@@ -113,6 +113,10 @@ impl QuestPresentation {
                 self.field = Some(super::characters::PreparedField::new(&a[0], &a[1])?);
                 Ok(Value::Null)
             }
+            "prepareInitialField" => {
+                self.field = Some(super::characters::PreparedField::initial(&a[0], &a[1])?);
+                Ok(Value::Null)
+            }
             "preparedFieldModels" => self.characters.draw_field(
                 self.field.as_ref().ok_or("Quest field is not prepared")?,
                 &self.camera(),
