@@ -56,6 +56,11 @@ export class WebGLRenderer {
       const location=gl.getAttribLocation(this.program,name);gl.enableVertexAttribArray(location);
       gl.vertexAttribPointer(location,2,gl.FLOAT,false,16,offset);
     }
+    this.uniforms = {
+      tint:gl.getUniformLocation(this.program, "tint"),
+      tiled:gl.getUniformLocation(this.program, "tiled"),
+      patchUV:gl.getUniformLocation(this.program, "patchUV"),
+    };
     gl.useProgram(this.program);gl.uniform1i(gl.getUniformLocation(this.program,"image"),0);
     gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   }
@@ -133,11 +138,11 @@ export class WebGLRenderer {
     if(!plan)return;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
     const blend=node.blend??[770,771];
-    gl.blendFunc(blend[0],blend[1]);gl.uniform4fv(gl.getUniformLocation(this.program,"tint"),node.tint??[1,1,1,1]);
+    gl.blendFunc(blend[0],blend[1]);gl.uniform4fv(this.uniforms.tint,node.tint??[1,1,1,1]);
     gl.bindTexture(gl.TEXTURE_2D,this.texture(node.image));gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer);
     for(const patch of plan.patches){
-      gl.uniform1i(gl.getUniformLocation(this.program,"tiled"),patch.tiled?1:0);
-      gl.uniform4fv(gl.getUniformLocation(this.program,"patchUV"),patch.uv);
+      gl.uniform1i(this.uniforms.tiled,patch.tiled?1:0);
+      gl.uniform4fv(this.uniforms.patchUV,patch.uv);
       gl.bufferData(gl.ARRAY_BUFFER,patch.vertices,gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
     }
   }
