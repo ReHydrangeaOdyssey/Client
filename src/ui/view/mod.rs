@@ -19,6 +19,32 @@ impl View {
         Self::prepare(scene).map(drop)
     }
 
+    pub fn critical_bindings(scene: &Value) -> Outcome {
+        let view = Self::prepare(scene)?;
+        let critical = scene["critical"]
+            .as_array()
+            .ok_or("Invalid Scene critical references")?;
+        let mut bindings = Vec::with_capacity(critical.len());
+        for reference in critical {
+            let reference = reference
+                .as_str()
+                .ok_or("Invalid Scene critical reference")?;
+            let binding = if let Some(model) = view.models.get(reference) {
+                json!({
+                    "ref": reference,
+                    "model": {"kind": model["kind"], "data": model["data"], "imageStates": model["imageStates"]},
+                })
+            } else {
+                let source = reference
+                    .split_once('.')
+                    .map(|(kind, name)| &scene["assets"][kind][name]);
+                json!({"ref": reference, "source": source})
+            };
+            bindings.push(binding);
+        }
+        Ok(Value::Array(bindings))
+    }
+
     pub fn initial_progress_asset_paths(scene: &Value) -> Outcome {
         use super::scene::{collect_placed_dictionary_paths, select_bgm};
 
@@ -63,6 +89,7 @@ impl View {
                 Ok(self.snapshot())
             }
             "snapshot" => Ok(self.snapshot()),
+            "criticalBindings" => Self::critical_bindings(&a[0]),
             "visibility" => self.visibility(),
             "loadPlan" => self.load_plan(&a[0], &a[1], a[2] == true, a[3] == true),
             "events" => {

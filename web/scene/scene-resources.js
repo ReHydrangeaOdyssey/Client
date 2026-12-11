@@ -11,38 +11,26 @@ export function imageSource(model, state) {
   return source;
 }
 
-export function prepareCriticalSceneCheck(scene) {
+export async function confirmCriticalSceneFiles(scene, assets, signal) {
+  signal?.throwIfAborted();
   const core = new (rustCore().SceneViewCore)();
-  let snapshot;
+  let bindings;
   try {
-    snapshot = JSON.parse(core.call("initialize", JSON.stringify([scene])));
+    bindings = JSON.parse(core.call("criticalBindings", JSON.stringify([scene])));
   } finally {
     core.free();
   }
-  if (!snapshot.ok) {
-    return async () => ({...snapshot, code:"SCENE_DATA_INVALID"});
-  }
-  const models = new Map(snapshot.value.models);
-  return (references, assets, signal) => confirmCriticalReferences(scene, models, references, assets, signal);
+  if (!bindings.ok) return {...bindings, code:"SCENE_DATA_INVALID"};
+  return confirmCriticalSceneBindings(bindings.value, assets, signal);
 }
 
-export async function confirmCriticalSceneFiles(scene, assets, signal) {
-  signal?.throwIfAborted();
-  return prepareCriticalSceneCheck(scene)(scene.critical, assets, signal);
-}
-
-async function confirmCriticalReferences(scene, models, references, assets, signal) {
-  for (const ref of references) {
+export async function confirmCriticalSceneBindings(bindings, assets, signal) {
+  for (const {ref, model, source} of bindings) {
     signal?.throwIfAborted();
-    let sources;
-    const model = models.get(ref);
     try {
+      let sources = [source];
       if (model?.kind === "animation") sources = [model.data];
       else if (model) sources = model.imageStates.map(state => imageSource(model, state));
-      else {
-        const dot = ref.indexOf(".");
-        sources = [scene.assets[ref.slice(0, dot)]?.[ref.slice(dot + 1)]];
-      }
       for (const source of sources) {
         signal?.throwIfAborted();
         const path = source?.source?.plist ?? source?.file;

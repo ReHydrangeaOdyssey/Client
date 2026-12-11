@@ -1,6 +1,6 @@
 import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
-import {prepareCriticalSceneCheck} from "../../scene/scene-resources.js";
+import {confirmCriticalSceneBindings} from "../../scene/scene-resources.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
 
@@ -17,19 +17,15 @@ function incompatible(path, diagnostic) {
 async function checkScene(bytes, name, candidate, previous) {
   const checked = assetPolicy("sceneDictionaryCompatibility", decoder.decode(bytes), name, Boolean(previous));
   if (!checked.ok) return incompatible(`assets/scene/${name}.json`, checked.error);
-  const {paths, criticalScene} = checked.value;
+  const {paths, criticalBindings} = checked.value;
   for (const [path, extension, key] of paths) {
     if (!path.startsWith("./assets/") || !await candidate.hasCanonicalAssetKey(key, extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
-  if (criticalScene) {
-    const confirm = prepareCriticalSceneCheck(criticalScene);
-    for (const reference of criticalScene.critical) {
-      const references = [reference];
-      if (!(await confirm(references, previous)).ok) continue;
-      const result = await confirm(references, candidate);
-      if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
-    }
+  for (const binding of criticalBindings ?? []) {
+    if (!(await confirmCriticalSceneBindings([binding], previous)).ok) continue;
+    const result = await confirmCriticalSceneBindings([binding], candidate);
+    if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
   }
   return ok(null);
 }

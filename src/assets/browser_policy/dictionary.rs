@@ -34,8 +34,14 @@ pub(super) fn scene_paths(
     if method == "sceneRuntimeDictionaryPaths" {
         return Ok(json!(runtime));
     }
-    let critical_scene = (include_critical && !scene.critical.is_empty()).then_some(&scene);
-    Ok(json!({"paths":runtime,"criticalScene":critical_scene}))
+    let critical = if include_critical && !scene.critical.is_empty() {
+        let scene = serde_json::to_value(&scene).map_err(|_| "invalid_scene")?;
+        // Compatibility only compares assets whose old binding can be resolved.
+        crate::ui::view::View::critical_bindings(&scene).ok()
+    } else {
+        None
+    };
+    Ok(json!({"paths":runtime,"criticalBindings":critical}))
 }
 
 #[test]
