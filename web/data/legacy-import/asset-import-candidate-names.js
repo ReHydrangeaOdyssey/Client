@@ -1,7 +1,9 @@
 import {assetPolicy} from "../../shared/io.js";
 
-export function checkImportCandidate(source) {
-  return assetPolicy("assetImportCandidate", source.name, source.size);
+export function inspectImportCandidates(sources) {
+  const result = assetPolicy("inspectAssetImportCandidates", sources.map(({name, size}) => [name, size]));
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
 }
 
 export function addImportName(names, name) {

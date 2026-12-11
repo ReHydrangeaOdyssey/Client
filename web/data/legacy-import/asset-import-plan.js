@@ -1,20 +1,23 @@
 import {boundary, ok} from "../../shared/io.js";
 import {importCandidate} from "./asset-import-candidate.js";
 import {importDirectFiles} from "./asset-import-controller.js";
-import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-candidate-names.js";
+import {addImportName, inspectImportCandidates, isUniqueImportName} from "./asset-import-candidate-names.js";
 import {MAX_BATCH_ITEMS} from "./asset-import-records.js";
 
 const yieldForImportControls = () => new Promise(resolve => setTimeout(resolve, 0));
 
 export async function selectImportCandidates(sources, onExcluded, signal) {
   const candidates = [];
-  for (const [index, source] of sources.entries()) {
-    if (index > 0 && index % MAX_BATCH_ITEMS === 0) await yieldForImportControls();
+  for (let offset = 0; offset < sources.length; offset += MAX_BATCH_ITEMS) {
+    if (offset > 0) await yieldForImportControls();
     signal?.throwIfAborted();
-    const check = checkImportCandidate(source);
-    if (!check.ok) throw new Error(check.error);
-    if (check.value === null) candidates.push(source);
-    else onExcluded(source, check.value);
+    const batch = sources.slice(offset, offset + MAX_BATCH_ITEMS);
+    for (const [index, check] of inspectImportCandidates(batch).entries()) {
+      signal?.throwIfAborted();
+      if (!check.ok) throw new Error(check.error);
+      if (check.value === null) candidates.push(batch[index]);
+      else onExcluded(batch[index], check.value);
+    }
   }
   return candidates;
 }

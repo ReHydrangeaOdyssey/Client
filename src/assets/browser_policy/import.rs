@@ -78,6 +78,19 @@ pub(super) fn resume_source_index(sources: &Value) -> Result<Value, &'static str
     Ok(json!({"entries": entries, "excludedCount": excluded}))
 }
 
+pub(super) fn inspect_candidates(sources: &Value) -> Result<Value, &'static str> {
+    let sources = sources.as_array().ok_or("Invalid import sources")?;
+    Ok(Value::Array(
+        sources
+            .iter()
+            .map(|source| match import_candidate(&source[0], &source[1]) {
+                Ok(reason) => json!({"ok": true, "value": reason}),
+                Err(error) => json!({"ok": false, "error": error}),
+            })
+            .collect(),
+    ))
+}
+
 pub(super) fn import_relative_order(paths: &Value) -> Result<Value, &'static str> {
     let paths = paths.as_array().ok_or("Invalid folder selection")?;
     let paths = paths

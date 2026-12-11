@@ -1,4 +1,4 @@
-import {checkImportCandidate} from "./asset-import-candidate-names.js";
+import {inspectImportCandidates} from "./asset-import-candidate-names.js";
 import {assetImportTransaction, canReserveLocalIds} from "../storage/offline-store.js";
 
 export const MAX_BATCH_ITEMS = 256;
@@ -59,11 +59,9 @@ export function appendImportItems(jobId, attemptId, firstIndex, sources) {
       sources.length < 1 || sources.length > MAX_BATCH_ITEMS ||
       !Number.isSafeInteger(firstIndex + sources.length - 1))
     throw new Error("素材取込の列挙範囲が不正です。");
-  for (const source of sources) {
-    const checked = checkImportCandidate(source);
-    if (!checked.ok || checked.value !== null || typeof source.path !== "string")
-      throw new Error("不正な素材入力を登録できません。");
-  }
+  const checks = inspectImportCandidates(sources);
+  if (checks.some((check, index) => !check.ok || check.value !== null || typeof sources[index].path !== "string"))
+    throw new Error("不正な素材入力を登録できません。");
   return assetImportTransaction(({jobs, items, counters, handle, complete}) => {
     const request = jobs.get(jobId);
     request.onsuccess = handle(() => {
