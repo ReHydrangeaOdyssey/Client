@@ -1,6 +1,7 @@
+import {captureAdmissionAssets} from "./assets/admission.js";
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {assetPathKeys, assetPolicy, digest, fail, ok, opfsDirectory} from "../shared/io.js";
+import {assetPathKeys, assetPolicy, digest, opfsDirectory} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
@@ -207,65 +208,16 @@ export class SceneAssets {
     this.#notifyInvalidation(path, previousHash, nextHash, generation, generation, reason, ++this.#localChangeRevision);
   }
   trackAdmissionAssets(signal) {
-    const files = new Map();
-    const assetChecks = new Set();
-    const uses = new Map();
     const revision = this.#localChangeRevision;
-    const active = () => !signal.aborted && revision === this.#localChangeRevision && !tracked.changed && !tracked.closed;
-    const usesCurrent = () => [...uses].every(([key, use]) => this.#validation.get(key)?.state === "usable" &&
-      use.generation === this.dictionaryGenerationId && this.#contentHashes.get(use.path) === use.content);
-    const failChanged = () => ({...fail("準備済みのクエスト素材が変更されました。"),
-      code:"QUEST_ADMISSION_ASSETS_CHANGED"});
-    const tracked = {files, uses, changed:false, closed:false, writerHeld:false};
+    const {tracked, resources} = captureAdmissionAssets(signal, {
+      isRevisionCurrent:() => revision === this.#localChangeRevision,
+      isUseCurrent:(key, use) => this.#validation.get(key)?.state === "usable" &&
+        use.generation === this.dictionaryGenerationId && this.#contentHashes.get(use.path) === use.content,
+      readPhysicalAsset:path => this.#readPhysicalAsset("./assets/" + path, path),
+      forget:() => this.#admissionAssets.delete(signal),
+    });
     this.#admissionAssets.set(signal, tracked);
-    const verifyLocked = async () => {
-      if (!active() || !usesCurrent()) return failChanged();
-      for (const [path, expectedHash] of files) {
-        let actualHash;
-        try {
-          const blob = await this.#readPhysicalAsset("./assets/" + path, path);
-          actualHash = await assetHash(blob, signal);
-        } catch (error) {
-          if (error.name !== "NotFoundError" && error.cause?.name !== "NotFoundError" && !signal.aborted)
-            throw error;
-        }
-        if (!active() || actualHash !== expectedHash) {
-          tracked.changed = true;
-          return failChanged();
-        }
-      }
-      for (const check of assetChecks) {
-        if (!active()) return failChanged();
-        const verified = await check();
-        if (!verified.ok) {
-          tracked.changed = true;
-          return verified;
-        }
-      }
-      return active() && usesCurrent() ? ok(null) : failChanged();
-    };
-    return {
-      active:() => active() && usesCurrent(), verifyLocked,
-      registerAssetCheck:check => assetChecks.add(check),
-      verify:() => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, verifyLocked),
-      commitWithin:commit => navigator.locks.request("asset-storage-io", {mode:"shared", signal}, async () => {
-        const verified = await verifyLocked();
-        return verified.ok ? commit() : verified;
-      }),
-      // Retry validation runs inside the storage writer's exclusive lock.
-      async withAssetWriter(work) {
-        tracked.writerHeld = true;
-        try { return await work(); }
-        finally { tracked.writerHeld = false; }
-      },
-      close:() => {
-        tracked.closed = true;
-        this.#admissionAssets.delete(signal);
-        files.clear();
-        uses.clear();
-        assetChecks.clear();
-      },
-    };
+    return resources;
   }
   async file(file, {signal} = {}) {
     return (await this.#resolveFile(file, signal)).blob;
