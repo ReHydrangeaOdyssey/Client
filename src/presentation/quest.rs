@@ -113,6 +113,8 @@ impl QuestPresentation {
             "jump" => self.characters.jump(&a[0], &a[1], &a[2]),
             "run" => self.characters.run(&a[0], &a[1], &a[2]),
             "character" => self.characters.snapshot(&a[0]),
+            "characterVisual" => self.characters.visual_snapshot(&a[0]),
+            "characterMotionPhase" => self.characters.motion_phase(&a[0]),
             "motionCommand" => {
                 let operation = a[2].as_str().ok_or("Character motion operation required")?;
                 let result = self

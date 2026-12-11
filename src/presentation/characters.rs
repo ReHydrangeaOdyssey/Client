@@ -251,6 +251,20 @@ impl Characters {
             "motion":c.attack.as_ref().map(|a|a.phase),"display":c.display.snapshot()}),
         )
     }
+    pub fn visual_snapshot(&self, id: &Value) -> Outcome {
+        let character = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown character")?;
+        Ok(character.display.visual_snapshot())
+    }
+    pub fn motion_phase(&self, id: &Value) -> Outcome {
+        let character = self
+            .values
+            .get(&id.to_string())
+            .ok_or("unknown character")?;
+        Ok(json!(character.attack.as_ref().map(|attack| attack.phase)))
+    }
     pub fn run(&mut self, id: &Value, request: &Value, input: &Value) -> Outcome {
         let error = "Invalid run request";
         let exiting = input["exiting"].as_bool().ok_or(error)?;

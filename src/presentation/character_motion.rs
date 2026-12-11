@@ -255,6 +255,9 @@ impl Motion {
         json!({"name":self.name,"serial":self.serial,"locked":self.locked,"loop":self.looping,
             "ride":self.ride,"visible":self.visible,"occupied":self.occupied,"pendingReactions":self.pending_reactions})
     }
+    pub fn visual_snapshot(&self) -> Value {
+        json!({"name":self.name,"serial":self.serial,"locked":self.locked,"visible":self.visible})
+    }
     pub fn cancel(&mut self) {
         self.locked = false;
         self.completion = None;

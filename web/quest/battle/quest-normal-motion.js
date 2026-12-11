@@ -20,7 +20,7 @@ export async function presentNormalMotion(presentation, visuals, actor, options,
     let playing = null;
     for (;;) {
       signal.throwIfAborted();
-      const {motion: phase} = value(presentation.character(id));
+      const phase = value(presentation.characterMotionPhase(id));
       if (phase === "complete" || phase === "wait") return;
       if (phase === null) throw new Error("通常攻撃の演出が終了しました。");
       if ((phase === "await_attack" || phase === "await_return") && canContinue(phase)) {

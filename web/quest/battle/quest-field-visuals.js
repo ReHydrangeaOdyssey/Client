@@ -39,9 +39,9 @@ export class QuestFieldVisuals {
       const actors = JSON.parse(readRoster()).map(actor => ({...actor,state:0}));
       for (const actor of actors) {
         if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
-        const shown = this.presentation.character(actor.instance_id);
+        const shown = this.presentation.characterVisual(actor.instance_id);
         if (!shown.ok) throw new Error(shown.error);
-        if (shown.value.display.visible) await this.#load(questId, actor, shown.value.display.name, current);
+        if (shown.value.visible) await this.#load(questId, actor, shown.value.name, current);
       }
       if (!current() || this.#closed) throw new Error("Questの描画先が更新されました。");
       const field = this.presentation.prepareInitialField(readRoster(), this.layout);
@@ -256,10 +256,10 @@ export class QuestFieldVisuals {
     for (const {visual,event} of completed) {
       if (event === undefined) {
         if (this.presentation.movementCurrent(visual.movement)) continue;
-        const actor = this.presentation.character(visual.movement.id);
+        const actor = this.presentation.characterVisual(visual.movement.id);
         if (!actor.ok) return actor;
         visual.completed = true;
-        this.#continueMovement(visual.movement, actor.value.display);
+        this.#continueMovement(visual.movement, actor.value);
         continue;
       }
       if (!this.presentation.movementCurrent(visual.movement)) continue;
